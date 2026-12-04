@@ -208,7 +208,7 @@ export class GoogleBooksProvider implements CatalogSourceProvider {
     signal?: AbortSignal,
   ): Promise<ProviderBookHit[]> {
     const limit = Math.min(10, query.limit ?? 8);
-    let qParam = '';
+    let qParam: string;
 
     if (query.title && query.author) {
       qParam = `${encodeURIComponent(`intitle:"${query.title}"+inauthor:"${query.author}"`)}&maxResults=${limit}`;

@@ -7,6 +7,7 @@ import {
 import {storedLibraryDocSchema} from '../../../schemas/libraryApi';
 import type {ReadingStatusValue} from '../../../types';
 import {getAdminDb} from '../firebaseAdmin';
+import {scheduleLibraryHeroEvolution} from '../library/libraryHeroCurator';
 import {LibraryMetadataCache} from '../library/libraryMetadataCache';
 import {mergeOnCreateUpdateMaps, metadataRegistry} from '../metadata';
 import {BookPartitioner, bookDetailsDocConverter} from './bookPartitioner';
@@ -176,6 +177,22 @@ async function persistBackgroundOnCreateUpdates(params: {
   }
   if (bgOps > 0) {
     await bgBatch.commit();
+  }
+  const enrichedCoverBookIds: string[] = [];
+  for (const [bookId, patch] of enrichedMap.entries()) {
+    if (
+      (typeof patch?.coverUrl === 'string' && patch.coverUrl.length > 0) ||
+      Array.isArray(patch?.embedding)
+    ) {
+      enrichedCoverBookIds.push(bookId);
+    }
+  }
+  if (enrichedCoverBookIds.length > 0) {
+    scheduleLibraryHeroEvolution({
+      kind: 'added',
+      libraryId,
+      bookIds: enrichedCoverBookIds,
+    });
   }
 }
 
@@ -782,10 +799,29 @@ export async function batchUpsert(
     LibraryMetadataCache.invalidate(libraryId);
   }
   if (deleteOps.length > 0) {
-    LibraryMetadataCache.recordDeletedBooks(
+    const deletedBookIds = deleteOps.map(op => op.bookId);
+    LibraryMetadataCache.recordDeletedBooks(libraryId, deletedBookIds);
+    scheduleLibraryHeroEvolution({
+      kind: 'removed',
       libraryId,
-      deleteOps.map(op => op.bookId),
-    );
+      bookIds: deletedBookIds,
+    });
+  }
+
+  const coverUpsertBookIds = ops
+    .filter(
+      op =>
+        op.type !== 'delete' &&
+        (typeof op.coreData?.coverUrl === 'string' ||
+          typeof op.coreData?.coverUrlRaw === 'string'),
+    )
+    .map(op => op.bookId);
+  if (coverUpsertBookIds.length > 0) {
+    scheduleLibraryHeroEvolution({
+      kind: 'added',
+      libraryId,
+      bookIds: coverUpsertBookIds,
+    });
   }
 
   return {

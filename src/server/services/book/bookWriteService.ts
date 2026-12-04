@@ -18,6 +18,7 @@ import type {
   UserReadingStateBookSnapshot,
 } from '../../../types';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
+import {scheduleLibraryHeroEvolution} from '../library/libraryHeroCurator';
 import {LibraryMetadataCache} from '../library/libraryMetadataCache';
 import {batchUpsert} from './bookBatchUpsert';
 import {mergeDuplicates} from './bookDuplicateMerge';
@@ -140,6 +141,16 @@ export async function createBook(
   try {
     await batch.commit();
     LibraryMetadataCache.adjustBookCount(libraryId, 1);
+    if (
+      typeof cleanCore.coverUrl === 'string' ||
+      typeof cleanCore.coverUrlRaw === 'string'
+    ) {
+      scheduleLibraryHeroEvolution({
+        kind: 'added',
+        libraryId,
+        bookIds: [bookId],
+      });
+    }
   } catch (err: unknown) {
     const errMsg = formatFirestoreAdminError(err);
     console.error(
@@ -343,6 +354,22 @@ export async function updateBook(
   try {
     await batch.commit();
     LibraryMetadataCache.invalidate(libraryId);
+    if (
+      typeof updates.coverUrl === 'string' &&
+      updates.coverUrl.trim().length > 0
+    ) {
+      scheduleLibraryHeroEvolution({
+        kind: 'added',
+        libraryId,
+        bookIds: [bookId],
+      });
+    } else if (updates.coverUrl === null || updates.coverUrl === '') {
+      scheduleLibraryHeroEvolution({
+        kind: 'removed',
+        libraryId,
+        bookIds: [bookId],
+      });
+    }
   } catch (err: unknown) {
     const errMsg = formatFirestoreAdminError(err);
     console.error(
@@ -644,6 +671,11 @@ export async function deleteBook(
     await batch.commit();
     LibraryMetadataCache.adjustBookCount(libraryId, -1);
     LibraryMetadataCache.recordDeletedBooks(libraryId, [bookId]);
+    scheduleLibraryHeroEvolution({
+      kind: 'removed',
+      libraryId,
+      bookIds: [bookId],
+    });
   } catch (err: unknown) {
     const errMsg = formatFirestoreAdminError(err);
     console.error(

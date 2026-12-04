@@ -8,7 +8,6 @@ import {
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {useCollectionScope} from './useCollectionScope';
 import {useAppPermissions} from './useAppPermissions';
-import {DebugTelemetryEngine, calculatePayloadBytes} from '../lib/telemetry';
 import {BookDetails, BookDetailsMetadata} from '../types';
 import {
   assembleScatterPoints,
@@ -144,7 +143,6 @@ export function useConstellationData(libraryId: string | undefined) {
         }
 
         let completedCount = 0;
-        const isTelemetryActive = DebugTelemetryEngine.isHudActive();
 
         await Promise.all(
           chunks.map(async ({targetLibId, items: chunk}) => {
@@ -153,16 +151,10 @@ export function useConstellationData(libraryId: string | undefined) {
               bookIds: chunk.map(b => b.id),
             });
 
-            let chunkBytes = 0;
-            let docCount = 0;
             if (res?.details) {
               for (const [id, data] of Object.entries(res.details)) {
                 detailsMap.set(`${targetLibId}:${id}`, data);
                 detailsMap.set(id, data);
-                if (isTelemetryActive) {
-                  chunkBytes += calculatePayloadBytes(data);
-                }
-                docCount++;
               }
             }
 
@@ -170,19 +162,6 @@ export function useConstellationData(libraryId: string | undefined) {
             if (isMounted) {
               setProgress(
                 `Fetching book details (${Math.min(completedCount, libraryBooks.length)}/${libraryBooks.length})...`,
-              );
-            }
-
-            if (isTelemetryActive) {
-              DebugTelemetryEngine.getInstance().addLog(
-                'db_read',
-                `Queried bookDetails chunk (${chunk.length} docs, ${(chunkBytes / 1024).toFixed(1)} KB)`,
-                {
-                  path: `libraries/${targetLibId}/bookDetails`,
-                  size: chunk.length,
-                  bytes: chunkBytes,
-                  docCount,
-                },
               );
             }
           }),

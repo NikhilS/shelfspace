@@ -4,7 +4,6 @@ import {BookDetails} from '../../types';
 import {CameraScanner} from '../../components/import/CameraScanner';
 import {ExtractedBooksTable} from '../../components/import/ExtractedBooksTable';
 import {ShelfViewfinderIllustration} from '@/components/ui/empty-state-illustrations';
-import {logger} from '../../stores/debugStore';
 import {triggerHaptics} from '../../lib/utils';
 
 interface CaptureShelfTabProps {
@@ -30,6 +29,7 @@ export function CaptureShelfTab({
       isCustomPrimary?: boolean;
       format?: 'physical' | 'digital';
       coverUrl?: string;
+      spineImageUrl?: string;
       publishedDate?: string;
     }>
   >([]);
@@ -70,9 +70,6 @@ export function CaptureShelfTab({
         <CameraScanner
           onBooksExtracted={books => {
             triggerHaptics([50]);
-            logger.info(
-              `Extraction complete. Identified ${books.length} potential books.`,
-            );
             setExtractedBooks(books);
             setSelectedExtracted(
               new Set(books.map(b => `${b.title}::${b.author}`)),

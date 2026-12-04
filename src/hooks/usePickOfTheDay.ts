@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
-import {logger} from '../stores/debugStore';
 import {trpc, trpcVanilla} from '../lib/trpc';
+import {useAuth} from '../stores/authStore';
 import {useAppPermissions} from './useAppPermissions';
 
 export interface PickSeedBook {
@@ -24,6 +24,7 @@ export function usePickOfTheDay(
   currentTabOrEnabled: string | boolean = 'overview',
   scopeKey: string = 'library',
 ) {
+  const {isOptimisticShell = false} = useAuth() ?? {};
   const {hasAiPlan} = useAppPermissions();
   const [refreshEpoch, setRefreshEpoch] = useState(0);
   const localDateBucket = getLocalDateBucket();
@@ -36,27 +37,18 @@ export function usePickOfTheDay(
 
   const query = useQuery({
     queryKey: ['pickOfTheDay', scopeKey, localDateBucket, refreshEpoch],
-    enabled: books.length > 0 && isEnabled && hasAiPlan,
+    enabled: books.length > 0 && isEnabled && hasAiPlan && !isOptimisticShell,
     retry: false,
     staleTime: 1000 * 60 * 60 * 24, // 24 hours
     refetchOnWindowFocus: false,
     queryFn: async () => {
-      logger.info(
-        `[Curator pick] Starting AI Curator recommendation engine (${scopeKey}). Seed size: ${books.length} books.`,
-      );
       const shuffled = [...books];
       for (let i = shuffled.length - 1; i > 0; i--) {
         const rj = Math.floor(Math.random() * (i + 1));
         [shuffled[i], shuffled[rj]] = [shuffled[rj], shuffled[i]];
       }
       const sample = shuffled.slice(0, 100);
-      logger.info(
-        `[Curator pick] Shuffled collection. Selected a diverse sample of ${sample.length} books for prompt context.`,
-      );
 
-      logger.info(
-        '[Curator pick] Querying Gemini for 10 tailored, expert librarian recommendations...',
-      );
       const picks = await getPickOfTheDayMutation.mutateAsync({
         books: sample.map(b => ({
           title: b.title,
@@ -70,18 +62,10 @@ export function usePickOfTheDay(
         null;
 
       if (picks && picks.length > 0) {
-        logger.info(
-          `[Curator pick] Gemini returned ${picks.length} custom recommendations. Processing duplicate checks...`,
-        );
-
         for (let i = 0; i < picks.length; i++) {
           const candidate = picks[i];
           const cTitle = (candidate.title || '').trim();
           const cAuthor = (candidate.author || '').trim();
-
-          logger.info(
-            `[Curator pick] Evaluating Candidate #${i + 1}: "${cTitle}" by ${cAuthor}`,
-          );
 
           const alreadyExists = books.some(
             b =>
@@ -89,23 +73,13 @@ export function usePickOfTheDay(
               (b.author || '').toLowerCase() === cAuthor.toLowerCase(),
           );
 
-          if (alreadyExists) {
-            logger.warn(
-              `[Curator pick] Duplicate! "${cTitle}" is already in your collection. Looping to next recommendation...`,
-            );
-          } else {
-            logger.info(
-              `[Curator pick] Match found! "${cTitle}" by ${cAuthor} is unique and not in your collection.`,
-            );
+          if (!alreadyExists) {
             finalPick = candidate;
             break;
           }
         }
 
         if (!finalPick) {
-          logger.warn(
-            '[Curator pick] Notice: All returned recommendations already exist in your collection! Falling back to first recommendation as custom pick.',
-          );
           finalPick = picks[0];
         }
       }
@@ -113,9 +87,6 @@ export function usePickOfTheDay(
       if (finalPick) {
         let coverUrl: string | undefined = undefined;
         try {
-          logger.info(
-            `[Curator pick] Querying federated catalog to look up cover art for: "${finalPick.title}" by ${finalPick.author}...`,
-          );
           const result =
             await trpcVanilla.metadata.searchByTitleAndAuthor.mutate({
               title: finalPick.title,
@@ -125,22 +96,10 @@ export function usePickOfTheDay(
 
           if (result && result.coverUrl) {
             coverUrl = result.coverUrl;
-            logger.info(
-              `[Curator pick] Successfully resolved cover art URL: ${coverUrl}`,
-            );
-          } else {
-            logger.info(
-              `[Curator pick] No cover art found in catalog for: "${finalPick.title}"`,
-            );
           }
-        } catch (err) {
-          logger.warn(
-            `[Curator pick] Non-fatal error looking up cover art: ${err instanceof Error ? err.message : String(err)}`,
-          );
+        } catch {
+          // Non-fatal error looking up cover art
         }
-        logger.info(
-          `[Curator pick] New recommendation set: "${finalPick.title}" by ${finalPick.author}. Enjoy your reading!`,
-        );
         return {
           title: finalPick.title,
           author: finalPick.author,

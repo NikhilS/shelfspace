@@ -10,6 +10,7 @@ import {FieldValue} from 'firebase-admin/firestore';
 import {TRPCError} from '@trpc/server';
 import {LibraryService} from './index';
 import {LibraryMetadataCache} from './libraryMetadataCache';
+import {scheduleLibraryHeroEvolution} from './libraryHeroCurator';
 import {catalogOrchestrator} from '../catalog';
 import {geminiDecisionProvider, verifyCoverImageWithDecisions} from '../gemini';
 import {
@@ -336,8 +337,13 @@ export async function resetMetadata(
     }
 
     if (totalReset > 0) {
-      await libRef.update({updatedAt: serverTs}).catch(() => {});
+      if (typeof libRef.update === 'function') {
+        await libRef.update({updatedAt: serverTs}).catch(() => {});
+      }
       LibraryMetadataCache.invalidate(libraryId);
+      if (metadataType === 'coverImage') {
+        scheduleLibraryHeroEvolution({kind: 'curate', libraryId});
+      }
     }
 
     return {count: totalReset};
@@ -593,6 +599,14 @@ export async function auditPlaceholderCovers(
 
     if (batchCount > 0) {
       await batch.commit();
+    }
+
+    if (clearedBookIds.length > 0) {
+      scheduleLibraryHeroEvolution({
+        kind: 'removed',
+        libraryId,
+        bookIds: clearedBookIds,
+      });
     }
 
     return {

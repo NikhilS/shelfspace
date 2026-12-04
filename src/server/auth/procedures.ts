@@ -3,11 +3,44 @@ import type {SecurityContext, LibraryRole, CachedLibraryAccess} from './types';
 import {PermissionService} from './permissions';
 import {captureLibraryAccess} from '../services/library/libraryShareService';
 import {safeIdSchema} from '../../schemas/common';
+import {
+  formatServerTimingHeader,
+  runWithProcedureDiagnostics,
+  safeAppendServerTimingHeader,
+} from '../services/telemetry/requestDiagnostics';
+import {serverTelemetryBuffer} from '../services/telemetry/serverTelemetryBuffer';
 
 export const t = initTRPC.context<SecurityContext>().create();
 
 export const router = t.router;
-export const publicProcedure = t.procedure;
+
+const instrumentedProcedure = t.procedure.use(({ctx, path, type, next}) =>
+  runWithProcedureDiagnostics(
+    {
+      path,
+      opType: type,
+      authDurationMs: ctx.authDurationMs,
+    },
+    () => next(),
+    completedSpan => {
+      if (path !== 'metadata.debugTelemetry') {
+        serverTelemetryBuffer.recordProcedureSpan(completedSpan);
+      }
+      const allowServerTiming = Boolean(
+        ctx.isAdmin || process.env.NODE_ENV !== 'production',
+      );
+      if (allowServerTiming) {
+        safeAppendServerTimingHeader(
+          ctx.res,
+          formatServerTimingHeader(completedSpan),
+          true,
+        );
+      }
+    },
+  ),
+);
+
+export const publicProcedure = instrumentedProcedure;
 
 /**
  * Middleware: Requires an authenticated identity (Firebase JWT),
@@ -100,10 +133,14 @@ const enforceUserHasAiPlan = enforceUserIsAuthed.unstable_pipe(
   },
 );
 
-export const authenticatedProcedure = t.procedure.use(enforceIsAuthenticated);
-export const protectedProcedure = t.procedure.use(enforceUserIsAuthed);
-export const adminProcedure = t.procedure.use(enforceUserIsAdmin);
-export const aiProtectedProcedure = t.procedure.use(enforceUserHasAiPlan);
+export const authenticatedProcedure = instrumentedProcedure.use(
+  enforceIsAuthenticated,
+);
+export const protectedProcedure =
+  instrumentedProcedure.use(enforceUserIsAuthed);
+export const adminProcedure = instrumentedProcedure.use(enforceUserIsAdmin);
+export const aiProtectedProcedure =
+  instrumentedProcedure.use(enforceUserHasAiPlan);
 
 /**
  * Creates a procedure that enforces library-level access control (viewer, editor, or owner).
@@ -132,13 +169,10 @@ export function libraryProcedure(requiredRole: LibraryRole = 'viewer') {
       ctx.libraryAccessCache ?? new Map<string, CachedLibraryAccess>();
     let cached = cache.get(libraryId);
 
-    let resultRole: LibraryRole;
     if (
-      cached &&
-      PermissionService.hasSufficientRole(cached.role, requiredRole)
+      !cached ||
+      !PermissionService.hasSufficientRole(cached.role, requiredRole)
     ) {
-      resultRole = cached.role;
-    } else {
       const {result: accessResult, captured} = await captureLibraryAccess(() =>
         PermissionService.verifyLibraryAccess(
           ctx.user,
@@ -150,7 +184,7 @@ export function libraryProcedure(requiredRole: LibraryRole = 'viewer') {
         typeof accessResult === 'object' && accessResult !== null
           ? accessResult.role
           : undefined;
-      resultRole =
+      const resultRole: LibraryRole =
         candidateRole === 'owner' ||
         candidateRole === 'editor' ||
         candidateRole === 'viewer'

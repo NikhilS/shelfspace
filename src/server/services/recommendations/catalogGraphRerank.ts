@@ -1,6 +1,7 @@
 import type {
   BookRecommendationItem,
   RecommendationCategoryFilter,
+  RecommendationMood,
 } from '../../../schemas/recommendation';
 import type {BookDetails} from '../../../types';
 import {catalogOrchestrator} from '../catalog';
@@ -14,18 +15,20 @@ import {
 
 /**
  * Pillar 2: Traverses live external catalogs via CatalogOrchestrator for:
- * - Next unread volume in active literary series
+ * - Next unread volume in active literary series (prioritized by recent activity)
  * - Acclaimed unread works by the reader's top-rated authors
  */
 export async function discoverCatalogGraphCandidates(
   profile: ReaderTasteProfile,
   refreshSeed = 0,
+  mood: RecommendationMood = 'balanced',
 ): Promise<BookRecommendationItem[]> {
   const results: BookRecommendationItem[] = [];
   const seenKeys = new Set<string>();
   const tasks: Array<() => Promise<void>> = [];
 
-  for (const seriesSignal of profile.activeSeries.slice(0, 2)) {
+  const seriesLimit = mood === 'something_different' ? 1 : 2;
+  for (const seriesSignal of profile.activeSeries.slice(0, seriesLimit)) {
     const nextVolume = seriesSignal.maxVolume + 1;
     tasks.push(async () => {
       try {
@@ -80,13 +83,19 @@ export async function discoverCatalogGraphCandidates(
     });
   }
 
-  const authorPool = [...profile.topAuthors];
+  const combinedAuthors =
+    mood === 'recent_streak' && profile.recentAuthors.length > 0
+      ? Array.from(new Set([...profile.recentAuthors, ...profile.topAuthors]))
+      : [...profile.topAuthors];
+
+  const authorPool = [...combinedAuthors];
   if (refreshSeed > 0 && authorPool.length > 1) {
     const offset = refreshSeed % authorPool.length;
     authorPool.push(...authorPool.splice(0, offset));
   }
 
-  for (const favoriteAuthor of authorPool.slice(0, 3)) {
+  const authorQueryLimit = mood === 'something_different' ? 1 : 3;
+  for (const favoriteAuthor of authorPool.slice(0, authorQueryLimit)) {
     tasks.push(async () => {
       try {
         const response = await catalogOrchestrator.searchByQuery(
@@ -159,7 +168,7 @@ export async function discoverCatalogGraphCandidates(
  */
 export async function discoverAiCuratorCandidates(
   profile: ReaderTasteProfile,
-  options?: {limit?: number; refreshSeed?: number},
+  options?: {limit?: number; refreshSeed?: number; mood?: RecommendationMood},
 ): Promise<BookRecommendationItem[]> {
   if (profile.positiveAnchors.length === 0) {
     return [];
@@ -167,9 +176,12 @@ export async function discoverAiCuratorCandidates(
 
   const rawCandidates = await generateStructuredTasteRecommendations({
     positiveAnchors: profile.positiveAnchors,
+    recentMomentumAnchors: profile.recentMomentumAnchors,
+    allTimeFavoriteAnchors: profile.allTimeFavoriteAnchors,
     negativeSignals: profile.negativeSignals,
     excludedTitles: profile.excludedTitlesDisplay,
     topGenres: profile.topGenres,
+    mood: options?.mood ?? 'balanced',
     limit: options?.limit ?? 6,
     refreshSeed: options?.refreshSeed ?? 0,
   });
@@ -192,7 +204,7 @@ export async function discoverAiCuratorCandidates(
         return;
       }
 
-      let catalogMatch: BookDetails | null = null;
+      let catalogMatch: BookDetails | null;
       try {
         catalogMatch = await catalogOrchestrator.searchByTitleAndAuthor(
           candidate.title,

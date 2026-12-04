@@ -471,11 +471,11 @@ function formatFieldDisplay(val: unknown, book: Book): string {
     }
     return val;
   }
-  if (typeof val === 'number') {
+  if (typeof val === 'number' || typeof val === 'boolean') {
     return String(val);
   }
   if (Array.isArray(val)) {
     return val.join(', ');
   }
-  return String(val ?? '');
+  return '';
 }

@@ -5,6 +5,7 @@ import {UserProfileDialog} from './UserProfileDialog';
 import {useAuth} from '../../stores/authStore';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {useDebug} from '../../stores/debugStore';
+import {useEntityCacheStore} from '../../stores/entityCacheStore';
 
 vi.mock('../../stores/authStore', () => ({
   useAuth: vi.fn(),
@@ -24,13 +25,14 @@ describe('UserProfileDialog', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    useEntityCacheStore.getState().clearAllEntities();
     (useAuth as unknown as import('vitest').Mock).mockReturnValue({
       user: {uid: 'u1', email: 'admin@example.com', displayName: 'Admin User'},
       logOut: vi.fn(),
     });
   });
 
-  it('renders Debug Console HUD toggle when user is an administrator', () => {
+  it('renders compact single-row Admin & Debug HUD footer when user is an administrator', () => {
     (useAppPermissions as unknown as import('vitest').Mock).mockReturnValue({
       isAdmin: true,
       isAppAllowed: true,
@@ -46,16 +48,20 @@ describe('UserProfileDialog', () => {
       </BrowserRouter>,
     );
 
-    expect(screen.getByText('Developer Options')).toBeInTheDocument();
-    expect(screen.getByText('Debug Console HUD')).toBeInTheDocument();
-    const toggleBtn = screen.getByRole('button', {name: /enable/i});
-    expect(toggleBtn).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {name: /Admin Dashboard/i}),
+    ).toBeInTheDocument();
+    const debugSwitch = screen.getByRole('switch', {name: /Debug HUD/i});
+    expect(debugSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(
+      screen.queryByText(/Reading Room & Libraries/i),
+    ).not.toBeInTheDocument();
 
-    fireEvent.click(toggleBtn);
+    fireEvent.click(debugSwitch);
     expect(mockToggleDebugMode).toHaveBeenCalledTimes(1);
   });
 
-  it('hides Developer Options when user is not an administrator and debug mode is off', () => {
+  it('hides Admin & Debug footer when user is not an administrator and debug mode is off', () => {
     (useAppPermissions as unknown as import('vitest').Mock).mockReturnValue({
       isAdmin: false,
       isAppAllowed: true,
@@ -71,11 +77,16 @@ describe('UserProfileDialog', () => {
       </BrowserRouter>,
     );
 
-    expect(screen.queryByText('Developer Options')).not.toBeInTheDocument();
-    expect(screen.queryByText('Debug Console HUD')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', {name: /Admin Dashboard/i}),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('switch', {name: /Debug HUD/i}),
+    ).not.toBeInTheDocument();
   });
 
-  it('shows Developer Options with active status when debug mode is enabled', () => {
+  it('shows Debug HUD switch checked when debug mode is enabled and triggers onOpenExport from Data & Preferences', () => {
+    const mockOpenExport = vi.fn();
     (useAppPermissions as unknown as import('vitest').Mock).mockReturnValue({
       isAdmin: true,
       isAppAllowed: true,
@@ -87,15 +98,107 @@ describe('UserProfileDialog', () => {
 
     render(
       <BrowserRouter>
-        <UserProfileDialog isOpen={true} onClose={mockClose} />
+        <UserProfileDialog
+          isOpen={true}
+          onClose={mockClose}
+          onOpenExport={mockOpenExport}
+        />
       </BrowserRouter>,
     );
 
-    expect(screen.getByText('Active')).toBeInTheDocument();
-    const disableBtn = screen.getByRole('button', {name: /disable/i});
-    expect(disableBtn).toBeInTheDocument();
+    const debugSwitch = screen.getByRole('switch', {name: /Debug HUD/i});
+    expect(debugSwitch).toHaveAttribute('aria-checked', 'true');
 
-    fireEvent.click(disableBtn);
+    fireEvent.click(debugSwitch);
     expect(mockToggleDebugMode).toHaveBeenCalledTimes(1);
+
+    const exportBtn = screen.getByRole('button', {
+      name: /Export Books & Reading/i,
+    });
+    fireEvent.click(exportBtn);
+    expect(mockClose).toHaveBeenCalledTimes(1);
+    expect(mockOpenExport).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders role-aware Current Library actions for owners versus read-only viewers while keeping Share book(ish) dedicated to the app', () => {
+    (useAuth as unknown as import('vitest').Mock).mockReturnValue({
+      user: {uid: 'viewer-1', email: 'viewer@example.com', displayName: 'Maya'},
+      logOut: vi.fn(),
+    });
+    (useAppPermissions as unknown as import('vitest').Mock).mockReturnValue({
+      isAdmin: false,
+      isAppAllowed: true,
+    });
+    (useDebug as unknown as import('vitest').Mock).mockReturnValue({
+      isDebugMode: false,
+      toggleDebugMode: mockToggleDebugMode,
+    });
+
+    // 1. Read-only viewer on a shared library sees Copy Library Link + Preselected Export, without owner/editor dead clicks
+    useEntityCacheStore.getState().upsertLibrary({
+      id: 'lib-shared',
+      name: 'Living Room Shelf',
+      ownerId: 'owner-99',
+      ownerName: 'Alex',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      access: {'viewer@example.com': 'viewer'},
+      callerRole: 'viewer',
+    });
+
+    const {rerender} = render(
+      <BrowserRouter>
+        <UserProfileDialog
+          isOpen={true}
+          onClose={mockClose}
+          currentLibraryId="lib-shared"
+        />
+      </BrowserRouter>,
+    );
+
+    expect(screen.getByText('Current Library')).toBeInTheDocument();
+    expect(screen.getByText('Living Room Shelf')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {name: /Copy Library Link/i}),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', {name: /Share & Collaborators/i}),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', {name: /Library Settings/i}),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Preselected: Living Room Shelf · CSV or JSON/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {name: /Share book\(ish\)/i}),
+    ).toBeInTheDocument();
+
+    // 2. Owner sees Share & Collaborators and Library Settings
+    useEntityCacheStore.getState().upsertLibrary({
+      id: 'lib-owned',
+      name: 'Upstairs Study',
+      ownerId: 'viewer-1',
+      ownerName: 'Maya',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      access: {'viewer@example.com': 'owner'},
+      callerRole: 'owner',
+    });
+
+    rerender(
+      <BrowserRouter>
+        <UserProfileDialog
+          isOpen={true}
+          onClose={mockClose}
+          currentLibraryId="lib-owned"
+        />
+      </BrowserRouter>,
+    );
+
+    expect(
+      screen.getByRole('button', {name: /Share & Collaborators/i}),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {name: /Library Settings/i}),
+    ).toBeInTheDocument();
   });
 });

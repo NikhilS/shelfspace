@@ -1,13 +1,75 @@
 /// <reference types="vitest" />
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import crypto from 'crypto';
+import fs from 'fs';
 import path from 'path';
-import {defineConfig, loadEnv} from 'vite';
+import {defineConfig, loadEnv, type Plugin} from 'vite';
+
+function stampServiceWorkerBuildVersion(): Plugin {
+  return {
+    name: 'bookish-stamp-sw-build-version',
+    apply: 'build',
+    closeBundle() {
+      const distDir = path.resolve(process.cwd(), 'dist');
+      const swDistPath = path.join(distDir, 'sw.js');
+      if (!fs.existsSync(swDistPath)) {
+        return;
+      }
+      const assetsDir = path.join(distDir, 'assets');
+      const assetFiles = fs.existsSync(assetsDir)
+        ? fs.readdirSync(assetsDir).sort()
+        : [];
+      const digest = crypto
+        .createHash('sha256')
+        .update(assetFiles.join('|') || String(Date.now()))
+        .digest('hex')
+        .slice(0, 10);
+      const rawSw = fs.readFileSync(swDistPath, 'utf-8');
+      const stampedSw = rawSw.replace(
+        /const CACHE_VERSION = '[^']+';/,
+        `const CACHE_VERSION = 'v2-${digest}';`,
+      );
+      fs.writeFileSync(swDistPath, stampedSw, 'utf-8');
+    },
+  };
+}
+
+function inlineFirebaseAppletConfigInDev(): Plugin {
+  return {
+    name: 'bookish-inline-firebase-config-dev',
+    enforce: 'pre',
+    apply: 'serve',
+    transform(code, id) {
+      const cleanId = id.split('?')[0].replace(/\\/g, '/');
+      if (!cleanId.endsWith('/src/firebase.ts')) {
+        return null;
+      }
+      const cfgPath = path.resolve(
+        process.cwd(),
+        'firebase-applet-config.json',
+      );
+      if (!fs.existsSync(cfgPath)) {
+        return null;
+      }
+      const rawJson = fs.readFileSync(cfgPath, 'utf-8').trim();
+      return code.replace(
+        /import\s+firebaseConfig\s+from\s+['"]\.\.\/firebase-applet-config\.json['"];?/,
+        `const firebaseConfig = ${rawJson};`,
+      );
+    },
+  };
+}
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      inlineFirebaseAppletConfigInDev(),
+      react(),
+      tailwindcss(),
+      stampServiceWorkerBuildVersion(),
+    ],
     test: {
       environment: 'jsdom',
       setupFiles: ['./src/setupTests.ts'],
@@ -30,12 +92,8 @@ export default defineConfig(({mode}) => {
       },
     },
     optimizeDeps: {
-      entries: [
-        'index.html',
-        'src/main.tsx',
-        'src/pages/*.tsx',
-        '!src/pages/*.test.tsx',
-      ],
+      entries: ['index.html', 'src/main.tsx'],
+      exclude: ['msw', 'msw/node', 'firebase-admin'],
       include: [
         'react',
         'react-dom',
@@ -44,10 +102,12 @@ export default defineConfig(({mode}) => {
         'react/jsx-dev-runtime',
         'react-router-dom',
         '@tanstack/react-query',
+        '@tanstack/react-query-devtools',
         '@tanstack/react-query-persist-client',
         '@tanstack/query-async-storage-persister',
         '@trpc/client',
         '@trpc/react-query',
+        '@trpc/server/observable',
         'zustand',
         'zustand/middleware',
         'firebase/app',
@@ -66,6 +126,12 @@ export default defineConfig(({mode}) => {
         '@radix-ui/react-select',
         'react-virtuoso',
         'idb-keyval',
+        'react-markdown',
+        '@vis.gl/react-google-maps',
+        'react-zxing',
+        'papaparse',
+        'three',
+        'umap-js',
       ],
     },
     server: {

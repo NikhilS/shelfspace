@@ -146,7 +146,7 @@ export class OpenLibraryProvider implements CatalogSourceProvider {
     signal?: AbortSignal,
   ): Promise<ProviderBookHit[]> {
     const limit = Math.min(10, query.limit ?? 6);
-    let url = '';
+    let url: string;
     if (query.title && query.author) {
       url = `https://openlibrary.org/search.json?title=${encodeURIComponent(query.title)}&author=${encodeURIComponent(query.author)}&limit=${limit}`;
     } else if (query.title) {

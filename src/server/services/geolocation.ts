@@ -123,8 +123,15 @@ function isPermissionOrUnavailableError(err: unknown): boolean {
   if (!err) {
     return false;
   }
-  const msg = err instanceof Error ? err.message : String(err);
-  const code = (err as {code?: number | string})?.code;
+  const msg =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+        ? err
+        : typeof (err as {message?: unknown}).message === 'string'
+          ? (err as {message: string}).message
+          : '';
+  const code = (err as {code?: number | string}).code;
   return (
     code === 7 ||
     code === 'permission-denied' ||

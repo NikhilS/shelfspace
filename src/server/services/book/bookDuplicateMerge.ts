@@ -11,6 +11,7 @@ import {
 import {storedLibraryDocSchema} from '../../../schemas/libraryApi';
 import type {UserReadingState} from '../../../types';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
+import {scheduleLibraryHeroEvolution} from '../library/libraryHeroCurator';
 import {LibraryMetadataCache} from '../library/libraryMetadataCache';
 import {
   BookPartitioner,
@@ -335,6 +336,11 @@ export async function mergeDuplicates(
     if (deletedCount > 0) {
       LibraryMetadataCache.adjustBookCount(libraryId, -deletedCount);
       LibraryMetadataCache.recordDeletedBooks(libraryId, cleanDupIds);
+      scheduleLibraryHeroEvolution({
+        kind: 'removed',
+        libraryId,
+        bookIds: cleanDupIds,
+      });
     } else {
       LibraryMetadataCache.invalidate(libraryId);
     }

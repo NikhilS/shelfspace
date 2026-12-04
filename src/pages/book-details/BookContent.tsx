@@ -1,6 +1,5 @@
 import {AnimatePresence, motion} from 'motion/react';
-import React, {useState, useEffect, useMemo} from 'react';
-import {useLocation} from 'react-router-dom';
+import React, {useState, useEffect} from 'react';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {toast} from 'sonner';
@@ -26,7 +25,6 @@ import {BookHeader} from './BookHeader';
 import {ReadingStatusSelect} from './ReadingStatusSelect';
 import {AiInsightsPanel} from './AiInsightsPanel';
 import {useBookInsights} from './useBookInsights';
-import {useDebug} from '../../stores/debugStore';
 import {
   ARCHIVAL_COVER_SPRING,
   getSharedCoverLayoutId,
@@ -38,12 +36,23 @@ const EDITORIAL_SPREAD_EASE: [number, number, number, number] = [
   0.16, 1, 0.3, 1,
 ];
 
-const formatYear = (year: number) => {
+function formatYear(year: number): string {
   if (year < 0) {
     return `${Math.abs(year)} BCE`;
   }
   return `${year} CE`;
-};
+}
+
+function getAdminBadgeClass(level: string): string {
+  switch (level) {
+    case 'city':
+      return 'bg-primary/10 text-primary border-primary/20';
+    case 'country':
+      return 'bg-tertiary/12 text-tertiary border-tertiary/25';
+    default:
+      return 'bg-surface-container text-on-surface-variant border-outline-variant/50';
+  }
+}
 
 interface BookContentProps {
   libraryId: string;
@@ -120,42 +129,6 @@ export function BookContent({
       scrollContainerRef.current.scrollTop = 0;
     }
   }, [bookId]);
-
-  // Filter huge payloads for DebugOverlay (only if active)
-  const debugData = useMemo(() => {
-    if (!isActive || !bookBase) {
-      return null;
-    }
-    const base = {...bookBase};
-    const details: Record<string, unknown> = bookDetails
-      ? {...bookDetails}
-      : {};
-
-    if (bookDetails?.embedding) {
-      details.embedding = `[Vector array - ${bookDetails.embedding.length} dimensions]`;
-    }
-    if (bookDetails?.synopsis) {
-      details.synopsis = `[Present: ${bookDetails.synopsis.length} chars]`;
-    }
-    if (bookDetails?.authorBio) {
-      details.authorBio = `[Present: ${bookDetails.authorBio.length} chars]`;
-    }
-
-    return {bookBase: base, bookDetails: details};
-  }, [isActive, bookBase, bookDetails]);
-
-  const {setDebugData} = useDebug();
-  const location = useLocation();
-
-  useEffect(() => {
-    if (isActive && debugData) {
-      const timer = setTimeout(() => {
-        setDebugData(debugData, 'Book Docs');
-      }, 50);
-      return () => clearTimeout(timer);
-    }
-    return undefined;
-  }, [debugData, setDebugData, isActive, location.pathname]);
 
   const handleDeleteBook = async () => {
     if (!book || !libraryId || !canEdit) {
@@ -543,45 +516,33 @@ export function BookContent({
                       <div className="divide-y divide-outline-variant/45">
                         {book.geoMetadata.locations &&
                         book.geoMetadata.locations.length > 0 ? (
-                          book.geoMetadata.locations.map((loc, idx) => {
-                            const getAdminBadgeClass = (level?: string) => {
-                              switch (level) {
-                                case 'city':
-                                  return 'bg-primary/10 text-primary border-primary/20';
-                                case 'country':
-                                  return 'bg-tertiary/12 text-tertiary border-tertiary/25';
-                                default:
-                                  return 'bg-surface-container text-on-surface-variant border-outline-variant/50';
-                              }
-                            };
-                            return (
-                              <div
-                                key={idx}
-                                className="py-2.5 first:pt-0 last:pb-0 flex flex-col justify-between"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="font-sans font-semibold text-xs sm:text-sm text-on-surface flex items-center gap-1.5 truncate">
-                                    <MapPin className="w-3.5 h-3.5 text-tertiary shrink-0" />
-                                    {loc.name}
-                                  </span>
-                                  <Badge
-                                    variant="outline"
-                                    size="sm"
-                                    className={`text-[10px] font-bold tracking-wider uppercase shrink-0 ${getAdminBadgeClass(
-                                      loc.adminLevel || '',
-                                    )}`}
-                                  >
-                                    {loc.adminLevel || 'place'}
-                                  </Badge>
-                                </div>
-                                {loc.rationale && (
-                                  <p className="font-sans text-xs text-on-surface-variant mt-1 leading-relaxed line-clamp-2 pl-5">
-                                    {loc.rationale}
-                                  </p>
-                                )}
+                          book.geoMetadata.locations.map((loc, idx) => (
+                            <div
+                              key={idx}
+                              className="py-2.5 first:pt-0 last:pb-0 flex flex-col justify-between"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-sans font-semibold text-xs sm:text-sm text-on-surface flex items-center gap-1.5 truncate">
+                                  <MapPin className="w-3.5 h-3.5 text-tertiary shrink-0" />
+                                  {loc.name}
+                                </span>
+                                <Badge
+                                  variant="outline"
+                                  size="sm"
+                                  className={`text-[10px] font-bold tracking-wider uppercase shrink-0 ${getAdminBadgeClass(
+                                    loc.adminLevel || '',
+                                  )}`}
+                                >
+                                  {loc.adminLevel || 'place'}
+                                </Badge>
                               </div>
-                            );
-                          })
+                              {loc.rationale && (
+                                <p className="font-sans text-xs text-on-surface-variant mt-1 leading-relaxed line-clamp-2 pl-5">
+                                  {loc.rationale}
+                                </p>
+                              )}
+                            </div>
+                          ))
                         ) : (
                           <p className="font-sans text-xs text-on-surface-variant italic py-1">
                             No specific geographical locations mapped yet.

@@ -114,6 +114,7 @@ describe('metadataRouter tRPC procedures', () => {
     vi.spyOn(serverTelemetryBuffer, 'getSnapshot').mockReturnValue({
       serverTimeMs: 12345,
       entries: [],
+      recentProcedures: [],
       providers: [],
       governor: {
         providers: [],
@@ -123,6 +124,27 @@ describe('metadataRouter tRPC procedures', () => {
         maxGlobalConcurrent: 24,
         reservedInteractiveSlots: 4,
       },
+      poolTelemetry: {
+        FAST_DECISION: {
+          activeInteractive: 0,
+          activeBatch: 0,
+          maxConcurrent: 8,
+          reservedInteractiveSlots: 2,
+        },
+        EXTERNAL_CATALOG: {
+          activeInteractive: 0,
+          activeBatch: 0,
+          maxConcurrent: 24,
+          reservedInteractiveSlots: 4,
+        },
+        GENERATIVE_AI: {
+          activeInteractive: 0,
+          activeBatch: 0,
+          maxConcurrent: 12,
+          reservedInteractiveSlots: 3,
+        },
+      },
+      activeJobLeases: [],
       totals: {
         totalCalls: 0,
         totalErrors: 0,

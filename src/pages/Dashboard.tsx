@@ -1,6 +1,7 @@
-import React, {useState, useMemo} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {motion} from 'motion/react';
 import {useAuth} from '../stores/authStore';
+import {useAppStore} from '../stores/appStore';
 import {Navigate, useNavigate} from 'react-router-dom';
 import {Plus, RefreshCw, Search, LayoutDashboard, BookOpen} from 'lucide-react';
 import {
@@ -30,6 +31,10 @@ import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
+import {
+  prefersReducedMotion,
+  useCoverTransitionStore,
+} from '../stores/coverTransitionStore';
 
 type OwnershipFilter = 'all' | 'owned' | 'unowned';
 
@@ -44,12 +49,17 @@ const READING_SHELF_TABS: Array<{id: ShelfFilterTab; label: string}> = [
 const EMPTY_SELECTED_BOOKS = new Set<string>();
 const NOOP = () => {};
 const TAB_SPRING = {type: 'spring' as const, stiffness: 500, damping: 38};
+const RETURN_SETTLE_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 export function Dashboard() {
   const {user} = useAuth();
   const navigate = useNavigate();
   const {isAdmin} = useAppPermissions();
   const isOnline = useOnlineStatus();
+  const isReturningFromLibrary = useCoverTransitionStore(
+    state => state.activeLibraryTransition?.phase === 'to-home',
+  );
+  const shouldAnimateReturn = isReturningFromLibrary && !prefersReducedMotion();
   const {
     libraries,
     isLoading,
@@ -69,6 +79,9 @@ export function Dashboard() {
     trackBookItem,
   } = useReadingShelf();
 
+  const setReadingRoomFilteredBooks = useAppStore(
+    state => state.setReadingRoomFilteredBooks,
+  );
   const [isCreating, setIsCreating] = useState(false);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [quickAddStatus, setQuickAddStatus] = useState<
@@ -127,6 +140,30 @@ export function Dashboard() {
 
   // Shared collection filter/sort/viewMode hook (powers Overview | All Books tabs)
   const filters = useBookFilters(shelfFilteredBooks);
+
+  // Sync active filtered collection slice into appStore so opening Export from Profile offers "Current Filter"
+  useEffect(() => {
+    if (
+      filters.currentTab === 'collection' &&
+      filters.sortedBooks.length > 0 &&
+      filters.sortedBooks.length !== allItems.length
+    ) {
+      setReadingRoomFilteredBooks(filters.sortedBooks);
+    } else {
+      setReadingRoomFilteredBooks(null);
+    }
+  }, [
+    filters.currentTab,
+    filters.sortedBooks,
+    allItems.length,
+    setReadingRoomFilteredBooks,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      setReadingRoomFilteredBooks(null);
+    };
+  }, [setReadingRoomFilteredBooks]);
 
   // Seed Pick of the Day from reading history (finished + currently reading, or all tracked if new reader)
   const readingHistorySeed = useMemo(() => {
@@ -303,7 +340,20 @@ export function Dashboard() {
   );
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 h-full w-full">
+    <motion.div
+      initial={shouldAnimateReturn ? {opacity: 0.92} : false}
+      animate={{opacity: 1}}
+      transition={{duration: 0.14, ease: RETURN_SETTLE_EASE}}
+      onAnimationComplete={() => {
+        if (
+          useCoverTransitionStore.getState().activeLibraryTransition?.phase ===
+          'to-home'
+        ) {
+          useCoverTransitionStore.getState().completeLibraryTransition();
+        }
+      }}
+      className="flex-1 flex flex-col min-w-0 h-full w-full"
+    >
       <div className="layout-page-content space-y-12">
         {/* Tier 1: Personal Reading Room (Curated Bento Experience + Shared Workspace Tabs) */}
         <section aria-labelledby="reading-room-heading" className="space-y-6">
@@ -690,7 +740,15 @@ export function Dashboard() {
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                <div
+                  className={
+                    libraryList.length === 1
+                      ? 'grid grid-cols-1 max-w-3xl gap-6 sm:gap-7'
+                      : libraryList.length === 2 || libraryList.length === 4
+                        ? 'grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-7'
+                        : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 sm:gap-7'
+                  }
+                >
                   {libraryList.map((lib, index) => (
                     <LibraryCard key={lib.id} lib={lib} index={index} />
                   ))}
@@ -730,6 +788,6 @@ export function Dashboard() {
           />
         </ErrorBoundary>
       </div>
-    </div>
+    </motion.div>
   );
 }

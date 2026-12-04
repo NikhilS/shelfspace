@@ -216,7 +216,7 @@ export function paintReadStackCanvas(params: PaintReadStackCanvasParams): void {
   if (typeof canvas.getContext !== 'function') {
     return;
   }
-  let ctx: CanvasRenderingContext2D | null = null;
+  let ctx: CanvasRenderingContext2D | null;
   try {
     ctx = canvas.getContext('2d');
   } catch {

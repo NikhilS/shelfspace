@@ -1,6 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {TRPCError} from '@trpc/server';
-import {BookService} from './index';
+import {BookService, fetchUserExportReviewsProjection} from './index';
 import * as adminModule from '../firebaseAdmin';
 import {
   createFakeFirestore,
@@ -713,7 +713,9 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
       });
 
       // Wait for 15ms micro-batch self-heal WriteBatch to commit to FakeFirestore
-      await new Promise(resolve => setTimeout(resolve, 40));
+      await new Promise<void>(resolve => {
+        setTimeout(resolve, 40);
+      });
 
       const healedBook = fake.inspectDoc(
         'libraries/vMZu9i2bVwmkOVgrwSyi/books/XkYKCSHqOfisvfU01EDl',
@@ -736,6 +738,61 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
       expect(rescuedDetails?.synopsis).toBe(
         'Unpartitioned legacy synopsis preserved on first read.',
       );
+    });
+  });
+
+  describe('fetchUserExportReviewsProjection', () => {
+    it('projects only the authenticated caller non-empty personal reviews and isolates other users', async () => {
+      fake.seedDoc('users/user-1/readingStates/book:lib-1:book-a', {
+        id: 'book:lib-1:book-a',
+        userId: 'user-1',
+        keyType: 'book',
+        bookId: 'book-a',
+        libraryId: 'lib-1',
+        status: 'finished',
+        rating: 5,
+        reviewText: '  Warmly written and deeply humane.  ',
+        reviewedAt: '2026-11-20T09:00:00.000Z',
+        bookSnapshot: {
+          title: 'Piranesi',
+          author: 'Susanna Clarke',
+        },
+      });
+      fake.seedDoc('users/user-1/readingStates/book:lib-1:book-no-review', {
+        id: 'book:lib-1:book-no-review',
+        userId: 'user-1',
+        keyType: 'book',
+        bookId: 'book-no-review',
+        libraryId: 'lib-1',
+        status: 'reading',
+        rating: 4,
+      });
+      fake.seedDoc('users/user-2/readingStates/book:lib-1:book-a', {
+        id: 'book:lib-1:book-a',
+        userId: 'user-2',
+        keyType: 'book',
+        bookId: 'book-a',
+        libraryId: 'lib-1',
+        status: 'finished',
+        rating: 2,
+        reviewText: 'Other collaborator private review.',
+        reviewedAt: '2026-11-21T09:00:00.000Z',
+      });
+
+      const projected = await fetchUserExportReviewsProjection(
+        adminModule.getAdminDb(),
+        'user-1',
+      );
+
+      expect(Object.keys(projected)).toEqual(['book:lib-1:book-a']);
+      expect(projected['book:lib-1:book-a']).toEqual({
+        stateKey: 'book:lib-1:book-a',
+        reviewText: 'Warmly written and deeply humane.',
+        reviewedAt: '2026-11-20T09:00:00.000Z',
+        rating: 5,
+        bookId: 'book-a',
+        libraryId: 'lib-1',
+      });
     });
   });
 });

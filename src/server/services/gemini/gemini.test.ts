@@ -337,5 +337,50 @@ describe('gemini service unit suite', () => {
       'image/jpeg',
     );
     expect(imageBooks).toEqual([{title: 'Hyperion', author: 'Dan Simmons'}]);
+
+    vi.spyOn(clientMod.geminiDecisionProvider, 'decide').mockResolvedValueOnce({
+      has_books: {type: 'noul', noul: 0.98, confidence: 0.98},
+      legibility: {
+        type: 'score',
+        score: 2.9,
+        probabilities: {'0': 0, '1': 0.02, '2': 0.08, '3': 0.9},
+        legend: {},
+        confidence: 0.9,
+      },
+      primary_issue: {
+        type: 'choice',
+        choice: 'none',
+        confidence: 0.96,
+        probabilities: {none: 0.96},
+      },
+    });
+    vi.spyOn(
+      clientMod.geminiStructuredProvider,
+      'generateContent',
+    ).mockResolvedValueOnce({
+      text: JSON.stringify([
+        {
+          title: 'Piranesi',
+          author: 'Susanna Clarke',
+          isbn: '9781635575637',
+          spineBox2d: [110, 45, 890, 98],
+          spineOrientation: 'vertical',
+        },
+      ]),
+    } as never);
+
+    const imageBooksWithSpine = await extractBooksFromImage(
+      'data:image/jpeg;base64,R0lGODlh',
+      'image/jpeg',
+    );
+    expect(imageBooksWithSpine).toEqual([
+      {
+        title: 'Piranesi',
+        author: 'Susanna Clarke',
+        isbn: '9781635575637',
+        spineBox2d: [110, 45, 890, 98],
+        spineOrientation: 'vertical',
+      },
+    ]);
   });
 });

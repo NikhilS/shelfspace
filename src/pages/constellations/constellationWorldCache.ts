@@ -90,7 +90,7 @@ export function getOrBuildStaticWorldLayer(
   offCanvas.width = OFFSCREEN_SIZE_PX;
   offCanvas.height = OFFSCREEN_SIZE_PX;
 
-  let offCtx: CanvasRenderingContext2D | null = null;
+  let offCtx: CanvasRenderingContext2D | null;
   try {
     offCtx = offCanvas.getContext('2d');
   } catch {

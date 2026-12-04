@@ -1,9 +1,21 @@
 import {
   attachSchedulerTelemetryRecorder,
   type CapacitySnapshot,
+  type ExecutionPool,
   type SchedulePriority,
 } from '../scheduler/providerQuotaScheduler';
-import {globalProviderGovernor} from '../scheduler/globalProviderGovernor';
+import {
+  globalProviderGovernor,
+  type PoolTelemetrySnapshot,
+} from '../scheduler/globalProviderGovernor';
+import {
+  type ActiveEnrichmentJobLeaseSummary,
+  enrichmentJobCoordinator,
+} from '../enrichmentJobCoordinator';
+import {
+  type CompletedProcedureSpan,
+  recordSpanOutboundCall,
+} from './requestDiagnostics';
 
 export interface ServerServiceCallEntry {
   id: string;
@@ -23,8 +35,11 @@ export interface ServerServiceCallEntry {
 export interface ServerTelemetrySnapshot {
   serverTimeMs: number;
   entries: ServerServiceCallEntry[];
+  recentProcedures: CompletedProcedureSpan[];
   providers: CapacitySnapshot[];
   governor: ReturnType<typeof globalProviderGovernor.getSnapshot>;
+  poolTelemetry: Record<ExecutionPool, PoolTelemetrySnapshot>;
+  activeJobLeases: ActiveEnrichmentJobLeaseSummary[];
   totals: {
     totalCalls: number;
     totalErrors: number;
@@ -35,7 +50,9 @@ export interface ServerTelemetrySnapshot {
 
 class ServerTelemetryBuffer {
   private readonly maxEntries = 150;
+  private readonly maxProcedureSpans = 50;
   private readonly entries: ServerServiceCallEntry[] = [];
+  private readonly recentProcedures: CompletedProcedureSpan[] = [];
   private seq = 0;
 
   private totalCalls = 0;
@@ -45,8 +62,16 @@ class ServerTelemetryBuffer {
 
   constructor() {
     attachSchedulerTelemetryRecorder(event => {
+      recordSpanOutboundCall(event);
       this.recordCall(event);
     });
+  }
+
+  recordProcedureSpan(span: CompletedProcedureSpan): void {
+    this.recentProcedures.unshift(span);
+    if (this.recentProcedures.length > this.maxProcedureSpans) {
+      this.recentProcedures.pop();
+    }
   }
 
   recordCall(input: {
@@ -113,8 +138,11 @@ class ServerTelemetryBuffer {
     return {
       serverTimeMs: Date.now(),
       entries: filtered,
+      recentProcedures: [...this.recentProcedures],
       providers: governorSnap.providers,
       governor: governorSnap,
+      poolTelemetry: globalProviderGovernor.getPoolTelemetry(),
+      activeJobLeases: enrichmentJobCoordinator.getActiveJobLeases(),
       totals: {
         totalCalls: this.totalCalls,
         totalErrors: this.totalErrors,
@@ -126,6 +154,7 @@ class ServerTelemetryBuffer {
 
   clear(): void {
     this.entries.length = 0;
+    this.recentProcedures.length = 0;
     this.totalCalls = 0;
     this.totalErrors = 0;
     this.totalRateLimits = 0;

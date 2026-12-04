@@ -231,7 +231,9 @@ describe('EnrichmentJobCoordinatorService', () => {
       async (_uid, _email, input, options) => {
         if (input.enrichmentType === 'coverImage') {
           firstJobSignal = options?.callbacks?.signal;
-          await new Promise(resolve => setTimeout(resolve, 60));
+          await new Promise<void>(resolve => {
+            setTimeout(resolve, 60);
+          });
           return {
             status: 'success',
             enrichmentType: 'coverImage',

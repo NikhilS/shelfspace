@@ -104,13 +104,19 @@ export function buildTimelineClusters(
         }
       }
 
-      const startYears = cBooks.map(b => b.temporalMetadata?.startYear ?? key);
-      const endYears = cBooks.map(
-        b =>
-          b.temporalMetadata?.endYear ?? b.temporalMetadata?.startYear ?? key,
-      );
-      const minYear = Math.min(...startYears);
-      const maxYear = Math.max(...endYears);
+      let minYear = Infinity;
+      let maxYear = -Infinity;
+      for (const b of cBooks) {
+        const start = b.temporalMetadata?.startYear ?? key;
+        const end =
+          b.temporalMetadata?.endYear ?? b.temporalMetadata?.startYear ?? key;
+        if (start < minYear) {
+          minYear = start;
+        }
+        if (end > maxYear) {
+          maxYear = end;
+        }
+      }
 
       const channelWidth = Math.min(
         96,
@@ -151,8 +157,16 @@ export function computeTimelineStats(
       totalSpanning: 0,
     };
   }
-  const earliestYear = Math.min(...clusters.map(c => c.minYear));
-  const latestYear = Math.max(...clusters.map(c => c.maxYear));
+  let earliestYear = clusters[0].minYear;
+  let latestYear = clusters[0].maxYear;
+  for (let i = 1; i < clusters.length; i++) {
+    if (clusters[i].minYear < earliestYear) {
+      earliestYear = clusters[i].minYear;
+    }
+    if (clusters[i].maxYear > latestYear) {
+      latestYear = clusters[i].maxYear;
+    }
+  }
   const totalHistorical = clusters.reduce((acc, c) => acc + c.books.length, 0);
   const totalSpanning = clusters.reduce(
     (acc, c) => acc + c.spanningBooks.length,

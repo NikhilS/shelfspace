@@ -47,11 +47,19 @@ module.exports = [
       '@typescript-eslint/no-unsafe-return': 'error',
       '@typescript-eslint/no-unsafe-argument': 'error',
       '@typescript-eslint/await-thenable': 'error',
+      '@typescript-eslint/no-floating-promises': 'error',
       '@typescript-eslint/no-misused-promises': [
         'error',
         {checksVoidReturn: {attributes: false}},
       ],
       '@typescript-eslint/no-unnecessary-type-assertion': 'error',
+      '@typescript-eslint/no-unnecessary-type-arguments': 'error',
+      '@typescript-eslint/no-redundant-type-constituents': 'error',
+      '@typescript-eslint/no-duplicate-type-constituents': 'error',
+      '@typescript-eslint/no-base-to-string': 'error',
+      '@typescript-eslint/no-for-in-array': 'error',
+      '@typescript-eslint/no-implied-eval': 'error',
+      '@typescript-eslint/switch-exhaustiveness-check': 'error',
       '@typescript-eslint/only-throw-error': 'error',
       '@typescript-eslint/prefer-promise-reject-errors': 'error',
       '@typescript-eslint/array-type': ['error', {default: 'array-simple'}],
@@ -59,6 +67,15 @@ module.exports = [
         'error',
         {accessibility: 'no-public'},
       ],
+      eqeqeq: ['error', 'always', {null: 'ignore'}],
+      'array-callback-return': 'error',
+      'no-constant-binary-expression': 'error',
+      'no-promise-executor-return': 'error',
+      'no-self-compare': 'error',
+      'no-template-curly-in-string': 'error',
+      'no-unmodified-loop-condition': 'error',
+      'no-unreachable-loop': 'error',
+      'no-useless-assignment': 'error',
       '@typescript-eslint/consistent-type-definitions': ['error', 'interface'],
       '@typescript-eslint/naming-convention': [
         'error',
@@ -133,6 +150,65 @@ module.exports = [
               ],
               message:
                 'Client-Server Boundary Violation: Browser modules must not import from src/server/**. Share contracts via src/types/, src/schemas/, or src/constants/.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // Feature-Debug Isolation: diagnostics are captured exclusively at the 4 architectural choke points
+    files: [
+      'src/pages/**/*.ts',
+      'src/pages/**/*.tsx',
+      'src/components/**/*.ts',
+      'src/components/**/*.tsx',
+      'src/hooks/**/*.ts',
+      'src/hooks/**/*.tsx',
+    ],
+    ignores: [
+      'src/pages/spruce-up/useSpruceUp.ts',
+      'src/hooks/constellationDataHelpers.ts',
+      'src/hooks/useBulkEnrichment.ts',
+      '**/*.test.ts',
+      '**/*.test.tsx',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            ...CLIENT_FIRESTORE_BAN_PATHS,
+            {
+              name: 'firebase-admin',
+              message:
+                'Browser code must never import firebase-admin. Keep Admin SDK usage inside src/server/.',
+            },
+          ],
+          patterns: [
+            {
+              group: [
+                'firebase-admin/*',
+                '**/server/**',
+                '../server/**',
+                './server/**',
+                '@/server/**',
+              ],
+              message:
+                'Client-Server Boundary Violation: Browser modules must not import from src/server/**. Share contracts via src/types/, src/schemas/, or src/constants/.',
+            },
+            {
+              group: [
+                '**/debug/**',
+                '../debug/**',
+                '../../debug/**',
+                '@/debug/**',
+                '**/diagnosticsSink',
+                '**/diagnosticsSink.ts',
+                '@/lib/diagnosticsSink',
+              ],
+              message:
+                'Cross-Cutting Diagnostics Rule: Feature pages, components, and hooks must not import src/debug/** or diagnosticsSink directly. Instrumentation belongs exclusively in the 4 architectural choke points (tRPC link, IDB/QueryClient persister, Web Worker/SSE adapters, and server procedures).',
             },
           ],
         },

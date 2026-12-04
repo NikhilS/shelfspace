@@ -5,6 +5,8 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {Dashboard} from './Dashboard';
 import {useAuth} from '../stores/authStore';
+import {useAppStore} from '../stores/appStore';
+import {useCoverTransitionStore} from '../stores/coverTransitionStore';
 
 vi.mock('../stores/authStore');
 
@@ -131,6 +133,14 @@ vi.mock('../lib/trpc', () => ({
           refetch: vi.fn(),
         })),
       },
+      dismissRecommendation: {
+        useMutation: vi.fn(() => ({
+          mutateAsync: vi.fn().mockResolvedValue({
+            success: true,
+            dismissedKey: 'mock',
+          }),
+        })),
+      },
     },
   },
   trpcVanilla: {
@@ -184,6 +194,8 @@ describe('Dashboard', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    useAppStore.getState().setReadingRoomFilteredBooks(null);
+    useCoverTransitionStore.getState().resetCoverTransitions();
     mockGetUnreadLibraryBooksUseQuery.mockReturnValue({
       data: [],
       isLoading: false,
@@ -340,8 +352,16 @@ describe('Dashboard', () => {
     });
     renderDashboard();
     const cardTitle = await screen.findByText('Test Library');
+    expect(
+      screen.getByTestId('archival-parchment-banner-card'),
+    ).toBeInTheDocument();
     fireEvent.click(cardTitle);
-    expect(mockNavigate).toHaveBeenCalledWith('/library/lib1');
+    expect(mockNavigate).toHaveBeenCalledWith('/library/lib1', {
+      state: {from: '/'},
+    });
+    expect(
+      useCoverTransitionStore.getState().activeLibraryTransition?.libraryId,
+    ).toBe('lib1');
 
     const trackBtn = screen.getByRole('button', {name: /Find a Book/i});
     fireEvent.click(trackBtn);
@@ -439,9 +459,41 @@ describe('Dashboard', () => {
         'title',
         'Unavailable while offline',
       );
+
+      // Duplicate page-level Export button is omitted from Dashboard header (consolidated in Profile modal)
+      expect(
+        screen.queryByRole('button', {name: /^Export$/i}),
+      ).not.toBeInTheDocument();
     } finally {
       onLineSpy.mockRestore();
     }
+  });
+
+  it('syncs the active filtered collection slice into appStore so unified Profile export offers Current Filter', async () => {
+    (
+      useAuth as unknown as {mockReturnValue: (...args: unknown[]) => unknown}
+    ).mockReturnValue({
+      user: {uid: 'user1', email: 'user@example.com'},
+    });
+
+    renderDashboard();
+    expect(
+      screen.queryByRole('button', {name: /^Export$/i}),
+    ).not.toBeInTheDocument();
+    expect(useAppStore.getState().readingRoomFilteredBooks).toBeNull();
+
+    // Switch to All Books and filter to Currently Reading (1 of 2 books)
+    fireEvent.click(await screen.findByRole('tab', {name: /All Books/i}));
+    fireEvent.click(
+      await screen.findByRole('tab', {name: /Currently Reading/i}),
+    );
+
+    await waitFor(() => {
+      expect(useAppStore.getState().readingRoomFilteredBooks).toHaveLength(1);
+    });
+    expect(useAppStore.getState().readingRoomFilteredBooks?.[0]?.title).toBe(
+      'Project Hail Mary',
+    );
   });
 
   it('renders the Getting Started onboarding studio and Empty Libraries guide when a new user has zero tracked books and zero libraries', async () => {

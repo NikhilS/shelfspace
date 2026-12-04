@@ -66,7 +66,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         (error.code === 'auth/cancelled-popup-request' ||
           error.code === 'auth/popup-closed-by-user')
       ) {
-        console.log('Login popup closed by user or cancelled.');
+        console.info('Login popup closed by user or cancelled.');
         return;
       }
       console.error('Error signing in with Google', error);

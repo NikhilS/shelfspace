@@ -7,7 +7,10 @@ import {useEntityCacheStore} from '../stores/entityCacheStore';
 import {auth} from '../firebase';
 import {findEnrichmentDescriptor} from '../constants/enrichmentDescriptors';
 import {CanonicalEnrichmentType} from '../schemas/libraryApi';
-import {createLogger, DebugTelemetryEngine} from '../lib/telemetry';
+import {
+  emitDiagnosticsEvent,
+  isDiagnosticsSinkActive,
+} from '../lib/diagnosticsSink';
 import {
   type ActiveEnrichmentWave,
   applyBookPatchesToCaches,
@@ -32,8 +35,6 @@ export {
   type PerBookJobStage,
   type ProviderTelemetrySummary,
 };
-
-const enrichmentLogger = createLogger('Enrichment');
 
 export interface UseBulkEnrichmentOptions {
   books: Book[];
@@ -146,14 +147,8 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
   const lastDeltaSyncMsRef = useRef(0);
   const isPullingDeltaRef = useRef(false);
 
-  const sseListenerUnregisterRef = useRef<(() => void) | null>(null);
-
   const closeStreamConnection = useCallback(() => {
     isSseConnectedRef.current = false;
-    if (sseListenerUnregisterRef.current) {
-      sseListenerUnregisterRef.current();
-      sseListenerUnregisterRef.current = null;
-    }
     if (streamAbortControllerRef.current) {
       streamAbortControllerRef.current.abort();
       streamAbortControllerRef.current = null;
@@ -224,6 +219,15 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
       targetLibId: string,
       expectedJobId?: string,
     ): boolean => {
+      if (isDiagnosticsSinkActive()) {
+        emitDiagnosticsEvent({
+          type: 'sse:event',
+          stream: 'enrichment',
+          libraryId: targetLibId,
+          eventType: frame.event,
+          timestampMs: Date.now(),
+        });
+      }
       if (frame.event === 'job:snapshot') {
         try {
           const snap = parseSseJson<SseJobSnapshotPayload>(frame.data);
@@ -348,15 +352,6 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
             );
           }
           const results = Array.isArray(data.results) ? data.results : [];
-          enrichmentLogger.info(
-            `Micro-batch committed (${results.length} books patched in cache)`,
-            {
-              jobId: data.jobId,
-              committedCount: results.length,
-              completedBooks: data.completedBooks,
-              totalBooks: data.totalBooks,
-            },
-          );
           if (results.length > 0) {
             patchedInPlace = applyBookPatchesToCaches(
               targetLibId,
@@ -382,15 +377,6 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
             if (expectedJobId && snap.jobId && snap.jobId !== expectedJobId) {
               return false;
             }
-            enrichmentLogger.info(
-              `Job ${snap.jobId || ''} completed (${snap.completedBooks || 0}/${snap.totalBooks || 0} books)`,
-              {
-                jobId: snap.jobId,
-                completedBooks: snap.completedBooks,
-                failedBooks: snap.failedBooks,
-                skippedBooks: snap.skippedBooks,
-              },
-            );
             if (snap.perBookStates) {
               setPerBookStates(snap.perBookStates);
             }
@@ -468,17 +454,14 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
         }
 
         isSseConnectedRef.current = true;
-
-        if (DebugTelemetryEngine.isHudActive()) {
-          sseListenerUnregisterRef.current =
-            DebugTelemetryEngine.getInstance().registerListener(
-              `SSE:${canonicalType}`,
-              url,
-            );
-          enrichmentLogger.info(
-            `Connected Bearer SSE stream for ${canonicalType} on library ${targetLibId}`,
-            {libraryId: targetLibId, jobId: expectedJobId},
-          );
+        if (isDiagnosticsSinkActive()) {
+          emitDiagnosticsEvent({
+            type: 'sse:event',
+            stream: 'enrichment',
+            libraryId: targetLibId,
+            eventType: `stream:connected:${canonicalType}`,
+            timestampMs: Date.now(),
+          });
         }
 
         const reader = response.body.getReader();

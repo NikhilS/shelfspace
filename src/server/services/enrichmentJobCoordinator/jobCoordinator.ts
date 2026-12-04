@@ -17,12 +17,25 @@ import {
   tryMergeBooksIntoHealthyRemoteJob,
 } from './jobStore';
 import {
+  type ActiveEnrichmentWave,
   type BookJobTelemetryEntry,
   type EnrichmentJobSnapshot,
   type EnrichmentSseEvent,
   type InternalJobState,
   JOB_LEASE_TTL_MS,
 } from './jobTypes';
+
+export interface ActiveEnrichmentJobLeaseSummary {
+  jobId: string;
+  libraryId: string;
+  enrichmentType: CanonicalEnrichmentType;
+  completedBooks: number;
+  totalBooks: number;
+  pendingCount: number;
+  activeWave?: ActiveEnrichmentWave;
+  leaseOwnerId: string;
+  leaseExpiresAtMs: number;
+}
 
 function generateWorkerId(): string {
   const randomSuffix = Math.random()
@@ -579,6 +592,28 @@ export class EnrichmentJobCoordinatorService {
       return cancelledSnapshot;
     }
     return storedDocToSnapshot(remoteJob);
+  }
+
+  getActiveJobLeases(): ActiveEnrichmentJobLeaseSummary[] {
+    const summaries: ActiveEnrichmentJobLeaseSummary[] = [];
+    for (const job of this.jobsByLibrary.values()) {
+      if (job.fenced || job.status !== 'running') {
+        continue;
+      }
+      const snapshot = buildJobSnapshot(job);
+      summaries.push({
+        jobId: job.jobId,
+        libraryId: job.libraryId,
+        enrichmentType: job.enrichmentType,
+        completedBooks: snapshot.completedBooks,
+        totalBooks: snapshot.totalBooks,
+        pendingCount: job.pendingQueue.length,
+        ...(job.activeWave ? {activeWave: job.activeWave} : {}),
+        leaseOwnerId: job.leaseOwnerId,
+        leaseExpiresAtMs: job.leaseExpiresAtMs,
+      });
+    }
+    return summaries;
   }
 
   clearLocalJobsForTesting(): void {

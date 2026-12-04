@@ -4,7 +4,9 @@ import {
   httpBatchStreamLink,
   httpLink,
   splitLink,
+  type TRPCLink,
 } from '@trpc/client';
+import {observable} from '@trpc/server/observable';
 import type {AppRouter} from '../server/trpc/routers/_app';
 import {auth} from '../firebase';
 import {useAuthStore} from '../stores/authStore';
@@ -13,7 +15,11 @@ import {
   primeCachedIdToken,
   waitForLiveAuthResolution,
 } from './authTokenCache';
-import {DebugTelemetryEngine, estimateStringBytes} from './telemetry';
+import {
+  emitDiagnosticsEvent,
+  isDiagnosticsSinkActive,
+  parseServerTimingHeader,
+} from './diagnosticsSink';
 
 const SLOW_LANE_PREFIXES = ['gemini.', 'metadata.', 'enrichment.'];
 const SLOW_LANE_PROCEDURES = new Set<string>([
@@ -33,6 +39,63 @@ export function isSlowLaneProcedure(path: string): boolean {
   return SLOW_LANE_PREFIXES.some(prefix => path.startsWith(prefix));
 }
 
+/**
+ * Zero-overhead cross-cutting tRPC link. Short-circuits immediately when Debug Mode
+ * is inactive (`activeSink === null`), and emits procedure spans when active.
+ */
+export function createDiagnosticsTrpcLink(
+  forcedLane?: 'vanilla',
+): TRPCLink<AppRouter> {
+  return () => {
+    return ({op, next}) => {
+      if (!isDiagnosticsSinkActive() || op.path === 'metadata.debugTelemetry') {
+        return next(op);
+      }
+
+      const startPerfMs = performance.now();
+      const lane: 'fast' | 'slow' | 'vanilla' =
+        forcedLane ?? (isSlowLaneProcedure(op.path) ? 'slow' : 'fast');
+      const opType: 'query' | 'mutation' | 'subscription' =
+        op.type === 'mutation' || op.type === 'subscription'
+          ? op.type
+          : 'query';
+
+      return observable(observer => {
+        const subscription = next(op).subscribe({
+          next(value) {
+            observer.next(value);
+          },
+          error(err) {
+            emitDiagnosticsEvent({
+              type: 'trpc:span',
+              path: op.path,
+              opType,
+              lane,
+              startTimeMs: startPerfMs,
+              durationMs: Math.max(0, performance.now() - startPerfMs),
+              status: 'error',
+            });
+            observer.error(err);
+          },
+          complete() {
+            emitDiagnosticsEvent({
+              type: 'trpc:span',
+              path: op.path,
+              opType,
+              lane,
+              startTimeMs: startPerfMs,
+              durationMs: Math.max(0, performance.now() - startPerfMs),
+              status: 'ok',
+            });
+            observer.complete();
+          },
+        });
+        return subscription;
+      });
+    };
+  };
+}
+
 export async function getAuthHeaders(): Promise<Record<string, string>> {
   try {
     const storeState = useAuthStore?.getState?.();
@@ -43,10 +106,18 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
     }
 
     if (!auth?.currentUser && storeState?.isOptimisticShell) {
-      await waitForLiveAuthResolution(2000);
-      const postWaitToken = getCachedIdToken(auth?.currentUser?.uid);
+      await waitForLiveAuthResolution(8000);
+      const postWaitState = useAuthStore?.getState?.();
+      const postWaitUid = auth?.currentUser?.uid || postWaitState?.user?.uid;
+      const postWaitToken = getCachedIdToken(postWaitUid);
       if (postWaitToken) {
         return {Authorization: `Bearer ${postWaitToken}`};
+      }
+      if (
+        !auth?.currentUser &&
+        (postWaitState?.isOptimisticShell || !postWaitState?.user)
+      ) {
+        return {};
       }
     }
 
@@ -59,7 +130,8 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
         return {Authorization: `Bearer ${token}`};
       }
     }
-    const storeUser = useAuthStore?.getState?.()?.user;
+    const latestState = useAuthStore?.getState?.();
+    const storeUser = latestState?.isOptimisticShell ? null : latestState?.user;
     if (storeUser && typeof storeUser.getIdToken === 'function') {
       const token = await storeUser.getIdToken(false);
       if (token) {
@@ -76,6 +148,55 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
     }
     return {};
   }
+}
+
+export function hasAuthorizationHeader(
+  headers: HeadersInit | undefined,
+): boolean {
+  if (!headers) {
+    return false;
+  }
+  if (typeof Headers !== 'undefined' && headers instanceof Headers) {
+    const val = headers.get('authorization');
+    return Boolean(val && val.trim().length > 0);
+  }
+  if (Array.isArray(headers)) {
+    return headers.some(
+      ([key, value]) =>
+        key.toLowerCase() === 'authorization' &&
+        Boolean(value && value.trim().length > 0),
+    );
+  }
+  return Object.entries(headers).some(
+    ([key, value]) =>
+      key.toLowerCase() === 'authorization' &&
+      typeof value === 'string' &&
+      value.trim().length > 0,
+  );
+}
+
+function mergeAuthorizationHeader(
+  headers: HeadersInit | undefined,
+  authorizationValue: string,
+): HeadersInit {
+  if (!headers) {
+    return {Authorization: authorizationValue};
+  }
+  if (typeof Headers !== 'undefined' && headers instanceof Headers) {
+    const cloned = new Headers(headers);
+    cloned.set('Authorization', authorizationValue);
+    return cloned;
+  }
+  if (Array.isArray(headers)) {
+    return [
+      ...headers.filter(([key]) => key.toLowerCase() !== 'authorization'),
+      ['Authorization', authorizationValue],
+    ];
+  }
+  return {
+    ...headers,
+    Authorization: authorizationValue,
+  };
 }
 
 function isHtmlOrGatewayFallback(response: Response): boolean {
@@ -115,7 +236,6 @@ function buildSynthesizedJsonErrorResponse(urlStr: string): Response {
 
 function parseTrpcProcedureInfo(urlStr: string): {
   procedures: string;
-  isBatched: boolean;
   isInternalDebugPoll: boolean;
 } {
   try {
@@ -128,14 +248,12 @@ function parseTrpcProcedureInfo(urlStr: string): {
     const list = decoded.split(',').filter(Boolean);
     return {
       procedures: list.join(', ') || decoded,
-      isBatched: list.length > 1,
       isInternalDebugPoll:
         list.length === 1 && list[0] === 'metadata.debugTelemetry',
     };
   } catch {
     return {
       procedures: urlStr,
-      isBatched: false,
       isInternalDebugPoll: urlStr.includes('metadata.debugTelemetry'),
     };
   }
@@ -144,14 +262,15 @@ function parseTrpcProcedureInfo(urlStr: string): {
 const RETRY_DELAYS_MS = [500, 1100, 2000];
 const WARMUP_RETRY_DELAYS_MS = [600, 1200, 2000, 3000, 4000, 5000, 6000];
 
-const customFetch = async (
+export async function customFetch(
   url: URL | RequestInfo,
   options?: RequestInit,
-): Promise<Response> => {
+): Promise<Response> {
   const nativeFn =
     typeof window !== 'undefined' ? window.__nativeFetch : undefined;
   const fetchFn = nativeFn || fetch;
   const start = Date.now();
+  const startPerfMs = performance.now();
   const urlStr =
     typeof url === 'string'
       ? url
@@ -166,11 +285,26 @@ const customFetch = async (
   }
 
   const method = (options?.method || 'GET').toUpperCase();
-  const {procedures, isBatched, isInternalDebugPoll} =
-    parseTrpcProcedureInfo(urlStr);
+  const {procedures, isInternalDebugPoll} = parseTrpcProcedureInfo(urlStr);
+
+  let resolvedHeaders = options?.headers;
+  if (!hasAuthorizationHeader(resolvedHeaders)) {
+    const lateAuthHeaders = await getAuthHeaders();
+    if (lateAuthHeaders.Authorization) {
+      resolvedHeaders = mergeAuthorizationHeader(
+        resolvedHeaders,
+        lateAuthHeaders.Authorization,
+      );
+    } else {
+      throw new Error(
+        `Authentication session is still initializing or signed out (${procedures})`,
+      );
+    }
+  }
 
   const reqOptions: RequestInit = {
     ...options,
+    headers: resolvedHeaders,
     credentials: options?.credentials ?? 'include',
   };
 
@@ -205,7 +339,9 @@ const customFetch = async (
         : RETRY_DELAYS_MS;
       const delayMs =
         delaySchedule[Math.min(attempt - 1, delaySchedule.length - 1)] ?? 2000;
-      await new Promise(resolve => setTimeout(resolve, delayMs));
+      await new Promise<void>(resolve => {
+        setTimeout(resolve, delayMs);
+      });
     }
 
     try {
@@ -230,55 +366,24 @@ const customFetch = async (
         console.warn(
           `[tRPC HTTP ${response.status}] ${method} ${procedures} (${durationMs}ms)`,
         );
-        if (!isInternalDebugPoll) {
-          DebugTelemetryEngine.getInstance().addLog(
-            'error',
-            `[tRPC] ${method} ${procedures} failed with HTTP ${response.status} (${durationMs}ms)`,
-            {
-              procedure: procedures,
-              method,
-              status: response.status,
-              durationMs,
-              batched: isBatched,
-              attempt: attempt + 1,
-            },
-            {
-              scope: 'tRPC',
-              durationMs,
-              status: response.status,
-            },
-          );
-        }
-      } else if (!isInternalDebugPoll && DebugTelemetryEngine.isHudActive()) {
-        const contentLenHeader = response.headers?.get?.('content-length');
-        const responseBytes = contentLenHeader
-          ? parseInt(contentLenHeader, 10) || 0
-          : 0;
-        const reqBytes =
-          typeof reqOptions.body === 'string'
-            ? estimateStringBytes(reqOptions.body)
-            : 0;
-        const totalBytes = responseBytes + reqBytes;
-
-        DebugTelemetryEngine.getInstance().addLog(
-          'api_res',
-          `[tRPC] ${method} ${procedures} (${durationMs}ms)`,
-          {
-            procedure: procedures,
-            method,
-            status: response.status,
-            durationMs,
-            bytes: totalBytes > 0 ? totalBytes : undefined,
-            batched: isBatched,
-            attempt: attempt + 1,
-          },
-          {
-            scope: 'tRPC',
-            durationMs,
-            status: response.status,
-          },
-        );
       }
+
+      if (!isInternalDebugPoll && isDiagnosticsSinkActive()) {
+        const rawServerTiming = response.headers?.get?.('server-timing');
+        if (rawServerTiming) {
+          const metrics = parseServerTimingHeader(rawServerTiming);
+          if (metrics.length > 0) {
+            emitDiagnosticsEvent({
+              type: 'http:server-timing',
+              url: procedures,
+              metrics,
+              startTimeMs: startPerfMs,
+              durationMs: Math.max(0, performance.now() - startPerfMs),
+            });
+          }
+        }
+      }
+
       return response;
     } catch (err) {
       lastError = err;
@@ -294,24 +399,6 @@ const customFetch = async (
           `[tRPC Network Retry Failed] ${procedures} failed after ${durationMs}ms:`,
           err,
         );
-        if (!isInternalDebugPoll) {
-          DebugTelemetryEngine.getInstance().addLog(
-            'error',
-            `[tRPC] ${method} ${procedures} network failure after ${durationMs}ms`,
-            {
-              procedure: procedures,
-              method,
-              durationMs,
-              error: err instanceof Error ? err.message : String(err),
-            },
-            {
-              scope: 'tRPC',
-              durationMs,
-              status: 'error',
-              stack: err instanceof Error ? err.stack : undefined,
-            },
-          );
-        }
         throw err;
       }
     }
@@ -320,12 +407,13 @@ const customFetch = async (
   throw lastError instanceof Error
     ? lastError
     : new Error(`Request to ${urlStr} failed`);
-};
+}
 
 export const trpc = createTRPCReact<AppRouter>();
 
 export const trpcClient = trpc.createClient({
   links: [
+    createDiagnosticsTrpcLink(),
     splitLink({
       condition: op => isSlowLaneProcedure(op.path),
       true: httpBatchStreamLink({
@@ -346,6 +434,7 @@ export const trpcClient = trpc.createClient({
 
 export const trpcVanilla = createTRPCClient<AppRouter>({
   links: [
+    createDiagnosticsTrpcLink('vanilla'),
     httpLink({
       url: '/trpc',
       headers: getAuthHeaders,

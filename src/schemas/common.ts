@@ -388,6 +388,23 @@ export function validateIncomingApiData<Schema extends z.ZodType>(
   });
 }
 
+export type FirestoreValidationOperation = 'read' | 'write';
+
+let firestoreValidationObserver:
+  ((operation: FirestoreValidationOperation, entity: string) => void) | null =
+  null;
+
+/**
+ * Registers an optional observer invoked whenever a Firestore converter validates
+ * a read or write payload. Kept pure so `src/schemas/common.ts` stays isomorphic.
+ */
+export function attachFirestoreValidationObserver(
+  observer:
+    ((operation: FirestoreValidationOperation, entity: string) => void) | null,
+): void {
+  firestoreValidationObserver = observer;
+}
+
 /**
  * Strictly validates a Firestore document read payload against a Stored Document Zod schema,
  * logging clear field-level diagnostic details for development debugging and
@@ -400,6 +417,7 @@ export function validateFirestoreReadPayload<Schema extends z.ZodType>(
 ): z.output<Schema> {
   const parsed = schema.safeParse(data);
   if (parsed.success) {
+    firestoreValidationObserver?.('read', context.entity);
     return parsed.data;
   }
 
@@ -424,13 +442,14 @@ export function validateFirestoreReadPayload<Schema extends z.ZodType>(
  * Defaults to `strict: true` (throws `SchemaValidationError` on schema violations unless `strict: false` is passed).
  */
 export function validateFirestoreWritePayload<Payload extends object>(
-  schema: z.ZodType<unknown>,
+  schema: z.ZodType,
   payload: Payload,
   context: SchemaValidationContext,
 ): SchemaValidationResult<Payload> {
   const validationCandidate = stripFirestoreSentinels(payload);
   const parsed = schema.safeParse(validationCandidate);
   if (parsed.success) {
+    firestoreValidationObserver?.('write', context.entity);
     return {
       success: true,
       data: payload,

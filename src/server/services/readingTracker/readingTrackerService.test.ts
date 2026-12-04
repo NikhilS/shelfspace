@@ -33,6 +33,7 @@ vi.mock('../book', async importOriginal => {
     },
     fetchUserReadingStatesMap: vi.fn(),
     fetchUserReadingStatesProjection: vi.fn(),
+    fetchUserExportReviewsProjection: vi.fn(),
   };
 });
 
@@ -43,9 +44,13 @@ vi.mock('../catalog', () => ({
   },
 }));
 
-vi.mock('../firebaseAdmin', () => ({
-  getAdminDb: vi.fn(),
-}));
+vi.mock('../firebaseAdmin', async importOriginal => {
+  const actual = await importOriginal<typeof import('../firebaseAdmin')>();
+  return {
+    ...actual,
+    getAdminDb: vi.fn(),
+  };
+});
 
 describe('ReadingTrackerService', () => {
   const mockCollectionGet = vi.fn();
@@ -188,6 +193,33 @@ describe('ReadingTrackerService', () => {
       expect(summary.items[1].subgenres).toEqual(['Anthropological Sci-Fi']);
       expect(summary.items[1].userRating).toBe(5);
       expect(summary.items[1].libraryName).toBe('Home Library');
+    });
+  });
+
+  describe('getExportReviews', () => {
+    it('returns the caller-scoped reviewsByKey projection from readingStateLedger', async () => {
+      const {fetchUserExportReviewsProjection} = await import('../book');
+      vi.mocked(fetchUserExportReviewsProjection).mockResolvedValueOnce({
+        'book:lib-1:book-1': {
+          stateKey: 'book:lib-1:book-1',
+          reviewText: 'Unforgettable winter journey across Gethen.',
+          reviewedAt: '2026-11-20T12:00:00.000Z',
+          rating: 5,
+          bookId: 'book-1',
+          libraryId: 'lib-1',
+          cleanIsbn: '9780441478125',
+        },
+      });
+
+      const res = await ReadingTrackerService.getExportReviews('u1');
+
+      expect(fetchUserExportReviewsProjection).toHaveBeenCalledWith(
+        expect.anything(),
+        'u1',
+      );
+      expect(res.reviewsByKey['book:lib-1:book-1']?.reviewText).toBe(
+        'Unforgettable winter journey across Gethen.',
+      );
     });
   });
 
@@ -570,7 +602,7 @@ describe('ReadingTrackerService', () => {
       expect(BookService.addReview).not.toHaveBeenCalled();
     });
 
-    it('queries cleanIsbn and dedupeKey indexes and creates an unowned book in virtual_${userId} when no match exists', async () => {
+    it('queries cleanIsbn and dedupeKey indexes and creates an unowned book in virtual_<userId> when no match exists', async () => {
       vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValue(true);
       mockCollectionGet.mockResolvedValue({docs: []});
       vi.mocked(BookService.createBook).mockResolvedValue({

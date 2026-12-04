@@ -1,10 +1,5 @@
 import type {UserReadingStateBookSnapshot} from '../../schemas/readingState';
-import type {
-  Book,
-  Library,
-  ReadingStatusValue,
-  TrackedShelfStatus,
-} from '../../types';
+import type {Book, Library, TrackedShelfStatus} from '../../types';
 
 export type CanonicalReadingStatus = TrackedShelfStatus | 'unset';
 
@@ -14,7 +9,7 @@ export interface TrpcCacheSlot<Input, Data> {
     input: Input,
     updater: Data | ((old: Data | undefined) => Data | undefined),
   ): void;
-  invalidate?(input?: Input): Promise<unknown> | unknown;
+  invalidate?(input?: Input): unknown;
 }
 
 export interface ReadingStatusCacheUtils {
@@ -43,7 +38,7 @@ export interface ReadingStatusCacheUtils {
 export interface OptimisticReadingStatusParams {
   libraryId: string;
   bookId: string;
-  status: ReadingStatusValue | string | null | undefined;
+  status: string | null | undefined;
   reviewedAtIso?: string | null;
   bookHint?: Partial<Book> & {libraryName?: string};
 }
@@ -58,7 +53,7 @@ export interface OptimisticBookEditParams {
 export interface CommitReadingStatusDeltaParams {
   libraryId: string;
   bookId: string;
-  status: ReadingStatusValue | string | null | undefined;
+  status: string | null | undefined;
   reviewedAt?: string | null;
   rating?: number;
   startedAt?: string | null;

@@ -85,4 +85,33 @@ describe('SuggestedNextReadsCard', () => {
     });
     expect(screen.getByText('Reading Now')).toBeInTheDocument();
   });
+
+  it('switches reading mood and invokes dismiss handler when Not for me is clicked', () => {
+    const onMoodChange = vi.fn();
+    const onDismissRecommendation = vi.fn();
+
+    render(
+      <MemoryRouter>
+        <SuggestedNextReadsCard
+          recommendations={sampleRecommendations}
+          activeFilter="all"
+          onFilterChange={vi.fn()}
+          activeMood="balanced"
+          onMoodChange={onMoodChange}
+          onRefresh={vi.fn()}
+          onDismissRecommendation={onDismissRecommendation}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId('suggestions-mood-bar')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name: 'Short Read'}));
+    expect(onMoodChange).toHaveBeenCalledWith('short_read');
+
+    const dismissButtons = screen.getAllByTestId('dismiss-recommendation-btn');
+    fireEvent.click(dismissButtons[0]);
+    expect(onDismissRecommendation).toHaveBeenCalledWith(
+      sampleRecommendations[0],
+    );
+  });
 });

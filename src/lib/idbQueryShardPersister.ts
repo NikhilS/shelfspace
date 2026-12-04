@@ -1,6 +1,13 @@
 import type {QueryClient} from '@tanstack/react-query';
 import {hydrateEntityStoreFromPersistedQuery} from '../stores/entityCacheHelpers';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
+import {
+  emitDiagnosticsEvent,
+  isDiagnosticsSinkActive,
+  recordIdbFlushCompleted,
+  recordIdbHydrationState,
+  recordPendingShardFlushCount,
+} from './diagnosticsSink';
 
 export const IDB_CACHE_DB_NAME = 'bookish-cache-v3';
 export const IDB_CACHE_STORE_NAME = 'shards';
@@ -475,6 +482,25 @@ export async function clearPersistedQueryShards(uid?: string): Promise<void> {
 }
 
 /**
+ * Reads all persisted IndexedDB query shards for `uid` so the Diagnostics Drift Auditor
+ * can compare normalized entities, TanStack Query projections, and persisted shards.
+ */
+export async function inspectPersistedShardsForAudit(uid: string): Promise<{
+  available: boolean;
+  records: PersistedQueryShardRecord[];
+}> {
+  if (!uid || uid === 'anon') {
+    return {available: false, records: []};
+  }
+  const db = await openShardDatabase();
+  if (!db) {
+    return {available: false, records: []};
+  }
+  const records = await readAllShardRecordsForUid(db, uid);
+  return {available: true, records};
+}
+
+/**
  * Attaches two-phase priority shard restoration and dirty-shard structured-clone
  * persistence to a TanStack `QueryClient`.
  */
@@ -489,19 +515,23 @@ export function attachShardedQueryPersistence(
   const flushDirtyShards = async () => {
     flushTimer = null;
     if (disposed || dirtyShards.size === 0) {
+      recordPendingShardFlushCount(0);
       return;
     }
     const uid = options.getActiveUid();
     if (!uid || uid === 'anon') {
       dirtyShards.clear();
+      recordPendingShardFlushCount(0);
       return;
     }
 
+    const flushStartMs = performance.now();
     const shardsToFlush = Array.from(dirtyShards);
     dirtyShards.clear();
 
     const db = await openShardDatabase();
     if (!db || disposed) {
+      recordPendingShardFlushCount(dirtyShards.size);
       return;
     }
 
@@ -551,6 +581,16 @@ export function attachShardedQueryPersistence(
     }
 
     await writeShardRecords(db, recordsToPut, emptyIdsToDelete);
+    recordPendingShardFlushCount(dirtyShards.size);
+    recordIdbFlushCompleted(recordsToPut.length);
+    if (isDiagnosticsSinkActive()) {
+      emitDiagnosticsEvent({
+        type: 'cache:shard-flush',
+        uid,
+        shardCount: recordsToFlushCount(recordsToPut, emptyIdsToDelete),
+        durationMs: Math.round(performance.now() - flushStartMs),
+      });
+    }
   };
 
   const scheduleFlush = (shardKey: string) => {
@@ -558,6 +598,7 @@ export function attachShardedQueryPersistence(
       return;
     }
     dirtyShards.add(shardKey);
+    recordPendingShardFlushCount(dirtyShards.size);
     if (flushTimer !== null) {
       return;
     }
@@ -607,8 +648,10 @@ export function attachShardedQueryPersistence(
       const priorityIds = priorityShardKeys.map(key => `${uid}::${key}`);
 
       // Phase 1: Hydrate priority shards for active route and unblock first paint
+      const phase1StartMs = performance.now();
       const priorityRecords = await readShardRecordsByIds(db, priorityIds);
       let hydratedCount = 0;
+      let priorityQueryCount = 0;
       for (const record of priorityRecords) {
         if (
           hydrateShardRecordIntoClient(
@@ -620,7 +663,27 @@ export function attachShardedQueryPersistence(
           )
         ) {
           hydratedCount += 1;
+          priorityQueryCount += record.queries.length;
         }
+      }
+      const phase1DurationMs = performance.now() - phase1StartMs;
+      recordIdbHydrationState({
+        uid,
+        phase: 'priority-hydrated',
+        shardCountDelta: hydratedCount,
+        queryCountDelta: priorityQueryCount,
+        durationMs: phase1DurationMs,
+        resetCounts: true,
+      });
+      if (isDiagnosticsSinkActive()) {
+        emitDiagnosticsEvent({
+          type: 'cache:shard-hydrate',
+          phase: 'priority',
+          uid,
+          shardCount: hydratedCount,
+          queryCount: priorityQueryCount,
+          durationMs: Math.round(phase1DurationMs),
+        });
       }
       options.onInitialRestoreComplete();
 
@@ -634,10 +697,13 @@ export function attachShardedQueryPersistence(
         if (disposed) {
           return;
         }
+        const phase2StartMs = performance.now();
         void readAllShardRecordsForUid(db, uid).then(allRecords => {
           if (disposed) {
             return;
           }
+          let idleShardCount = 0;
+          let idleQueryCount = 0;
           for (const record of allRecords) {
             if (prioritySet.has(record.id)) {
               continue;
@@ -652,7 +718,27 @@ export function attachShardedQueryPersistence(
               )
             ) {
               hydratedCount += 1;
+              idleShardCount += 1;
+              idleQueryCount += record.queries.length;
             }
+          }
+          const phase2DurationMs = performance.now() - phase2StartMs;
+          recordIdbHydrationState({
+            uid,
+            phase: 'fully-hydrated',
+            shardCountDelta: idleShardCount,
+            queryCountDelta: idleQueryCount,
+            durationMs: phase2DurationMs,
+          });
+          if (isDiagnosticsSinkActive()) {
+            emitDiagnosticsEvent({
+              type: 'cache:shard-hydrate',
+              phase: 'idle',
+              uid,
+              shardCount: idleShardCount,
+              queryCount: idleQueryCount,
+              durationMs: Math.round(phase2DurationMs),
+            });
           }
           options.onHydratedShardCount?.(hydratedCount);
         });
@@ -671,10 +757,18 @@ export function attachShardedQueryPersistence(
 
   return () => {
     disposed = true;
+    recordPendingShardFlushCount(0);
     if (flushTimer !== null) {
       clearTimeout(flushTimer);
       flushTimer = null;
     }
     unsubscribeCache();
   };
+}
+
+function recordsToFlushCount(
+  recordsToPut: PersistedQueryShardRecord[],
+  emptyIdsToDelete: string[],
+): number {
+  return recordsToPut.length + emptyIdsToDelete.length;
 }

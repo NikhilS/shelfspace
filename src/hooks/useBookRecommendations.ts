@@ -1,4 +1,5 @@
 import {useState, useMemo, useCallback} from 'react';
+import {toast} from 'sonner';
 import {useAuth} from '../stores/authStore';
 import {trpc} from '../lib/trpc';
 import {useAppPermissions} from './useAppPermissions';
@@ -7,6 +8,7 @@ import type {
   BookRecommendationItem,
   GetRecommendationsOutput,
   RecommendationCategoryFilter,
+  RecommendationMood,
 } from '../schemas/recommendation';
 import type {TrackedBookItem, UnreadLibraryBookItem} from '../types';
 
@@ -21,19 +23,31 @@ const EMPTY_TASTE_SUMMARY: GetRecommendationsOutput['tasteSummary'] = {
   topGenres: [],
   topAuthors: [],
   activeSeries: [],
+  recentMomentumTitles: [],
   finishedCount: 0,
   unreadShelfCount: 0,
 };
+
+function normalizeClientKey(value?: string | null): string {
+  return (value || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
 
 function buildLocalFallbackRecommendations(
   books: TrackedBookItem[],
   unreadLibraryBooks: UnreadLibraryBookItem[],
   refreshSeed: number,
+  mood: RecommendationMood,
+  dismissedTitleKeys: ReadonlySet<string>,
 ): BookRecommendationItem[] {
   const excludedIds = new Set<string>();
   const excludedTitles = new Set<string>();
   const topGenres = new Set<string>();
   const topAuthors = new Set<string>();
+  const negativeAuthors = new Set<string>();
 
   for (const item of books) {
     if (
@@ -42,14 +56,22 @@ function buildLocalFallbackRecommendations(
       item.readingStatus === 'abandoned'
     ) {
       excludedIds.add(`${item.libraryId}::${item.id}`);
-      excludedTitles.add(item.title.toLowerCase().trim());
+      excludedTitles.add(normalizeClientKey(item.title));
+    }
+    const isLowRated =
+      typeof item.userRating === 'number' && item.userRating <= 2;
+    if (item.readingStatus === 'abandoned' || isLowRated) {
+      if (item.author) {
+        negativeAuthors.add(normalizeClientKey(item.author));
+      }
+      continue;
     }
     if (item.readingStatus === 'finished' || item.readingStatus === 'reading') {
       if (item.primaryGenre) {
         topGenres.add(item.primaryGenre.toLowerCase());
       }
       if ((item.userRating ?? 4) >= 4 && item.author) {
-        topAuthors.add(item.author.toLowerCase().trim());
+        topAuthors.add(normalizeClientKey(item.author));
       }
     }
   }
@@ -60,21 +82,28 @@ function buildLocalFallbackRecommendations(
   for (let i = 0; i < unreadLibraryBooks.length; i++) {
     const unread = unreadLibraryBooks[i];
     const idKey = `${unread.libraryId}::${unread.id}`;
-    const tKey = unread.title.toLowerCase().trim();
+    const tKey = normalizeClientKey(unread.title);
     if (
       !tKey ||
       excludedIds.has(idKey) ||
       excludedTitles.has(tKey) ||
+      dismissedTitleKeys.has(tKey) ||
       seen.has(tKey)
     ) {
       continue;
     }
     seen.add(tKey);
 
-    const isFavAuthor =
-      unread.author && topAuthors.has(unread.author.toLowerCase().trim());
-    const isFavGenre =
-      unread.primaryGenre && topGenres.has(unread.primaryGenre.toLowerCase());
+    const authorKey = normalizeClientKey(unread.author);
+    const isNegativeAuthor = Boolean(
+      authorKey && negativeAuthors.has(authorKey),
+    );
+    const isFavAuthor = Boolean(
+      !isNegativeAuthor && authorKey && topAuthors.has(authorKey),
+    );
+    const isFavGenre = Boolean(
+      unread.primaryGenre && topGenres.has(unread.primaryGenre.toLowerCase()),
+    );
 
     let score = 10 + ((i + refreshSeed * 5) % 9);
     let matchTag = unread.libraryName
@@ -85,7 +114,16 @@ function buildLocalFallbackRecommendations(
         ? unread.synopsis.trim().slice(0, 210)
         : `Waiting on the shelves of ${unread.libraryName || 'your library'}, ready for your next read.`;
 
-    if (isFavAuthor) {
+    if (isNegativeAuthor) {
+      score -= 40;
+    } else if (mood === 'something_different') {
+      if (unread.primaryGenre && !isFavGenre) {
+        score += 24;
+        if (!unread.synopsis) {
+          reason = `A change of pace in ${unread.primaryGenre}, waiting unread in ${unread.libraryName || 'your library'}.`;
+        }
+      }
+    } else if (isFavAuthor) {
       score += 35;
       matchTag = unread.libraryName
         ? `From Your Libraries · ${unread.libraryName}`
@@ -97,6 +135,22 @@ function buildLocalFallbackRecommendations(
       score += 20;
       if (!unread.synopsis) {
         reason = `Matches your interest in ${unread.primaryGenre}, waiting on the shelves of ${unread.libraryName || 'your library'}.`;
+      }
+    }
+
+    if (unread.readingStatus === 'want_to_read' && !isNegativeAuthor) {
+      score += 14;
+    }
+
+    if (
+      mood === 'short_read' &&
+      typeof unread.pageCount === 'number' &&
+      unread.pageCount > 0
+    ) {
+      if (unread.pageCount <= 280) {
+        score += 32;
+      } else if (unread.pageCount > 450) {
+        score -= 20;
       }
     }
 
@@ -134,14 +188,21 @@ function buildLocalFallbackRecommendations(
 export function useBookRecommendations(
   options?: UseBookRecommendationsOptions,
 ) {
-  const {user} = useAuth();
+  const {user, isOptimisticShell = false} = useAuth() ?? {};
   const {hasAiPlan} = useAppPermissions();
   const isOnline = useOnlineStatus();
   const [activeFilter, setActiveFilter] =
     useState<RecommendationCategoryFilter>('all');
+  const [activeMood, setActiveMood] = useState<RecommendationMood>('balanced');
   const [refreshSeed, setRefreshSeed] = useState(0);
+  const [dismissedTitleKeys, setDismissedTitleKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
 
-  const isEnabled = (options?.enabled ?? true) && Boolean(user) && isOnline;
+  const isEnabled =
+    (options?.enabled ?? true) &&
+    Boolean(user && !isOptimisticShell) &&
+    isOnline;
   const books = options?.books ?? [];
   const unreadLibraryBooks = options?.unreadLibraryBooks ?? [];
   const limit = options?.limit ?? 12;
@@ -149,6 +210,7 @@ export function useBookRecommendations(
   const queryResult = trpc.readingTracker.getRecommendations.useQuery(
     {
       filter: 'all',
+      mood: activeMood,
       limit,
       includeAi: Boolean(hasAiPlan),
       refreshSeed,
@@ -160,19 +222,34 @@ export function useBookRecommendations(
     },
   );
 
+  const dismissMutation =
+    trpc.readingTracker.dismissRecommendation.useMutation();
+
   const localFallbackItems = useMemo(
     () =>
-      buildLocalFallbackRecommendations(books, unreadLibraryBooks, refreshSeed),
-    [books, unreadLibraryBooks, refreshSeed],
+      buildLocalFallbackRecommendations(
+        books,
+        unreadLibraryBooks,
+        refreshSeed,
+        activeMood,
+        dismissedTitleKeys,
+      ),
+    [books, unreadLibraryBooks, refreshSeed, activeMood, dismissedTitleKeys],
   );
 
   const allItems = useMemo<BookRecommendationItem[]>(() => {
     const data = queryResult?.data;
-    if (data && Array.isArray(data.items) && data.items.length > 0) {
-      return data.items;
+    const rawItems =
+      data && Array.isArray(data.items) && data.items.length > 0
+        ? data.items
+        : localFallbackItems;
+    if (dismissedTitleKeys.size === 0) {
+      return rawItems;
     }
-    return localFallbackItems;
-  }, [queryResult?.data, localFallbackItems]);
+    return rawItems.filter(
+      item => !dismissedTitleKeys.has(normalizeClientKey(item.title)),
+    );
+  }, [queryResult?.data, localFallbackItems, dismissedTitleKeys]);
 
   const filteredItems = useMemo<BookRecommendationItem[]>(() => {
     if (activeFilter === 'all') {
@@ -206,16 +283,54 @@ export function useBookRecommendations(
     setRefreshSeed(prev => prev + 1);
   }, []);
 
+  const dismissRecommendation = useCallback(
+    async (item: BookRecommendationItem) => {
+      const tKey = normalizeClientKey(item.title);
+      if (tKey) {
+        setDismissedTitleKeys(prev => {
+          const next = new Set(prev);
+          next.add(tKey);
+          return next;
+        });
+      }
+      toast.success("Got it — we'll hide that suggestion.");
+
+      if (!user || isOptimisticShell || !isOnline) {
+        return;
+      }
+
+      try {
+        await dismissMutation.mutateAsync({
+          title: item.title,
+          author: item.author,
+          ...(item.isbn ? {isbn: item.isbn} : {}),
+        });
+      } catch {
+        // Keep dismissed locally for this session if network hiccups
+      }
+    },
+    [dismissMutation, isOnline, isOptimisticShell, user],
+  );
+
+  const isRecommendationDismissed = useCallback(
+    (title: string) => dismissedTitleKeys.has(normalizeClientKey(title)),
+    [dismissedTitleKeys],
+  );
+
   return {
     items: filteredItems,
     allItems,
     tasteSummary,
     activeFilter,
     setActiveFilter,
+    activeMood,
+    setActiveMood,
     isLoading: Boolean(queryResult?.isLoading) && allItems.length === 0,
     isRefreshing: Boolean(queryResult?.isFetching),
     error:
       queryResult?.error instanceof Error ? queryResult.error.message : null,
     refreshRecommendations,
+    dismissRecommendation,
+    isRecommendationDismissed,
   };
 }

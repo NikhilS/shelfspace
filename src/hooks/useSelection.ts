@@ -2,7 +2,6 @@ import React from 'react';
 import {Book} from '../types';
 import {toast} from 'sonner';
 import {useUIStore} from '../stores/uiStore';
-import {instrumentMutation} from '../lib/telemetry';
 import {trpc} from '../lib/trpc';
 import {
   applyOptimisticReadingStatusPatch,
@@ -61,23 +60,16 @@ export function useSelection(
       }),
     );
     try {
-      await instrumentMutation(
-        'update',
-        `libraries/${libraryId}/books(bulk-status)`,
-        {count: booksArray.length, status: newStatus},
-        async () => {
-          await batchUpsertMutation.mutateAsync({
-            libraryId,
-            operations: booksArray.map(bookId => ({
-              type: 'update',
-              bookId,
-              data: {
-                readingStatus: validStatus,
-              },
-            })),
-          });
-        },
-      );
+      await batchUpsertMutation.mutateAsync({
+        libraryId,
+        operations: booksArray.map(bookId => ({
+          type: 'update',
+          bookId,
+          data: {
+            readingStatus: validStatus,
+          },
+        })),
+      });
       for (const bookId of booksArray) {
         commitReadingStatusDelta(utils, {
           libraryId,
@@ -109,20 +101,13 @@ export function useSelection(
       }),
     );
     try {
-      await instrumentMutation(
-        'delete',
-        `libraries/${libraryId}/books(bulk-delete)`,
-        {count},
-        async () => {
-          await batchUpsertMutation.mutateAsync({
-            libraryId,
-            operations: booksArray.map(bookId => ({
-              type: 'delete',
-              bookId,
-            })),
-          });
-        },
-      );
+      await batchUpsertMutation.mutateAsync({
+        libraryId,
+        operations: booksArray.map(bookId => ({
+          type: 'delete',
+          bookId,
+        })),
+      });
       for (const bookId of booksArray) {
         commitBookDeleteDelta(utils, {
           libraryId,

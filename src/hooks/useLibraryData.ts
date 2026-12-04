@@ -1,7 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Library, Book} from '../types';
 import {toast} from 'sonner';
-import {DebugTelemetryEngine, calculatePayloadBytes} from '../lib/telemetry';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {getFirestoreTime} from '../lib/utils';
 import {computeReadingStateKey} from '../schemas/readingState';
@@ -11,6 +10,7 @@ import {
   selectLibraryBooks,
   useEntityCacheStore,
 } from '../stores/entityCacheStore';
+import {useAuth} from '../stores/authStore';
 
 export interface UseLibraryDataResult {
   library: Library | null;
@@ -64,7 +64,9 @@ export function useLibraryData(
   userId: string | undefined,
   navigate?: (path: string) => void | Promise<void>,
 ): UseLibraryDataResult {
-  const isEnabled = Boolean(libraryId && userId);
+  const {isOptimisticShell = false} = useAuth() ?? {};
+  const isEnabled = Boolean(libraryId && userId && !isOptimisticShell);
+  const isAwaitingLiveShell = Boolean(libraryId && userId && isOptimisticShell);
 
   const utils = trpc.useUtils();
   const utilsRef = useRef(utils);
@@ -654,72 +656,7 @@ export function useLibraryData(
     }
   }, [libraryId, booksQuery.isLoading, books]);
 
-  // 4. Telemetry Logging (Deferred execution, gated when Developer HUD is closed)
-  useEffect(() => {
-    if (library && libraryId && DebugTelemetryEngine.isHudActive()) {
-      const schedule =
-        typeof window !== 'undefined' && 'requestIdleCallback' in window
-          ? window.requestIdleCallback
-          : (cb: () => void) => setTimeout(cb, 10);
-      const cancel =
-        typeof window !== 'undefined' && 'cancelIdleCallback' in window
-          ? window.cancelIdleCallback
-          : (id: number) => clearTimeout(id);
-
-      const handle = schedule(() => {
-        const bytes = calculatePayloadBytes(library);
-        DebugTelemetryEngine.getInstance().addLog(
-          'api_res',
-          `Loaded library "${library.name}" via tRPC (${(bytes / 1024).toFixed(1)} KB)`,
-          {
-            path: `libraries/${libraryId}`,
-            size: 1,
-            bytes,
-            fromCache: !libraryQuery.isStale,
-          },
-        );
-      });
-
-      return () => {
-        cancel(handle as number);
-      };
-    }
-    return undefined;
-  }, [library, libraryId, libraryQuery.isStale]);
-
-  useEffect(() => {
-    if (books.length > 0 && libraryId && DebugTelemetryEngine.isHudActive()) {
-      const schedule =
-        typeof window !== 'undefined' && 'requestIdleCallback' in window
-          ? window.requestIdleCallback
-          : (cb: () => void) => setTimeout(cb, 10);
-      const cancel =
-        typeof window !== 'undefined' && 'cancelIdleCallback' in window
-          ? window.cancelIdleCallback
-          : (id: number) => clearTimeout(id);
-
-      const handle = schedule(() => {
-        const bytes = calculatePayloadBytes(books);
-        DebugTelemetryEngine.getInstance().addLog(
-          'api_res',
-          `Loaded ${books.length} books via tRPC (${(bytes / 1024).toFixed(1)} KB)`,
-          {
-            path: `libraries/${libraryId}/books`,
-            size: books.length,
-            bytes,
-            fromCache: !booksQuery.isStale,
-          },
-        );
-      });
-
-      return () => {
-        cancel(handle as number);
-      };
-    }
-    return undefined;
-  }, [books, libraryId, booksQuery.isStale]);
-
-  // 5. Navigation Guard on Fatal Error (only when online and no cached library fallback exists)
+  // 4. Navigation Guard on Fatal Error (only when online and no cached library fallback exists)
   useEffect(() => {
     const isOffline =
       typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -732,8 +669,9 @@ export function useLibraryData(
   }, [libraryQuery.isError, library, navigate]);
 
   // 6. Granular State Derivation directly from TanStack Query + Background Drain
-  const isLoading = libraryQuery.isLoading && !library;
-  const isBooksLoading = booksQuery.isLoading;
+  const isLoading = (libraryQuery.isLoading || isAwaitingLiveShell) && !library;
+  const isBooksLoading =
+    booksQuery.isLoading || (isAwaitingLiveShell && baseBooks.length === 0);
   const isSyncing =
     (booksQuery.isFetching && !booksQuery.isLoading) || isPaginating;
   const isCachedFirstPaint = !booksQuery.isLoading && books.length > 0;

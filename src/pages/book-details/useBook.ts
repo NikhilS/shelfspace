@@ -6,7 +6,6 @@ import {useAuth} from '../../stores/authStore';
 import {useMutation} from '@tanstack/react-query';
 import {deleteBookAtomic} from '../../lib/bookActions';
 import {trpc, trpcVanilla} from '../../lib/trpc';
-import {instrumentMutation} from '../../lib/telemetry';
 import {
   applyOptimisticBookEditPatch,
   applyOptimisticReadingStatusPatch,
@@ -58,7 +57,8 @@ export function useBook(
   passedCanEdit?: boolean,
   isLive: boolean = true,
 ) {
-  const {user} = useAuth();
+  const {user, isOptimisticShell = false} = useAuth() ?? {};
+  const canFetchLive = Boolean(isLive && !isOptimisticShell);
   const utils = trpc.useUtils();
   const [canEditLocal, setCanEditLocal] = useState(false);
 
@@ -69,7 +69,7 @@ export function useBook(
     {libraryId: libraryId || ''},
     {
       enabled: Boolean(
-        passedCanEdit === undefined && libraryId && user && isLive,
+        passedCanEdit === undefined && libraryId && user && canFetchLive,
       ),
       staleTime: 1000 * 60 * 5,
     },
@@ -198,7 +198,7 @@ export function useBook(
   const trpcBookQuery = trpc.book.get.useQuery(
     {libraryId: libraryId || '', bookId: bookId || ''},
     {
-      enabled: Boolean(libraryId && bookId && isLive),
+      enabled: Boolean(libraryId && bookId && canFetchLive),
       initialData: () =>
         resolveCachedBook() as unknown as ReturnType<
           typeof utils.book.get.getData
@@ -212,7 +212,7 @@ export function useBook(
   const trpcReviewsQuery = trpc.book.listReviews.useQuery(
     {libraryId: libraryId || '', bookId: bookId || ''},
     {
-      enabled: Boolean(libraryId && bookId && isLive),
+      enabled: Boolean(libraryId && bookId && canFetchLive),
       staleTime: 1000 * 60 * 2,
     },
   );
@@ -271,7 +271,10 @@ export function useBook(
     return [];
   }, [trpcReviewsQuery.data]);
 
-  const isLoading = trpcBookQuery.isLoading && !book;
+  const isLoading =
+    (trpcBookQuery.isLoading ||
+      Boolean(libraryId && bookId && isLive && isOptimisticShell)) &&
+    !book;
 
   const applyOptimisticBookPatch = useCallback(
     (partialBook: OptimisticBookPatch): (() => void) => {
@@ -331,18 +334,12 @@ export function useBook(
         libraryId,
         bookId,
       });
-      return instrumentMutation(
-        'update',
-        `users/${user.uid}/readingStates`,
-        {libraryId, bookId, status},
-        () =>
-          trpcVanilla.book.updateStatus.mutate({
-            libraryId,
-            bookId,
-            status,
-            ...(snapshotHint ? {bookSnapshot: snapshotHint} : {}),
-          }),
-      );
+      return trpcVanilla.book.updateStatus.mutate({
+        libraryId,
+        bookId,
+        status,
+        ...(snapshotHint ? {bookSnapshot: snapshotHint} : {}),
+      });
     },
     onMutate: async newStatus => {
       if (!user || !libraryId || !bookId) {
@@ -383,18 +380,12 @@ export function useBook(
       if (!libraryId || !bookId || !user) {
         return undefined;
       }
-      return instrumentMutation(
-        'create',
-        `libraries/${libraryId}/books/${bookId}/reviews`,
-        {rating, text},
-        () =>
-          trpcVanilla.book.addReview.mutate({
-            libraryId,
-            bookId,
-            rating,
-            text,
-          }),
-      );
+      return trpcVanilla.book.addReview.mutate({
+        libraryId,
+        bookId,
+        rating,
+        text,
+      });
     },
     onMutate: async newReview => {
       if (!user || !libraryId || !bookId) {
@@ -494,17 +485,11 @@ export function useBook(
         );
       }
 
-      const result = await instrumentMutation(
-        'update',
-        `libraries/${libraryId}/books/${bookId}`,
-        cargo,
-        () =>
-          trpcVanilla.book.update.mutate({
-            libraryId,
-            bookId,
-            updates: cargo,
-          }),
-      );
+      const result = await trpcVanilla.book.update.mutate({
+        libraryId,
+        bookId,
+        updates: cargo,
+      });
       return {result, cargo};
     },
     onMutate: async partialBook => {

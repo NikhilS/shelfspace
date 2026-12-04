@@ -177,6 +177,31 @@ body {
       0 14px 28px -6px rgba(0, 0, 0, 0.65);
   }
 
+  .hero-stage-dissolve-mask {
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      #000000 0%,
+      #000000 42%,
+      rgba(0, 0, 0, 0.9) 52%,
+      rgba(0, 0, 0, 0.7) 63%,
+      rgba(0, 0, 0, 0.44) 74%,
+      rgba(0, 0, 0, 0.2) 84%,
+      rgba(0, 0, 0, 0.06) 93%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      #000000 0%,
+      #000000 42%,
+      rgba(0, 0, 0, 0.9) 52%,
+      rgba(0, 0, 0, 0.7) 63%,
+      rgba(0, 0, 0, 0.44) 74%,
+      rgba(0, 0, 0, 0.2) 84%,
+      rgba(0, 0, 0, 0.06) 93%,
+      transparent 100%
+    );
+  }
+
   .editorial-dropcap > p:first-of-type::first-letter {
     font-family: var(--font-serif);
     font-size: 3.1rem;

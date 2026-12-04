@@ -9,7 +9,10 @@ import {
   computeSoftClusterMemberships,
   normalizeAndRelaxPositions,
 } from '../lib/clustering';
-import {DebugTelemetryEngine} from '../lib/telemetry';
+import {
+  emitDiagnosticsEvent,
+  isDiagnosticsSinkActive,
+} from '../lib/diagnosticsSink';
 import type {
   BookDoc,
   ConstellationNeighbor,
@@ -299,14 +302,6 @@ export async function runConstellationWorkerFullTopology(params: {
     try {
       if (typeof Worker !== 'undefined') {
         const workerStart = performance.now();
-        if (DebugTelemetryEngine.isHudActive()) {
-          DebugTelemetryEngine.getInstance().addLog(
-            'worker',
-            `[Constellation] Spawned UMAP Web Worker (${embeddingData.length} embeddings, nNeighbors=${nNeighbors})`,
-            {activeCount: 1, count: embeddingData.length, nNeighbors},
-            {scope: 'Constellation'},
-          );
-        }
         const worker = new Worker(
           new URL('../workers/umap.worker.ts', import.meta.url),
           {type: 'module'},
@@ -316,13 +311,15 @@ export async function runConstellationWorkerFullTopology(params: {
           worker.terminate();
           activeWorkerRef.current = null;
           const durationMs = Math.round(performance.now() - workerStart);
-          if (DebugTelemetryEngine.isHudActive()) {
-            DebugTelemetryEngine.getInstance().addLog(
-              'worker',
-              `[Constellation] UMAP Web Worker completed (${durationMs}ms)`,
-              {activeCount: 0, durationMs, count: embeddingData.length},
-              {scope: 'Constellation', durationMs, status: 'ok'},
-            );
+          if (isDiagnosticsSinkActive()) {
+            emitDiagnosticsEvent({
+              type: 'worker:span',
+              workerName: 'umap',
+              itemCount: embeddingData.length,
+              startTimeMs: workerStart,
+              durationMs,
+              status: e.data.error ? 'error' : 'ok',
+            });
           }
           if (e.data.error) {
             reject(new Error(e.data.error));
@@ -335,13 +332,15 @@ export async function runConstellationWorkerFullTopology(params: {
         worker.onerror = err => {
           worker.terminate();
           activeWorkerRef.current = null;
-          if (DebugTelemetryEngine.isHudActive()) {
-            DebugTelemetryEngine.getInstance().addLog(
-              'worker',
-              '[Constellation] UMAP Web Worker error',
-              {activeCount: 0},
-              {scope: 'Constellation', status: 'error'},
-            );
+          if (isDiagnosticsSinkActive()) {
+            emitDiagnosticsEvent({
+              type: 'worker:span',
+              workerName: 'umap',
+              itemCount: embeddingData.length,
+              startTimeMs: workerStart,
+              durationMs: Math.round(performance.now() - workerStart),
+              status: 'error',
+            });
           }
           reject(new Error(err.message || 'UMAP Web Worker error'));
         };

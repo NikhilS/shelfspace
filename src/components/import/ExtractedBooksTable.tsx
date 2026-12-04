@@ -10,7 +10,6 @@ import {
 import {toast} from 'sonner';
 import {Checkbox} from '../ui/checkbox';
 import {Button} from '../ui/button';
-import {logger} from '../../stores/debugStore';
 import {BookDetails} from '../../types';
 
 interface ExtractedBook {
@@ -21,6 +20,7 @@ interface ExtractedBook {
   subgenres?: string[];
   isCustomPrimary?: boolean;
   format?: 'physical' | 'digital';
+  spineImageUrl?: string;
 }
 
 interface ExtractedBooksTableProps {
@@ -94,15 +94,8 @@ export function ExtractedBooksTable({
   const handleAddSelectedExtracted = async () => {
     setIsAddingAll(true);
     try {
-      logger.info(
-        `[ExtractedBooksTable] Extracted books to add are: ${extractedBooks.length} books`,
-      );
       const selectedBooks = extractedBooks.filter(book =>
         selectedExtracted.has(`${book.title}::${book.author}`),
-      );
-
-      logger.info(
-        `[ExtractedBooksTable] Selected ${selectedBooks.length} books to add`,
       );
 
       if (selectedBooks.length === 0) {
@@ -133,9 +126,6 @@ export function ExtractedBooksTable({
 
         const duplicateCount = duplicatesFromInput.length;
         if (duplicateCount > 0) {
-          logger.info(
-            `[ExtractedBooksTable] Filtered out ${duplicateCount} duplicate books.`,
-          );
           triggerHaptics([50, 100, 50]);
           toast.info(
             `Skipped ${duplicateCount} duplicate book${duplicateCount === 1 ? '' : 's'}.`,
@@ -145,10 +135,6 @@ export function ExtractedBooksTable({
         // Just normalize all books to save
         booksToSave = mappedBooksInput.map(book => normalizeBookDetails(book));
       }
-
-      logger.info(
-        `[ExtractedBooksTable] Normalized ${booksToSave.length} books to save`,
-      );
 
       if (booksToSave.length === 0) {
         triggerHaptics([50, 100, 50]);
@@ -161,10 +147,6 @@ export function ExtractedBooksTable({
         setAddProgress(null);
         return;
       }
-
-      logger.info(
-        `[ExtractedBooksTable] Adding ${booksToSave.length} books directly to library`,
-      );
 
       // Save to library via the hook
       await addBooks(booksToSave);
@@ -189,9 +171,6 @@ export function ExtractedBooksTable({
       console.error('Error adding extracted books:', e);
       triggerHaptics([50, 100, 50]);
     } finally {
-      logger.info(
-        '[ExtractedBooksTable] handleAddSelectedExtracted finally cleaning up',
-      );
       setIsAddingAll(false);
       setAddProgress(null);
     }
@@ -286,6 +265,15 @@ export function ExtractedBooksTable({
                   className="mt-0.5"
                 />
               </div>
+              {book.spineImageUrl && (
+                <img
+                  src={book.spineImageUrl}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="w-3.5 sm:w-4 h-12 sm:h-14 rounded-[2px] object-cover border border-outline-variant/60 shadow-2xs shrink-0 self-center"
+                />
+              )}
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
                   <h4

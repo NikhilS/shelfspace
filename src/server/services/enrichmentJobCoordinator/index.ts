@@ -9,6 +9,7 @@ export {
 } from './jobTypes';
 export {enrichmentJobConverter} from './jobStore';
 export {
+  type ActiveEnrichmentJobLeaseSummary,
   enrichmentJobCoordinator,
   EnrichmentJobCoordinatorService,
 } from './jobCoordinator';

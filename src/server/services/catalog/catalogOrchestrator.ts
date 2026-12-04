@@ -241,7 +241,7 @@ export class CatalogOrchestrator {
       p => p.isAvailable() && p.capabilities.isbnSearch,
     );
 
-    let hits: ProviderBookHit[] = [];
+    let hits: ProviderBookHit[];
 
     if (priority === 'BATCH') {
       const wave1Providers = isbnProviders.filter(

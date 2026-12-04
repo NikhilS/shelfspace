@@ -30,6 +30,34 @@ async function trimCache(cacheName, maxItems) {
   }
 }
 
+async function evictStaleAppShell() {
+  try {
+    const shellCache = await caches.open(APP_SHELL_CACHE);
+    await Promise.all([
+      shellCache.delete('/'),
+      shellCache.delete('/index.html'),
+    ]);
+  } catch {
+    // Ignore cache deletion errors
+  }
+}
+
+function isCacheableStaticResponse(url, response) {
+  if (!response || !response.ok) {
+    return false;
+  }
+  const contentType = (
+    response.headers.get('content-type') || ''
+  ).toLowerCase();
+  if (url.pathname.endsWith('.js') || url.pathname.endsWith('.mjs')) {
+    return contentType.includes('javascript');
+  }
+  if (url.pathname.endsWith('.css')) {
+    return contentType.includes('text/css');
+  }
+  return !contentType.includes('text/html');
+}
+
 self.addEventListener('install', event => {
   event.waitUntil(
     (async () => {
@@ -80,6 +108,8 @@ function isBypassedExternalService(url) {
     host.includes('identitytoolkit.googleapis.com') ||
     host.includes('securetoken.googleapis.com') ||
     host.includes('firestore.googleapis.com') ||
+    host.includes('generativelanguage.googleapis.com') ||
+    host.includes('aistudio.google.com') ||
     host.includes('maps.googleapis.com') ||
     host.includes('maps.gstatic.com') ||
     host.includes('khms0.googleapis.com') ||
@@ -125,14 +155,22 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Never intercept API, tRPC, SSE streams, or Vite dev/HMR endpoints
+  // Never intercept API, tRPC, SW scripts, AI Studio auth-bridge paths, Vite dev/?import endpoints, or cache-busted reloads
   if (
+    url.pathname === '/sw.js' ||
+    url.pathname === '/firebase-applet-config.json' ||
     url.pathname.startsWith('/trpc') ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/node_modules/') ||
     url.pathname.startsWith('/@') ||
-    url.pathname.startsWith('/__vite')
+    url.pathname.startsWith('/__vite') ||
+    url.pathname.startsWith('/__aistudio') ||
+    url.pathname.startsWith('/__cookie_check') ||
+    url.pathname.startsWith('/_aistudio-iframe') ||
+    url.searchParams.has('import') ||
+    url.searchParams.has('__aistudio_auth_token') ||
+    url.searchParams.has('_cb')
   ) {
     return;
   }
@@ -147,6 +185,13 @@ self.addEventListener('fetch', event => {
       (async () => {
         try {
           const networkResponse = await fetch(request);
+          // Preserve auth redirects (e.g. Cloud Run / AI Studio cookie handshake) untouched
+          if (
+            networkResponse.type === 'opaqueredirect' ||
+            (networkResponse.status >= 300 && networkResponse.status < 400)
+          ) {
+            return networkResponse;
+          }
           const contentType = (
             networkResponse.headers.get('content-type') || ''
           ).toLowerCase();
@@ -161,6 +206,8 @@ self.addEventListener('fetch', event => {
               await shellCache.put('/index.html', networkResponse.clone());
               return networkResponse;
             }
+          }
+          if (networkResponse.status >= 500) {
             const shellCache = await caches.open(APP_SHELL_CACHE);
             const cachedRoot =
               (await shellCache.match('/')) ||
@@ -249,7 +296,7 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // 4. Same-origin Static Bundles & Scripts (/assets/*, /src/*, /node_modules/*, workers, manifest)
+  // 4. Same-origin Static Bundles & Assets (/assets/*, manifest, icons)
   if (url.origin === self.location.origin) {
     const isHashedProdAsset = url.pathname.startsWith('/assets/');
     event.respondWith(
@@ -263,8 +310,15 @@ self.addEventListener('fetch', event => {
         }
         try {
           const response = await fetch(request);
-          if (response && response.ok) {
+          if (isCacheableStaticResponse(url, response)) {
             await staticCache.put(request, response.clone());
+          } else if (
+            isHashedProdAsset &&
+            (response.status === 404 ||
+              response.headers.get('x-bookish-stale-asset') === '1')
+          ) {
+            // Stale HTML shell referenced an obsolete build hash: evict cached shell immediately
+            await evictStaleAppShell();
           }
           return response;
         } catch {

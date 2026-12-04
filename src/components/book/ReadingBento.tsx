@@ -400,9 +400,13 @@ export function ReadingBento({
     allItems: allHybridRecommendations,
     activeFilter: recommendationFilter,
     setActiveFilter: setRecommendationFilter,
+    activeMood: recommendationMood,
+    setActiveMood: setRecommendationMood,
     isLoading: isLoadingRecommendations,
     isRefreshing: isRefreshingRecommendations,
     refreshRecommendations,
+    dismissRecommendation,
+    isRecommendationDismissed,
   } = useBookRecommendations({
     enabled: !isLibraryScoped,
     books: scopedItems,
@@ -413,6 +417,8 @@ export function ReadingBento({
     const base = [...hybridRecommendations];
     if (
       activePick &&
+      recommendationMood === 'balanced' &&
+      !isRecommendationDismissed(activePick.title) &&
       (recommendationFilter === 'all' || recommendationFilter === 'discover')
     ) {
       const pickKey = activePick.title.toLowerCase().trim();
@@ -437,7 +443,13 @@ export function ReadingBento({
       }
     }
     return base;
-  }, [hybridRecommendations, activePick, recommendationFilter]);
+  }, [
+    hybridRecommendations,
+    activePick,
+    recommendationFilter,
+    recommendationMood,
+    isRecommendationDismissed,
+  ]);
 
   const trackedTitleKeys = useMemo(() => {
     const keys = new Set<string>(internalSavedTitles);
@@ -629,6 +641,8 @@ export function ReadingBento({
               allRecommendations={allHybridRecommendations}
               activeFilter={recommendationFilter}
               onFilterChange={setRecommendationFilter}
+              activeMood={recommendationMood}
+              onMoodChange={setRecommendationMood}
               isLoading={isLoadingRecommendations && !activePick}
               isRefreshing={
                 isRefreshingRecommendations || activeIsGeneratingPick
@@ -639,6 +653,7 @@ export function ReadingBento({
                   activeGenerateNewPick();
                 }
               }}
+              onDismissRecommendation={dismissRecommendation}
               onAddExternalToWantToRead={handleAddRecommendationToWantToRead}
               onUpdateShelfBookStatus={(libId, bId, nextStatus) =>
                 handleStatusChange(libId, bId, nextStatus)

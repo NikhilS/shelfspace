@@ -22,7 +22,24 @@ import {
   allowedDuplicateConverter,
   uploadImage,
 } from './librarySpruceService';
+import {
+  curateLibraryHero,
+  evolveLibraryHeroOnBooksAdded,
+  healLibraryHeroOnBooksRemoved,
+  scheduleLibraryHeroEvolution,
+  verifyHighQualityCoverUrl,
+  parseRasterDimensions,
+  deriveBookAccentHex,
+  upgradeCatalogCoverUrl,
+} from './libraryHeroCurator';
 export type {LibraryApiRecord};
+export type {
+  CoverQualityVerifier,
+  CurateLibraryHeroOptions,
+  CurateLibraryHeroResult,
+  EvolveLibraryHeroOptions,
+  RasterDimensions,
+} from './libraryHeroCurator';
 
 export class LibraryService {
   static verifyLibraryAccess = verifyLibraryAccess;
@@ -39,6 +56,10 @@ export class LibraryService {
   static listAllowedDuplicates = listAllowedDuplicates;
   static allowDuplicateGroup = allowDuplicateGroup;
   static uploadImage = uploadImage;
+  static curateLibraryHero = curateLibraryHero;
+  static evolveLibraryHeroOnBooksAdded = evolveLibraryHeroOnBooksAdded;
+  static healLibraryHeroOnBooksRemoved = healLibraryHeroOnBooksRemoved;
+  static scheduleLibraryHeroEvolution = scheduleLibraryHeroEvolution;
 }
 
 export {
@@ -59,4 +80,12 @@ export {
   allowDuplicateGroup,
   allowedDuplicateConverter,
   uploadImage,
+  curateLibraryHero,
+  evolveLibraryHeroOnBooksAdded,
+  healLibraryHeroOnBooksRemoved,
+  scheduleLibraryHeroEvolution,
+  verifyHighQualityCoverUrl,
+  parseRasterDimensions,
+  deriveBookAccentHex,
+  upgradeCatalogCoverUrl,
 };

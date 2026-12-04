@@ -305,7 +305,12 @@ describe('ProviderQuotaScheduler & CatalogOrchestrator', () => {
       const fetchSpy = vi
         .spyOn(globalThis, 'fetch')
         .mockImplementation(async (input, init) => {
-          const url = String(input);
+          const url =
+            typeof input === 'string'
+              ? input
+              : input instanceof URL
+                ? input.toString()
+                : input.url;
           if (url === placeholderUrl1) {
             return new Response(null, {
               status: 200,
@@ -345,7 +350,12 @@ describe('ProviderQuotaScheduler & CatalogOrchestrator', () => {
         'https://covers.openlibrary.org/b/isbn/9780143127741-L.jpg?default=false';
 
       vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
-        const url = String(input);
+        const url =
+          typeof input === 'string'
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
         if (url === placeholderUrl) {
           return new Response(null, {
             status: 200,

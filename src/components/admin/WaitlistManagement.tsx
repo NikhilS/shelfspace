@@ -624,6 +624,7 @@ function StatusBadge({status}: {status: WaitlistStatus}) {
           Rejected
         </span>
       );
+    case 'not_requested':
     default:
       return null;
   }

@@ -77,10 +77,14 @@ export const geminiRouter = router({
     .input(
       z.object({
         libraryName: z.string().trim().min(1).max(120),
+        sampledThemes: z.array(z.string().trim().max(120)).max(8).optional(),
       }),
     )
     .mutation(async ({input}) => {
-      return await generateLibraryHeroImage(input.libraryName);
+      return await generateLibraryHeroImage(
+        input.libraryName,
+        input.sampledThemes,
+      );
     }),
 
   generateClusterThemes: aiProtectedProcedure

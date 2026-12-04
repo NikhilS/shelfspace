@@ -27,7 +27,7 @@ export function RequireLibraryPermission({
   const navigate = useNavigate();
   const isOnline = useOnlineStatus();
   const libraryId = params.id || params.libraryId;
-  const {user} = useAuth();
+  const {user, isOptimisticShell = false} = useAuth() ?? {};
   const {isAdmin, isLoadingPermissions} = useAppPermissions();
   const {canEdit, isOwner, canView, role, loading, isError} =
     useLibraryPermissions(libraryId, user?.uid);
@@ -42,13 +42,13 @@ export function RequireLibraryPermission({
     if (!isOnline) {
       return;
     }
-    if (libraryId && user?.uid) {
+    if (libraryId && user?.uid && !isOptimisticShell) {
       void utilsRef.current.book.list.prefetch(
         {libraryId},
         {staleTime: 1000 * 60 * 5},
       );
     }
-  }, [libraryId, user?.uid, location.pathname, isOnline]);
+  }, [libraryId, user?.uid, isOptimisticShell, location.pathname, isOnline]);
 
   // When offline, block mutating editor/owner routes with a friendly read-only offline notice
   if (!isOnline && (requires === 'editor' || requires === 'owner')) {

@@ -9,7 +9,7 @@ export function useLibraryPermissions(
   libraryId: string | undefined,
   userId: string | undefined,
 ) {
-  const {user, isAuthReady} = useAuth();
+  const {user, isAuthReady, isOptimisticShell = false} = useAuth() ?? {};
   const email = user?.email?.toLowerCase().trim();
   const utils = trpc.useUtils();
 
@@ -49,7 +49,12 @@ export function useLibraryPermissions(
     : undefined;
 
   const isQueryEnabled = Boolean(
-    isAuthReady && libraryId && userId && !isSuperAdmin && !isUserVirtualShelf,
+    isAuthReady &&
+    !isOptimisticShell &&
+    libraryId &&
+    userId &&
+    !isSuperAdmin &&
+    !isUserVirtualShelf,
   );
 
   const libraryQuery = trpc.library.get.useQuery(
@@ -99,7 +104,12 @@ export function useLibraryPermissions(
     canDelete,
     canView,
     role,
-    loading: Boolean(libraryId && userId && isQueryLoading && !effective),
+    loading: Boolean(
+      libraryId &&
+      userId &&
+      (isQueryLoading || isOptimisticShell) &&
+      !effective,
+    ),
     isError,
   };
 }

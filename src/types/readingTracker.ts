@@ -10,6 +10,7 @@ export interface TrackedBookItem extends Book {
   ownershipStatus: 'owned' | 'unowned';
   readingStatus: TrackedShelfStatus;
   userRating?: number;
+  userReview?: string;
 }
 
 export interface ReadingShelfSummary {
@@ -79,4 +80,18 @@ export interface TrackBookInput {
   };
   rating?: number;
   reviewText?: string;
+}
+
+export interface ExportReviewEntry {
+  stateKey: string;
+  reviewText: string;
+  reviewedAt?: string | null;
+  rating?: number;
+  bookId?: string;
+  libraryId?: string;
+  cleanIsbn?: string;
+}
+
+export interface ExportReviewsResponse {
+  reviewsByKey: Record<string, ExportReviewEntry>;
 }

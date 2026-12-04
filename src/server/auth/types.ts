@@ -42,6 +42,7 @@ export interface SecurityContext {
   isAppAllowed: boolean;
   isAdmin: boolean;
   hasAiPlan?: boolean;
+  authDurationMs?: number;
   libraryId?: string;
   callerRole?: LibraryRole;
   libraryData?: Record<string, unknown>;

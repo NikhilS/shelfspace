@@ -4,6 +4,7 @@ import {ReadingTrackerService} from '../../services/readingTracker';
 
 vi.mock('../../services/readingTracker', () => ({
   ReadingTrackerService: {
+    getExportReviews: vi.fn(),
     getPersonalReadingShelf: vi.fn(),
     getUnreadLibraryBooks: vi.fn(),
     searchUnifiedCatalog: vi.fn(),
@@ -49,6 +50,30 @@ describe('readingTrackerRouter', () => {
       'user-1',
       'reader@example.com',
       {shelf: 'want_to_read'},
+    );
+  });
+
+  it('getExportReviews delegates strictly with authenticated caller uid', async () => {
+    vi.mocked(ReadingTrackerService.getExportReviews).mockResolvedValue({
+      reviewsByKey: {
+        'ext:9780441478125': {
+          stateKey: 'ext:9780441478125',
+          reviewText: 'Luminous prose.',
+          reviewedAt: '2026-11-25T10:00:00.000Z',
+          rating: 5,
+          cleanIsbn: '9780441478125',
+        },
+      },
+    });
+
+    const caller = appRouter.createCaller(mockUserCtx);
+    const res = await caller.readingTracker.getExportReviews();
+
+    expect(res.reviewsByKey['ext:9780441478125']?.reviewText).toBe(
+      'Luminous prose.',
+    );
+    expect(ReadingTrackerService.getExportReviews).toHaveBeenCalledWith(
+      'user-1',
     );
   });
 

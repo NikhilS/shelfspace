@@ -4,7 +4,10 @@ import {ReadingTrackerService} from '../../services/readingTracker';
 import {RecommendationService} from '../../services/recommendations';
 import {safeIdSchema, safeImageUrlSchema} from '../../../schemas/common';
 import {safeBookOrStateIdSchema} from '../../../schemas/readingState';
-import {getRecommendationsInputSchema} from '../../../schemas/recommendation';
+import {
+  dismissRecommendationInputSchema,
+  getRecommendationsInputSchema,
+} from '../../../schemas/recommendation';
 
 export const readingTrackerRouter = router({
   getShelf: protectedProcedure
@@ -27,6 +30,12 @@ export const readingTrackerRouter = router({
           ...(ctx.requestLoaders ? {requestLoaders: ctx.requestLoaders} : {}),
         },
       );
+    }),
+
+  getExportReviews: protectedProcedure
+    .input(z.object({}).strict().optional())
+    .query(async ({ctx}) => {
+      return await ReadingTrackerService.getExportReviews(ctx.user.uid);
     }),
 
   getUnreadLibraryBooks: protectedProcedure
@@ -64,10 +73,21 @@ export const readingTrackerRouter = router({
         ctx.user.email,
         {
           filter: input?.filter ?? 'all',
+          mood: input?.mood ?? 'balanced',
           limit: input?.limit ?? 12,
           includeAi: input?.includeAi ?? true,
           refreshSeed: input?.refreshSeed ?? 0,
+          ...(ctx.requestLoaders ? {requestLoaders: ctx.requestLoaders} : {}),
         },
+      );
+    }),
+
+  dismissRecommendation: protectedProcedure
+    .input(dismissRecommendationInputSchema)
+    .mutation(async ({ctx, input}) => {
+      return await RecommendationService.dismissRecommendationForUser(
+        ctx.user.uid,
+        input,
       );
     }),
 

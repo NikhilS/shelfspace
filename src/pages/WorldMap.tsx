@@ -1,11 +1,10 @@
-import React, {useState, useMemo, useCallback, useEffect} from 'react';
+import React, {useState, useMemo, useCallback} from 'react';
 import {motion} from 'motion/react';
 import {useParams, useNavigate} from 'react-router-dom';
 import {useCollectionScope} from '../hooks/useCollectionScope';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {useBulkEnrichment} from '../hooks/useBulkEnrichment';
 import {BulkEnrichmentBanner} from '../components/import/BulkEnrichmentBanner';
-import {DebugTelemetryEngine} from '../lib/telemetry';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
 import {Flame, Grid, Search} from 'lucide-react';
@@ -119,23 +118,6 @@ export function WorldMap() {
     onComplete: isReadingMode ? () => void refetchShelf() : undefined,
   });
 
-  // Telemetry logs for integration with the Debug Console
-  useEffect(() => {
-    DebugTelemetryEngine.getInstance().addLog(
-      'info',
-      `[WorldMap] Loaded and mounted for library: ${libraryId}`,
-      {libraryId},
-    );
-  }, [libraryId]);
-
-  useEffect(() => {
-    DebugTelemetryEngine.getInstance().addLog(
-      'info',
-      `[WorldMap] Map render mode toggled to: ${activeTab === 'map' ? 'Marker Clusters' : 'Density Heatmap'}`,
-      {activeTab},
-    );
-  }, [activeTab]);
-
   // 3. Process books into flat mapping location pins
   const flattenedPins = useMemo(() => extractLocationPins(books), [books]);
 
@@ -144,14 +126,6 @@ export function WorldMap() {
     () => filterLocationPins(flattenedPins, searchQuery, selectedGenre),
     [flattenedPins, searchQuery, selectedGenre],
   );
-
-  useEffect(() => {
-    DebugTelemetryEngine.getInstance().addLog(
-      'info',
-      `[WorldMap] Active filters changed: query="${searchQuery}", genre="${selectedGenre}"`,
-      {searchQuery, selectedGenre, resultsCount: filteredPins.length},
-    );
-  }, [searchQuery, selectedGenre, filteredPins.length]);
 
   // Group filterable genres
   const genresList = useMemo(

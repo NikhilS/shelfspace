@@ -8,6 +8,8 @@ import {SUPERADMIN_EMAIL} from '../../../constants/auth';
 vi.mock('../../services/library', () => ({
   LibraryService: {
     getUserLibraries: vi.fn(),
+    updateLibrary: vi.fn(),
+    curateLibraryHero: vi.fn(),
     resetMetadata: vi.fn(),
     upsertCollaborator: vi.fn(),
     removeCollaborator: vi.fn(),
@@ -173,5 +175,59 @@ describe('libraryApiRouter', () => {
     expect(res).toEqual({
       count: 7,
     });
+  });
+
+  it('calls LibraryService.curateLibraryHero and updateLibrary with heroConfig', async () => {
+    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValue({
+      role: 'editor',
+      userId: 'user-123',
+    });
+    const mockHeroConfig = {
+      style: 'studio_knolling' as const,
+      items: [
+        {
+          bookId: 'b1',
+          title: 'Ways of Seeing',
+          coverUrl: 'https://covers.example.com/seeing.jpg',
+          accentHex: '#2C3E50',
+          clusterId: 0,
+        },
+      ],
+      totalClusters: 2,
+      seed: 19,
+    };
+    vi.mocked(LibraryService.curateLibraryHero).mockResolvedValueOnce({
+      heroConfig: mockHeroConfig,
+      heroImageUrl: null,
+      sampledThemes: ['Art & Design'],
+    });
+    vi.mocked(LibraryService.updateLibrary).mockResolvedValueOnce({
+      success: true,
+    });
+
+    const caller = libraryApiRouter.createCaller(mockCtx);
+    const curated = await caller.curateHero({
+      libraryId: 'lib-1',
+      style: 'studio_knolling',
+      reshuffle: true,
+    });
+
+    expect(LibraryService.curateLibraryHero).toHaveBeenCalledWith('lib-1', {
+      style: 'studio_knolling',
+      reshuffle: true,
+    });
+    expect(curated.heroConfig).toEqual(mockHeroConfig);
+
+    await caller.update({
+      libraryId: 'lib-1',
+      heroConfig: mockHeroConfig,
+    });
+    expect(LibraryService.updateLibrary).toHaveBeenCalledWith(
+      'user-123',
+      SUPERADMIN_EMAIL,
+      'lib-1',
+      {heroConfig: mockHeroConfig},
+      {skipAccessCheck: true, callerRole: 'editor'},
+    );
   });
 });

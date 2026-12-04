@@ -31,16 +31,17 @@ const EMPTY_SUMMARY: ReadingShelfSummary = {
 };
 
 export function useReadingShelf(options?: {enabled?: boolean}) {
-  const {user} = useAuth();
+  const {user, isOptimisticShell = false} = useAuth() ?? {};
   const [activeShelf, setActiveShelf] = useState<ShelfFilterTab>('all');
   const isEnabled = options?.enabled ?? true;
+  const canFetch = Boolean(user && !isOptimisticShell) && isEnabled;
 
   const utils = trpc.useUtils();
 
   const shelfQuery = trpc.readingTracker.getShelf.useQuery(
     {shelf: 'all'},
     {
-      enabled: Boolean(user) && isEnabled,
+      enabled: canFetch,
       staleTime: 1000 * 60 * 5,
     },
   );
@@ -48,7 +49,7 @@ export function useReadingShelf(options?: {enabled?: boolean}) {
   const unreadQuery = trpc.readingTracker.getUnreadLibraryBooks.useQuery(
     undefined,
     {
-      enabled: Boolean(user) && isEnabled,
+      enabled: canFetch,
       staleTime: 1000 * 60 * 5,
     },
   );
@@ -202,7 +203,9 @@ export function useReadingShelf(options?: {enabled?: boolean}) {
     counts: summary.counts,
     activeShelf,
     setActiveShelf,
-    isLoading: Boolean(shelfQuery?.isLoading),
+    isLoading:
+      Boolean(shelfQuery?.isLoading) ||
+      (Boolean(user && isOptimisticShell && isEnabled) && !shelfQuery?.data),
     error: shelfQuery?.error,
     refetch: shelfQuery?.refetch,
     updateItemStatus,

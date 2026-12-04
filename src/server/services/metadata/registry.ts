@@ -78,10 +78,7 @@ function isMetadataPlugin<Output = unknown>(
 
 export class MetadataRegistry {
   private static instance: MetadataRegistry;
-  private readonly providers = new Map<
-    MetadataKey,
-    MetadataProvider<unknown>
-  >();
+  private readonly providers = new Map<MetadataKey, MetadataProvider>();
   private defaultsInitialized = false;
 
   private constructor() {
@@ -102,7 +99,7 @@ export class MetadataRegistry {
       return;
     }
     this.defaultsInitialized = true;
-    const defaultPlugins: Array<MetadataPlugin<unknown>> = [
+    const defaultPlugins: MetadataPlugin[] = [
       new CoverImageMetadataProvider(),
       new SynopsisMetadataProvider(),
       new AuthorBioMetadataProvider(),
@@ -141,13 +138,13 @@ export class MetadataRegistry {
     return undefined;
   }
 
-  getAllProviders(): Array<MetadataProvider<unknown>> {
+  getAllProviders(): MetadataProvider[] {
     this.ensureDefaultsRegistered();
     return Array.from(this.providers.values());
   }
 
-  getAllPlugins(): Array<MetadataPlugin<unknown>> {
-    return this.getAllProviders().filter((p): p is MetadataPlugin<unknown> =>
+  getAllPlugins(): MetadataPlugin[] {
+    return this.getAllProviders().filter((p): p is MetadataPlugin =>
       isMetadataPlugin(p),
     );
   }

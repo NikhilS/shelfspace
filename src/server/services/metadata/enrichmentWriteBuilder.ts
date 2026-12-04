@@ -30,7 +30,7 @@ export interface EnrichmentWriteCollectorParams {
   statusKey: CanonicalEnrichmentType;
   providerLabel: string;
   allowAiFallback?: boolean;
-  pluginSpec: MetadataPluginSpec<unknown>;
+  pluginSpec: MetadataPluginSpec;
   booksCollection: FirebaseFirestore.CollectionReference;
   detailsCollection: FirebaseFirestore.CollectionReference;
   nowIso: string;

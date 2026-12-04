@@ -107,7 +107,7 @@ export async function runEnrichmentJobWaveLoop(
       }
 
       let waveBookIds = initialWaveIds;
-      let waveEscalations = new Map<string, StageEscalationState<unknown>>();
+      let waveEscalations = new Map<string, StageEscalationState>();
 
       for (let stageIdx = 0; stageIdx < stages.length; stageIdx++) {
         if (
@@ -125,10 +125,7 @@ export async function runEnrichmentJobWaveLoop(
           stage.microBatchSize || ENRICHMENT_CONSTANTS.SERVER_CHUNK_SIZE || 10,
         );
         const nextWaveIds: string[] = [];
-        const nextWaveEscalations = new Map<
-          string,
-          StageEscalationState<unknown>
-        >();
+        const nextWaveEscalations = new Map<string, StageEscalationState>();
 
         for (let offset = 0; offset < waveBookIds.length; offset += batchSize) {
           if (

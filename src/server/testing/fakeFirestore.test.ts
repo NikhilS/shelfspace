@@ -146,7 +146,9 @@ describe('FakeFirestore In-Memory Engine (src/server/testing/fakeFirestore.ts)',
       });
     });
 
-    await new Promise(resolve => setTimeout(resolve, 10));
+    await new Promise<void>(resolve => {
+      setTimeout(resolve, 10);
+    });
     unsubscribe();
 
     expect(observedStatuses).toContain('running');

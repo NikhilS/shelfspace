@@ -1,0 +1,126 @@
+import {describe, it, expect, vi, beforeEach} from 'vitest';
+import {renderHook} from '@testing-library/react';
+import {useAppPermissions} from './useAppPermissions';
+import {SUPERADMIN_EMAIL} from '../constants/auth';
+
+const mockUseAuth = vi.fn<() => unknown>();
+const mockGetPermissionsUseQuery = vi.fn<(...args: unknown[]) => unknown>();
+
+vi.mock('../stores/authStore', () => ({
+  useAuth: () => mockUseAuth(),
+}));
+
+vi.mock('../lib/trpc', () => ({
+  trpc: {
+    auth: {
+      getPermissions: {
+        useQuery: (...args: unknown[]) => mockGetPermissionsUseQuery(...args),
+      },
+    },
+  },
+}));
+
+describe('useAppPermissions auth gating, localStorage caching, and superadmin shortcut', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    mockGetPermissionsUseQuery.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      refetch: vi.fn(),
+    });
+  });
+
+  it('pauses permissions query during optimistic shell and hydrates from cached localStorage', () => {
+    window.localStorage.setItem(
+      'bookish_app_permissions_reader@example.com',
+      JSON.stringify({isAppAllowed: true, isAdmin: false, hasAiPlan: true}),
+    );
+    mockUseAuth.mockReturnValue({
+      user: {uid: 'u1', email: 'Reader@Example.com'},
+      isAuthReady: true,
+      isOptimisticShell: true,
+    });
+
+    const {result} = renderHook(() => useAppPermissions());
+
+    expect(mockGetPermissionsUseQuery).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({enabled: false}),
+    );
+    expect(result.current.isAppAllowed).toBe(true);
+    expect(result.current.hasAiPlan).toBe(true);
+    expect(result.current.isAdmin).toBe(false);
+    expect(result.current.isLoadingPermissions).toBe(false);
+  });
+
+  it('reports isLoadingPermissions while in optimistic shell without cached permissions', () => {
+    mockUseAuth.mockReturnValue({
+      user: {uid: 'u1', email: 'fresh@example.com'},
+      isAuthReady: true,
+      isOptimisticShell: true,
+    });
+
+    const {result} = renderHook(() => useAppPermissions());
+
+    expect(result.current.isAppAllowed).toBe(false);
+    expect(result.current.isLoadingPermissions).toBe(true);
+  });
+
+  it('grants full permissions to SUPERADMIN_EMAIL without firing getPermissions query', () => {
+    mockUseAuth.mockReturnValue({
+      user: {uid: 'admin-1', email: SUPERADMIN_EMAIL.toUpperCase()},
+      isAuthReady: true,
+      isOptimisticShell: false,
+    });
+
+    const {result} = renderHook(() => useAppPermissions());
+
+    expect(mockGetPermissionsUseQuery).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({enabled: false}),
+    );
+    expect(result.current.isAppAllowed).toBe(true);
+    expect(result.current.isAdmin).toBe(true);
+    expect(result.current.hasAiPlan).toBe(true);
+    expect(result.current.isLoadingPermissions).toBe(false);
+  });
+
+  it('persists live permissions response to localStorage when query resolves', () => {
+    mockUseAuth.mockReturnValue({
+      user: {uid: 'u2', email: 'editor@example.com'},
+      isAuthReady: true,
+      isOptimisticShell: false,
+    });
+    mockGetPermissionsUseQuery.mockReturnValue({
+      data: {
+        isAppAllowed: true,
+        isAdmin: true,
+        hasAiPlan: false,
+        user: {uid: 'u2', email: 'editor@example.com'},
+      },
+      isLoading: false,
+      refetch: vi.fn(),
+    });
+
+    const {result} = renderHook(() => useAppPermissions());
+
+    expect(mockGetPermissionsUseQuery).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({enabled: true}),
+    );
+    expect(result.current.isAdmin).toBe(true);
+    // Admins automatically receive AI plan privileges
+    expect(result.current.hasAiPlan).toBe(true);
+    const stored = JSON.parse(
+      window.localStorage.getItem(
+        'bookish_app_permissions_editor@example.com',
+      ) || '{}',
+    ) as {isAppAllowed?: boolean; isAdmin?: boolean; hasAiPlan?: boolean};
+    expect(stored).toEqual({
+      isAppAllowed: true,
+      isAdmin: true,
+      hasAiPlan: true,
+    });
+  });
+});

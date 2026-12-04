@@ -62,6 +62,7 @@ export async function createSecurityContext({
   req: express.Request;
   res: express.Response;
 }): Promise<SecurityContext> {
+  const authStartMs = performance.now();
   const authHeader = req.headers.authorization;
 
   let user: AuthUser | null = null;
@@ -81,6 +82,8 @@ export async function createSecurityContext({
     hasAiPlan = Boolean(perms.hasAiPlan || perms.isAdmin);
   }
 
+  const authDurationMs = Math.max(0, performance.now() - authStartMs);
+
   return {
     req,
     res,
@@ -88,6 +91,7 @@ export async function createSecurityContext({
     isAppAllowed,
     isAdmin,
     hasAiPlan,
+    authDurationMs,
     libraryAccessCache: new Map(),
     requestLoaders: createRequestScopedLoaders(),
   };

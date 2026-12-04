@@ -1,8 +1,11 @@
 import {
+  getExportReviews,
   getPersonalReadingShelf,
   getUnreadLibraryBooks,
   searchUnifiedCatalog,
   trackBook,
+  type ExportReviewEntry,
+  type ExportReviewsResponse,
   type TrackedShelfStatus,
   type TrackedBookItem,
   type UnreadLibraryBookItem,
@@ -13,6 +16,7 @@ import {
 } from './readingTrackerService';
 
 export class ReadingTrackerService {
+  static getExportReviews = getExportReviews;
   static getPersonalReadingShelf = getPersonalReadingShelf;
   static getUnreadLibraryBooks = getUnreadLibraryBooks;
   static searchUnifiedCatalog = searchUnifiedCatalog;
@@ -20,10 +24,13 @@ export class ReadingTrackerService {
 }
 
 export {
+  getExportReviews,
   getPersonalReadingShelf,
   getUnreadLibraryBooks,
   searchUnifiedCatalog,
   trackBook,
+  type ExportReviewEntry,
+  type ExportReviewsResponse,
   type TrackedShelfStatus,
   type TrackedBookItem,
   type UnreadLibraryBookItem,

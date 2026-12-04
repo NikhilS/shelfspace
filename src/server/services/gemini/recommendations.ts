@@ -3,7 +3,10 @@ import type {
   DecisionChoiceAnswer,
   DecisionScoreAnswer,
 } from '../../../schemas/decisions';
-import type {BookRecommendationItem} from '../../../schemas/recommendation';
+import type {
+  BookRecommendationItem,
+  RecommendationMood,
+} from '../../../schemas/recommendation';
 import type {SchedulePriority} from '../scheduler/providerQuotaScheduler';
 import {
   decideWithLimiter,
@@ -20,6 +23,11 @@ export interface TastePositiveAnchor {
   subgenres?: string[];
   series?: string;
   status: 'finished' | 'reading' | 'want_to_read';
+  finishedAt?: string;
+  reviewExcerpt?: string;
+  bookKey?: string;
+  recencyWeight?: number;
+  isRecentMomentum?: boolean;
 }
 
 export interface TasteNegativeSignal {
@@ -28,6 +36,7 @@ export interface TasteNegativeSignal {
   rating?: number;
   primaryGenre?: string;
   reason: 'abandoned' | 'low_rating';
+  reviewExcerpt?: string;
 }
 
 export interface StructuredTasteCandidate {
@@ -40,16 +49,60 @@ export interface StructuredTasteCandidate {
 
 export interface GenerateStructuredTasteInput {
   positiveAnchors: TastePositiveAnchor[];
+  recentMomentumAnchors?: TastePositiveAnchor[];
+  allTimeFavoriteAnchors?: TastePositiveAnchor[];
   negativeSignals: TasteNegativeSignal[];
   excludedTitles: string[];
   topGenres: string[];
+  mood?: RecommendationMood;
   limit?: number;
   refreshSeed?: number;
 }
 
+function formatPositiveAnchorLine(
+  book: TastePositiveAnchor,
+  idx: number,
+): string {
+  const ratingBadge =
+    typeof book.rating === 'number' ? ` [Rated ${book.rating}/5★]` : '';
+  const statusBadge =
+    book.status === 'reading'
+      ? ' [Currently Reading]'
+      : book.status === 'finished'
+        ? book.finishedAt
+          ? ` [Finished ${book.finishedAt}]`
+          : ' [Finished]'
+        : ' [Want to Read]';
+  const genreBadge = book.primaryGenre
+    ? ` [Genre: ${book.primaryGenre}${
+        book.subgenres && book.subgenres.length > 0
+          ? ` (${book.subgenres.slice(0, 3).join(', ')})`
+          : ''
+      }]`
+    : '';
+  const seriesBadge = book.series ? ` [Series: ${book.series}]` : '';
+  const reviewNote = book.reviewExcerpt
+    ? ` — Reader note: "${book.reviewExcerpt}"`
+    : '';
+  return `${idx + 1}. "${book.title}" by ${book.author}${ratingBadge}${statusBadge}${genreBadge}${seriesBadge}${reviewNote}`;
+}
+
+function getMoodCuratorialDirective(mood?: RecommendationMood): string {
+  if (mood === 'recent_streak') {
+    return '\nACTIVE READING MOOD — RECENT STREAK: Lean strongly into the reader’s current reading momentum (Currently Reading and recently finished books from the past 90 days). Match the atmosphere, thematic obsessions, and narrative energy of their recent streak.';
+  }
+  if (mood === 'short_read') {
+    return '\nACTIVE READING MOOD — SHORT READ: Prioritize crisp, concise, tightly crafted books (under ~280 pages — novellas, taut novels, sharp essays, or compact nonfiction) that still honor their demonstrated literary standards and taste.';
+  }
+  if (mood === 'something_different') {
+    return '\nACTIVE READING MOOD — SOMETHING DIFFERENT: Intentionally step outside the reader’s most heavily repeated top genres to offer surprising, rewarding bridges into fresh genres, eras, or traditions—while honoring the prose quality, intellect, and emotional resonance they love (and still avoiding their negative signals).';
+  }
+  return '';
+}
+
 /**
- * Generates structured literary recommendations using Gemini 3.8 Flash based on weighted
- * positive reading anchors, negative signals (abandoned/low-rated books), and an exclusion list.
+ * Generates structured literary recommendations using Gemini 3.8 Flash based on recency-weighted
+ * positive reading anchors, personal written reviews, negative signals, active mood, and an exclusion list.
  * Returned candidates are subsequently grounded and verified against CatalogOrchestrator.
  */
 export async function generateStructuredTasteRecommendations(
@@ -60,32 +113,41 @@ export async function generateStructuredTasteRecommendations(
   }
 
   const desiredCount = Math.min(Math.max(input.limit ?? 8, 3), 12);
-  const anchorsText = input.positiveAnchors
-    .slice(0, 40)
-    .map((book, idx) => {
-      const ratingBadge =
-        typeof book.rating === 'number' ? ` [Rated ${book.rating}/5★]` : '';
-      const statusBadge =
-        book.status === 'reading'
-          ? ' [Currently Reading]'
-          : book.status === 'finished'
-            ? ' [Finished]'
-            : ' [Want to Read]';
-      const genreBadge = book.primaryGenre
-        ? ` [Genre: ${book.primaryGenre}${
-            book.subgenres && book.subgenres.length > 0
-              ? ` (${book.subgenres.slice(0, 3).join(', ')})`
-              : ''
-          }]`
+  const recentAnchors = (input.recentMomentumAnchors ?? []).slice(0, 15);
+  const recentTitleSet = new Set(
+    recentAnchors.map(a => a.title.toLowerCase().trim()),
+  );
+  const broaderSource =
+    input.allTimeFavoriteAnchors && input.allTimeFavoriteAnchors.length > 0
+      ? input.allTimeFavoriteAnchors
+      : input.positiveAnchors.filter(
+          a => !recentTitleSet.has(a.title.toLowerCase().trim()),
+        );
+
+  let anchorsSection: string;
+  if (recentAnchors.length > 0) {
+    const recentText = recentAnchors
+      .map((book, idx) => formatPositiveAnchorLine(book, idx))
+      .join('\n');
+    const broaderAnchors = broaderSource.slice(0, 25);
+    const broaderText =
+      broaderAnchors.length > 0
+        ? `\n\nAll-Time Favorites & Broader Taste Profile:\n${broaderAnchors
+            .map((book, idx) => formatPositiveAnchorLine(book, idx))
+            .join('\n')}`
         : '';
-      const seriesBadge = book.series ? ` [Series: ${book.series}]` : '';
-      return `${idx + 1}. "${book.title}" by ${book.author}${ratingBadge}${statusBadge}${genreBadge}${seriesBadge}`;
-    })
-    .join('\n');
+    anchorsSection = `Recent Reading Momentum (Currently Reading & Recently Finished — Highest Priority for Current Mood):\n${recentText}${broaderText}`;
+  } else {
+    const anchorsText = input.positiveAnchors
+      .slice(0, 40)
+      .map((book, idx) => formatPositiveAnchorLine(book, idx))
+      .join('\n');
+    anchorsSection = `Reader's Positive Reading Anchors (Weighted by Recency, Star Rating & Completion):\n${anchorsText}`;
+  }
 
   const negativeText =
     input.negativeSignals.length > 0
-      ? '\nBooks the Reader Abandoned or Disliked (Avoid similar pacing, tropes, or direct style):\n' +
+      ? '\n\nBooks the Reader Abandoned or Disliked (Avoid similar pacing, tropes, or direct style):\n' +
         input.negativeSignals
           .slice(0, 20)
           .map(
@@ -94,32 +156,33 @@ export async function generateStructuredTasteRecommendations(
                 n.reason === 'abandoned'
                   ? 'Abandoned'
                   : `Rated ${n.rating ?? 1}/5★`
-              })`,
+              })${n.reviewExcerpt ? ` — Reader note: "${n.reviewExcerpt}"` : ''}`,
           )
           .join('\n')
       : '';
 
   const exclusionBlock =
     input.excludedTitles.length > 0
-      ? `\nStrict Do-Not-Recommend Exclusion List (Already Owned or Tracked):\n${input.excludedTitles
+      ? `\n\nStrict Do-Not-Recommend Exclusion List (Already Owned, Tracked, or Dismissed):\n${input.excludedTitles
           .slice(0, 300)
           .join(' | ')}`
       : '';
+
+  const moodDirective = getMoodCuratorialDirective(input.mood);
 
   const variationHint =
     input.refreshSeed && input.refreshSeed > 0
       ? `\nCuratorial Perspective Variation #${input.refreshSeed}: Surface fresh, non-obvious literary connections and distinct titles not commonly repeated.`
       : '';
 
-  const prompt = `Analyze this reader's personal reading ledger and curate ${desiredCount} exceptional, real-world book recommendations tailored to their demonstrated taste.
+  const prompt = `Analyze this reader's personal reading ledger and curate ${desiredCount} exceptional, real-world book recommendations tailored to their demonstrated taste and recent reading momentum.
 
-Reader's Positive Reading Anchors (Weighted by Star Rating & Completion):
-${anchorsText}${negativeText}${exclusionBlock}${variationHint}
+${anchorsSection}${negativeText}${exclusionBlock}${moodDirective}${variationHint}
 
 CRITICAL CURATORIAL DIRECTIVES:
 1. NEVER recommend any book that appears in the Reader's Positive Reading Anchors, Negative Signals, or Strict Do-Not-Recommend Exclusion List.
 2. Every recommended book MUST be a real, verifiable published book with its accurate real-world author (they will be verified against library catalogs).
-3. Prioritize themes, prose styles, and genres from books the reader rated 4★ or 5★, while steering away from characteristics of books they abandoned or rated 1–2★.
+3. Pay special attention to the reader's Recent Reading Momentum and personal reader notes (what they explicitly praised or disliked), while honoring their 4★–5★ favorites and steering away from abandoned or 1–2★ traits.
 4. For each recommendation, provide:
    - "title": Exact published book title (without series suffixes in parentheses).
    - "author": Primary author's full name.
@@ -235,17 +298,19 @@ CRITICAL CURATORIAL DIRECTIVES:
 
 export interface TasteRerankProfileInput {
   positiveAnchors: TastePositiveAnchor[];
+  recentMomentumAnchors?: TastePositiveAnchor[];
   negativeSignals: TasteNegativeSignal[];
   topGenres: string[];
+  recentGenres?: string[];
   topAuthors: string[];
 }
 
 const TASTE_SCORE_RUBRIC: string[] = [
-  '0: Poor match — echoes books the reader abandoned/disliked or clashes sharply with their taste.',
+  '0: Poor match — echoes books the reader abandoned/disliked or clashes sharply with their taste or requested mood.',
   '1: Lukewarm match — tangential connection with modest thematic appeal.',
-  '2: Solid match — aligns reasonably with the reader’s preferred genres or authors.',
-  '3: Strong match — compelling thematic, stylistic, or series resonance with high-rated anchors.',
-  '4: Extraordinary match — unputdownable next read deeply aligned with the reader’s 4–5 star favorites.',
+  '2: Solid match — aligns reasonably with the reader’s preferred genres, mood, or authors.',
+  '3: Strong match — compelling thematic, stylistic, recent-momentum, or series resonance with high-rated anchors.',
+  '4: Extraordinary match — unputdownable next read deeply aligned with the reader’s recent reading momentum, personal review notes, and 4–5 star favorites.',
 ];
 
 const CURATORIAL_LENS_CRITERIA: Record<string, string> = {
@@ -277,6 +342,7 @@ export async function rerankCandidatesWithDecisions(
   options?: {
     priority?: SchedulePriority;
     signal?: AbortSignal;
+    mood?: RecommendationMood;
   },
 ): Promise<BookRecommendationItem[]> {
   if (
@@ -291,12 +357,18 @@ export async function rerankCandidatesWithDecisions(
   const capped = candidates.slice(0, 16);
   const remainder = candidates.slice(16);
 
+  const recentMomentum = (profile.recentMomentumAnchors ?? []).slice(0, 8);
+  const recentSummary =
+    recentMomentum.length > 0
+      ? '\nRecent Reading Momentum (Currently Reading & Last 90 Days):\n' +
+        recentMomentum
+          .map((a, idx) => formatPositiveAnchorLine(a, idx))
+          .join('\n')
+      : '';
+
   const anchorsSummary = profile.positiveAnchors
-    .slice(0, 20)
-    .map(
-      (a, idx) =>
-        `${idx + 1}. "${a.title}" by ${a.author}${typeof a.rating === 'number' ? ` (${a.rating}/5★)` : ''} [${a.status}]${a.primaryGenre ? ` — ${a.primaryGenre}` : ''}`,
-    )
+    .slice(0, 18)
+    .map((a, idx) => formatPositiveAnchorLine(a, idx))
     .join('\n');
 
   const negativesSummary =
@@ -304,9 +376,14 @@ export async function rerankCandidatesWithDecisions(
       ? '\nNegative Signals (Abandoned / Low-Rated):\n' +
         profile.negativeSignals
           .slice(0, 12)
-          .map(n => `- "${n.title}" by ${n.author} (${n.reason})`)
+          .map(
+            n =>
+              `- "${n.title}" by ${n.author} (${n.reason})${n.reviewExcerpt ? ` — "${n.reviewExcerpt}"` : ''}`,
+          )
           .join('\n')
       : '';
+
+  const moodContext = getMoodCuratorialDirective(options?.mood);
 
   const candidatesSummary = capped
     .map(
@@ -319,7 +396,7 @@ export async function rerankCandidatesWithDecisions(
   capped.forEach((candidate, idx) => {
     questions[`c${idx}_score`] = {
       type: 'score',
-      instructions: `Score how strongly Candidate #${idx} ("${candidate.title}" by ${candidate.author}) matches this reader's positive anchors while avoiding their negative signals.`,
+      instructions: `Score how strongly Candidate #${idx} ("${candidate.title}" by ${candidate.author}) matches this reader's recent momentum, positive anchors, review notes, and active mood while avoiding their negative signals.`,
       criteria: TASTE_SCORE_RUBRIC,
     };
     questions[`c${idx}_lens`] = {
@@ -332,7 +409,7 @@ export async function rerankCandidatesWithDecisions(
   try {
     const answers = await decideWithLimiter(
       {
-        input: `Reader Taste Ledger:\nTop Genres: ${profile.topGenres.join(', ') || 'Varied'}\nFavorite Authors: ${profile.topAuthors.join(', ') || 'Varied'}\n\nPositive Reading Anchors:\n${anchorsSummary}${negativesSummary}\n\nCandidate Books to Score:\n${candidatesSummary}`,
+        input: `Reader Taste Ledger:\nTop Genres: ${profile.topGenres.join(', ') || 'Varied'}\nRecent Genres: ${(profile.recentGenres ?? []).join(', ') || 'Varied'}\nFavorite Authors: ${profile.topAuthors.join(', ') || 'Varied'}${moodContext}${recentSummary}\n\nPositive Reading Anchors:\n${anchorsSummary}${negativesSummary}\n\nCandidate Books to Score:\n${candidatesSummary}`,
         questions,
         operation: 'gemini.rerankCandidatesWithDecisions',
       },

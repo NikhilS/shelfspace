@@ -1,5 +1,3 @@
-import {FirestoreDate} from '../types';
-
 /**
  * Standardized Date and Firestore Timestamp formatting utilities.
  * Powered by cached native Intl.DateTimeFormat instances.
@@ -22,7 +20,7 @@ const fullDateTimeFormatter = new Intl.DateTimeFormat('en-US', {
 });
 
 export function formatFirestoreDate(
-  dateValue?: FirestoreDate | unknown,
+  dateValue?: unknown,
   fallback = 'Unknown date',
 ): string {
   if (!dateValue) {

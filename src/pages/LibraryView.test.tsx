@@ -1,10 +1,10 @@
 import React from 'react';
-import {describe, it, expect, vi} from 'vitest';
-import {render, screen} from '@testing-library/react';
+import {describe, it, expect, vi, beforeEach} from 'vitest';
+import {render, screen, fireEvent} from '@testing-library/react';
 import {LibraryView} from './LibraryView';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
-
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {useCoverTransitionStore} from '../stores/coverTransitionStore';
 
 const createTestQueryClient = () =>
   new QueryClient({
@@ -141,6 +141,10 @@ vi.mock('../lib/trpc', () => ({
 }));
 
 describe('LibraryView', () => {
+  beforeEach(() => {
+    useCoverTransitionStore.getState().resetCoverTransitions();
+  });
+
   it('renders loading state initially', () => {
     const testQueryClient = createTestQueryClient();
     const {container} = render(
@@ -170,6 +174,9 @@ describe('LibraryView', () => {
     // Wait for the library to finish loading
     const topCatCard = await screen.findByText(/Top Categories/i);
     expect(topCatCard).toBeInTheDocument();
+    expect(
+      screen.getByTestId('archival-parchment-banner-header'),
+    ).toBeInTheDocument();
   });
 
   it('renders responsive navigation tabs with adaptive labels and compact badge count', async () => {
@@ -200,5 +207,32 @@ describe('LibraryView', () => {
     expect(
       screen.queryByTitle(/Share & Manage Collaborators/i),
     ).not.toBeInTheDocument();
+  });
+
+  it('arms reverse banner flight back to Reading Room when clicking Reading Room link', async () => {
+    useCoverTransitionStore.getState().armLibraryTransition({
+      libraryId: 'lib1',
+      originRouteKey: '/',
+      scrollY: 360,
+    });
+
+    const testQueryClient = createTestQueryClient();
+    render(
+      <QueryClientProvider client={testQueryClient}>
+        <MemoryRouter initialEntries={['/library/lib1', '/']} initialIndex={0}>
+          <Routes>
+            <Route path="/library/:id" element={<LibraryView />} />
+            <Route path="/" element={<div>Home Reading Room</div>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const backLink = await screen.findByRole('link', {name: /Reading Room/i});
+    fireEvent.click(backLink);
+
+    expect(
+      useCoverTransitionStore.getState().activeLibraryTransition?.phase,
+    ).toBe('to-home');
   });
 });

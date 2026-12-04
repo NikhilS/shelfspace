@@ -32,6 +32,14 @@ vi.mock('../../lib/trpc', () => ({
           refetch: vi.fn(),
         }),
       },
+      dismissRecommendation: {
+        useMutation: () => ({
+          mutateAsync: vi.fn().mockResolvedValue({
+            success: true,
+            dismissedKey: 'mock',
+          }),
+        }),
+      },
     },
   },
 }));

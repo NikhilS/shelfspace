@@ -13,6 +13,7 @@ import {
   bookDocConverter,
   bookDetailsDocConverter,
   computePrimaryGenreLower,
+  normalizeFirestoreTimestamp,
 } from './bookPartitioner';
 import {extractRescuedLegacyBookDetails} from './bookLegacyNormalizers';
 import {
@@ -499,7 +500,9 @@ export async function listBooks(
 
   if (appliedAnyNativeWhere) {
     books.sort((a, b) =>
-      String(b.addedAt || '').localeCompare(String(a.addedAt || '')),
+      (normalizeFirestoreTimestamp(b.addedAt) || '').localeCompare(
+        normalizeFirestoreTimestamp(a.addedAt) || '',
+      ),
     );
     if (options?.cursor) {
       const cursorIdx = books.findIndex(b => b.id === options.cursor);

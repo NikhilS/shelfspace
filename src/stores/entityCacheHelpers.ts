@@ -3,7 +3,6 @@ import type {
   Book,
   CanonicalEnrichmentType,
   Library,
-  ReadingStatusValue,
   TrackedBookItem,
   TrackedShelfStatus,
 } from '../types';
@@ -13,7 +12,7 @@ import type {
 } from './entityCacheStore';
 
 export function normalizeStatusValue(
-  raw: ReadingStatusValue | string | null | undefined,
+  raw: string | null | undefined,
 ): NormalizedEntityReadingStatus {
   if (!raw || raw === 'unset') {
     return 'unset';

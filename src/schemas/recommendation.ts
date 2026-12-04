@@ -20,6 +20,15 @@ export type RecommendationCategoryFilter = z.infer<
   typeof recommendationCategoryFilterSchema
 >;
 
+export const recommendationMoodSchema = z.enum([
+  'balanced',
+  'recent_streak',
+  'short_read',
+  'something_different',
+]);
+
+export type RecommendationMood = z.infer<typeof recommendationMoodSchema>;
+
 export const bookRecommendationItemSchema = z.object({
   id: z.string().trim().min(1).max(300),
   title: z.string().trim().min(1).max(500),
@@ -47,6 +56,7 @@ export type BookRecommendationItem = z.infer<
 export const getRecommendationsInputSchema = z
   .object({
     filter: recommendationCategoryFilterSchema.optional().default('all'),
+    mood: recommendationMoodSchema.optional().default('balanced'),
     limit: z.number().int().min(1).max(24).optional().default(12),
     includeAi: z.boolean().optional().default(true),
     refreshSeed: z.number().int().min(0).max(1000000).optional().default(0),
@@ -57,12 +67,36 @@ export type GetRecommendationsInput = z.infer<
   typeof getRecommendationsInputSchema
 >;
 
+export const dismissRecommendationInputSchema = z
+  .object({
+    title: z.string().trim().min(1).max(500),
+    author: z.string().trim().max(500).optional(),
+    isbn: z.string().trim().max(64).optional(),
+  })
+  .strict();
+
+export type DismissRecommendationInput = z.infer<
+  typeof dismissRecommendationInputSchema
+>;
+
+export const dismissRecommendationOutputSchema = z
+  .object({
+    success: z.literal(true),
+    dismissedKey: z.string().min(1).max(400),
+  })
+  .strict();
+
+export type DismissRecommendationOutput = z.infer<
+  typeof dismissRecommendationOutputSchema
+>;
+
 export const getRecommendationsOutputSchema = z.object({
   items: z.array(bookRecommendationItemSchema),
   tasteSummary: z.object({
     topGenres: z.array(z.string()),
     topAuthors: z.array(z.string()),
     activeSeries: z.array(z.string()),
+    recentMomentumTitles: z.array(z.string()).optional(),
     finishedCount: z.number().int().nonnegative(),
     unreadShelfCount: z.number().int().nonnegative(),
   }),

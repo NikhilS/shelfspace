@@ -180,10 +180,49 @@ export async function prescreenBookshelfImage(
   };
 }
 
+export type SpineOrientation = 'vertical' | 'horizontal' | 'cover';
+
+export interface ExtractedShelfBook {
+  title: string;
+  author: string;
+  isbn?: string;
+  spineBox2d?: [number, number, number, number];
+  spineOrientation?: SpineOrientation;
+}
+
+function parseValidSpineBox2d(
+  raw: unknown,
+): [number, number, number, number] | undefined {
+  if (!Array.isArray(raw) || raw.length !== 4) {
+    return undefined;
+  }
+  const nums = raw.map(v => Number(v));
+  if (nums.some(n => !Number.isFinite(n))) {
+    return undefined;
+  }
+  const ymin = Math.max(0, Math.min(1000, Math.round(nums[0])));
+  const xmin = Math.max(0, Math.min(1000, Math.round(nums[1])));
+  const ymax = Math.max(0, Math.min(1000, Math.round(nums[2])));
+  const xmax = Math.max(0, Math.min(1000, Math.round(nums[3])));
+  if (ymax <= ymin || xmax <= xmin) {
+    return undefined;
+  }
+  return [ymin, xmin, ymax, xmax];
+}
+
+function parseValidSpineOrientation(
+  raw: unknown,
+): SpineOrientation | undefined {
+  if (raw === 'vertical' || raw === 'horizontal' || raw === 'cover') {
+    return raw;
+  }
+  return undefined;
+}
+
 export async function extractBooksFromImage(
   base64Image: string,
   mimeType: string,
-): Promise<Array<{title: string; author: string; isbn?: string}>> {
+): Promise<ExtractedShelfBook[]> {
   try {
     logger.info(`Starting book extraction from image (${mimeType})...`);
     if (!base64Image || base64Image === 'data:,') {
@@ -224,6 +263,17 @@ export async function extractBooksFromImage(
             type: Type.STRING,
             description: 'ISBN-10 or ISBN-13 if legible, otherwise null',
           },
+          spineBox2d: {
+            type: Type.ARRAY,
+            items: {type: Type.INTEGER},
+            description:
+              'Tight 2D bounding box [ymin, xmin, ymax, xmax] normalized 0-1000 around this physical book spine if visible, otherwise null',
+          },
+          spineOrientation: {
+            type: Type.STRING,
+            description:
+              'Physical orientation in frame: "vertical" for upright shelved spine, "horizontal" for flat stacked spine, or "cover" for face-out front cover',
+          },
         },
         required: ['title', 'author'],
       },
@@ -236,6 +286,8 @@ For each book detected:
 1. "title": Complete, clean title of the book in standard title case. Exclude promotional blurbs ("New York Times Bestseller"), price stickers, or publisher logos.
 2. "author": Primary author, co-author, or volume editor. Ignore foreword/introduction/translator credits and never use publisher imprints (e.g., Penguin, Vintage, Harper, Tor, Oxford) as the author.
 3. "isbn": If an ISBN-10 or ISBN-13 is legibly printed on the spine or cover barcode, extract it as clean digits; otherwise return null.
+4. "spineBox2d": Tight 2D bounding box [ymin, xmin, ymax, xmax] normalized from 0 to 1000 around the individual physical spine of this book (exclude neighboring spines and shelf wood). If only the front cover is visible, return null.
+5. "spineOrientation": Set to "vertical" if shelved upright, "horizontal" if lying flat in a stack, or "cover" if shown face-out.
 
 Important Directives:
 - Scan systematically in reading order (left to right, top to bottom).
@@ -261,7 +313,7 @@ Important Directives:
         },
         config: {
           systemInstruction:
-            'You are a specialized computer vision and optical recognition system for books and library collections. Your goal is to accurately transcribe book titles, author names, and visible ISBNs from shelf or cover photographs.',
+            'You are a specialized computer vision and optical recognition system for books and library collections. Your goal is to accurately transcribe book titles, author names, visible ISBNs, and precise 2D spine bounding boxes from shelf or cover photographs.',
           responseMimeType: 'application/json',
           responseSchema: extractionSchema,
           temperature: 0.1,
@@ -273,9 +325,9 @@ Important Directives:
     };
 
     const timeoutPromise = (ms: number) =>
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('API_TIMEOUT')), ms),
-      );
+      new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('API_TIMEOUT')), ms);
+      });
 
     let response;
     try {
@@ -290,8 +342,14 @@ Important Directives:
         throw e;
       }
       const isTimeout = e instanceof Error && e.message === 'API_TIMEOUT';
+      const errMsg =
+        e instanceof Error
+          ? e.message
+          : typeof e === 'string'
+            ? e
+            : 'Unknown error';
       logger.warn(
-        `Gemini 3.8 Flash ${isTimeout ? 'timed out' : 'failed'}, retrying with medium thinking: ${e instanceof Error ? e.message : String(e)}`,
+        `Gemini 3.8 Flash ${isTimeout ? 'timed out' : 'failed'}, retrying with medium thinking: ${errMsg}`,
       );
       response = await Promise.race([
         generateCall('gemini-3.8-flash', ThinkingLevel.MEDIUM),
@@ -316,18 +374,26 @@ Important Directives:
     try {
       const parsed: unknown = JSON.parse(text);
       if (Array.isArray(parsed)) {
-        const extracted = (parsed as unknown[])
+        const extracted: ExtractedShelfBook[] = (parsed as unknown[])
           .filter(
             (item): item is Record<string, unknown> =>
               Boolean(item) && typeof item === 'object',
           )
-          .map(item => ({
-            title: typeof item.title === 'string' ? item.title : '',
-            author: typeof item.author === 'string' ? item.author : '',
-            ...(typeof item.isbn === 'string' && item.isbn
-              ? {isbn: item.isbn}
-              : {}),
-          }));
+          .map(item => {
+            const spineBox2d = parseValidSpineBox2d(item.spineBox2d);
+            const spineOrientation = parseValidSpineOrientation(
+              item.spineOrientation,
+            );
+            return {
+              title: typeof item.title === 'string' ? item.title : '',
+              author: typeof item.author === 'string' ? item.author : '',
+              ...(typeof item.isbn === 'string' && item.isbn
+                ? {isbn: item.isbn}
+                : {}),
+              ...(spineBox2d ? {spineBox2d} : {}),
+              ...(spineOrientation ? {spineOrientation} : {}),
+            };
+          });
         logger.info(`Successfully parsed ${extracted.length} books from image`);
         return extracted;
       }

@@ -6,7 +6,6 @@ import {useCollectionScope} from '../hooks/useCollectionScope';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {useBulkEnrichment} from '../hooks/useBulkEnrichment';
 import {BulkEnrichmentBanner} from '../components/import/BulkEnrichmentBanner';
-import {DebugTelemetryEngine} from '../lib/telemetry';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
 import {BookLoader} from '../components/book/BookLoader';
@@ -128,30 +127,6 @@ export function TimelineView() {
     errorToastMessage: 'Analysis backfill failed',
     onComplete: isReadingMode ? () => void refetchShelf() : undefined,
   });
-
-  useEffect(() => {
-    DebugTelemetryEngine.getInstance().addLog(
-      'info',
-      `[TimelineView] Mounted for library: ${libraryId}`,
-      {libraryId},
-    );
-  }, [libraryId]);
-
-  useEffect(() => {
-    DebugTelemetryEngine.getInstance().addLog(
-      'info',
-      `[TimelineView] Preset changed: "${selectedPreset}" (zoom: ${zoomLevel})`,
-      {selectedPreset, zoomLevel},
-    );
-  }, [selectedPreset, zoomLevel]);
-
-  useEffect(() => {
-    DebugTelemetryEngine.getInstance().addLog(
-      'info',
-      `[TimelineView] Filter updated: search query="${searchQuery}"`,
-      {searchQuery},
-    );
-  }, [searchQuery]);
 
   const handlePresetSelect = (presetId: string) => {
     setSelectedPreset(presetId);

@@ -191,7 +191,7 @@ function extractCachedLibrary(
   }
 
   // 2. Inspect TanStack Query cache entries
-  const allQueries = qc.getQueriesData<unknown>({});
+  const allQueries = qc.getQueriesData({});
   for (const [, data] of allQueries) {
     if (!data || typeof data !== 'object') {
       continue;
@@ -231,7 +231,7 @@ function extractCachedBooks(
   }
 
   // 2. Inspect TanStack Query cache entries
-  const allQueries = qc.getQueriesData<unknown>({});
+  const allQueries = qc.getQueriesData({});
   for (const [queryKey, data] of allQueries) {
     const keyStr = JSON.stringify(queryKey);
     if (!keyStr.includes(libraryId) || !keyStr.includes('book')) {
@@ -263,7 +263,7 @@ function checkReadingShelfCache(qc: QueryClient): boolean {
   ) {
     return true;
   }
-  const allQueries = qc.getQueriesData<unknown>({});
+  const allQueries = qc.getQueriesData({});
   for (const [queryKey, data] of allQueries) {
     if (!data) {
       continue;

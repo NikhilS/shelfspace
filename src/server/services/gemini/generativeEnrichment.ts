@@ -68,14 +68,24 @@ For each recommendation, format with:
       if (signal?.aborted) {
         throw new Error('Aborted');
       }
-      const errObj = error as Record<string, unknown>;
-      const is500 =
-        errObj?.status === 500 ||
-        String(error).includes('500') ||
-        (errObj?.message && String(errObj.message).includes('500'));
+      const errObj =
+        typeof error === 'object' && error !== null
+          ? (error as {status?: unknown; message?: unknown})
+          : undefined;
+      const errMsg =
+        error instanceof Error
+          ? error.message
+          : typeof error === 'string'
+            ? error
+            : typeof errObj?.message === 'string'
+              ? errObj.message
+              : '';
+      const is500 = errObj?.status === 500 || errMsg.includes('500');
       if (is500 && retries > 1) {
         retries--;
-        await new Promise(r => setTimeout(r, 2000));
+        await new Promise<void>(r => {
+          setTimeout(r, 2000);
+        });
         continue;
       }
       handleGeminiError(error);

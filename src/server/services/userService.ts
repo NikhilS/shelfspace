@@ -7,6 +7,7 @@ import {
 } from '../../schemas/common';
 import {
   storedUserProfileDocSchema,
+  type DismissedRecommendationEntry,
   type UserProfile,
 } from '../../schemas/libraryApi';
 import {normalizeFirestoreTimestamp} from './book/bookPartitioner';
@@ -19,13 +20,16 @@ const DEPRECATED_USER_PROFILE_KEYS = [
   'lastLoginAt',
 ] as const;
 
+const MAX_DISMISSED_RECOMMENDATIONS = 120;
+
 const inFlightUserHeals = new Set<string>();
 
 export interface StoredUserProfileWritePayload {
   uid?: string;
-  email: string;
-  displayName: string;
-  photoURL: string;
+  email?: string;
+  displayName?: string;
+  photoURL?: string;
+  dismissedRecommendations?: DismissedRecommendationEntry[];
   createdAt?: unknown;
   updatedAt: unknown;
   [key: string]: unknown;
@@ -37,12 +41,16 @@ export const userProfileConverter = {
     email?: string;
     displayName?: string;
     photoURL?: string;
+    dismissedRecommendations?: DismissedRecommendationEntry[];
   }): StoredUserProfileWritePayload {
     const payload: StoredUserProfileWritePayload = {
       uid: user.uid,
       email: user.email || '',
       displayName: user.displayName || '',
       photoURL: user.photoURL || '',
+      ...(user.dismissedRecommendations
+        ? {dismissedRecommendations: user.dismissedRecommendations}
+        : {}),
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     };
@@ -76,6 +84,26 @@ export const userProfileConverter = {
     return payload;
   },
 
+  toDismissedRecommendationsUpdatePayload(
+    uid: string,
+    dismissedRecommendations: DismissedRecommendationEntry[],
+  ): StoredUserProfileWritePayload {
+    const payload: StoredUserProfileWritePayload = {
+      dismissedRecommendations,
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+    validateFirestoreWritePayload(
+      storedUserProfileDocSchema.partial(),
+      payload,
+      {
+        entity: 'StoredUserProfileDoc',
+        documentPath: `/users/${uid}`,
+        operation: 'update',
+      },
+    );
+    return payload;
+  },
+
   fromFirestore(uid: string, raw: Record<string, unknown>): UserProfile {
     const createdAt = normalizeFirestoreTimestamp(raw.createdAt);
     const updatedAt = normalizeFirestoreTimestamp(raw.updatedAt);
@@ -98,6 +126,11 @@ export const userProfileConverter = {
       candidate.photoURL = raw.photoURL;
     } else {
       delete candidate.photoURL;
+    }
+    if (Array.isArray(raw.dismissedRecommendations)) {
+      candidate.dismissedRecommendations = raw.dismissedRecommendations;
+    } else {
+      delete candidate.dismissedRecommendations;
     }
     if (createdAt !== undefined) {
       candidate.createdAt = createdAt;
@@ -222,5 +255,56 @@ export class UserService {
       );
       return null;
     }
+  }
+
+  /**
+   * Reads persisted dismissed recommendation entries for `/users/{uid}`.
+   */
+  static async getDismissedRecommendations(
+    uid: string,
+  ): Promise<DismissedRecommendationEntry[]> {
+    const profile = await UserService.getProfile(uid);
+    return profile?.dismissedRecommendations ?? [];
+  }
+
+  /**
+   * Persists a dismissed recommendation entry on `/users/{uid}` in a bounded
+   * FIFO list (max 120 items) using strict Zod converter validation.
+   */
+  static async addDismissedRecommendation(
+    uid: string,
+    entry: DismissedRecommendationEntry,
+  ): Promise<DismissedRecommendationEntry[]> {
+    const db = getAdminDb();
+    const userRef = db.collection('users').doc(uid);
+    const snap = await userRef.get();
+
+    if (!snap.exists) {
+      const initialList = [entry];
+      await userRef.set(
+        userProfileConverter.toCreatePayload({
+          uid,
+          dismissedRecommendations: initialList,
+        }),
+      );
+      return initialList;
+    }
+
+    const raw = (snap.data() || {}) as Record<string, unknown>;
+    const existingProfile = userProfileConverter.fromFirestore(
+      snap.id || uid,
+      raw,
+    );
+    const existingList = existingProfile.dismissedRecommendations ?? [];
+    const deduped = existingList.filter(item => item.key !== entry.key);
+    const nextList = [...deduped, entry].slice(-MAX_DISMISSED_RECOMMENDATIONS);
+
+    await userRef.update(
+      userProfileConverter.toDismissedRecommendationsUpdatePayload(
+        uid,
+        nextList,
+      ),
+    );
+    return nextList;
   }
 }

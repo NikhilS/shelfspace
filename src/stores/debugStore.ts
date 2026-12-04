@@ -1,93 +1,87 @@
 import {create} from 'zustand';
-import {
-  DebugTelemetryEngine,
-  TelemetryProfilingLevel,
-  createLogger,
-} from '../lib/telemetry';
 
-export interface DebugLog {
-  id: string;
-  timestamp: Date;
-  message: string;
-  level: 'info' | 'warn' | 'error';
-  payload?: unknown;
+const DEBUG_MODE_STORAGE_KEY = 'debugMode';
+const RQ_DEVTOOLS_STORAGE_KEY = 'bookish.rqDevtools';
+
+function readStoredBoolean(key: string): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  try {
+    return window.localStorage.getItem(key) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredBoolean(key: string, value: boolean): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // Ignore storage quota / privacy errors
+  }
 }
 
 export interface DebugState {
   isDebugMode: boolean;
-  profilingLevel: TelemetryProfilingLevel;
-  logs: DebugLog[];
-  debugData: unknown;
-  debugTitle: string;
+  isDiagnosticsPopoverOpen: boolean;
+  isReactQueryDevtoolsEnabled: boolean;
   toggleDebugMode: () => void;
-  setProfilingLevel: (level: TelemetryProfilingLevel) => void;
-  addLog: (
-    message: string,
-    level?: DebugLog['level'],
-    payload?: unknown,
-  ) => void;
-  clearLogs: () => void;
-  setDebugData: (data: unknown, title?: string) => void;
+  setDebugMode: (enabled: boolean) => void;
+  toggleDiagnosticsPopover: () => void;
+  setDiagnosticsPopoverOpen: (open: boolean) => void;
+  toggleReactQueryDevtools: () => void;
+  setReactQueryDevtoolsEnabled: (enabled: boolean) => void;
 }
 
-export const useDebugStore = create<DebugState>(set => {
-  const isDebugMode =
-    typeof window !== 'undefined'
-      ? localStorage.getItem('debugMode') === 'true'
-      : false;
+export const useDebugStore = create<DebugState>(set => ({
+  isDebugMode: readStoredBoolean(DEBUG_MODE_STORAGE_KEY),
+  isDiagnosticsPopoverOpen: false,
+  isReactQueryDevtoolsEnabled: readStoredBoolean(RQ_DEVTOOLS_STORAGE_KEY),
 
-  DebugTelemetryEngine.setDebugModeEnabled(isDebugMode);
-  const profilingLevel = DebugTelemetryEngine.getProfilingLevel();
+  toggleDebugMode: () =>
+    set(state => {
+      const next = !state.isDebugMode;
+      writeStoredBoolean(DEBUG_MODE_STORAGE_KEY, next);
+      return {
+        isDebugMode: next,
+        isDiagnosticsPopoverOpen: next ? state.isDiagnosticsPopoverOpen : false,
+      };
+    }),
 
-  return {
-    isDebugMode,
-    profilingLevel,
-    logs: [],
-    debugData: null,
-    debugTitle: 'Debug Data',
+  setDebugMode: (enabled: boolean) =>
+    set(state => {
+      writeStoredBoolean(DEBUG_MODE_STORAGE_KEY, enabled);
+      return {
+        isDebugMode: enabled,
+        isDiagnosticsPopoverOpen: enabled
+          ? state.isDiagnosticsPopoverOpen
+          : false,
+      };
+    }),
 
-    toggleDebugMode: () =>
-      set(state => {
-        const next = !state.isDebugMode;
-        DebugTelemetryEngine.setDebugModeEnabled(next);
-        if (typeof window !== 'undefined') {
-          try {
-            localStorage.setItem('debugMode', String(next));
-          } catch {
-            // Ignore storage errors
-          }
-        }
-        return {isDebugMode: next};
-      }),
+  toggleDiagnosticsPopover: () =>
+    set(state => ({
+      isDiagnosticsPopoverOpen: !state.isDiagnosticsPopoverOpen,
+    })),
 
-    setProfilingLevel: (level: TelemetryProfilingLevel) => {
-      DebugTelemetryEngine.setProfilingLevel(level);
-      set({profilingLevel: level});
-    },
+  setDiagnosticsPopoverOpen: (open: boolean) =>
+    set({isDiagnosticsPopoverOpen: open}),
 
-    addLog: (message, level = 'info', payload?: unknown) => {
-      try {
-        DebugTelemetryEngine.getInstance().addLog(level, message, payload, {
-          scope: 'App',
-        });
-      } catch {
-        // Ignore if telemetry engine is not yet initialized
-      }
-    },
+  toggleReactQueryDevtools: () =>
+    set(state => {
+      const next = !state.isReactQueryDevtoolsEnabled;
+      writeStoredBoolean(RQ_DEVTOOLS_STORAGE_KEY, next);
+      return {isReactQueryDevtoolsEnabled: next};
+    }),
 
-    clearLogs: () => {
-      DebugTelemetryEngine.getInstance().clearLogs();
-      set({logs: []});
-    },
-
-    setDebugData: (data, title) =>
-      set(() => ({
-        debugData: data,
-        ...(title !== undefined && {debugTitle: title}),
-      })),
-  };
-});
-
-export const logger = createLogger('App');
+  setReactQueryDevtoolsEnabled: (enabled: boolean) => {
+    writeStoredBoolean(RQ_DEVTOOLS_STORAGE_KEY, enabled);
+    set({isReactQueryDevtoolsEnabled: enabled});
+  },
+}));
 
 export const useDebug = useDebugStore;

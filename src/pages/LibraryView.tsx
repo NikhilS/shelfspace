@@ -1,11 +1,5 @@
-import React, {useState, useEffect} from 'react';
-import {
-  useParams,
-  useNavigate,
-  useSearchParams,
-  useLocation,
-  Link,
-} from 'react-router-dom';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {useParams, useNavigate, useSearchParams, Link} from 'react-router-dom';
 import {
   LayoutDashboard,
   BookOpen,
@@ -19,17 +13,17 @@ import {
   FallenBookendIllustration,
 } from '@/components/ui/empty-state-illustrations';
 import {useAuth} from '../stores/authStore';
+import {useEntityCacheStore} from '../stores/entityCacheStore';
 import {auth} from '../firebase';
 import {uploadBase64Image} from '../lib/storage';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {toast} from 'sonner';
-import {toTitleCase, getFirestoreTime, formatCompactNumber} from '../lib/utils';
+import {toTitleCase, formatCompactNumber} from '../lib/utils';
 import {motion} from 'motion/react';
-import {formatFullDateTime} from '../lib/date';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
-import {instrumentMutation} from '../lib/telemetry';
 import {preloadRouteChunk} from '../lib/routePreload';
+import type {LibraryHeroConfig, LibraryHeroStyle} from '../types';
 
 // Hooks
 import {useLibraryData} from '../hooks/useLibraryData';
@@ -37,7 +31,6 @@ import {getAccessFromLibrary} from '../lib/permissions';
 import {useBookFilters} from '../hooks/useBookFilters';
 import {useSelection} from '../hooks/useSelection';
 import {usePickOfTheDay} from '../hooks/usePickOfTheDay';
-import {useDebugInspect} from '../hooks/useDebugInspect';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 
@@ -50,12 +43,20 @@ import {BulkActionsBar} from './library/BulkActionsBar';
 import {ActiveLibraryEnrichmentBanner} from './library/ActiveLibraryEnrichmentBanner';
 import {QuickAddBookDialog} from '../components/book/QuickAddBookDialog';
 import {ErrorBoundary} from '../components/layout/ErrorBoundary';
-import {useDebug} from '../stores/debugStore';
 import {
   LibraryMainSkeleton,
   LibraryOverviewSkeleton,
   LibraryCollectionSkeleton,
 } from '../components/book/LibrarySkeletons';
+import {
+  prefersReducedMotion,
+  useCoverTransitionStore,
+} from '../stores/coverTransitionStore';
+import {prepareReturnFromLibraryTransition} from '../lib/libraryTransition';
+
+const WORKSPACE_SETTLE_EASE: [number, number, number, number] = [
+  0.16, 1, 0.3, 1,
+];
 
 export function LibraryView() {
   const {id} = useParams<{id: string}>();
@@ -85,18 +86,6 @@ export function LibraryView() {
 
   // Pick of the Day logic
   const picker = usePickOfTheDay(books, filters.currentTab);
-
-  // Debug inspector registration for telemetry of state views
-  useDebugInspect('LibraryView_ActiveFilters', {
-    searchQuery: filters.searchQuery,
-    currentTab: filters.currentTab,
-    filterGenre: filters.filterGenre,
-    sortBy: filters.sortBy,
-    totalBooksLoaded: books.length,
-    selectedIdsLength: selection.selectedBooks?.size || 0,
-    isSyncing,
-    isLoading,
-  });
 
   // Local state for modals and UI
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
@@ -208,16 +197,10 @@ export function LibraryView() {
 
       const targetEmail = email.trim().toLowerCase();
 
-      await instrumentMutation(
-        'update',
-        `libraries/${id}`,
-        {removeCollaborator: targetEmail},
-        () =>
-          trpcVanilla.library.removeCollaborator.mutate({
-            libraryId: id,
-            email: targetEmail,
-          }),
-      );
+      await trpcVanilla.library.removeCollaborator.mutate({
+        libraryId: id,
+        email: targetEmail,
+      });
 
       void refetch();
       void utils.library.list?.invalidate?.();
@@ -236,17 +219,11 @@ export function LibraryView() {
     try {
       const targetEmail = email.trim().toLowerCase();
 
-      await instrumentMutation(
-        'update',
-        `libraries/${id}`,
-        {upsertCollaborator: {email: targetEmail, role}},
-        () =>
-          trpcVanilla.library.upsertCollaborator.mutate({
-            libraryId: id,
-            email: targetEmail,
-            role,
-          }),
-      );
+      await trpcVanilla.library.upsertCollaborator.mutate({
+        libraryId: id,
+        email: targetEmail,
+        role,
+      });
 
       void refetch();
       void utils.library.list?.invalidate?.();
@@ -263,16 +240,10 @@ export function LibraryView() {
       return;
     }
     try {
-      await instrumentMutation(
-        'update',
-        `libraries/${id}`,
-        {name: newName},
-        () =>
-          trpcVanilla.library.update.mutate({
-            libraryId: id,
-            name: newName,
-          }),
-      );
+      await trpcVanilla.library.update.mutate({
+        libraryId: id,
+        name: newName,
+      });
       void refetch();
       void utils.library.list?.invalidate?.();
       toast.success('Library name updated');
@@ -292,12 +263,7 @@ export function LibraryView() {
         throw new Error('Not logged in');
       }
 
-      await instrumentMutation(
-        'delete',
-        `libraries/${id}`,
-        {libraryId: id},
-        () => trpcVanilla.library.delete.mutate({libraryId: id}),
-      );
+      await trpcVanilla.library.delete.mutate({libraryId: id});
 
       toast.success('Library deleted');
       void navigate('/');
@@ -309,214 +275,298 @@ export function LibraryView() {
     }
   };
 
-  const handleExportToCsv = () => {
-    if (!library || books.length === 0) {
-      toast.error('No books to export');
-      return;
-    }
-    const headers = [
-      'Title',
-      'Author',
-      'ISBN',
-      'Primary Genre',
-      'Subgenres',
-      'Format',
-      'Timeline Era / Setting',
-      'Geographic Settings',
-      'Cover Image URL',
-      'Published Date',
-      'Added Date',
-    ];
-    const escapeCsv = (str: string | undefined | null) => {
-      if (!str) {
-        return '""';
-      }
-      const escaped = String(str).replace(/"/g, '""');
-      return `"${escaped}"`;
-    };
-
-    const formatYear = (year: number) => {
-      if (year < 0) {
-        return `${Math.abs(year)} BCE`;
-      }
-      return `${year}`;
-    };
-
-    const rows = books.map(book => {
-      let addedDateStr = '';
-      if (book.addedAt) {
-        const time = getFirestoreTime(book.addedAt);
-        if (time > 0) {
-          addedDateStr = formatFullDateTime(time);
-        }
-      }
-
-      // Format
-      const formatStr = book.format ? toTitleCase(book.format) : 'Physical';
-
-      // Timeline Era / Setting
-      let eraSetting = '';
-      if (book.temporalMetadata) {
-        const {isNonHistorical, eraName, startYear, endYear} =
-          book.temporalMetadata;
-        const hasStart = typeof startYear === 'number';
-        const hasEnd = typeof endYear === 'number';
-        if (isNonHistorical) {
-          eraSetting = 'Non-Historical / Secondary World';
-        } else if (eraName && hasStart && hasEnd) {
-          const yearSpan =
-            startYear === endYear
-              ? formatYear(startYear)
-              : `${formatYear(startYear)} – ${formatYear(endYear)}`;
-          eraSetting = `${eraName} (${yearSpan})`;
-        } else if (eraName) {
-          eraSetting = eraName;
-        } else if (hasStart && hasEnd) {
-          eraSetting =
-            startYear === endYear
-              ? formatYear(startYear)
-              : `${formatYear(startYear)} – ${formatYear(endYear)}`;
-        } else if (hasStart) {
-          eraSetting = `Circa ${formatYear(startYear)}`;
-        }
-      }
-
-      // Geographic Settings
-      let geoSettings = '';
-      if (book.geoMetadata) {
-        if (book.geoMetadata.isNonEarth) {
-          geoSettings = 'Non-Earth / Fantasy Setting';
-        } else if (
-          book.geoMetadata.locations &&
-          book.geoMetadata.locations.length > 0
-        ) {
-          geoSettings = book.geoMetadata.locations
-            .map(l => l.name)
-            .filter(Boolean)
-            .join('; ');
-        }
-      }
-
-      // Cover Image URL
-      const coverUrl = book.coverUrl || book.coverUrlRaw || '';
-
-      return [
-        escapeCsv(book.title),
-        escapeCsv(book.author),
-        escapeCsv(book.isbn),
-        escapeCsv(book.primaryGenre || ''),
-        escapeCsv(book.subgenres?.join(', ') || ''),
-        escapeCsv(formatStr),
-        escapeCsv(eraSetting),
-        escapeCsv(geoSettings),
-        escapeCsv(coverUrl),
-        escapeCsv(book.publishedDate),
-        escapeCsv(addedDateStr),
-      ].join(',');
-    });
-    const csvContent = [headers.join(','), ...rows].join('\n');
-    const blob = new Blob(['\uFEFF' + csvContent], {
-      type: 'text/csv;charset=utf-8;',
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${library.name
-      .replace(/[\s/\\<>:"|?*]/g, '_')
-      .toLowerCase()}_export.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.success('Library exported to CSV');
-  };
-
   const access = getAccessFromLibrary(library, user?.uid, user?.email);
   const isOwner = access.isOwner;
   const canEdit = access.canEdit;
 
-  const {setDebugData, isDebugMode} = useDebug();
-
   const [isRefreshingHero, setIsRefreshingHero] = useState(false);
+  const autoCuratedLibrariesRef = useRef<Set<string>>(new Set());
   const generateLibraryHeroImageMutation =
     trpc.gemini.generateLibraryHeroImage.useMutation();
 
-  const handleRefreshHero = async () => {
-    if (!id || !library || isRefreshingHero || !hasAiPlan || !isOnline) {
+  const commitLibraryHeroPatch = useCallback(
+    (patch: {
+      heroConfig?: LibraryHeroConfig | null;
+      heroImageUrl?: string | null;
+    }) => {
+      if (!id || !library) {
+        return;
+      }
+      const nextLibrary = {
+        ...library,
+        ...(patch.heroConfig !== undefined
+          ? {heroConfig: patch.heroConfig}
+          : {}),
+        ...(patch.heroImageUrl !== undefined
+          ? {heroImageUrl: patch.heroImageUrl ?? undefined}
+          : {}),
+      };
+      useEntityCacheStore.getState().upsertLibrary(nextLibrary);
+      utils.library.get.setData({libraryId: id}, prev =>
+        prev
+          ? {
+              ...prev,
+              ...(patch.heroConfig !== undefined
+                ? {heroConfig: patch.heroConfig}
+                : {}),
+              ...(patch.heroImageUrl !== undefined
+                ? {heroImageUrl: patch.heroImageUrl ?? undefined}
+                : {}),
+            }
+          : prev,
+      );
+      void utils.library.list?.invalidate?.();
+    },
+    [id, library, utils.library.get, utils.library.list],
+  );
+
+  const sampledThemes = React.useMemo(() => {
+    const genreCounts = new Map<string, number>();
+    for (const book of books) {
+      const g = book.primaryGenre?.trim();
+      if (g) {
+        genreCounts.set(g, (genreCounts.get(g) ?? 0) + 1);
+      }
+    }
+    return Array.from(genreCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([genre]) => genre);
+  }, [books]);
+
+  const generateAndPersistAiHero = useCallback(
+    async (styleOverride?: LibraryHeroStyle) => {
+      if (!id || !library || !hasAiPlan || !isOnline) {
+        return;
+      }
+      setIsRefreshingHero(true);
+      const toastId = toast.loading('Painting library sanctuary...');
+      try {
+        const url = await generateLibraryHeroImageMutation.mutateAsync({
+          libraryName: library.name,
+          ...(sampledThemes.length > 0 ? {sampledThemes} : {}),
+        });
+        if (url) {
+          const storagePath = `libraries/${id}/hero.png`;
+          const storageUrl = await uploadBase64Image(url, storagePath);
+          const nextConfig: LibraryHeroConfig = {
+            style: styleOverride ?? 'ai_illustration',
+            items: library.heroConfig?.items ?? [],
+            ...(library.heroConfig?.totalClusters !== undefined
+              ? {totalClusters: library.heroConfig.totalClusters}
+              : {}),
+            seed: library.heroConfig?.seed ?? 1,
+            updatedAt: new Date().toISOString(),
+          };
+          await trpcVanilla.library.update.mutate({
+            libraryId: id,
+            heroImageUrl: storageUrl,
+            heroConfig: nextConfig,
+          });
+          commitLibraryHeroPatch({
+            heroImageUrl: storageUrl,
+            heroConfig: nextConfig,
+          });
+          toast.success('Library sanctuary updated!', {id: toastId});
+        } else {
+          toast.error('Failed to generate a new hero illustration.', {
+            id: toastId,
+          });
+        }
+      } catch (error) {
+        console.error('Error refreshing hero image:', error);
+        const errMsg = error instanceof Error ? error.message : String(error);
+        const isKeyErr =
+          errMsg.includes('GEMINI_API_KEY') ||
+          errMsg.includes('key not valid') ||
+          errMsg.includes('API_KEY_INVALID') ||
+          errMsg.includes('INVALID_ARGUMENT') ||
+          errMsg.includes('API key') ||
+          errMsg.includes('Secrets');
+
+        if (isKeyErr) {
+          toast.error(
+            'Gemini API Key is invalid or pending. Please configure a valid key in Settings > Secrets.',
+            {id: toastId, duration: 6000},
+          );
+        } else {
+          toast.error(`Failed to generate hero illustration: ${errMsg}`, {
+            id: toastId,
+          });
+        }
+      } finally {
+        setIsRefreshingHero(false);
+      }
+    },
+    [
+      id,
+      library,
+      hasAiPlan,
+      isOnline,
+      sampledThemes,
+      generateLibraryHeroImageMutation,
+      commitLibraryHeroPatch,
+    ],
+  );
+
+  const handleSelectHeroStyle = useCallback(
+    async (style: LibraryHeroStyle) => {
+      if (!id || !library || !canEdit || !isOnline || isRefreshingHero) {
+        return;
+      }
+
+      if (style === 'ai_illustration' && !library.heroImageUrl) {
+        await generateAndPersistAiHero('ai_illustration');
+        return;
+      }
+
+      const previousHeroConfig = library.heroConfig ?? null;
+      commitLibraryHeroPatch({
+        heroConfig: {
+          ...(previousHeroConfig ?? {
+            items: [],
+            seed: 1,
+          }),
+          style,
+        },
+      });
+
+      setIsRefreshingHero(true);
+      try {
+        const res = await trpcVanilla.library.curateHero.mutate({
+          libraryId: id,
+          style,
+          reshuffle: false,
+        });
+        if (res?.heroConfig) {
+          commitLibraryHeroPatch({heroConfig: res.heroConfig});
+        }
+      } catch (err) {
+        console.error('Failed to update hero style:', err);
+        commitLibraryHeroPatch({heroConfig: previousHeroConfig});
+        toast.error('Unable to update hero art style');
+      } finally {
+        setIsRefreshingHero(false);
+      }
+    },
+    [
+      id,
+      library,
+      canEdit,
+      isOnline,
+      isRefreshingHero,
+      commitLibraryHeroPatch,
+      generateAndPersistAiHero,
+    ],
+  );
+
+  const handleReshuffleHero = useCallback(async () => {
+    if (!id || !library || !canEdit || !isOnline || isRefreshingHero) {
       return;
     }
-    setIsRefreshingHero(true);
-    const toastId = toast.loading('Generating library banner...');
-    try {
-      const url = await generateLibraryHeroImageMutation.mutateAsync({
-        libraryName: library.name,
-      });
-      if (url) {
-        const storagePath = `libraries/${id}/hero.png`;
-        const storageUrl = await uploadBase64Image(url, storagePath);
-        await instrumentMutation(
-          'update',
-          `libraries/${id}`,
-          {heroImageUrl: storageUrl},
-          () =>
-            trpcVanilla.library.update.mutate({
-              libraryId: id,
-              heroImageUrl: storageUrl,
-            }),
-        );
-        toast.success('Library banner updated!', {id: toastId});
-      } else {
-        toast.error('Failed to generate a new hero image.', {id: toastId});
-      }
-    } catch (error) {
-      console.error('Error refreshing hero image:', error);
-      const errMsg = error instanceof Error ? error.message : String(error);
-      const isKeyErr =
-        errMsg.includes('GEMINI_API_KEY') ||
-        errMsg.includes('key not valid') ||
-        errMsg.includes('API_KEY_INVALID') ||
-        errMsg.includes('INVALID_ARGUMENT') ||
-        errMsg.includes('API key') ||
-        errMsg.includes('Secrets');
 
-      if (isKeyErr) {
-        toast.error(
-          'Gemini API Key is invalid or pending. Please configure a valid key in Settings > Secrets.',
-          {id: toastId, duration: 6000},
+    const currentStyle: LibraryHeroStyle =
+      library.heroConfig?.style ??
+      (library.heroImageUrl && books.every(b => !b.coverUrl)
+        ? 'ai_illustration'
+        : 'vitsoe_rail');
+
+    if (currentStyle === 'ai_illustration') {
+      await generateAndPersistAiHero('ai_illustration');
+      return;
+    }
+
+    setIsRefreshingHero(true);
+    try {
+      const res = await trpcVanilla.library.curateHero.mutate({
+        libraryId: id,
+        style: currentStyle,
+        reshuffle: true,
+      });
+      if (res?.heroConfig) {
+        commitLibraryHeroPatch({heroConfig: res.heroConfig});
+        toast.success(
+          currentStyle === 'archival_illustration'
+            ? 'Switched to next illustration scene'
+            : 'Shuffled hero showcase',
         );
-      } else {
-        toast.error(`Failed to generate a new hero image: ${errMsg}`, {
-          id: toastId,
-        });
       }
+    } catch (err) {
+      console.error('Failed to reshuffle hero showcase:', err);
+      toast.error('Unable to reshuffle hero books');
     } finally {
       setIsRefreshingHero(false);
     }
-  };
+  }, [
+    id,
+    library,
+    books,
+    canEdit,
+    isOnline,
+    isRefreshingHero,
+    commitLibraryHeroPatch,
+    generateAndPersistAiHero,
+  ]);
 
-  const location = useLocation();
-
+  // Lazy one-time background curation for existing libraries that have covers but no persisted heroConfig yet
   useEffect(() => {
-    if (library && isDebugMode) {
-      const timer = setTimeout(() => {
-        setDebugData(
-          {
-            id: library.id,
-            name: library.name,
-            ownerId: library.ownerId,
-            access: library.access,
-            createdAt: library.createdAt,
-            summary: `[Books in collection: ${books?.length || 0}]`,
-          },
-          'Library Document',
-        );
-      }, 50);
-      return () => clearTimeout(timer);
+    if (
+      !id ||
+      !library ||
+      !canEdit ||
+      !isOnline ||
+      isBooksLoading ||
+      library.heroConfig ||
+      autoCuratedLibrariesRef.current.has(id)
+    ) {
+      return;
     }
-    return undefined;
-  }, [library, books, isDebugMode, setDebugData, location.pathname]);
+    const hasAnyCover = books.some(b => Boolean(b.coverUrl));
+    if (!hasAnyCover) {
+      return;
+    }
+    autoCuratedLibrariesRef.current.add(id);
+    void trpcVanilla.library.curateHero
+      .mutate({
+        libraryId: id,
+        reshuffle: false,
+      })
+      .then(res => {
+        if (res?.heroConfig) {
+          commitLibraryHeroPatch({heroConfig: res.heroConfig});
+        }
+      })
+      .catch(() => {
+        // Silent background curation fallback
+      });
+  }, [
+    id,
+    library,
+    canEdit,
+    isOnline,
+    isBooksLoading,
+    books,
+    commitLibraryHeroPatch,
+  ]);
+
+  const isEnteringLibrary = useCoverTransitionStore(state => {
+    const active = state.activeLibraryTransition;
+    return Boolean(
+      id && active && active.libraryId === id && active.phase === 'to-library',
+    );
+  });
+  const shouldAnimateWorkspace = isEnteringLibrary && !prefersReducedMotion();
 
   if (isLoading) {
-    return <LibraryMainSkeleton tab={filters.currentTab} />;
+    return (
+      <LibraryMainSkeleton
+        tab={filters.currentTab}
+        isWarm={Boolean(library)}
+        cachedLibrary={library}
+        cachedBooks={books}
+        currentUserId={user?.uid}
+      />
+    );
   }
 
   if (!library) {
@@ -539,7 +589,10 @@ export function LibraryView() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => void navigate('/')}
+                onClick={() => {
+                  prepareReturnFromLibraryTransition();
+                  void navigate('/');
+                }}
                 className="flex items-center gap-2 rounded-lg font-sans font-semibold"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -573,7 +626,10 @@ export function LibraryView() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => void navigate('/')}
+                onClick={() => {
+                  prepareReturnFromLibraryTransition();
+                  void navigate('/');
+                }}
                 className="flex items-center gap-2 rounded-lg font-sans font-semibold"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -592,7 +648,14 @@ export function LibraryView() {
         </div>
       );
     }
-    return <LibraryMainSkeleton tab={filters.currentTab} />;
+    return (
+      <LibraryMainSkeleton
+        tab={filters.currentTab}
+        isWarm={false}
+        cachedLibrary={null}
+        currentUserId={user?.uid}
+      />
+    );
   }
 
   return (
@@ -609,12 +672,18 @@ export function LibraryView() {
               canEdit={canEdit}
               hasAiPlan={hasAiPlan}
               isRefreshingHero={isRefreshingHero}
-              onRefreshHero={handleRefreshHero}
+              onReshuffleHero={() => void handleReshuffleHero()}
+              onSelectHeroStyle={style => void handleSelectHeroStyle(style)}
             />
           </ErrorBoundary>
 
           {/* Sticky Library Command Bar */}
-          <div className="sticky top-16 z-20 bg-background/95 backdrop-blur-md border-b border-outline-variant/60">
+          <motion.div
+            initial={shouldAnimateWorkspace ? {opacity: 0} : false}
+            animate={{opacity: 1}}
+            transition={{duration: 0.16, ease: WORKSPACE_SETTLE_EASE}}
+            className="sticky top-16 z-20 bg-background/95 backdrop-blur-md border-b border-outline-variant/60"
+          >
             <div className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
               {/* Segmented Workspace Mode Switcher */}
               <div className="flex items-center gap-1 p-1 bg-surface-container rounded-lg border border-outline-variant/60 text-xs font-sans font-medium shrink-0">
@@ -750,7 +819,7 @@ export function LibraryView() {
                 </button>
               )}
             </div>
-          </div>
+          </motion.div>
 
           {isOnline && id && (
             <ActiveLibraryEnrichmentBanner
@@ -761,7 +830,21 @@ export function LibraryView() {
             />
           )}
 
-          <div className="relative flex-grow flex flex-col pt-4 sm:pt-6">
+          <motion.div
+            initial={shouldAnimateWorkspace ? {opacity: 0, y: 6} : false}
+            animate={{opacity: 1, y: 0}}
+            transition={{
+              duration: 0.18,
+              delay: 0.02,
+              ease: WORKSPACE_SETTLE_EASE,
+            }}
+            transformTemplate={(_, generated) =>
+              generated === 'none' || generated.includes('translateY(0px)')
+                ? 'none'
+                : generated
+            }
+            className="relative flex-grow flex flex-col pt-4 sm:pt-6"
+          >
             {filters.currentTab === 'overview' ? (
               <div className="flex-grow flex flex-col">
                 <ErrorBoundary name="Library Overview">
@@ -838,7 +921,7 @@ export function LibraryView() {
                 </ErrorBoundary>
               </div>
             )}
-          </div>
+          </motion.div>
 
           {canEdit && (
             <QuickAddBookDialog
@@ -873,16 +956,12 @@ export function LibraryView() {
 
                 const newEmail = email.trim().toLowerCase();
 
-                const res = await instrumentMutation(
-                  'update',
-                  `libraries/${id}`,
-                  {upsertCollaborator: {email: newEmail, role}},
-                  () =>
-                    trpcVanilla.library.upsertCollaborator.mutate({
-                      libraryId: id,
-                      email: newEmail,
-                      role,
-                    }),
+                const res = await trpcVanilla.library.upsertCollaborator.mutate(
+                  {
+                    libraryId: id,
+                    email: newEmail,
+                    role,
+                  },
                 );
 
                 void refetch();
@@ -908,7 +987,6 @@ export function LibraryView() {
             handleRemoveShare={handleRemoveShare}
             handleUpdateRole={handleUpdateRole}
             handleRenameLibrary={handleRenameLibrary}
-            handleExportToCsv={handleExportToCsv}
             handleDeleteLibrary={() => setLibraryToDelete(true)}
             confirmDeleteLibrary={confirmDeleteLibrary}
           />

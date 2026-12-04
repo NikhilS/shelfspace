@@ -136,6 +136,31 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
             finalCoverUrlRaw = undefined;
           }
 
+          let finalSpineImageUrl = book.spineImageUrl?.trim() || undefined;
+          if (finalSpineImageUrl?.startsWith('//')) {
+            finalSpineImageUrl = `https:${finalSpineImageUrl}`;
+          }
+          if (finalSpineImageUrl) {
+            const isCompactDataUri =
+              finalSpineImageUrl.startsWith('data:image/') &&
+              finalSpineImageUrl.length <= 40_000;
+            const isRemoteUrl =
+              (finalSpineImageUrl.startsWith('https://') ||
+                finalSpineImageUrl.startsWith('http://')) &&
+              finalSpineImageUrl.length <= 2048;
+            if (!isCompactDataUri && !isRemoteUrl) {
+              finalSpineImageUrl = undefined;
+            }
+          }
+
+          const validPageCount =
+            typeof book.pageCount === 'number' &&
+            Number.isInteger(book.pageCount) &&
+            book.pageCount >= 1 &&
+            book.pageCount <= 50_000
+              ? book.pageCount
+              : undefined;
+
           const format: 'digital' | 'physical' =
             book.format === 'digital' ? 'digital' : 'physical';
 
@@ -146,6 +171,12 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
             coverUrl: finalCoverUrl,
             ...(finalCoverUrlRaw !== undefined
               ? {coverUrlRaw: finalCoverUrlRaw}
+              : {}),
+            ...(finalSpineImageUrl !== undefined
+              ? {spineImageUrl: finalSpineImageUrl}
+              : {}),
+            ...(validPageCount !== undefined
+              ? {pageCount: validPageCount}
               : {}),
             publishedDate: (book.publishedDate?.trim() || '').slice(0, 100),
             ...(book.primaryGenre
@@ -196,6 +227,8 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
             isbn: op.data.isbn || undefined,
             coverUrl: op.data.coverUrl || undefined,
             coverUrlRaw: op.data.coverUrlRaw,
+            spineImageUrl: op.data.spineImageUrl,
+            pageCount: op.data.pageCount,
             publishedDate: op.data.publishedDate || undefined,
             primaryGenre: op.data.primaryGenre,
             subgenres: op.data.subgenres,

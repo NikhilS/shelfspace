@@ -158,9 +158,13 @@ export function EditBookForm({
       if (useNanobananaFlash) {
         setIsProcessingFlash(true);
         setFlashLog('Detecting book cover boundaries...');
-        await new Promise(r => setTimeout(r, 400));
+        await new Promise<void>(r => {
+          setTimeout(r, 400);
+        });
         setFlashLog('Calibrating brightness & color contrast...');
-        await new Promise(r => setTimeout(r, 400));
+        await new Promise<void>(r => {
+          setTimeout(r, 400);
+        });
         setFlashLog('Running Curator Lens™ straightening engine...');
         try {
           const cleaned = await applyNanobananaFlash(base64Data, {
@@ -195,9 +199,13 @@ export function EditBookForm({
     if (checked) {
       setIsProcessingFlash(true);
       setFlashLog('Detecting book cover boundaries...');
-      await new Promise(r => setTimeout(r, 300));
+      await new Promise<void>(r => {
+        setTimeout(r, 300);
+      });
       setFlashLog('Aligning crop perspective...');
-      await new Promise(r => setTimeout(r, 350));
+      await new Promise<void>(r => {
+        setTimeout(r, 350);
+      });
       setFlashLog('Boosting levels & ambient sharpness...');
       try {
         const cleaned = await applyNanobananaFlash(registeredRawCover, {

@@ -1,11 +1,11 @@
 import React, {useRef, useState, useEffect} from 'react';
 import {Camera, UploadCloud} from 'lucide-react';
 import {toast} from 'sonner';
-import {logger} from '../../stores/debugStore';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {ShelfViewfinderIllustration} from '@/components/ui/empty-state-illustrations';
 import {trpc} from '../../lib/trpc';
+import {attachCroppedSpinesFromShelfImage} from '../../lib/spineCropper';
 
 interface CameraScannerProps {
   onBooksExtracted: (
@@ -15,6 +15,7 @@ interface CameraScannerProps {
       isbn?: string;
       genres?: string[];
       format?: 'physical' | 'digital';
+      spineImageUrl?: string;
     }>,
   ) => void;
   isExtracting: boolean;
@@ -37,19 +38,14 @@ export function CameraScanner({
     trpc.gemini.extractBooksFromImage.useMutation();
 
   const startCamera = async () => {
-    logger.info('Starting camera access request...');
     try {
       let stream;
       try {
-        logger.info('Requesting environment (back) camera...');
         stream = await navigator.mediaDevices.getUserMedia({
           video: {facingMode: 'environment'},
         });
       } catch (err) {
         const error = err as Error;
-        logger.warn(
-          `Back camera failed: ${error.name}. Retrying with any camera...`,
-        );
         if (
           error.name === 'OverconstrainedError' ||
           error.name === 'NotFoundError' ||
@@ -64,7 +60,6 @@ export function CameraScanner({
         }
       }
       streamRef.current = stream;
-      logger.info('Camera stream acquired successfully.');
 
       const attachStream = () => {
         if (!streamRef.current) {
@@ -73,20 +68,15 @@ export function CameraScanner({
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           videoRef.current.onloadedmetadata = () => {
-            logger.info(
-              `Video metadata loaded: ${videoRef.current?.videoWidth}x${videoRef.current?.videoHeight}`,
-            );
             setIsCameraActive(true);
           };
         } else {
-          logger.info('Video element not ready, retrying attachment...');
           streamReqId.current = window.setTimeout(attachStream, 50);
         }
       };
       attachStream();
     } catch (err) {
       const error = err as Error;
-      logger.error(`Camera start failed: ${error.name} - ${error.message}`);
       console.error(error);
       if (error.name === 'NotAllowedError') {
         toast.error(
@@ -99,14 +89,12 @@ export function CameraScanner({
   };
 
   const stopCamera = () => {
-    logger.info('Stopping camera...');
     if (streamReqId.current !== null) {
       clearTimeout(streamReqId.current);
       streamReqId.current = null;
     }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach(track => {
-        logger.info(`Stopping track: ${track.label}`);
         track.stop();
       });
       streamRef.current = null;
@@ -154,9 +142,6 @@ export function CameraScanner({
     }
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     const base64Image = canvas.toDataURL('image/jpeg', 0.8);
-    logger.info(
-      `Captured image: ${canvas.width}x${canvas.height}, approx ${Math.round(base64Image.length / 1024)} KB`,
-    );
 
     // Allow UX to switch to extracting state immediately
     setIsExtracting(true);
@@ -166,9 +151,13 @@ export function CameraScanner({
         base64Image,
         mimeType: 'image/jpeg',
       });
+      const booksWithSpines = await attachCroppedSpinesFromShelfImage(
+        base64Image,
+        books,
+      );
       setIsExtracting(false);
-      onBooksExtracted(books);
-      if (books.length === 0) {
+      onBooksExtracted(booksWithSpines);
+      if (booksWithSpines.length === 0) {
         toast.error('No books found in image');
       }
     } catch (error) {
@@ -207,9 +196,6 @@ export function CameraScanner({
       | 'image/webp'
       | 'image/heic'
       | 'image/heif';
-    logger.info(
-      `Uploading image: ${file.name} (${Math.round(file.size / 1024)} KB, type: ${mimeType})`,
-    );
     setIsExtracting(true);
     stopCamera();
     try {
@@ -221,12 +207,16 @@ export function CameraScanner({
             base64Image,
             mimeType,
           });
+          const booksWithSpines = await attachCroppedSpinesFromShelfImage(
+            base64Image,
+            books,
+          );
           setIsExtracting(false);
-          onBooksExtracted(books);
-          if (books.length === 0) {
+          onBooksExtracted(booksWithSpines);
+          if (booksWithSpines.length === 0) {
             toast.error('No books found in image');
           } else {
-            toast.success(`Found ${books.length} books.`);
+            toast.success(`Found ${booksWithSpines.length} books.`);
           }
         } catch (err) {
           setIsExtracting(false);

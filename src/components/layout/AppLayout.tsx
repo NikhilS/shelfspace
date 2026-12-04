@@ -3,7 +3,9 @@ import {Link, useLocation, Outlet} from 'react-router-dom';
 import {useAuth} from '../../stores/authStore';
 import {ConnectivityBanner} from './ConnectivityBanner';
 import {UserProfileDialog} from '../account/UserProfileDialog';
+import {ConnectedExportBooksDialog} from '../book/ExportBooksDialog';
 import {Button} from '@/components/ui/button';
+import {prepareReturnFromLibraryTransition} from '../../lib/libraryTransition';
 
 interface AppLayoutProps {
   children?: React.ReactNode;
@@ -13,6 +15,7 @@ export function AppLayout({children}: AppLayoutProps) {
   const {user} = useAuth();
   const location = useLocation();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
 
   const libraryIdMatch = location.pathname.match(/^\/library\/([^/]+)/);
   const currentLibraryId = libraryIdMatch ? libraryIdMatch[1] : undefined;
@@ -26,6 +29,11 @@ export function AppLayout({children}: AppLayoutProps) {
           <div className="flex items-center shrink-0">
             <Link
               to="/"
+              onClick={() => {
+                if (currentLibraryId) {
+                  prepareReturnFromLibraryTransition();
+                }
+              }}
               className="flex items-center gap-3 group transition-opacity hover:opacity-85 whitespace-nowrap shrink-0"
               aria-label="book(ish) Home"
             >
@@ -87,7 +95,20 @@ export function AppLayout({children}: AppLayoutProps) {
         isOpen={isProfileOpen}
         onClose={() => setIsProfileOpen(false)}
         currentLibraryId={currentLibraryId}
+        onOpenExport={() => {
+          setIsProfileOpen(false);
+          setIsExportOpen(true);
+        }}
       />
+
+      {/* Unified App-Wide Export Dialog */}
+      {isExportOpen && (
+        <ConnectedExportBooksDialog
+          isOpen={isExportOpen}
+          onClose={() => setIsExportOpen(false)}
+          initialLibraryId={currentLibraryId}
+        />
+      )}
     </div>
   );
 }

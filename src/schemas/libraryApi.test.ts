@@ -147,6 +147,38 @@ describe('Library API Zod Validation Schemas', () => {
         createdAt: '2026-10-25T00:00:00.000Z',
       });
       expect(userRes.success).toBe(true);
+
+      const {libraryCurateHeroSchema} = await import('./libraryApi');
+      const heroLibRes = storedLibraryDocSchema.safeParse({
+        id: 'lib_2',
+        name: 'Curated Studio',
+        ownerId: 'user_1',
+        heroConfig: {
+          style: 'vitsoe_rail',
+          items: [
+            {
+              bookId: 'book_1',
+              title: 'Interaction of Color',
+              author: 'Josef Albers',
+              publishedDate: '1963',
+              coverUrl: 'https://covers.openlibrary.org/b/id/123-L.jpg',
+              accentHex: '#8C3B2B',
+              clusterId: 0,
+            },
+          ],
+          totalClusters: 3,
+          seed: 42,
+        },
+      });
+      expect(heroLibRes.success).toBe(true);
+
+      const curateInput = libraryCurateHeroSchema.parse({
+        libraryId: 'lib_2',
+        style: 'swiss_grid',
+        reshuffle: true,
+      });
+      expect(curateInput.style).toBe('swiss_grid');
+      expect(curateInput.reshuffle).toBe(true);
     });
   });
 });

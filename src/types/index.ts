@@ -26,6 +26,9 @@ import type {
   StoredEnrichmentJobDoc,
   StoredUserProfileDoc,
   UserProfile,
+  LibraryHeroStyle,
+  HeroShowcaseItem,
+  LibraryHeroConfig,
 } from '../schemas/libraryApi';
 import type {
   StoredAllowlistUserDoc,
@@ -71,6 +74,9 @@ export type {
   StoredEnrichmentJobDoc,
   StoredUserProfileDoc,
   UserProfile,
+  LibraryHeroStyle,
+  HeroShowcaseItem,
+  LibraryHeroConfig,
   StoredAllowlistUserDoc,
   StoredWaitlistEntryDoc,
   GeolocationCoordinates,
@@ -102,6 +108,7 @@ export interface Library {
   createdAt: Timestamp | string;
   updatedAt?: Timestamp | string;
   heroImageUrl?: string | null;
+  heroConfig?: LibraryHeroConfig | null;
   bookCount?: number;
   isVirtual?: boolean;
   callerRole?: 'owner' | 'editor' | 'viewer' | 'admin' | null;

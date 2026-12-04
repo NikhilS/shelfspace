@@ -46,8 +46,22 @@ export interface ArmCoverTransitionInput {
   coverPreview: CoverPreviewSnapshot;
 }
 
+export interface ActiveLibraryTransition {
+  libraryId: string;
+  originRouteKey: string;
+  phase: 'to-library' | 'in-library' | 'to-home';
+  startedAtMs: number;
+}
+
+export interface ArmLibraryTransitionInput {
+  libraryId: string;
+  originRouteKey?: string;
+  scrollY?: number;
+}
+
 export interface CoverTransitionState {
   activeTransition: ActiveCoverTransition | null;
+  activeLibraryTransition: ActiveLibraryTransition | null;
   scrollOffsetsByRoute: Record<string, number>;
   isDeckDragging: boolean;
   armCoverTransition: (input: ArmCoverTransitionInput) => void;
@@ -59,6 +73,10 @@ export interface CoverTransitionState {
   ) => void;
   beginReturnToShelf: () => void;
   completeCoverTransition: () => void;
+  armLibraryTransition: (input: ArmLibraryTransitionInput) => void;
+  markLibrarySettled: () => void;
+  beginReturnToHome: () => void;
+  completeLibraryTransition: () => void;
   setDeckDragging: (isDragging: boolean) => void;
   saveRouteScrollOffset: (routeKey: string, scrollY: number) => void;
   peekRouteScrollOffset: (routeKey: string) => number | undefined;
@@ -114,6 +132,7 @@ function boundScrollMap(
 export const useCoverTransitionStore = create<CoverTransitionState>(
   (set, get) => ({
     activeTransition: null,
+    activeLibraryTransition: null,
     scrollOffsetsByRoute: {},
     isDeckDragging: false,
 
@@ -227,6 +246,74 @@ export const useCoverTransitionStore = create<CoverTransitionState>(
       });
     },
 
+    armLibraryTransition(input) {
+      const normalizedRouteKey = input.originRouteKey || '/';
+      set(state => ({
+        activeTransition: null,
+        isDeckDragging: false,
+        activeLibraryTransition: {
+          libraryId: input.libraryId,
+          originRouteKey: normalizedRouteKey,
+          phase: 'to-library',
+          startedAtMs: Date.now(),
+        },
+        scrollOffsetsByRoute:
+          typeof input.scrollY === 'number'
+            ? boundScrollMap(
+                state.scrollOffsetsByRoute,
+                normalizedRouteKey,
+                input.scrollY,
+              )
+            : state.scrollOffsetsByRoute,
+      }));
+    },
+
+    markLibrarySettled() {
+      set(state => {
+        if (
+          !state.activeLibraryTransition ||
+          state.activeLibraryTransition.phase !== 'to-library'
+        ) {
+          return state;
+        }
+        return {
+          activeLibraryTransition: {
+            ...state.activeLibraryTransition,
+            phase: 'in-library',
+          },
+        };
+      });
+    },
+
+    beginReturnToHome() {
+      set(state => {
+        if (!state.activeLibraryTransition) {
+          return state;
+        }
+        if (state.activeLibraryTransition.phase === 'to-home') {
+          return state;
+        }
+        return {
+          activeLibraryTransition: {
+            ...state.activeLibraryTransition,
+            phase: 'to-home',
+            startedAtMs: Date.now(),
+          },
+        };
+      });
+    },
+
+    completeLibraryTransition() {
+      set(state => {
+        if (!state.activeLibraryTransition) {
+          return state;
+        }
+        return {
+          activeLibraryTransition: null,
+        };
+      });
+    },
+
     setDeckDragging(isDragging) {
       set(state => {
         if (state.isDeckDragging === isDragging) {
@@ -287,6 +374,7 @@ export const useCoverTransitionStore = create<CoverTransitionState>(
     resetCoverTransitions() {
       set({
         activeTransition: null,
+        activeLibraryTransition: null,
         scrollOffsetsByRoute: {},
         isDeckDragging: false,
       });

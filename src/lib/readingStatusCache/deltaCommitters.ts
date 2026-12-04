@@ -753,7 +753,7 @@ export async function invalidateReadingStatusQueries(
     return;
   }
 
-  const tasks: Array<Promise<unknown> | unknown> = [];
+  const tasks: unknown[] = [];
 
   if (utils.readingTracker?.getShelf?.invalidate) {
     tasks.push(utils.readingTracker.getShelf.invalidate());

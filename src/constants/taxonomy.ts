@@ -190,7 +190,7 @@ export const bookGenreSchema = z
     }
 
     data.subgenres?.forEach((subgenre, index) => {
-      if (!validSubgenres.includes(subgenre as never)) {
+      if (!(validSubgenres as readonly string[]).includes(subgenre)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: `"${subgenre}" is not a valid subgenre for "${data.primaryGenre}". Allowed: ${validSubgenres.join(', ')}`,
@@ -236,7 +236,10 @@ export function sanitizeGenrePayload(input: {
 
   const filteredSubgenres = (input.subgenres || [])
     .map(s => s?.trim())
-    .filter((s): s is string => Boolean(s) && validList.includes(s as never))
+    .filter(
+      (s): s is string =>
+        Boolean(s) && (validList as readonly string[]).includes(s),
+    )
     .slice(0, 3);
 
   return {

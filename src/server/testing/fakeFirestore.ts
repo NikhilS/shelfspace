@@ -104,7 +104,7 @@ export class FakeDocumentReference {
   }
 
   async update(
-    dataOrField: Record<string, unknown> | unknown,
+    dataOrField: unknown,
     ...moreFieldsAndValues: unknown[]
   ): Promise<void> {
     const normalizedUpdate = normalizeUpdateArgs(
@@ -288,7 +288,7 @@ export class FakeWriteBatch {
 
   update(
     ref: FakeDocumentReference,
-    dataOrField: Record<string, unknown> | unknown,
+    dataOrField: unknown,
     ...moreFieldsAndValues: unknown[]
   ): this {
     this.ops.push({
@@ -351,7 +351,7 @@ export class FakeTransaction {
 
   update(
     ref: FakeDocumentReference,
-    dataOrField: Record<string, unknown> | unknown,
+    dataOrField: unknown,
     ...moreFieldsAndValues: unknown[]
   ): this {
     this.ops.push({

@@ -5,7 +5,11 @@ import {
   clearPersistedQueryShards,
 } from './idbQueryShardPersister';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
-import {DebugTelemetryEngine} from './telemetry';
+import {
+  emitDiagnosticsEvent,
+  isDiagnosticsSinkActive,
+  recordIdbHydrationState,
+} from './diagnosticsSink';
 
 export const QUERY_CACHE_BUSTER = 'v3.0.0';
 const SEVEN_DAYS_MS = 1000 * 60 * 60 * 24 * 7;
@@ -33,7 +37,7 @@ export function setActivePersistenceUid(uid: string | null): void {
   activePersistenceUid = uid;
 }
 
-function getActivePersistenceUid(): string {
+export function getActivePersistenceUid(): string {
   if (activePersistenceUid) {
     return activePersistenceUid;
   }
@@ -49,22 +53,42 @@ export async function resetClientQueryCaches(uid?: string): Promise<void> {
   queryClient.clear();
   useEntityCacheStore.getState().clearAllEntities();
   await clearPersistedQueryShards(uid);
+  recordIdbHydrationState({
+    uid: uid || 'anon',
+    phase: 'cold',
+    resetCounts: true,
+  });
 }
 
 function formatQueryKeyLabel(queryKey: readonly unknown[]): string {
   try {
-    if (Array.isArray(queryKey) && Array.isArray(queryKey[0])) {
-      return (queryKey[0] as string[]).join('.');
+    if (queryKey.length > 0) {
+      const first: unknown = queryKey[0];
+      if (Array.isArray(first)) {
+        return first
+          .filter((part): part is string => typeof part === 'string')
+          .join('.');
+      }
+      if (
+        typeof first === 'string' ||
+        typeof first === 'number' ||
+        typeof first === 'boolean'
+      ) {
+        return String(first);
+      }
     }
-    return String(queryKey[0] ?? 'query');
+    return 'query';
   } catch {
     return 'query';
   }
 }
 
-// Attach zero-cost passive cache & mutation telemetry observers
+// Attach zero-cost passive cache & mutation diagnostics observers
 if (typeof window !== 'undefined') {
   queryClient.getQueryCache().subscribe(event => {
+    if (!isDiagnosticsSinkActive()) {
+      return;
+    }
     const query = event.query;
     if (!query) {
       return;
@@ -79,57 +103,52 @@ if (typeof window !== 'undefined') {
     }
 
     if (event.type === 'observerAdded') {
-      if (!DebugTelemetryEngine.isHudActive()) {
-        return;
-      }
       if (
         query.state.status === 'success' &&
-        query.state.fetchStatus === 'idle' &&
-        !query.isStale()
+        query.state.fetchStatus === 'idle'
       ) {
-        DebugTelemetryEngine.getInstance().recordCacheAccess(true, keyLabel);
+        emitDiagnosticsEvent({
+          type: 'cache:access',
+          queryKey: keyLabel,
+          result: query.isStale() ? 'stale-hit' : 'hit',
+          durationMs: 0,
+        });
       }
     } else if (event.type === 'updated') {
       if (event.action.type === 'fetch') {
-        if (DebugTelemetryEngine.isHudActive()) {
-          DebugTelemetryEngine.getInstance().recordCacheAccess(false, keyLabel);
-        }
+        emitDiagnosticsEvent({
+          type: 'cache:access',
+          queryKey: keyLabel,
+          result: 'miss',
+          durationMs: 0,
+        });
       } else if (event.action.type === 'error') {
         const err: unknown = event.action.error;
-        DebugTelemetryEngine.getInstance().addLog(
-          'error',
-          `[Cache] Query "${keyLabel}" failed: ${
-            err instanceof Error ? err.message : String(err)
-          }`,
-          err,
-          {
-            scope: 'Cache',
-            status: 'error',
-            stack: err instanceof Error ? err.stack : undefined,
-          },
-        );
+        emitDiagnosticsEvent({
+          type: 'cache:error',
+          scope: 'query',
+          key: keyLabel,
+          message: err instanceof Error ? err.message : String(err),
+        });
       }
     }
   });
 
   queryClient.getMutationCache().subscribe(event => {
+    if (!isDiagnosticsSinkActive()) {
+      return;
+    }
     if (event.type === 'updated' && event.mutation.state.status === 'error') {
       const err: unknown = event.mutation.state.error;
       const mutKey = event.mutation.options.mutationKey
         ? formatQueryKeyLabel(event.mutation.options.mutationKey)
         : 'mutation';
-      DebugTelemetryEngine.getInstance().addLog(
-        'error',
-        `[Mutation] "${mutKey}" failed: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-        err,
-        {
-          scope: 'tRPC',
-          status: 'error',
-          stack: err instanceof Error ? err.stack : undefined,
-        },
-      );
+      emitDiagnosticsEvent({
+        type: 'cache:error',
+        scope: 'mutation',
+        key: mutKey,
+        message: err instanceof Error ? err.message : String(err),
+      });
     }
   });
 }
@@ -174,7 +193,6 @@ if (typeof window !== 'undefined' && typeof indexedDB !== 'undefined') {
   }, safetyTimeoutMs);
 
   try {
-    DebugTelemetryEngine.getInstance().recordIdbPersistenceState('restoring');
     attachShardedQueryPersistence(queryClient, {
       buster: QUERY_CACHE_BUSTER,
       maxAgeMs: SEVEN_DAYS_MS,
@@ -183,27 +201,16 @@ if (typeof window !== 'undefined' && typeof indexedDB !== 'undefined') {
       onInitialRestoreComplete: () => {
         clearTimeout(safetyTimer);
         markQueryCacheRestored();
-        const currentStatus =
-          DebugTelemetryEngine.getInstance().getMetrics().idbPersistStatus;
-        if (currentStatus === 'restoring') {
-          DebugTelemetryEngine.getInstance().recordIdbPersistenceState(
-            'hydrated',
-            0,
-          );
-        }
-      },
-      onHydratedShardCount: shardCount => {
-        if (DebugTelemetryEngine.isHudActive()) {
-          DebugTelemetryEngine.getInstance().recordIdbPersistenceState(
-            'hydrated',
-            shardCount * 1024,
-          );
-        }
       },
       onError: err => {
         clearTimeout(safetyTimer);
         markQueryCacheRestored();
-        DebugTelemetryEngine.getInstance().recordIdbPersistenceState('error');
+        emitDiagnosticsEvent({
+          type: 'cache:error',
+          scope: 'idb',
+          key: 'bookish-cache-v3',
+          message: err instanceof Error ? err.message : String(err),
+        });
         console.warn(
           '[QueryClient] Failed to restore persisted query shards:',
           err,
@@ -213,7 +220,12 @@ if (typeof window !== 'undefined' && typeof indexedDB !== 'undefined') {
   } catch (err) {
     clearTimeout(safetyTimer);
     markQueryCacheRestored();
-    DebugTelemetryEngine.getInstance().recordIdbPersistenceState('error');
+    emitDiagnosticsEvent({
+      type: 'cache:error',
+      scope: 'idb',
+      key: 'bookish-cache-v3',
+      message: err instanceof Error ? err.message : String(err),
+    });
     console.warn(
       '[QueryClient] Failed to initialize sharded IndexedDB persistence:',
       err,

@@ -74,13 +74,13 @@ export interface PipelineStageDescriptor {
 
 export interface EscalatedBookContext {
   bookId: string;
-  state: StageEscalationState<unknown>;
+  state: StageEscalationState;
 }
 
 export interface TriggerBatchEnrichmentOptions {
   skipAccessCheck?: boolean;
   stageIndex?: number;
-  priorEscalations?: ReadonlyMap<string, StageEscalationState<unknown>>;
+  priorEscalations?: ReadonlyMap<string, StageEscalationState>;
   callbacks?: BatchEnrichmentCallbacks;
 }
 
@@ -94,10 +94,10 @@ export interface TriggerBatchEnrichmentResult {
 }
 
 function resolvePluginCapabilities(
-  provider: MetadataProvider<unknown>,
-  fallbackSpec?: MetadataPluginSpec<unknown>,
-): MetadataPluginSpec<unknown> | undefined {
-  const candidate = provider as Partial<MetadataPlugin<unknown>>;
+  provider: MetadataProvider,
+  fallbackSpec?: MetadataPluginSpec,
+): MetadataPluginSpec | undefined {
+  const candidate = provider as Partial<MetadataPlugin>;
   if (
     typeof candidate.toPersistencePatch === 'function' &&
     candidate.statusKey
@@ -114,10 +114,9 @@ function resolvePluginCapabilities(
 }
 
 function getPluginStages(
-  provider?: MetadataProvider<unknown>,
-): ReadonlyArray<EnrichmentPipelineStage<unknown>> | undefined {
-  const stages = (provider as Partial<MetadataPlugin<unknown>> | undefined)
-    ?.stages;
+  provider?: MetadataProvider,
+): readonly EnrichmentPipelineStage[] | undefined {
+  const stages = (provider as Partial<MetadataPlugin> | undefined)?.stages;
   return stages && stages.length > 0 ? stages : undefined;
 }
 

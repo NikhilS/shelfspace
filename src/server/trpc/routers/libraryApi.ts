@@ -3,6 +3,8 @@ import {z} from 'zod';
 import {router, protectedProcedure, libraryProcedure} from '../trpc';
 import {LibraryService} from '../../services/library';
 import {
+  libraryCurateHeroSchema,
+  libraryHeroConfigSchema,
   libraryListSchema,
   libraryResetMetadataSchema,
   libraryUploadImageSchema,
@@ -75,6 +77,7 @@ export const libraryApiRouter = router({
         libraryId: safeIdSchema,
         name: z.string().trim().min(1).max(120).optional(),
         heroImageUrl: safeImageUrlSchema.nullable().optional(),
+        heroConfig: libraryHeroConfigSchema.nullable().optional(),
         access: z
           .record(safeEmailSchema, z.enum(['owner', 'editor', 'viewer']))
           .optional(),
@@ -89,6 +92,15 @@ export const libraryApiRouter = router({
         updates,
         {skipAccessCheck: true, callerRole: ctx.callerRole},
       );
+    }),
+
+  curateHero: libraryProcedure('editor')
+    .input(libraryCurateHeroSchema)
+    .mutation(async ({input}) => {
+      return await LibraryService.curateLibraryHero(input.libraryId, {
+        style: input.style,
+        reshuffle: input.reshuffle,
+      });
     }),
 
   upsertCollaborator: libraryProcedure('owner')

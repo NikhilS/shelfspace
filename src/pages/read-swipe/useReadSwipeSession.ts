@@ -6,7 +6,6 @@ import {
   buildBookSnapshotHint,
   commitReadingStatusDelta,
 } from '../../lib/readingStatusCache';
-import {instrumentMutation} from '../../lib/telemetry';
 import {trpc, trpcVanilla} from '../../lib/trpc';
 import {useAuth} from '../../stores/authStore';
 import type {Book, Library, ReadingStatusValue} from '../../types';
@@ -379,21 +378,15 @@ export function useReadSwipeSession(
         libraryName: library?.name,
       });
       const executeStatusUpdate = () =>
-        instrumentMutation(
-          'update',
-          `libraries/${libraryId}/books/${bookId}`,
-          {status: statusToSave},
-          () =>
-            trpcVanilla.book.updateStatus.mutate({
-              libraryId,
-              bookId,
-              status: statusToSave,
-              ...(reviewedAtOverride !== undefined
-                ? {reviewedAtOverride}
-                : {recordReadStatusReview: true}),
-              ...(snapshotHint ? {bookSnapshot: snapshotHint} : {}),
-            }),
-        );
+        trpcVanilla.book.updateStatus.mutate({
+          libraryId,
+          bookId,
+          status: statusToSave,
+          ...(reviewedAtOverride !== undefined
+            ? {reviewedAtOverride}
+            : {recordReadStatusReview: true}),
+          ...(snapshotHint ? {bookSnapshot: snapshotHint} : {}),
+        });
 
       try {
         setMutationError(null);
@@ -409,7 +402,9 @@ export function useReadSwipeSession(
             msg.includes('warming up') ||
             msg.includes('SERVICE_UNAVAILABLE')
           ) {
-            await new Promise(resolve => setTimeout(resolve, 2500));
+            await new Promise<void>(resolve => {
+              setTimeout(resolve, 2500);
+            });
             response = await executeStatusUpdate();
           } else {
             throw firstErr;
@@ -462,20 +457,14 @@ export function useReadSwipeSession(
         libraryName: library?.name,
       });
       const executeSkipReview = () =>
-        instrumentMutation(
-          'update',
-          `libraries/${libraryId}/books/${bookId}`,
-          {action: 'recordReadSwipeReview'},
-          () =>
-            trpcVanilla.book.recordReadSwipeReview.mutate({
-              libraryId,
-              bookId,
-              ...(reviewedAtOverride !== undefined
-                ? {reviewedAt: reviewedAtOverride}
-                : {}),
-              ...(snapshotHint ? {bookSnapshot: snapshotHint} : {}),
-            }),
-        );
+        trpcVanilla.book.recordReadSwipeReview.mutate({
+          libraryId,
+          bookId,
+          ...(reviewedAtOverride !== undefined
+            ? {reviewedAt: reviewedAtOverride}
+            : {}),
+          ...(snapshotHint ? {bookSnapshot: snapshotHint} : {}),
+        });
 
       try {
         try {
@@ -487,7 +476,9 @@ export function useReadSwipeSession(
             msg.includes('warming up') ||
             msg.includes('SERVICE_UNAVAILABLE')
           ) {
-            await new Promise(resolve => setTimeout(resolve, 2500));
+            await new Promise<void>(resolve => {
+              setTimeout(resolve, 2500);
+            });
             await executeSkipReview();
           } else {
             throw firstErr;

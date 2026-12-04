@@ -8,7 +8,9 @@ import {
 } from '../../../schemas/common';
 import {
   LibraryScope,
+  libraryHeroConfigSchema,
   storedLibraryDocSchema,
+  type LibraryHeroConfig,
   type StoredLibraryDoc,
 } from '../../../schemas/libraryApi';
 import {AllowlistService} from '../../auth/allowlistService';
@@ -18,6 +20,7 @@ import {LibraryService} from './index';
 import {evaluateRoleFromLibraryData} from './libraryShareService';
 import {LibraryMetadataCache} from './libraryMetadataCache';
 import {normalizeFirestoreTimestamp} from '../book/bookPartitioner';
+import {hashStringToSeed} from './libraryHeroCurator';
 
 export interface LibraryApiRecord {
   id: string;
@@ -28,6 +31,7 @@ export interface LibraryApiRecord {
   ownershipType?: 'owned' | 'shared' | 'global_admin';
   access?: Record<string, 'owner' | 'editor' | 'viewer'>;
   heroImageUrl?: string | null;
+  heroConfig?: LibraryHeroConfig | null;
   bookCount?: number;
   createdAt?: string;
   updatedAt?: string;
@@ -216,6 +220,30 @@ export const libraryDocConverter = {
     } else {
       delete candidate.heroImageUrl;
     }
+    if (raw.heroConfig === null) {
+      candidate.heroConfig = null;
+    } else if (
+      raw.heroConfig &&
+      typeof raw.heroConfig === 'object' &&
+      !Array.isArray(raw.heroConfig)
+    ) {
+      const rawCfg = raw.heroConfig as Record<string, unknown>;
+      const normalizedCfg: Record<string, unknown> = {...rawCfg};
+      const cfgUpdatedAt = normalizeFirestoreTimestamp(rawCfg.updatedAt);
+      if (cfgUpdatedAt !== undefined) {
+        normalizedCfg.updatedAt = cfgUpdatedAt;
+      } else {
+        delete normalizedCfg.updatedAt;
+      }
+      const parsedCfg = libraryHeroConfigSchema.safeParse(normalizedCfg);
+      if (parsedCfg.success) {
+        candidate.heroConfig = parsedCfg.data;
+      } else {
+        delete candidate.heroConfig;
+      }
+    } else {
+      delete candidate.heroConfig;
+    }
     if (typeof raw.bookCount === 'number') {
       candidate.bookCount = raw.bookCount;
     } else {
@@ -375,6 +403,7 @@ export async function getUserLibraries(
             ownershipType,
             access: accessMap,
             heroImageUrl: storedLib.heroImageUrl || undefined,
+            heroConfig: storedLib.heroConfig ?? undefined,
             bookCount: storedLib.bookCount,
             createdAt: storedLib.createdAt,
             updatedAt: storedLib.updatedAt,
@@ -513,22 +542,30 @@ export async function createLibrary(
 
   const now = new Date().toISOString();
   const collaboratorEmails = computeCollaboratorEmails(access);
-  const payload = {
-    name: input.name.trim(),
-    ownerId: userId,
-    ownerName: userName || userEmail || 'Anonymous',
-    access,
-    collaboratorEmails,
-    heroImageUrl: input.heroImageUrl || null,
-    bookCount: 0,
-    createdAt: now,
-    updatedAt: now,
-  };
+  const trimmedName = input.name.trim();
 
   try {
     const db = getAdminDb();
     const libRef = db.collection('libraries').doc();
     const createdId = libRef.id;
+    const defaultHeroConfig: LibraryHeroConfig = {
+      style: 'archival_illustration',
+      items: [],
+      seed: hashStringToSeed(`${createdId}:${trimmedName}`),
+      updatedAt: now,
+    };
+    const payload = {
+      name: trimmedName,
+      ownerId: userId,
+      ownerName: userName || userEmail || 'Anonymous',
+      access,
+      collaboratorEmails,
+      heroImageUrl: input.heroImageUrl || null,
+      heroConfig: defaultHeroConfig,
+      bookCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
     const firestorePayload = {
       ...payload,
       createdAt: FieldValue.serverTimestamp(),
@@ -573,6 +610,7 @@ export async function updateLibrary(
   updates: {
     name?: string;
     heroImageUrl?: string | null;
+    heroConfig?: LibraryHeroConfig | null;
     access?: Record<string, 'owner' | 'editor' | 'viewer'>;
   },
   options?: {
@@ -607,6 +645,9 @@ export async function updateLibrary(
   }
   if (updates.heroImageUrl !== undefined) {
     updatePayload.heroImageUrl = updates.heroImageUrl;
+  }
+  if (updates.heroConfig !== undefined) {
+    updatePayload.heroConfig = updates.heroConfig;
   }
   if (updates.access !== undefined) {
     const normalizedAccess: Record<string, 'owner' | 'editor' | 'viewer'> = {};

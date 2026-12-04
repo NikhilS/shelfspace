@@ -157,7 +157,6 @@ describe('LibrarySettingsModals', () => {
           isAdmin={true}
           addShareEmail={vi.fn()}
           handleRemoveShare={vi.fn()}
-          handleExportToCsv={vi.fn()}
           handleDeleteLibrary={vi.fn()}
           confirmDeleteLibrary={vi.fn()}
         />
@@ -201,7 +200,6 @@ describe('LibrarySettingsModals', () => {
           isAdmin={false}
           addShareEmail={vi.fn()}
           handleRemoveShare={vi.fn()}
-          handleExportToCsv={vi.fn()}
           handleDeleteLibrary={vi.fn()}
           confirmDeleteLibrary={vi.fn()}
         />
@@ -214,5 +212,66 @@ describe('LibrarySettingsModals', () => {
         name: /open admin allowlist for pending@example.com/i,
       }),
     ).not.toBeInTheDocument();
+  });
+
+  it('focuses Library Settings on Collection Name & Delete for editors/owners and stays closed for viewers', () => {
+    const handleRenameLibrary = vi.fn().mockResolvedValue(undefined);
+
+    const {rerender} = render(
+      <MemoryRouter>
+        <LibrarySettingsModals
+          isSettingsOpen={false}
+          setIsSettingsOpen={vi.fn()}
+          isAdvancedSettingsOpen={true}
+          setIsAdvancedSettingsOpen={vi.fn()}
+          libraryToDelete={false}
+          setLibraryToDelete={vi.fn()}
+          library={sampleLibrary}
+          isOwner={false}
+          canEdit={false}
+          isAdmin={false}
+          addShareEmail={vi.fn()}
+          handleRemoveShare={vi.fn()}
+          handleRenameLibrary={handleRenameLibrary}
+          handleDeleteLibrary={vi.fn()}
+          confirmDeleteLibrary={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    // Read-only viewer cannot open Library Settings
+    expect(
+      screen.queryByRole('heading', {name: /Library Settings/i}),
+    ).not.toBeInTheDocument();
+
+    // Editor sees Collection Name rename without Export Data or Danger Zone
+    rerender(
+      <MemoryRouter>
+        <LibrarySettingsModals
+          isSettingsOpen={false}
+          setIsSettingsOpen={vi.fn()}
+          isAdvancedSettingsOpen={true}
+          setIsAdvancedSettingsOpen={vi.fn()}
+          libraryToDelete={false}
+          setLibraryToDelete={vi.fn()}
+          library={sampleLibrary}
+          isOwner={false}
+          canEdit={true}
+          isAdmin={false}
+          addShareEmail={vi.fn()}
+          handleRemoveShare={vi.fn()}
+          handleRenameLibrary={handleRenameLibrary}
+          handleDeleteLibrary={vi.fn()}
+          confirmDeleteLibrary={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole('heading', {name: /Library Settings/i}),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Collection Name')).toBeInTheDocument();
+    expect(screen.queryByText('Export Data')).not.toBeInTheDocument();
+    expect(screen.queryByText('Danger Zone')).not.toBeInTheDocument();
   });
 });

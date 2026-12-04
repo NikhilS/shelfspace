@@ -65,10 +65,36 @@ describe('serverTelemetryBuffer ring buffer & counters suite', () => {
     expect(snap.entries).toHaveLength(150);
     expect(snap.entries[0].providerId).toBe('provider-164');
     expect(snap.totals.totalCalls).toBe(165);
+    expect(snap.poolTelemetry).toHaveProperty('FAST_DECISION');
+    expect(snap.poolTelemetry).toHaveProperty('EXTERNAL_CATALOG');
+    expect(snap.poolTelemetry).toHaveProperty('GENERATIVE_AI');
+    expect(Array.isArray(snap.activeJobLeases)).toBe(true);
+
+    for (let i = 0; i < 60; i++) {
+      serverTelemetryBuffer.recordProcedureSpan({
+        path: `book.proc${i}`,
+        opType: 'query',
+        timestampMs: Date.now(),
+        totalDurationMs: 5,
+        authDurationMs: 1,
+        firestoreReads: 2,
+        firestoreWrites: 0,
+        governorWaitMs: 0,
+        outboundCallCount: 0,
+        geminiDurationMs: 0,
+        geminiCallCount: 0,
+        geminiTokens: 0,
+        status: 'ok',
+      });
+    }
+    const withProcs = serverTelemetryBuffer.getSnapshot();
+    expect(withProcs.recentProcedures).toHaveLength(50);
+    expect(withProcs.recentProcedures[0].path).toBe('book.proc59');
 
     serverTelemetryBuffer.clear();
     const cleared = serverTelemetryBuffer.getSnapshot();
     expect(cleared.entries).toHaveLength(0);
+    expect(cleared.recentProcedures).toHaveLength(0);
     expect(cleared.totals.totalCalls).toBe(0);
   });
 });

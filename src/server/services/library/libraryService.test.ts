@@ -147,9 +147,16 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         {name: 'Main Library'},
       );
 
-      expect(
-        fake.inspectDoc(`libraries/${created.id}`)?.collaboratorEmails,
-      ).toEqual(['owner@example.com']);
+      const createdDoc = fake.inspectDoc(`libraries/${created.id}`);
+      expect(createdDoc?.collaboratorEmails).toEqual(['owner@example.com']);
+      expect(createdDoc?.heroConfig).toMatchObject({
+        style: 'archival_illustration',
+        items: [],
+      });
+      expect(typeof (createdDoc?.heroConfig as {seed?: unknown})?.seed).toBe(
+        'number',
+      );
+      expect(created.library.heroConfig?.style).toBe('archival_illustration');
 
       fake.seedDoc('appSettings/allowlist/users/friend@example.com', {
         email: 'friend@example.com',
@@ -236,7 +243,9 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
       expect(listed.libraries[0]?.id).toBe('7Y8kXlJv96sjul1bXVT9');
 
       // Flush microtask queue so fire-and-forget FieldValue.delete() self-heal settles
-      await new Promise(resolve => setTimeout(resolve, 0));
+      await new Promise<void>(resolve => {
+        setTimeout(resolve, 0);
+      });
 
       const healedOnDisk = fake.inspectDoc('libraries/7Y8kXlJv96sjul1bXVT9');
       expect(healedOnDisk).toBeDefined();
@@ -353,7 +362,9 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         'owner99@example.com',
         'lib_legacy_shared',
       );
-      await new Promise(resolve => setTimeout(resolve, 10));
+      await new Promise<void>(resolve => {
+        setTimeout(resolve, 10);
+      });
 
       const healedLib = fake.inspectDoc('libraries/lib_legacy_shared');
       expect(healedLib?.collaboratorEmails).toEqual(
@@ -380,7 +391,9 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         rawBook,
         '/libraries/lib_legacy_shared/books/b_legacy',
       );
-      await new Promise(resolve => setTimeout(resolve, 40));
+      await new Promise<void>(resolve => {
+        setTimeout(resolve, 40);
+      });
 
       const healedBook = fake.inspectDoc(
         'libraries/lib_legacy_shared/books/b_legacy',

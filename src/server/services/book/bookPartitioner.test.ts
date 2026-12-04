@@ -108,7 +108,9 @@ describe('BookPartitioner & Multi-User Privilege Boundaries (SEC-01, SEC-04, SEC
     it('isolates concurrent captureLibraryAccess calls without cross-request role bleeding', async () => {
       mockLibGet.mockImplementation(async (libId: string) => {
         if (libId === 'lib_owner') {
-          await new Promise(r => setTimeout(r, 15));
+          await new Promise<void>(r => {
+            setTimeout(r, 15);
+          });
           return {
             exists: true,
             data: () => ({
@@ -118,7 +120,9 @@ describe('BookPartitioner & Multi-User Privilege Boundaries (SEC-01, SEC-04, SEC
             }),
           };
         }
-        await new Promise(r => setTimeout(r, 5));
+        await new Promise<void>(r => {
+          setTimeout(r, 5);
+        });
         return {
           exists: true,
           data: () => ({

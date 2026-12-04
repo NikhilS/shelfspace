@@ -411,7 +411,7 @@ export interface BookTitleCellProps {
   title: string;
   author?: string;
   coverUrl?: string | null;
-  userStatus?: 'reading' | 'finished' | 'abandoned' | string | null;
+  userStatus?: string | null;
   isSelected?: boolean;
   showCheckbox?: boolean;
   showCover?: boolean;

@@ -12,6 +12,7 @@ import {
   BookOpen,
   Play,
   Library as LibraryIcon,
+  ThumbsDown,
 } from 'lucide-react';
 import {toTitleCase} from '../../lib/utils';
 import {Button} from '@/components/ui/button';
@@ -27,6 +28,7 @@ import {useCoverTransitionStore} from '../../stores/coverTransitionStore';
 import type {
   BookRecommendationItem,
   RecommendationCategoryFilter,
+  RecommendationMood,
 } from '../../schemas/recommendation';
 import type {TrackedShelfStatus} from '../../types';
 
@@ -35,9 +37,14 @@ export interface SuggestedNextReadsCardProps {
   allRecommendations?: BookRecommendationItem[];
   activeFilter: RecommendationCategoryFilter;
   onFilterChange: (filter: RecommendationCategoryFilter) => void;
+  activeMood?: RecommendationMood;
+  onMoodChange?: (mood: RecommendationMood) => void;
   isLoading?: boolean;
   isRefreshing?: boolean;
   onRefresh: () => void;
+  onDismissRecommendation?: (
+    item: BookRecommendationItem,
+  ) => Promise<void> | void;
   onAddExternalToWantToRead?: (
     item: BookRecommendationItem,
   ) => Promise<void> | void;
@@ -61,6 +68,16 @@ const FILTER_TABS: Array<{
   {id: 'series_and_authors', label: 'Series & Authors'},
 ];
 
+const MOOD_OPTIONS: Array<{
+  id: RecommendationMood;
+  label: string;
+}> = [
+  {id: 'balanced', label: 'Balanced'},
+  {id: 'recent_streak', label: 'Recent Streak'},
+  {id: 'short_read', label: 'Short Read'},
+  {id: 'something_different', label: 'Something New'},
+];
+
 function getSourceBadgeLabel(item: BookRecommendationItem): string {
   if (item.source === 'ai_curator') {
     return 'Curated Discovery';
@@ -78,9 +95,12 @@ export function SuggestedNextReadsCard({
   allRecommendations,
   activeFilter,
   onFilterChange,
+  activeMood = 'balanced',
+  onMoodChange,
   isLoading = false,
   isRefreshing = false,
   onRefresh,
+  onDismissRecommendation,
   onAddExternalToWantToRead,
   onUpdateShelfBookStatus,
   onTrackBook,
@@ -156,6 +176,27 @@ export function SuggestedNextReadsCard({
     setSelectedIndex(0);
     setPreviewIndex(null);
     onFilterChange(filter);
+  };
+
+  const handleMoodSelect = (mood: RecommendationMood) => {
+    if (!onMoodChange || mood === activeMood) {
+      return;
+    }
+    setSelectedIndex(0);
+    setPreviewIndex(null);
+    onMoodChange(mood);
+  };
+
+  const handleDismissItem = (item: BookRecommendationItem) => {
+    if (!onDismissRecommendation) {
+      return;
+    }
+    setPreviewIndex(null);
+    setSelectedIndex(prev => {
+      const nextLen = Math.max(0, recommendations.length - 1);
+      return nextLen === 0 ? 0 : Math.min(prev, nextLen - 1);
+    });
+    void onDismissRecommendation(item);
   };
 
   const handleSaveWantToRead = async (item: BookRecommendationItem) => {
@@ -381,6 +422,27 @@ export function SuggestedNextReadsCard({
                 <span>View in Library</span>
               </Button>
             )}
+
+            {onDismissRecommendation && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={!isOnline || isSaving}
+                title={
+                  !isOnline
+                    ? 'Unavailable while offline'
+                    : 'Hide this suggestion and tune future picks'
+                }
+                aria-label={`Dismiss ${item.title}`}
+                data-testid="dismiss-recommendation-btn"
+                onClick={() => handleDismissItem(item)}
+                className="h-8 px-2.5 rounded-lg font-sans text-xs font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container gap-1.5 disabled:opacity-45"
+              >
+                <ThumbsDown className="w-3.5 h-3.5" />
+                <span>Not for me</span>
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -504,6 +566,41 @@ export function SuggestedNextReadsCard({
           </div>
         </div>
       </div>
+
+      {/* Compact Rectilinear Reading Mood Selector */}
+      {onMoodChange && (
+        <div
+          data-testid="suggestions-mood-bar"
+          className="flex items-center gap-2 mb-3.5 pb-3 border-b border-outline-variant/35 overflow-x-auto hide-scrollbar z-10"
+          role="group"
+          aria-label="Choose reading mood"
+        >
+          <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-on-surface-variant shrink-0">
+            Mood
+          </span>
+          <div className="flex items-center gap-1.5">
+            {MOOD_OPTIONS.map(option => {
+              const isSelected = activeMood === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  disabled={!isOnline && option.id !== activeMood}
+                  onClick={() => handleMoodSelect(option.id)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-sans whitespace-nowrap transition-colors cursor-pointer disabled:opacity-45 ${
+                    isSelected
+                      ? 'bg-primary/10 text-primary font-semibold border border-primary/30'
+                      : 'bg-surface-container-low/80 text-on-surface-variant hover:text-on-surface border border-outline-variant/45'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Body */}
       {isLoading ? (

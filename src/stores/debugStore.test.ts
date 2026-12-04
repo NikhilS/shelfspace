@@ -3,30 +3,31 @@ import {useDebugStore} from './debugStore';
 
 describe('useDebugStore Zustand store unit suite', () => {
   beforeEach(() => {
+    window.localStorage.clear();
     useDebugStore.setState({
       isDebugMode: false,
-      profilingLevel: 'basic',
-      logs: [],
-      debugData: null,
-      debugTitle: 'Debug Data',
+      isDiagnosticsPopoverOpen: false,
+      isReactQueryDevtoolsEnabled: false,
     });
   });
 
-  it('toggles debug mode, updates profiling level, sets debug data, and clears logs', () => {
+  it('toggles debug mode, manages popover visibility, and persists React Query DevTools preference', () => {
     expect(useDebugStore.getState().isDebugMode).toBe(false);
 
     useDebugStore.getState().toggleDebugMode();
     expect(useDebugStore.getState().isDebugMode).toBe(true);
+    expect(window.localStorage.getItem('debugMode')).toBe('true');
 
-    useDebugStore.getState().setProfilingLevel('high_fidelity');
-    expect(useDebugStore.getState().profilingLevel).toBe('high_fidelity');
+    useDebugStore.getState().setDiagnosticsPopoverOpen(true);
+    expect(useDebugStore.getState().isDiagnosticsPopoverOpen).toBe(true);
 
-    useDebugStore.getState().setDebugData({count: 5}, 'Custom Inspector');
-    expect(useDebugStore.getState().debugData).toEqual({count: 5});
-    expect(useDebugStore.getState().debugTitle).toBe('Custom Inspector');
+    useDebugStore.getState().toggleReactQueryDevtools();
+    expect(useDebugStore.getState().isReactQueryDevtoolsEnabled).toBe(true);
+    expect(window.localStorage.getItem('bookish.rqDevtools')).toBe('true');
 
-    useDebugStore.getState().addLog('Test log message', 'info', {ok: true});
-    useDebugStore.getState().clearLogs();
-    expect(useDebugStore.getState().logs).toEqual([]);
+    // Disabling debug mode closes any open diagnostics popover automatically
+    useDebugStore.getState().toggleDebugMode();
+    expect(useDebugStore.getState().isDebugMode).toBe(false);
+    expect(useDebugStore.getState().isDiagnosticsPopoverOpen).toBe(false);
   });
 });

@@ -6,7 +6,6 @@ import {
   X,
   Share2,
   Settings,
-  Download,
   Trash2,
   Shield,
   Copy,
@@ -49,7 +48,6 @@ interface LibrarySettingsModalsProps {
     role: 'editor' | 'viewer',
   ) => Promise<void>;
   handleRenameLibrary?: (newName: string) => Promise<void>;
-  handleExportToCsv: () => void;
   handleDeleteLibrary: () => void;
   confirmDeleteLibrary: () => void;
 }
@@ -76,7 +74,6 @@ export function LibrarySettingsModals({
   handleRemoveShare,
   handleUpdateRole,
   handleRenameLibrary,
-  handleExportToCsv,
   handleDeleteLibrary,
   confirmDeleteLibrary,
 }: LibrarySettingsModalsProps) {
@@ -407,8 +404,11 @@ export function LibrarySettingsModals({
             </Button>
           </div>
 
-          {handleRenameLibrary && (
-            <form onSubmit={onRenameSubmit} className="mb-8">
+          {canEdit && handleRenameLibrary && (
+            <form
+              onSubmit={onRenameSubmit}
+              className={isOwner ? 'mb-8' : 'mb-2'}
+            >
               <h4 className="text-sm font-medium text-on-surface-variant mb-3 uppercase tracking-wider">
                 Collection Name
               </h4>
@@ -435,23 +435,6 @@ export function LibrarySettingsModals({
               </div>
             </form>
           )}
-
-          <div className="mb-10">
-            <h4 className="text-sm font-medium text-on-surface-variant mb-4 uppercase tracking-wider">
-              Export Data
-            </h4>
-            <Button
-              variant="outline"
-              onClick={handleExportToCsv}
-              className="w-full flex items-center justify-center gap-2"
-            >
-              <Download size={18} /> Export to CSV
-            </Button>
-            <p className="text-xs text-on-surface-variant mt-3 text-center">
-              Download your library as a CSV file to import into Google Sheets
-              or Excel.
-            </p>
-          </div>
 
           {isOwner && (
             <div className="pt-8 border-t border-outline-variant/30">

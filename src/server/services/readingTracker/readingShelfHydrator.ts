@@ -6,6 +6,7 @@ import {
   bookDocConverter,
   fetchUserReadingStatesMap,
   fetchUserReadingStatesProjection,
+  normalizeFirestoreTimestamp,
   parseBookOrStateIdentifier,
   resolveReadingStateFromMap,
 } from '../book';
@@ -73,11 +74,13 @@ export async function getPersonalReadingShelf(
   userEmail: string | undefined,
   options?: {
     shelf?: 'all' | TrackedShelfStatus;
+    includeReviewText?: boolean;
     requestLoaders?: RequestScopedLoaders;
   },
 ): Promise<ReadingShelfSummary> {
   const db = getAdminDb();
   const virtualLibraryId = getVirtualLibraryId(userId);
+  const includeReviewText = Boolean(options?.includeReviewText);
 
   const [{libraries}, readingStatesMap] = await Promise.all([
     options?.requestLoaders
@@ -227,6 +230,10 @@ export async function getPersonalReadingShelf(
     const effectiveUpdatedAt = state.updatedAt || liveBook?.updatedAt;
     const addedAt =
       liveBook?.addedAt || state.updatedAt || new Date().toISOString();
+    const trimmedReview =
+      includeReviewText && typeof state.reviewText === 'string'
+        ? state.reviewText.trim()
+        : '';
 
     if (liveBook) {
       allTracked.push({
@@ -248,6 +255,7 @@ export async function getPersonalReadingShelf(
         ownershipStatus,
         readingStatus,
         ...(typeof state.rating === 'number' ? {userRating: state.rating} : {}),
+        ...(trimmedReview ? {userReview: trimmedReview} : {}),
         ...(state.readStatusReviewedAt !== undefined
           ? {readStatusReviewedAt: state.readStatusReviewedAt}
           : {}),
@@ -283,6 +291,7 @@ export async function getPersonalReadingShelf(
         ownershipStatus,
         readingStatus,
         ...(typeof state.rating === 'number' ? {userRating: state.rating} : {}),
+        ...(trimmedReview ? {userReview: trimmedReview} : {}),
         ...(state.readStatusReviewedAt !== undefined
           ? {readStatusReviewedAt: state.readStatusReviewedAt}
           : {}),
@@ -295,8 +304,14 @@ export async function getPersonalReadingShelf(
   }
 
   allTracked.sort((a, b) => {
-    const timeA = String(a.updatedAt || a.addedAt || '');
-    const timeB = String(b.updatedAt || b.addedAt || '');
+    const timeA =
+      normalizeFirestoreTimestamp(a.updatedAt) ||
+      normalizeFirestoreTimestamp(a.addedAt) ||
+      '';
+    const timeB =
+      normalizeFirestoreTimestamp(b.updatedAt) ||
+      normalizeFirestoreTimestamp(b.addedAt) ||
+      '';
     return timeB.localeCompare(timeA);
   });
 
@@ -326,7 +341,8 @@ export async function getPersonalReadingShelf(
 
 /**
  * Retrieves unread books ('unset' or 'want_to_read') across all non-virtual libraries
- * accessible to the user (owned and shared), using lightweight reading-state field projections.
+ * accessible to the user (owned and shared), interleaving round-robin across libraries
+ * so large collections do not crowd out smaller accessible shelves.
  */
 export async function getUnreadLibraryBooks(
   userId: string,
@@ -388,53 +404,63 @@ export async function getUnreadLibraryBooks(
 
   const unreadItems: UnreadLibraryBookItem[] = [];
   const seenIdentities = new Set<string>();
+  const cursors = librarySnaps.map(() => 0);
 
-  for (const {libId, libName, docs} of librarySnaps) {
-    for (const docSnap of docs) {
-      const rawData = bookDocConverter.fromFirestore(
-        docSnap.id,
-        docSnap.data() || {},
-        `/libraries/${libId}/books/${docSnap.id}`,
-      );
-      if (rawData.ownershipStatus === 'unowned') {
-        continue;
-      }
-      const merged = BookPartitioner.mergeBookAndDetails(docSnap.id, rawData);
-      const state = resolveReadingStateFromMap(readingStatesMap, {
-        libraryId: libId,
-        bookId: merged.id,
-        isbn: merged.isbn,
-        cleanIsbn: merged.cleanIsbn,
-      });
-      const status = normalizeShelfStatus(state?.status);
-
-      if (status !== 'unset' && status !== 'want_to_read') {
-        continue;
-      }
-
-      const dedupeIdentity = merged.cleanIsbn
-        ? `cleanIsbn:${merged.cleanIsbn}`
-        : `book:${libId}:${merged.id}`;
-      if (seenIdentities.has(dedupeIdentity)) {
-        continue;
-      }
-      seenIdentities.add(dedupeIdentity);
-
-      unreadItems.push({
-        ...merged,
-        libraryId: libId,
-        libraryName: libName,
-        readingStatus: status,
-        ...(typeof state?.rating === 'number'
-          ? {userRating: state.rating}
-          : {}),
-        ...(state?.readStatusReviewedAt !== undefined
-          ? {readStatusReviewedAt: state.readStatusReviewedAt}
-          : {}),
-      });
-
+  let progressed = true;
+  while (unreadItems.length < totalLimit && progressed) {
+    progressed = false;
+    for (let libIdx = 0; libIdx < librarySnaps.length; libIdx++) {
       if (unreadItems.length >= totalLimit) {
-        return unreadItems;
+        break;
+      }
+      const {libId, libName, docs} = librarySnaps[libIdx];
+      while (cursors[libIdx] < docs.length) {
+        const docSnap = docs[cursors[libIdx]];
+        cursors[libIdx] += 1;
+
+        const rawData = bookDocConverter.fromFirestore(
+          docSnap.id,
+          docSnap.data() || {},
+          `/libraries/${libId}/books/${docSnap.id}`,
+        );
+        if (rawData.ownershipStatus === 'unowned') {
+          continue;
+        }
+        const merged = BookPartitioner.mergeBookAndDetails(docSnap.id, rawData);
+        const state = resolveReadingStateFromMap(readingStatesMap, {
+          libraryId: libId,
+          bookId: merged.id,
+          isbn: merged.isbn,
+          cleanIsbn: merged.cleanIsbn,
+        });
+        const status = normalizeShelfStatus(state?.status);
+
+        if (status !== 'unset' && status !== 'want_to_read') {
+          continue;
+        }
+
+        const dedupeIdentity = merged.cleanIsbn
+          ? `cleanIsbn:${merged.cleanIsbn}`
+          : `book:${libId}:${merged.id}`;
+        if (seenIdentities.has(dedupeIdentity)) {
+          continue;
+        }
+        seenIdentities.add(dedupeIdentity);
+
+        unreadItems.push({
+          ...merged,
+          libraryId: libId,
+          libraryName: libName,
+          readingStatus: status,
+          ...(typeof state?.rating === 'number'
+            ? {userRating: state.rating}
+            : {}),
+          ...(state?.readStatusReviewedAt !== undefined
+            ? {readStatusReviewedAt: state.readStatusReviewedAt}
+            : {}),
+        });
+        progressed = true;
+        break;
       }
     }
   }

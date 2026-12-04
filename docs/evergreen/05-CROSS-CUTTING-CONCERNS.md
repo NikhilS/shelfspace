@@ -48,43 +48,40 @@ Every server request executes the single-path JWT context pipeline (`src/server/
 
 ---
 
-## 2. Telemetry & Performance Budgeting
+## 2. Telemetry & Zero-Overhead Cross-Cutting Observability
 
-### The Zero-Cost Telemetry Directive
-Telemetry exists to diagnose performance, but must never degrade user-perceived performance.
+### The Zero-Cost Diagnostics Directive
+Observability must be automatic across new features, zero-cost (`0 KB` UI bundle, `0` allocations) for normal readers, and cleanly separated from feature code.
 
-#### Blacklisted Patterns on the Render Path
-```typescript
-// BANNED: Never execute synchronous stringification and Blob allocation during render
-export function calculatePayloadBytes(data: unknown): number {
-  const json = JSON.stringify(data); // Blocks JS thread for large book lists!
-  return new Blob([json]).size;      // Causes garbage collection thrashing!
-}
-```
+#### Banned Patterns
+1. **No Render-Path Serialization:** Never run `JSON.stringify(data)` or `new Blob([json]).size` to estimate payload bytes.
+2. **No `window.console` Monkey-Patching:** Never wrap `console.log`/`warn`/`error`; Chrome DevTools must preserve real TypeScript `file:line` clickable stack traces.
+3. **No Feature-Level Debug Imports:** Pages (`src/pages/**`), components (`src/components/**`), and general hooks (`src/hooks/**`) are barred by ESLint (`no-restricted-imports`) from importing `src/debug/**` or `src/lib/diagnosticsSink.ts`.
+4. **No Background Telemetry Polling:** Never run `setInterval` queries against server telemetry endpoints.
 
-#### Approved Performance Patterns
-1. **Heuristic Size Estimation:** For logging cache and payload sizes, use sampling or string length estimation rather than allocating intermediate `Blob` instances.
-2. **Idle-Deferred Flushing:** Dispatch telemetry logs and metrics during browser idle periods:
-   ```typescript
-   if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-     window.requestIdleCallback(() => telemetryEngine.logMetric(event));
-   } else {
-     setTimeout(() => telemetryEngine.logMetric(event), 0);
-   }
-   ```
-3. **Lazy SDK Initialization:** SDKs requiring secret API keys (e.g., Google Gen AI / Gemini) must initialize lazily upon first invocation, rather than at top-level module load time.
+#### The 4 Cross-Cutting Choke Points
+1. **Server tRPC Gateway & Validated Firestore Converters (`src/server/auth/procedures.ts`, `src/schemas/common.ts`, `src/server/services/telemetry/requestDiagnostics.ts`):**
+   - `instrumentedProcedure` wraps every procedure in an `AsyncLocalStorage` span capturing `auth`, validated Firestore converter read/write counts (`attachFirestoreValidationObserver`), `GlobalProviderGovernor` queue wait (`gov_wait`), and Gemini call duration (`gemini`).
+   - Appends W3C `Server-Timing` HTTP headers (`safeAppendServerTimingHeader`, guarded by `!res.headersSent && !res.writableEnded` for `httpBatchStreamLink` safety) for admins and non-production environments.
+2. **Client tRPC Link Chain (`src/lib/trpc.ts`):**
+   - `createDiagnosticsTrpcLink` sits on **both** `trpcClient` and `trpcVanilla` and parses `Server-Timing` headers in `customFetch` when `isDiagnosticsSinkActive()` is true (`null` pointer check when off).
+3. **Local-First Cache & Sharded IndexedDB Persister (`src/lib/queryClient.ts`, `src/lib/idbQueryShardPersister.ts`, `src/stores/entityCacheStore.ts`):**
+   - Tracks Phase 1/Phase 2 `bookish-cache-v3` shard hydration, debounced shard flushes, and `zustand/middleware` `devtools` (`enabled: import.meta.env.DEV`) on `useEntityCacheStore`.
+4. **Web Workers & SSE Streams (`src/hooks/constellationDataHelpers.ts`, `src/pages/spruce-up/useSpruceUp.ts`, `src/hooks/useBulkEnrichment.ts`):**
+   - Emits `worker:span` (`umap`, `duplicate-detection`) and `sse:event` (`/api/enrichment/stream`) spans.
 
 ---
 
-## 3. Developer HUD & Debug Console Architecture
+## 3. Native DevTools Augmentation & Unified Diagnostics Pill (`src/debug/`)
 
-For deep runtime visibility into cache hit rates, network latency, and memory consumption, the application includes an in-app Heads-Up Display (HUD):
+When an administrator enables **Debug HUD** (`UserProfileDialog` switch or `Ctrl/Cmd + Shift + D`), `App.tsx` lazy-loads `src/debug/DiagnosticsRuntime.tsx`:
 
-### Architectural Guidelines
-1. **Passive Observer Pattern:** The debug engine (`src/lib/telemetry/DebugTelemetryEngine.ts`) wraps `window.console` non-destructively. It never swallows or alters native DevTools console outputs.
-2. **Capped Memory Ring Buffer:** The log history maintains a maximum capacity of **200 entries**. When capacity is reached, the oldest log entry is evicted to prevent memory leaks during long developer sessions.
-3. **Admin-Gated Server Telemetry:** Server-wide outbound API telemetry (`metadata.debugTelemetry`) and provider quota snapshots (`metadata.providerCapacities`) are restricted to system administrators via `adminProcedure`.
-4. **HUD Keybinding:** The overlay panel toggles with `Ctrl + ~` or `Cmd + ~`, or via the developer toggle in the user profile dialog for administrators.
+1. **Chrome DevTools Performance Extensibility Track (`src/debug/performanceTrackBridge.ts`):**
+   - Publishes tRPC, IndexedDB shard, Web Worker, and SSE spans via `performance.measure(..., { detail: { devtools: { dataType: 'track-entry', trackGroup: 'book(ish) Diagnostics' } } })` and calls `performance.clearMeasures` on a 300-entry ring cap.
+2. **Typed Console Toolkit (`window.__bookish` in `src/debug/windowToolkit.ts`):**
+   - Exposes `auditCache()` (live `console.table` drift report across `EntityCacheStore`, React Query, and `bookish-cache-v3` IndexedDB shards), `entity(libraryId, bookId)`, `governor()`, `hardReset()`, and `help()`.
+3. **Single Unified Corner Pill & Compact Popover (`src/debug/DiagnosticsPillPopover.tsx`):**
+   - Combines **Client & Cache** posture (online/SW status, IDB hydration/pending shard flushes, entity counts, false-positive-free **Audit Cache Drift**, optional lazy-loaded `@tanstack/react-query-devtools` toggle, and two-step inline **Purge SW & Cache**) with **Server Pools & Quotas** (`FAST_DECISION`, `EXTERNAL_CATALOG`, `GENERATIVE_AI` active/queued slots, 429 provider cooldowns, active enrichment job leases, and Gemini token totals)—fetched strictly on popover open or manual **Refresh** (`staleTime: Infinity`, `refetchInterval: false`).
 
 ---
 

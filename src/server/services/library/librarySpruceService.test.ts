@@ -29,6 +29,7 @@ vi.mock('../firebaseAdmin', () => ({
     }),
     collection: () => ({
       doc: () => ({
+        update: vi.fn().mockResolvedValue(undefined),
         collection: (sub: string) => {
           if (sub === 'books') {
             return {get: mockBooksSnapshotGet};
@@ -45,6 +46,7 @@ vi.mock('../firebaseAdmin', () => ({
 vi.mock('firebase-admin/firestore', () => ({
   FieldValue: {
     delete: () => 'MOCK_DELETE_FIELD',
+    serverTimestamp: () => 'MOCK_SERVER_TIMESTAMP',
     arrayUnion: (...elements: unknown[]) => ({_arrayUnion: elements}),
   },
 }));

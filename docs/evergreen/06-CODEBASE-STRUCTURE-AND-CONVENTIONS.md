@@ -24,7 +24,8 @@ The **book(ish)** monorepo follows a strict, layered folder structure with clear
     ├── hooks/                        # Shared React hooks (use*.ts)
     ├── stores/                       # Ephemeral Zustand UI stores (*Store.ts)
     ├── workers/                      # Web Workers (*.worker.ts)
-    ├── lib/                          # Pure client utilities, clustering/telemetry packages & gateway helpers
+    ├── debug/                        # Lazy-loaded admin diagnostics runtime, pill/popover, cache drift auditor & DevTools bridges
+    ├── lib/                          # Pure client utilities, clustering/cache packages, diagnosticsSink & gateway helpers
     ├── services/                     # Browser lifecycle listeners (authListener.ts)
     ├── constants/                    # Immutable domain constants, taxonomies, Decisions catalogs & plugin descriptors (enrichmentDescriptors.ts, visualizerDescriptors.ts)
     ├── types/                        # Shared TypeScript domain interfaces & DTOs (index.ts barrel, readingTracker.ts, metadata.ts)
@@ -60,7 +61,7 @@ The **book(ish)** monorepo follows a strict, layered folder structure with clear
 ## 3. Module Resolution & Barrel Rules (No Sibling Shims)
 
 1. **Single Canonical Entry Point per Module & Provider Barrel Encapsulation:**
-   - When a domain service, math engine, or type module grows into a multi-file directory (e.g., `src/types/`, `src/lib/clustering/`, `src/lib/telemetry/`, `src/lib/readingStatusCache/`, `src/server/services/book/`, `src/server/services/library/`, `src/server/services/readingTracker/`, `src/server/services/enrichmentJobCoordinator/`, `src/server/services/gemini/`, `src/server/services/catalog/`, `src/server/services/metadata/`), expose its public surface via `index.ts` inside that directory and keep individual implementation modules focused (<1,000 LOC).
+   - When a domain service, math engine, or type module grows into a multi-file directory (e.g., `src/types/`, `src/lib/clustering/`, `src/lib/readingStatusCache/`, `src/server/services/book/`, `src/server/services/library/`, `src/server/services/readingTracker/`, `src/server/services/enrichmentJobCoordinator/`, `src/server/services/gemini/`, `src/server/services/catalog/`, `src/server/services/metadata/`), expose its public surface via `index.ts` inside that directory and keep individual implementation modules focused (<1,000 LOC).
    - **Never** create a redundant 1-line sibling re-export file (such as `src/types.ts` next to `src/types/index.ts`, or `bookService.ts` next to `book/index.ts`). Every module must have exactly one import path.
    - External server callers must import metadata and catalog providers through `src/server/services/metadata` or `src/server/services/catalog` (deep imports into `providers/*` outside those packages are blocked by `eslint.config.cjs`).
 2. **Typed Plugin Registries (Open-Closed Extensibility):**
@@ -78,8 +79,9 @@ The **book(ish)** monorepo follows a strict, layered folder structure with clear
      - `enrichment` → `enrichmentApi.ts`
      - `metadata` → `metadata.ts`
      - `gemini` → `gemini.ts`
-4. **Strict Client/Server Boundary (Enforced in `eslint.config.cjs`):**
+4. **Strict Client/Server & Feature/Diagnostics Boundaries (Enforced in `eslint.config.cjs`):**
    - Files under `src/server/` and `firebase-admin` may never be imported by browser components, hooks, or stores (except `import type {AppRouter}` in `src/lib/trpc.ts`). Shared DTOs (such as `src/types/readingTracker.ts`) must reside in `src/types/` or `src/schemas/`.
+   - Feature modules (`src/pages/**`, `src/components/**`, and general `src/hooks/**`) may never import `src/debug/**` or `src/lib/diagnosticsSink.ts`; diagnostics are wired exclusively at the 4 cross-cutting architectural choke points.
    - Browser and server code must never import `firebase/firestore` or `@firebase/firestore`. Client-side mutation wrappers (`storage.ts`, `bookActions.ts`, `readingStatusCache/`) live in `src/lib/` and delegate 100% of persistence to `trpc`.
 
 ---

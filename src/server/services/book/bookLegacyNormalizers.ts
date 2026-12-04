@@ -24,7 +24,6 @@ const DEPRECATED_ROOT_BOOK_KEYS = new Set([
   'startedAt',
   'finishedAt',
   'readStatusReviewedAt',
-  'pageCount',
   'publisher',
   'language',
   'tags',
@@ -55,6 +54,8 @@ const NON_NULLABLE_OPTIONAL_BOOK_KEYS = new Set([
   'searchTokens',
   'coverUrl',
   'coverUrlRaw',
+  'spineImageUrl',
+  'pageCount',
   'publishedDate',
   'primaryGenreLower',
   'missingFlags',
@@ -716,6 +717,38 @@ export function normalizeLegacyBookReadCandidate(
       bookPatch[nonNullKey] = FieldValue.delete();
       hasChanges = true;
     }
+  }
+
+  if (candidate.pageCount !== undefined) {
+    const rawNum =
+      typeof candidate.pageCount === 'number'
+        ? candidate.pageCount
+        : typeof candidate.pageCount === 'string' &&
+            candidate.pageCount.trim().length > 0
+          ? Number(candidate.pageCount)
+          : NaN;
+    if (Number.isFinite(rawNum) && rawNum >= 1 && rawNum <= 50000) {
+      const rounded = Math.round(rawNum);
+      if (rounded !== candidate.pageCount) {
+        candidate.pageCount = rounded;
+        bookPatch.pageCount = rounded;
+        hasChanges = true;
+      }
+    } else {
+      delete candidate.pageCount;
+      bookPatch.pageCount = FieldValue.delete();
+      hasChanges = true;
+    }
+  }
+
+  if (
+    candidate.spineImageUrl !== undefined &&
+    (typeof candidate.spineImageUrl !== 'string' ||
+      candidate.spineImageUrl.trim().length === 0)
+  ) {
+    delete candidate.spineImageUrl;
+    bookPatch.spineImageUrl = FieldValue.delete();
+    hasChanges = true;
   }
 
   if (candidate.temporalMetadata !== undefined) {

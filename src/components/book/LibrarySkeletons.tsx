@@ -32,26 +32,24 @@ export interface WarmSkeletonContextProps {
   isReadingShelf?: boolean;
 }
 
-// SKELETON HEADER: Matches LibraryHeader proportions and dark contrast gradient
+// SKELETON HEADER: Matches tall full-bleed LibraryHeader proportions with vertical dissolve into background
 export function LibraryHeaderSkeleton() {
   return (
     <div
       data-testid="library-header-skeleton"
-      className="w-full min-h-[110px] sm:min-h-[180px] md:min-h-[220px] relative overflow-hidden flex flex-col justify-between bg-primary animate-pulse transition-all"
+      className="w-full min-h-[304px] sm:min-h-[364px] md:min-h-[420px] lg:min-h-[456px] relative overflow-hidden flex flex-col justify-between bg-gradient-to-b from-surface-container via-surface-container-low to-background animate-pulse transition-all"
     >
-      <div className="absolute inset-0 bg-gradient-to-t from-primary via-primary/60 to-primary/30 opacity-95" />
-
       {/* Top Back-button placeholder */}
       <div className="relative z-10 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4">
-        <div className="h-7 w-28 bg-white/20 rounded-lg backdrop-blur-md" />
+        <div className="h-7 w-28 bg-surface/75 border border-outline-variant/60 rounded-lg" />
       </div>
 
       {/* Bottom Title & Subtitle */}
-      <div className="relative z-10 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pb-3 sm:pb-5 md:pb-6 text-white mt-auto">
+      <div className="relative z-10 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pb-3.5 sm:pb-5 md:pb-6 mt-auto">
         <div className="space-y-2 sm:space-y-3">
-          <div className="h-7 sm:h-9 bg-white/30 rounded-lg w-1/3 max-w-[320px]" />
+          <div className="h-7 sm:h-9 bg-on-surface/12 rounded-lg w-1/3 max-w-[320px]" />
           <div className="flex items-center gap-2">
-            <div className="h-3.5 bg-white/20 rounded-md w-36" />
+            <div className="h-3.5 bg-on-surface/10 rounded-md w-36" />
           </div>
         </div>
       </div>
@@ -772,18 +770,21 @@ export function DashboardMainSkeleton() {
         </div>
 
         {/* 2-column cards grid matching LibraryCard anatomy exactly */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mt-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-7 mt-2">
           {[1, 2, 3, 4].map(i => (
             <div
               key={i}
-              className="bg-surface-container-low rounded-lg overflow-hidden border border-outline-variant/30 shadow-elevation-1 flex flex-col h-full"
+              className="bg-surface-container-low rounded-xl overflow-hidden border border-outline-variant/45 shadow-elevation-1 flex flex-col h-full"
             >
-              <div className="h-44 w-full bg-surface-variant/40" />
-              <div className="p-6 flex flex-col flex-grow justify-between bg-surface-container-lowest">
-                <div className="h-7 bg-surface-variant/50 rounded w-2/3 mb-6" />
-                <div className="flex items-center justify-between mt-auto pt-2">
+              <div className="w-full aspect-[16/10] sm:aspect-[16/9] min-h-[200px] sm:min-h-[224px] max-h-[272px] bg-surface-variant/40 border-b border-outline-variant/45" />
+              <div className="p-4 sm:p-5 flex flex-col flex-grow justify-between bg-surface">
+                <div className="space-y-2 mb-5">
+                  <div className="h-3 bg-surface-variant/40 rounded w-28" />
+                  <div className="h-6 bg-surface-variant/50 rounded w-2/3" />
+                </div>
+                <div className="flex items-center justify-between mt-auto pt-3 border-t border-outline-variant/40">
                   <div className="h-4 bg-surface-variant/40 rounded w-24" />
-                  <div className="h-5 bg-surface-variant/30 rounded-sm w-20" />
+                  <div className="h-4 bg-surface-variant/30 rounded w-28" />
                 </div>
               </div>
             </div>

@@ -2,12 +2,7 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {App} from './App';
 import './index.css';
-import {interceptConsoleLogs} from './lib/telemetry';
-import {preloadAllRouteChunks} from './lib/routePreload';
-
-// Activate console log interception so all console.log/info/warn/error entries
-// are captured in the in-app Telemetry HUD (Ctrl + ~) as well as Chrome DevTools.
-interceptConsoleLogs();
+import {preloadAllRouteChunks, preloadRouteChunk} from './lib/routePreload';
 
 const bootStart =
   typeof window !== 'undefined' &&
@@ -19,8 +14,20 @@ console.info(
   `[boot] main.tsx initialized (+${Date.now() - bootStart}ms) | mode=${import.meta.env.MODE} | url=${typeof window !== 'undefined' ? window.location.pathname : '/'}`,
 );
 
+function scheduleIdleWork(callback: () => void): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  if ('requestIdleCallback' in window) {
+    window.requestIdleCallback(callback);
+    return;
+  }
+  setTimeout(callback, 1200);
+}
+
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  if (import.meta.env.DEV) {
+  const isInIframe = window.self !== window.top;
+  if (import.meta.env.DEV || isInIframe) {
     void navigator.serviceWorker
       .getRegistrations()
       .then(registrations =>
@@ -33,21 +40,26 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         .then(keys => Promise.all(keys.map(key => caches.delete(key))))
         .catch(() => {});
     }
+    scheduleIdleWork(() => {
+      preloadRouteChunk('library');
+      preloadRouteChunk('bookDetails');
+    });
   } else {
     window.addEventListener('load', () => {
       void navigator.serviceWorker
         .register('/sw.js', {scope: '/'})
-        .then(() => {
-          const schedule =
-            'requestIdleCallback' in window
-              ? window.requestIdleCallback
-              : (cb: () => void) => setTimeout(cb, 1500);
-          schedule(() => {
+        .then(reg => {
+          void reg.update().catch(() => {});
+          scheduleIdleWork(() => {
             preloadAllRouteChunks();
           });
         })
         .catch(err => {
           console.warn('[boot] Service Worker registration skipped:', err);
+          scheduleIdleWork(() => {
+            preloadRouteChunk('library');
+            preloadRouteChunk('bookDetails');
+          });
         });
     });
   }
@@ -56,9 +68,38 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
 const rootElement = document.getElementById('root');
 if (!rootElement) {
   console.error('[boot] Fatal: #root element not found in document!');
-} else {
+} else if (typeof window === 'undefined' || !window.__BOOKISH_BOOTED__) {
   if (typeof window !== 'undefined') {
     window.__BOOKISH_BOOTED__ = true;
+    try {
+      sessionStorage.removeItem('__bookish_boot_recovery_ts');
+      sessionStorage.removeItem('__bookish_stale_asset_reload');
+    } catch {
+      // Ignore storage access errors in restricted cross-site iframe contexts
+    }
+    try {
+      if (
+        typeof window.name === 'string' &&
+        window.name.startsWith('__bookish_cb:')
+      ) {
+        window.name = '';
+      }
+    } catch {
+      // Ignore window.name access errors
+    }
+    try {
+      const currentUrl = new URL(window.location.href);
+      if (currentUrl.searchParams.has('_cb')) {
+        currentUrl.searchParams.delete('_cb');
+        window.history.replaceState(
+          window.history.state,
+          '',
+          `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`,
+        );
+      }
+    } catch {
+      // Ignore URL normalization errors
+    }
   }
   createRoot(rootElement).render(
     <StrictMode>

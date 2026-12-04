@@ -466,7 +466,7 @@ export function matchesWhereClause(
 }
 
 export function normalizeUpdateArgs(
-  dataOrField: Record<string, unknown> | unknown,
+  dataOrField: unknown,
   moreFieldsAndValues: unknown[],
 ): Record<string, unknown> {
   if (

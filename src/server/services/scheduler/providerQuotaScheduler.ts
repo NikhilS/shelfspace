@@ -480,6 +480,23 @@ export class ProviderQuotaScheduler {
     }
   }
 
+  private formatErrorMessage(error: unknown, fallback = ''): string {
+    if (error instanceof Error) {
+      return error.message;
+    }
+    if (typeof error === 'string') {
+      return error;
+    }
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      typeof (error as {message?: unknown}).message === 'string'
+    ) {
+      return (error as {message: string}).message;
+    }
+    return fallback;
+  }
+
   private extractRateLimitCooldownMs(error: unknown): number | null {
     if (!error) {
       return null;
@@ -488,7 +505,7 @@ export class ProviderQuotaScheduler {
       (error as {status?: number; statusCode?: number})?.status ??
       (error as {statusCode?: number})?.statusCode;
     const retryAfterMs = (error as {retryAfterMs?: number})?.retryAfterMs;
-    const msg = error instanceof Error ? error.message : String(error);
+    const msg = this.formatErrorMessage(error);
 
     if (
       status === 429 ||
@@ -510,7 +527,7 @@ export class ProviderQuotaScheduler {
     if (name === 'AbortError' || name === 'ProviderSkippedError') {
       return false;
     }
-    const msg = error instanceof Error ? error.message : String(error);
+    const msg = this.formatErrorMessage(error);
     return /\b(429|502|503|504)\b|rate limit|RESOURCE_EXHAUSTED|ECONNRESET|ETIMEDOUT|fetch failed/i.test(
       msg,
     );
@@ -590,8 +607,7 @@ export class ProviderQuotaScheduler {
 
       if (attachedTelemetryRecorder) {
         try {
-          const errMsg =
-            error instanceof Error ? error.message : String(error ?? 'Error');
+          const errMsg = this.formatErrorMessage(error, 'Error');
           attachedTelemetryRecorder({
             providerId: this.providerId,
             operation: job.options.id || this.providerId,

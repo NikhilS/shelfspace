@@ -7,7 +7,6 @@ import {toast} from 'sonner';
 import {triggerHaptics, normalizeBookDetails} from '../../lib/utils';
 import {Checkbox} from '../../components/ui/checkbox';
 import {Button} from '../../components/ui/button';
-import {logger} from '../../stores/debugStore';
 import {
   DataTable,
   DataTableColumn,
@@ -48,7 +47,6 @@ export function ScanIsbnTab({
       return;
     }
 
-    logger.info(`Detected ISBN: ${isbn}. Searching federated catalog...`);
     processingRefs.current.add(isbn);
     setProcessingIsbns(prev => new Set(prev).add(isbn));
 
@@ -78,7 +76,6 @@ export function ScanIsbnTab({
             return;
           }
         }
-        logger.info(`Found book: ${book.title} by ${book.author}`);
         triggerHaptics(50);
         scannedRefs.current.add(isbn);
         setScannedBooks(prev => {
@@ -89,14 +86,10 @@ export function ScanIsbnTab({
         });
         setSelectedScanned(prev => new Set(prev).add(isbn));
       } else {
-        logger.warn(`No metadata found for ISBN ${isbn}`);
         triggerHaptics([50, 100, 50]);
         toast.error(`Could not find book for ISBN ${isbn}`);
       }
-    } catch (err: unknown) {
-      logger.error(
-        `Error searching ISBN ${isbn}: ${err instanceof Error ? err.message : String(err)}`,
-      );
+    } catch {
       triggerHaptics([50, 100, 50]);
       toast.error(`Failed to fetch book for ISBN ${isbn}`);
     } finally {

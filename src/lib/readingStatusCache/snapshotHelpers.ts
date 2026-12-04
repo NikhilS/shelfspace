@@ -10,7 +10,6 @@ import type {
   Book,
   Library,
   ReadingShelfSummary,
-  ReadingStatusValue,
   TrackedBookItem,
   UnreadLibraryBookItem,
 } from '../../types';
@@ -98,7 +97,7 @@ export function buildBookSnapshotHint(
 }
 
 export function normalizeReadingStatus(
-  raw: ReadingStatusValue | string | null | undefined,
+  raw: string | null | undefined,
 ): CanonicalReadingStatus {
   if (!raw || raw === 'unset') {
     return 'unset';

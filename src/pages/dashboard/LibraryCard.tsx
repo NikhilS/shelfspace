@@ -1,13 +1,26 @@
-import React, {useCallback, useRef, useState, useEffect} from 'react';
-import {Link, useNavigate} from 'react-router-dom';
-import {Book, User, Users, Shield, ArrowUpRight} from 'lucide-react';
-import {Library} from '../../types';
+import React, {useCallback, useMemo, useRef} from 'react';
+import {Link, useLocation, useNavigate} from 'react-router-dom';
+import {
+  Book as BookIcon,
+  User,
+  Users,
+  Shield,
+  ArrowUpRight,
+} from 'lucide-react';
+import {Book, Library} from '../../types';
 import {toTitleCase} from '../../lib/utils';
 import {useAuth} from '../../stores/authStore';
+import {
+  makeEntityBookKey,
+  useEntityCacheStore,
+} from '../../stores/entityCacheStore';
 import {useQueryClient} from '@tanstack/react-query';
 import {trpc} from '../../lib/trpc';
 import {Badge} from '@/components/ui/badge';
 import {preloadRouteChunk} from '../../lib/routePreload';
+import {navigateWithLibraryTransition} from '../../lib/libraryTransition';
+import {SharedLibraryBannerFrame} from '../../components/book/SharedLibraryBannerFrame';
+import {LibraryHeroArtStage} from '../../components/book/LibraryHeroArtStage';
 
 interface LibraryCardProps {
   lib: Library;
@@ -17,15 +30,59 @@ interface LibraryCardProps {
 export function LibraryCard({lib, index}: LibraryCardProps) {
   const {user} = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const utils = trpc.useUtils();
   const utilsRef = useRef(utils);
   utilsRef.current = utils;
-  const [heroError, setHeroError] = useState(false);
 
-  useEffect(() => {
-    setHeroError(false);
-  }, [lib.heroImageUrl]);
+  const libraryBookIds = useEntityCacheStore(
+    state => state.bookIdsByLibrary[lib.id],
+  );
+  const configuredStyle = lib.heroConfig?.style;
+  const targetHeroPoolSize =
+    configuredStyle === 'archival_illustration' ||
+    configuredStyle === 'ai_illustration'
+      ? 0
+      : configuredStyle === 'cover_mosaic'
+        ? 27
+        : configuredStyle === 'collector_spines'
+          ? 28
+          : 12;
+  const persistedHeroCount = lib.heroConfig?.items?.length ?? 0;
+
+  const warmFallbackBooks = useMemo<Book[] | undefined>(() => {
+    if (
+      targetHeroPoolSize === 0 ||
+      persistedHeroCount >= targetHeroPoolSize ||
+      !libraryBookIds ||
+      libraryBookIds.length === 0
+    ) {
+      return undefined;
+    }
+    const booksByKey = useEntityCacheStore.getState().booksByKey;
+    const sampleLimit = Math.min(
+      libraryBookIds.length,
+      configuredStyle === 'cover_mosaic' ||
+        configuredStyle === 'collector_spines'
+        ? 96
+        : 64,
+    );
+    const hydrated: Book[] = [];
+    for (let i = 0; i < sampleLimit; i++) {
+      const book = booksByKey[makeEntityBookKey(lib.id, libraryBookIds[i])];
+      if (book) {
+        hydrated.push(book);
+      }
+    }
+    return hydrated.length > 0 ? hydrated : undefined;
+  }, [
+    configuredStyle,
+    lib.id,
+    libraryBookIds,
+    persistedHeroCount,
+    targetHeroPoolSize,
+  ]);
 
   const seedLibraryCache = useCallback(() => {
     const currentUtils = utilsRef.current;
@@ -106,9 +163,14 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
         return;
       }
       e.preventDefault();
-      void navigate(targetPath);
+      const fromRouteKey = `${location.pathname}${location.search}` || '/';
+      navigateWithLibraryTransition({
+        navigate,
+        libraryId: lib.id,
+        fromRouteKey,
+      });
     },
-    [lib.id, navigate, seedLibraryCache, targetPath],
+    [lib.id, location.pathname, location.search, navigate, seedLibraryCache],
   );
 
   const isOwner = lib.ownershipType === 'owned' || lib.ownerId === user?.uid;
@@ -125,32 +187,30 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
         onMouseEnter={handleMouseEnter}
         onClick={handleCardClick}
       >
-        <article className="bento-card-interactive overflow-hidden flex flex-col h-full cursor-pointer">
-          {/* Compact Bento Media Showcase Frame */}
-          <div className="h-28 sm:h-32 w-full overflow-hidden bg-surface-container relative border-b border-outline-variant/50">
-            {lib.heroImageUrl && !heroError ? (
-              <img
-                alt={lib.name}
-                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
-                src={lib.heroImageUrl}
-                onError={() => setHeroError(true)}
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-surface-container via-surface-container-high/60 to-surface-container-highest/40 p-4 text-center">
-                <div className="w-9 h-9 rounded-lg bg-surface/80 border border-outline-variant/60 flex items-center justify-center mb-1.5 shadow-2xs">
-                  <Book className="w-4 h-4 text-primary/75" />
-                </div>
-                <span className="font-mono text-[10px] uppercase tracking-widest text-on-surface-variant/80">
-                  Archival Collection · Vol.{' '}
-                  {String(index + 1).padStart(2, '0')}
-                </span>
+        <article className="bento-card-interactive flex flex-col h-full cursor-pointer relative active:scale-[0.99] transition-transform duration-150">
+          {/* Generous Gallery Curatorial Hero Stage */}
+          <div className="w-full aspect-[16/10] sm:aspect-[16/9] min-h-[200px] sm:min-h-[224px] max-h-[272px] relative border-b border-outline-variant/45 overflow-hidden rounded-t-[11px] bg-surface-container-low">
+            <SharedLibraryBannerFrame
+              libraryId={lib.id}
+              data-testid={`library-card-banner-${lib.id}`}
+              className="absolute inset-0 overflow-hidden rounded-t-[11px] bg-surface-container-low"
+            >
+              <div className="w-full h-full transition-transform duration-300 ease-out group-hover:scale-[1.018] will-change-transform">
+                <LibraryHeroArtStage
+                  variant="card"
+                  library={lib}
+                  books={warmFallbackBooks}
+                  collectionIndex={index}
+                />
               </div>
-            )}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent opacity-60 group-hover:opacity-80 transition-opacity duration-300" />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-surface/25 to-transparent"
+              />
+            </SharedLibraryBannerFrame>
 
             {/* Curatorial Role Tag */}
-            <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+            <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5 pointer-events-none">
               {isOwner && (
                 <Badge
                   variant="default"
@@ -185,7 +245,7 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
           </div>
 
           {/* Bento Editorial Details */}
-          <div className="p-4 flex flex-col flex-grow justify-between bg-surface">
+          <div className="p-4 sm:p-5 flex flex-col flex-grow justify-between bg-surface rounded-b-[11px]">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <span className="metadata-eyebrow block mb-0.5">
@@ -193,18 +253,18 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
                     ? 'Personal Archive'
                     : `Curated by ${toTitleCase(lib.ownerName || 'Archivist')}`}
                 </span>
-                <h3 className="font-serif text-lg font-semibold tracking-tight text-on-surface group-hover:text-primary transition-colors line-clamp-1">
+                <h3 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-on-surface group-hover:text-primary transition-colors line-clamp-1">
                   {toTitleCase(lib.name)}
                 </h3>
               </div>
-              <div className="w-7 h-7 rounded-lg border border-outline-variant/60 bg-surface-container-low flex items-center justify-center text-on-surface-variant group-hover:bg-primary group-hover:text-on-primary group-hover:border-primary transition-all shrink-0 mt-0.5">
-                <ArrowUpRight className="w-3.5 h-3.5" />
+              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-outline-variant/60 bg-surface-container-low flex items-center justify-center text-on-surface-variant group-hover:bg-primary group-hover:text-on-primary group-hover:border-primary transition-all shrink-0 mt-0.5">
+                <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </div>
             </div>
 
             <div className="flex items-center justify-between pt-3 mt-3.5 border-t border-outline-variant/50 text-xs text-on-surface-variant">
               <div className="flex items-center gap-1.5 font-mono tabular-nums font-semibold text-on-surface">
-                <Book className="w-3.5 h-3.5 text-on-surface-variant" />
+                <BookIcon className="w-3.5 h-3.5 text-on-surface-variant" />
                 <span>{lib.bookCount || 0} Volumes</span>
               </div>
 

@@ -17,10 +17,19 @@ interface NetworkInformationInfo {
   readonly saveData?: boolean;
 }
 
+interface BookishDebugToolkit {
+  auditCache: () => Promise<unknown>;
+  entity: (libraryId: string, bookId: string) => unknown;
+  governor: () => Promise<unknown>;
+  hardReset: () => Promise<void>;
+  help: () => void;
+}
+
 interface Window {
   __BOOKISH_BOOT_START__?: number;
   __BOOKISH_BOOTED__?: boolean;
   __bookishHardResetAndReload?: () => void;
+  __bookish?: BookishDebugToolkit;
   __reportClientLog?: (
     level: string,
     message: string,

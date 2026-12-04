@@ -62,14 +62,16 @@ function writeCachedPermissions(
 }
 
 export function useAppPermissions() {
-  const {user, isAuthReady} = useAuth() ?? {};
+  const {user, isAuthReady, isOptimisticShell = false} = useAuth() ?? {};
   const email = user?.email?.toLowerCase().trim();
   const isSuperAdmin = email === SUPERADMIN_EMAIL.toLowerCase().trim();
 
   const cached = readCachedPermissions(email);
 
   const queryResult = trpc.auth.getPermissions.useQuery(undefined, {
-    enabled: Boolean(isAuthReady && email && !isSuperAdmin),
+    enabled: Boolean(
+      isAuthReady && !isOptimisticShell && email && !isSuperAdmin,
+    ),
     initialData: () =>
       cached?.isAppAllowed && user?.uid && email
         ? {
@@ -120,7 +122,10 @@ export function useAppPermissions() {
     isAdmin: resolvedIsAdmin,
     hasAiPlan: resolvedHasAiPlan,
     isLoadingPermissions: Boolean(
-      isAuthReady && email && isLoading && !effectiveData,
+      isAuthReady &&
+      email &&
+      (isLoading || isOptimisticShell) &&
+      !effectiveData,
     ),
     refetchPermissions: refetch,
   };

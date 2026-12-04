@@ -1,7 +1,6 @@
 import React, {useRef, useState} from 'react';
 import {Loader2, FileText, WifiOff} from 'lucide-react';
 import {toast} from 'sonner';
-import {logger} from '../../stores/debugStore';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {ArchivalLedgerImportIllustration} from '@/components/ui/empty-state-illustrations';
@@ -63,12 +62,7 @@ export function BulkImport({
       return;
     }
 
-    logger.info(
-      `Starting CSV file upload: ${file.name} (${Math.round(file.size / 1024)} KB)`,
-    );
-
     if (file.type !== 'text/csv' && !file.name.endsWith('.csv')) {
-      logger.warn(`Invalid file type rejected: ${file.name} (${file.type})`);
       toast.error('Please upload a valid CSV file.');
       return;
     }
@@ -76,12 +70,7 @@ export function BulkImport({
     setExtractionStatus('Reading CSV file...');
     try {
       const text = await file.text();
-      logger.info(
-        `CSV text extracted, total length: ${text.length} characters`,
-      );
-
       setExtractionStatus('Analyzing and extracting books from CSV...');
-      logger.info('Sending CSV text for book extraction...');
 
       const books = await extractBooksFromCsvMutation.mutateAsync({
         csvText: text,
@@ -89,16 +78,11 @@ export function BulkImport({
       onBooksExtracted(books);
 
       if (books.length === 0) {
-        logger.warn('CSV extraction returned 0 books from the CSV');
         toast.error('No books could be extracted from this file.');
       } else {
-        logger.info(`Successfully extracted ${books.length} books from CSV.`);
         toast.success(`Found ${books.length} books in CSV.`);
       }
     } catch (error) {
-      logger.error(
-        `CSV Processing failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
       if (error instanceof Error) {
         toast.error(error.message);
       } else {

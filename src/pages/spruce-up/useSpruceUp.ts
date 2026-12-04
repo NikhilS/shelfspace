@@ -5,7 +5,10 @@ import {toast} from 'sonner';
 import {useAuth} from '../../stores/authStore';
 import {useLibraryData} from '../../hooks/useLibraryData';
 import {trpc, trpcVanilla} from '../../lib/trpc';
-import {instrumentMutation} from '../../lib/telemetry';
+import {
+  emitDiagnosticsEvent,
+  isDiagnosticsSinkActive,
+} from '../../lib/diagnosticsSink';
 import {
   detectDuplicatesWithConfidence,
   DuplicateGroupMetadata,
@@ -210,6 +213,7 @@ export function useSpruceUp(libraryId: string | undefined) {
     if (typeof Worker !== 'undefined') {
       try {
         workerRef.current?.terminate();
+        const workerStart = performance.now();
         const worker = new Worker(
           new URL(
             '../../workers/duplicateDetection.worker.ts',
@@ -222,6 +226,16 @@ export function useSpruceUp(libraryId: string | undefined) {
         worker.onmessage = (
           e: MessageEvent<{groups: DuplicateGroupMetadata[]; error?: string}>,
         ) => {
+          if (isDiagnosticsSinkActive()) {
+            emitDiagnosticsEvent({
+              type: 'worker:span',
+              workerName: 'duplicate-detection',
+              itemCount: currentBooks.length,
+              startTimeMs: workerStart,
+              durationMs: Math.round(performance.now() - workerStart),
+              status: cancelled ? 'aborted' : e.data.error ? 'error' : 'ok',
+            });
+          }
           if (!cancelled) {
             if (!e.data.error && Array.isArray(e.data.groups)) {
               setRawDuplicateGroups(e.data.groups);
@@ -239,6 +253,16 @@ export function useSpruceUp(libraryId: string | undefined) {
         };
 
         worker.onerror = () => {
+          if (isDiagnosticsSinkActive()) {
+            emitDiagnosticsEvent({
+              type: 'worker:span',
+              workerName: 'duplicate-detection',
+              itemCount: currentBooks.length,
+              startTimeMs: workerStart,
+              durationMs: Math.round(performance.now() - workerStart),
+              status: 'error',
+            });
+          }
           worker.terminate();
           if (workerRef.current === worker) {
             workerRef.current = null;
@@ -384,12 +408,7 @@ export function useSpruceUp(libraryId: string | undefined) {
       bookId: id,
     });
     try {
-      await instrumentMutation(
-        'delete',
-        `libraries/${libraryId}/books/${id}`,
-        {libraryId, bookId: id},
-        () => deleteBookMutation.mutateAsync({libraryId, bookId: id}),
-      );
+      await deleteBookMutation.mutateAsync({libraryId, bookId: id});
       commitBookDeleteDelta(utilsRef.current, {
         libraryId,
         bookId: id,
@@ -416,16 +435,10 @@ export function useSpruceUp(libraryId: string | undefined) {
     }
     const bookIds = group.map(b => b.id);
     try {
-      await instrumentMutation(
-        'create',
-        `libraries/${libraryId}/allowedDuplicates`,
-        {bookIds},
-        () =>
-          allowDuplicateGroupMutation.mutateAsync({
-            libraryId,
-            bookIds,
-          }),
-      );
+      await allowDuplicateGroupMutation.mutateAsync({
+        libraryId,
+        bookIds,
+      });
       toast.success('Duplicate suggestion dismissed');
     } catch (error) {
       toast.error('Failed to dismiss suggestion');

@@ -118,6 +118,10 @@ export function clearCachedIdToken(): void {
   clearRefreshTimer();
 }
 
+export function isLiveAuthResolved(): boolean {
+  return liveAuthResolved;
+}
+
 export function markLiveAuthResolved(): void {
   liveAuthResolved = true;
   if (liveAuthWaiters.size > 0) {
@@ -138,7 +142,7 @@ export function resetLiveAuthGateForTests(): void {
  * Awaits live Firebase Auth resolution (bounded by `timeoutMs`) during an optimistic
  * cached shell boot so background tRPC revalidations never fire without a Bearer token.
  */
-export function waitForLiveAuthResolution(timeoutMs = 2000): Promise<void> {
+export function waitForLiveAuthResolution(timeoutMs = 8000): Promise<void> {
   if (liveAuthResolved) {
     return Promise.resolve();
   }
@@ -199,6 +203,20 @@ export function initAuthTokenCacheListener(
     return () => {};
   }
   try {
+    if (typeof authInstance.authStateReady === 'function') {
+      void authInstance
+        .authStateReady()
+        .then(() => {
+          if (!authInstance.currentUser) {
+            clearCachedIdToken();
+            markLiveAuthResolved();
+          }
+        })
+        .catch(() => {
+          // Handled by onIdTokenChanged / onAuthStateChanged
+        });
+    }
+
     const unsubscribe = onIdTokenChanged(authInstance, tokenUser => {
       if (!tokenUser) {
         clearCachedIdToken();
@@ -342,7 +360,7 @@ export function createOptimisticShellUser(
           return cached;
         }
       }
-      await waitForLiveAuthResolution(2000);
+      await waitForLiveAuthResolution(8000);
       const liveUser = getLiveUser?.();
       if (liveUser && typeof liveUser.getIdToken === 'function') {
         return liveUser.getIdToken(forceRefresh);

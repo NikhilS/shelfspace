@@ -1,13 +1,19 @@
 import {getAdminDb} from '../firebaseAdmin';
 import {LibraryService} from '../library';
 import {getVirtualLibraryId} from '../library/libraryShareService';
-import {BookService, bookDocConverter} from '../book';
+import {
+  BookService,
+  bookDocConverter,
+  fetchUserExportReviewsProjection,
+} from '../book';
 import {
   normalizeIsbnForDedupe,
   computeBookDedupeKey,
 } from '../../../lib/duplicateDetection';
 import type {Book} from '../../../types';
 import type {
+  ExportReviewEntry,
+  ExportReviewsResponse,
   ReadingShelfSummary,
   TrackBookInput,
   TrackedBookItem,
@@ -26,6 +32,8 @@ export {
   getPersonalReadingShelf,
   getUnreadLibraryBooks,
   searchUnifiedCatalog,
+  type ExportReviewEntry,
+  type ExportReviewsResponse,
   type TrackedShelfStatus,
   type TrackedBookItem,
   type UnreadLibraryBookItem,
@@ -34,6 +42,20 @@ export {
   type UnifiedExternalSearchMatch,
   type TrackBookInput,
 };
+
+/**
+ * Returns a map of the caller's personal written reviews keyed by reading-state key
+ * (`book:<libraryId>:<bookId>` or `ext:<cleanIsbn>`), loaded via a single projected query.
+ */
+export async function getExportReviews(
+  userId: string,
+): Promise<ExportReviewsResponse> {
+  const reviewsByKey = await fetchUserExportReviewsProjection(
+    getAdminDb(),
+    userId,
+  );
+  return {reviewsByKey};
+}
 
 /**
  * Adds or updates a book on the user's personal reading tracker, supporting both

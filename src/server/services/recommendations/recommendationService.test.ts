@@ -8,6 +8,7 @@ import {
 } from './recommendationService';
 import {catalogOrchestrator} from '../catalog';
 import {ReadingTrackerService} from '../readingTracker';
+import {UserService} from '../userService';
 import * as geminiRecommendations from '../gemini/recommendations';
 import type {
   ReadingShelfSummary,
@@ -28,12 +29,32 @@ vi.mock('../readingTracker', () => ({
   },
 }));
 
+vi.mock('../userService', () => ({
+  UserService: {
+    getDismissedRecommendations: vi.fn().mockResolvedValue([]),
+    addDismissedRecommendation: vi.fn().mockResolvedValue([]),
+  },
+}));
+
+vi.mock('./embeddingScorer', async () => {
+  const actual =
+    await vi.importActual<typeof import('./embeddingScorer')>(
+      './embeddingScorer',
+    );
+  return {
+    ...actual,
+    fetchBookEmbeddingsMap: vi.fn().mockResolvedValue(new Map()),
+  };
+});
+
 vi.mock('../gemini/recommendations', () => ({
   generateStructuredTasteRecommendations: vi.fn(),
   rerankCandidatesWithDecisions: vi.fn(
-    async <T>(candidates: T): Promise<T> => candidates,
+    async <Output>(candidates: Output): Promise<Output> => candidates,
   ),
 }));
+
+const FIXED_NOW_MS = Date.parse('2026-11-30T12:00:00.000Z');
 
 const sampleShelfSummary: ReadingShelfSummary = {
   items: [
@@ -45,6 +66,9 @@ const sampleShelfSummary: ReadingShelfSummary = {
       ownershipStatus: 'owned',
       readingStatus: 'finished',
       userRating: 5,
+      userReview:
+        'Unforgettable ecological worldbuilding and political intrigue.',
+      finishedAt: '2026-11-10T00:00:00.000Z',
       title: 'Dune',
       author: 'Frank Herbert',
       isbn: '9780441172719',
@@ -61,11 +85,12 @@ const sampleShelfSummary: ReadingShelfSummary = {
       ownershipStatus: 'owned',
       readingStatus: 'finished',
       userRating: 5,
+      finishedAt: '2025-02-15T00:00:00.000Z',
       title: 'Piranesi',
       author: 'Susanna Clarke',
       primaryGenre: 'Fantasy',
       subgenres: ['Magical Realism'],
-      addedAt: '2026-01-02',
+      addedAt: '2025-01-02',
     },
     {
       id: 'b3',
@@ -75,6 +100,7 @@ const sampleShelfSummary: ReadingShelfSummary = {
       ownershipStatus: 'unowned',
       readingStatus: 'abandoned',
       userRating: 1,
+      userReview: 'Way too dry and repetitive.',
       title: 'Boring Economics Textbook',
       author: 'Dry Writer',
       primaryGenre: 'Business',
@@ -100,6 +126,7 @@ const sampleUnreadBooks: UnreadLibraryBookItem[] = [
     author: 'Frank Herbert',
     primaryGenre: 'Science Fiction',
     series: 'Dune Chronicles #2',
+    pageCount: 256,
     synopsis: 'Paul Atreides rules as Emperor in the second Dune novel.',
     addedAt: '2026-01-04',
   },
@@ -111,6 +138,7 @@ const sampleUnreadBooks: UnreadLibraryBookItem[] = [
     title: 'Jonathan Strange & Mr Norrell',
     author: 'Susanna Clarke',
     primaryGenre: 'Fantasy',
+    pageCount: 782,
     synopsis: 'Two magicians restore English magic in 19th-century England.',
     addedAt: '2026-01-05',
   },
@@ -119,6 +147,8 @@ const sampleUnreadBooks: UnreadLibraryBookItem[] = [
 describe('RecommendationService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(UserService.getDismissedRecommendations).mockResolvedValue([]);
+    vi.mocked(UserService.addDismissedRecommendation).mockResolvedValue([]);
   });
 
   it('parses series names and volume numbers cleanly', () => {
@@ -137,10 +167,11 @@ describe('RecommendationService', () => {
     expect(parseSeriesVolume('')).toBeNull();
   });
 
-  it('builds a reader taste profile weighting 4-5 star reads and separating abandoned negative signals', () => {
+  it('builds a recency-weighted reader taste profile with reviews, momentum split, and negative signals', () => {
     const profile = buildReaderTasteProfile(
       sampleShelfSummary,
       sampleUnreadBooks,
+      {nowMs: FIXED_NOW_MS},
     );
 
     expect(profile.finishedCount).toBe(2);
@@ -148,8 +179,18 @@ describe('RecommendationService', () => {
       'Dune',
       'Piranesi',
     ]);
+    // Dune finished 20 days ago -> recent momentum; Piranesi finished > 1 yr ago -> all-time favorite
+    expect(profile.recentMomentumAnchors.map(a => a.title)).toEqual(['Dune']);
+    expect(profile.allTimeFavoriteAnchors.map(a => a.title)).toEqual([
+      'Piranesi',
+    ]);
+    expect(profile.positiveAnchors[0].reviewExcerpt).toContain(
+      'ecological worldbuilding',
+    );
     expect(profile.negativeSignals).toHaveLength(1);
     expect(profile.negativeSignals[0].title).toBe('Boring Economics Textbook');
+    expect(profile.negativeSignals[0].reviewExcerpt).toContain('repetitive');
+    expect(profile.negativeAuthorKeys.has('dry writer')).toBe(true);
     expect(profile.topAuthors).toContain('Frank Herbert');
     expect(profile.topAuthors).toContain('Susanna Clarke');
     expect(profile.topAuthors).not.toContain('Dry Writer');
@@ -159,31 +200,187 @@ describe('RecommendationService', () => {
         maxVolume: 1,
         author: 'Frank Herbert',
         seedBookTitle: 'Dune',
+        lastActivityMs: Date.parse('2026-11-10T00:00:00.000Z'),
       },
     ]);
   });
 
-  it('scores unread shelf books with boosts for series continuation and favorite authors', () => {
+  it('sorts activeSeries by most recent reading activity first', () => {
+    const multiSeriesShelf: ReadingShelfSummary = {
+      items: [
+        {
+          id: 'old-series',
+          libraryId: 'lib-1',
+          libraryName: 'Home Library',
+          isVirtual: false,
+          ownershipStatus: 'owned',
+          readingStatus: 'finished',
+          userRating: 5,
+          finishedAt: '2022-05-01T00:00:00.000Z',
+          title: 'The Way of Kings',
+          author: 'Brandon Sanderson',
+          series: 'Stormlight Archive #1',
+          addedAt: '2022-05-01',
+        },
+        {
+          id: 'recent-series',
+          libraryId: 'lib-1',
+          libraryName: 'Home Library',
+          isVirtual: false,
+          ownershipStatus: 'owned',
+          readingStatus: 'reading',
+          startedAt: '2026-11-28T00:00:00.000Z',
+          title: 'The Fifth Season',
+          author: 'N. K. Jemisin',
+          series: 'The Broken Earth #1',
+          addedAt: '2026-11-28',
+        },
+      ],
+      counts: {all: 2, want_to_read: 0, reading: 1, finished: 1, abandoned: 0},
+    };
+
+    const profile = buildReaderTasteProfile(multiSeriesShelf, [], {
+      nowMs: FIXED_NOW_MS,
+    });
+    expect(profile.activeSeries.map(s => s.seriesName)).toEqual([
+      'The Broken Earth',
+      'Stormlight Archive',
+    ]);
+  });
+
+  it('scores unread shelf books with semantic embeddings, want-to-read boost, negative penalties, and moods', () => {
     const profile = buildReaderTasteProfile(
       sampleShelfSummary,
       sampleUnreadBooks,
+      {nowMs: FIXED_NOW_MS},
     );
+
+    const extraUnread: UnreadLibraryBookItem[] = [
+      {
+        id: 'u-semantic',
+        libraryId: 'lib-2',
+        libraryName: 'Living Room Shelf',
+        readingStatus: 'want_to_read',
+        title: 'The Left Hand of Darkness',
+        author: 'Ursula K. Le Guin',
+        primaryGenre: 'History', // Different genre, but strong semantic embedding match + want_to_read
+        pageCount: 210,
+        addedAt: '2026-01-06',
+      },
+      {
+        id: 'u-bad-author',
+        libraryId: 'lib-2',
+        libraryName: 'Living Room Shelf',
+        readingStatus: 'unset',
+        title: 'Advanced Dry Economics',
+        author: 'Dry Writer',
+        primaryGenre: 'Business',
+        pageCount: 600,
+        addedAt: '2026-01-07',
+      },
+      ...sampleUnreadBooks,
+    ];
+
+    const embeddings = new Map<string, number[]>([
+      ['lib-1::b1', [1, 0, 0]],
+      ['lib-2::u-semantic', [0.98, 0.2, 0]],
+      ['lib-2::u2', [0, 1, 0]],
+    ]);
+
+    const balancedRecs = scoreUnreadShelfCandidates(
+      extraUnread,
+      sampleShelfSummary.items,
+      profile,
+      0,
+      {mood: 'balanced', embeddingsByBookKey: embeddings},
+    );
+
+    // Penalized abandoned author is dropped when positive candidates exist
+    expect(balancedRecs.map(r => r.title)).not.toContain(
+      'Advanced Dry Economics',
+    );
+    // Dune Messiah still leads on series + favorite author + recent sci-fi streak
+    expect(balancedRecs[0].title).toBe('Dune Messiah');
+    // Semantic match + want_to_read surfaces Le Guin with Kindred Spirit tag
+    const semanticHit = balancedRecs.find(
+      r => r.title === 'The Left Hand of Darkness',
+    );
+    expect(semanticHit).toBeDefined();
+    expect(semanticHit?.matchTag).toContain('Kindred Spirit');
+
+    // Short Read mood elevates concise 210pp volume over 782pp Jonathan Strange
+    const shortReadRecs = scoreUnreadShelfCandidates(
+      extraUnread,
+      sampleShelfSummary.items,
+      profile,
+      0,
+      {mood: 'short_read', embeddingsByBookKey: embeddings},
+    );
+    const shortIdx = shortReadRecs.findIndex(
+      r => r.title === 'The Left Hand of Darkness',
+    );
+    const longIdx = shortReadRecs.findIndex(
+      r => r.title === 'Jonathan Strange & Mr Norrell',
+    );
+    expect(shortIdx).toBeGreaterThanOrEqual(0);
+    expect(shortIdx).toBeLessThan(longIdx);
+
+    // Something Different mood promotes non-top-genre book over repeated genre
+    const exploreRecs = scoreUnreadShelfCandidates(
+      extraUnread,
+      sampleShelfSummary.items,
+      profile,
+      0,
+      {mood: 'something_different', embeddingsByBookKey: embeddings},
+    );
+    expect(exploreRecs[0].title).toBe('The Left Hand of Darkness');
+  });
+
+  it('excludes persisted dismissed recommendations from shelf scoring and persists new dismissals', async () => {
+    const profile = buildReaderTasteProfile(
+      sampleShelfSummary,
+      sampleUnreadBooks,
+      {
+        nowMs: FIXED_NOW_MS,
+        dismissedEntries: [
+          {
+            key: 'dune messiah::frank herbert',
+            title: 'Dune Messiah',
+            dismissedAt: '2026-11-29T00:00:00.000Z',
+          },
+        ],
+      },
+    );
+
     const shelfRecs = scoreUnreadShelfCandidates(
       sampleUnreadBooks,
       sampleShelfSummary.items,
       profile,
     );
+    expect(shelfRecs.map(r => r.title)).toEqual([
+      'Jonathan Strange & Mr Norrell',
+    ]);
 
-    expect(shelfRecs).toHaveLength(2);
-    // Dune Messiah gets series boost (+50) + favorite author (+35) + genre (+20)
-    expect(shelfRecs[0].title).toBe('Dune Messiah');
-    expect(shelfRecs[0].source).toBe('shelf');
-    expect(shelfRecs[0].matchTag).toContain('Next in Dune Chronicles');
-    expect(shelfRecs[1].title).toBe('Jonathan Strange & Mr Norrell');
-    expect(shelfRecs[1].matchTag).toContain('Favorite Author');
+    const res = await RecommendationService.dismissRecommendationForUser('u1', {
+      title: 'Hyperion',
+      author: 'Dan Simmons',
+      isbn: '978-0553283686',
+    });
+    expect(res).toEqual({
+      success: true,
+      dismissedKey: 'hyperion::dan simmons',
+    });
+    expect(UserService.addDismissedRecommendation).toHaveBeenCalledWith(
+      'u1',
+      expect.objectContaining({
+        key: 'hyperion::dan simmons',
+        title: 'Hyperion',
+        isbn: '9780553283686',
+      }),
+    );
   });
 
-  it('grounds AI candidates through catalogOrchestrator and drops unverified or duplicate titles', async () => {
+  it('grounds AI candidates through catalogOrchestrator and passes mood, reviews, and larger unread limit', async () => {
     vi.mocked(
       ReadingTrackerService.getPersonalReadingShelf,
     ).mockResolvedValueOnce(sampleShelfSummary);
@@ -255,7 +452,25 @@ describe('RecommendationService', () => {
     const output = await RecommendationService.getRecommendationsForUser(
       'u1',
       'reader@example.com',
-      {filter: 'all', limit: 10, includeAi: true},
+      {filter: 'all', mood: 'recent_streak', limit: 10, includeAi: true},
+    );
+
+    expect(ReadingTrackerService.getPersonalReadingShelf).toHaveBeenCalledWith(
+      'u1',
+      'reader@example.com',
+      expect.objectContaining({shelf: 'all', includeReviewText: true}),
+    );
+    expect(ReadingTrackerService.getUnreadLibraryBooks).toHaveBeenCalledWith(
+      'u1',
+      'reader@example.com',
+      expect.objectContaining({limit: 350}),
+    );
+    expect(
+      geminiRecommendations.generateStructuredTasteRecommendations,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mood: 'recent_streak',
+      }),
     );
 
     const titles = output.items.map(i => i.title);

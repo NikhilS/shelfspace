@@ -1,6 +1,7 @@
 import {FirestoreDate, BookDetails, CoverCandidate} from '../types';
 import {clsx, type ClassValue} from 'clsx';
 import {extendTailwindMerge} from 'tailwind-merge';
+import {normalizeIsbn} from './isbn';
 
 const customTwMerge = extendTailwindMerge({
   extend: {
@@ -69,7 +70,6 @@ export function normalizeTitle(title?: string): string {
   return title.trim();
 }
 
-import {normalizeIsbn} from './isbn';
 export {normalizeIsbn};
 
 export function normalizeText(text?: string): string {
@@ -122,6 +122,8 @@ export interface GenericBookInput {
   author: string;
   isbn?: string;
   coverUrl?: string;
+  spineImageUrl?: string;
+  pageCount?: number;
   publishedDate?: string;
   primaryGenre?: string;
   subgenres?: string[];
@@ -139,12 +141,21 @@ export function normalizeBookDetails(raw: GenericBookInput): BookDetails {
   const title = normalizeTitle(raw.title || 'Unknown Title');
   const author = normalizeName(raw.author || 'Unknown Author');
   const isbn = normalizeIsbn(raw.isbn || '');
+  const trimmedSpineUrl = raw.spineImageUrl?.trim();
+  const validPageCount =
+    typeof raw.pageCount === 'number' &&
+    Number.isFinite(raw.pageCount) &&
+    raw.pageCount >= 1
+      ? Math.round(raw.pageCount)
+      : undefined;
 
   return {
     title,
     author,
     isbn: isbn && isbn !== 'NULL' ? isbn : '',
     coverUrl: raw.coverUrl || '',
+    ...(trimmedSpineUrl ? {spineImageUrl: trimmedSpineUrl} : {}),
+    ...(validPageCount !== undefined ? {pageCount: validPageCount} : {}),
     publishedDate: raw.publishedDate || '',
     primaryGenre: raw.primaryGenre || undefined,
     subgenres: raw.subgenres || [],

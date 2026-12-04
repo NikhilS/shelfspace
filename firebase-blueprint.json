@@ -37,6 +37,46 @@
         },
         "activeJobId": {"type": "string"},
         "heroImageUrl": {"type": "string"},
+        "heroConfig": {
+          "type": "object",
+          "description": "Curated multi-style hero showcase configuration sampled across semantic book clusters.",
+          "properties": {
+            "style": {
+              "type": "string",
+              "enum": [
+                "collector_spines",
+                "vitsoe_rail",
+                "studio_knolling",
+                "ideal_stacks",
+                "exhibition_plinth",
+                "swiss_grid",
+                "ai_illustration"
+              ]
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "bookId": {"type": "string"},
+                  "title": {"type": "string"},
+                  "author": {"type": "string"},
+                  "publishedDate": {"type": "string"},
+                  "coverUrl": {"type": "string"},
+                  "spineImageUrl": {"type": "string"},
+                  "pageCount": {"type": "number"},
+                  "accentHex": {"type": "string"},
+                  "clusterId": {"type": "number"}
+                },
+                "required": ["bookId", "title", "coverUrl", "accentHex"]
+              }
+            },
+            "totalClusters": {"type": "number"},
+            "seed": {"type": "number"},
+            "updatedAt": {"type": "string", "format": "date-time"}
+          },
+          "required": ["style", "items", "seed"]
+        },
         "isVirtual": {"type": "boolean"},
         "bookCount": {"type": "number"},
         "createdAt": {"type": "string", "format": "date-time"},
@@ -62,6 +102,8 @@
         },
         "coverUrl": {"type": "string"},
         "coverUrlRaw": {"type": "string"},
+        "spineImageUrl": {"type": "string"},
+        "pageCount": {"type": "number"},
         "publishedDate": {"type": "string"},
         "primaryGenre": {"type": "string"},
         "primaryGenreLower": {"type": "string"},

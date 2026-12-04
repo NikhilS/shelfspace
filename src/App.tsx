@@ -19,7 +19,6 @@ import {initAuthListener} from './services/authListener';
 import {useAuthStore} from './stores/authStore';
 import {useAppStore} from './stores/appStore';
 import {useAppPermissions} from './hooks/useAppPermissions';
-import {DebugConsoleHud} from './components/debug/DebugConsoleHud';
 import {ErrorBoundary} from './components/layout/ErrorBoundary';
 import {Toaster} from 'sonner';
 import {AppLayout} from './components/layout/AppLayout';
@@ -34,13 +33,10 @@ import {
   useTrackNavigationWarmth,
 } from './components/layout/SuspenseFallbackRouter';
 import {useDebug} from './stores/debugStore';
-import {createLogger} from './lib/telemetry';
 import {Button} from './components/ui/button';
 import {WaitlistScreen} from './components/account/WaitlistScreen';
 
 import {Dashboard} from './pages/Dashboard';
-import {LibraryView} from './pages/LibraryView';
-import {BookDetailsView} from './pages/BookDetailsView';
 import {Login} from './pages/Login';
 import {
   VISUALIZER_DESCRIPTORS,
@@ -57,12 +53,20 @@ function lazyWithRetry<Component extends React.ComponentType>(
     try {
       return await factory();
     } catch {
-      await new Promise(resolve => setTimeout(resolve, 400));
+      await new Promise<void>(resolve => {
+        setTimeout(resolve, 400);
+      });
       return await factory();
     }
   });
 }
 
+const LibraryView = lazyWithRetry(() =>
+  import('./pages/LibraryView').then(m => ({default: m.LibraryView})),
+);
+const BookDetailsView = lazyWithRetry(() =>
+  import('./pages/BookDetailsView').then(m => ({default: m.BookDetailsView})),
+);
 const AddBookView = lazyWithRetry(() =>
   import('./pages/AddBookView').then(m => ({default: m.AddBookView})),
 );
@@ -71,6 +75,11 @@ const SpruceUpView = lazyWithRetry(() =>
 );
 const AdminDashboard = lazyWithRetry(() =>
   import('./pages/AdminDashboard').then(m => ({default: m.AdminDashboard})),
+);
+const LazyDiagnosticsRuntime = lazyWithRetry(() =>
+  import('./debug/DiagnosticsRuntime').then(m => ({
+    default: m.DiagnosticsRuntime,
+  })),
 );
 
 const LAZY_VISUALIZER_VIEWS = new Map<
@@ -378,36 +387,41 @@ function ThemeProvider({children}: {children: React.ReactNode}) {
   return <>{children}</>;
 }
 
-const routerLogger = createLogger('Router');
-
-function DebugDataClearer() {
-  const location = useLocation();
-  const {setDebugData} = useDebug();
-  const prevRouteKeyRef = React.useRef<string>(
-    getRouteBoundaryKey(location.pathname),
-  );
+function AdminDiagnosticsGate() {
+  const {user} = useAuthStore();
+  const {isAdmin} = useAppPermissions();
+  const {isDebugMode, toggleDebugMode} = useDebug();
+  const canUseDiagnostics = Boolean(user && isAdmin);
 
   React.useEffect(() => {
-    const nextRouteKey = getRouteBoundaryKey(location.pathname);
-    if (prevRouteKeyRef.current !== nextRouteKey) {
-      setDebugData(null);
-      prevRouteKeyRef.current = nextRouteKey;
+    if (!canUseDiagnostics) {
+      return undefined;
     }
-    routerLogger.info(`Navigated to ${location.pathname}${location.search}`, {
-      pathname: location.pathname,
-      search: location.search,
-    });
-  }, [location.pathname, location.search, setDebugData]);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.shiftKey &&
+        event.key.toLowerCase() === 'd'
+      ) {
+        event.preventDefault();
+        toggleDebugMode();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [canUseDiagnostics, toggleDebugMode]);
 
-  return null;
-}
-
-function TelemetryHud() {
-  const isDebugMode = useDebug(state => state.isDebugMode);
-  if (!isDebugMode) {
+  if (!canUseDiagnostics || !isDebugMode) {
     return null;
   }
-  return <DebugConsoleHud />;
+
+  return (
+    <Suspense fallback={null}>
+      <LazyDiagnosticsRuntime />
+    </Suspense>
+  );
 }
 
 export function App() {
@@ -421,8 +435,7 @@ export function App() {
                 <LayoutGroup id="archival-cover-transitions">
                   <BrowserRouter>
                     <AnimatedRoutes />
-                    <DebugDataClearer />
-                    <TelemetryHud />
+                    <AdminDiagnosticsGate />
                   </BrowserRouter>
                 </LayoutGroup>
               </MotionConfig>

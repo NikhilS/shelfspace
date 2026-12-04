@@ -5,6 +5,7 @@ import {
   clearCachedIdToken,
   initAuthTokenCacheListener,
   markLiveAuthResolved,
+  primeCachedIdToken,
   readAuthShellSnapshot,
   writeAuthShellSnapshot,
 } from '../lib/authTokenCache';
@@ -120,19 +121,19 @@ export function initAuthListener(): () => void {
 
   const unsubscribeTokenCache = initAuthTokenCacheListener(auth);
 
-  // Safety timeout: Ensure UI unblocks even if network latency or iframe constraints delay Firebase Auth
+  // Safety timeout: Ensure cold-boot UI unblocks if Firebase Auth is unreachable,
+  // without falsely resolving liveAuthWaiters before an actual auth event arrives.
   const fallbackTimer = setTimeout(() => {
     const state = useAuthStore.getState();
     if (!state.isAuthReady) {
       console.warn(
-        '[auth] Firebase Auth state did not resolve within 1500ms; unblocking UI via safety fallback timer.',
+        '[auth] Firebase Auth state did not resolve within 2500ms; unblocking cold-boot UI via safety fallback timer.',
       );
-      markLiveAuthResolved();
       updateAuthState({
         isAuthReady: true,
       });
     }
-  }, 1500);
+  }, 2500);
 
   const unsubscribeAuthState = onAuthStateChanged(
     auth,
@@ -173,11 +174,30 @@ export function initAuthListener(): () => void {
               void resetClientQueryCaches(previousUid);
             }
 
+            if (typeof currentUser.getIdToken === 'function') {
+              try {
+                const initialToken = await currentUser.getIdToken(false);
+                if (initialToken) {
+                  primeCachedIdToken(initialToken, currentUser.uid);
+                }
+              } catch (tokenErr) {
+                if (
+                  typeof navigator === 'undefined' ||
+                  navigator.onLine !== false
+                ) {
+                  console.warn(
+                    '[auth] Failed to prime initial ID token during session upgrade:',
+                    tokenErr,
+                  );
+                }
+              }
+            }
+
             setActivePersistenceUid(currentUser.uid);
             writeAuthShellSnapshot(currentUser);
             markLiveAuthResolved();
 
-            // Upgrade optimistic shell seamlessly to live verified user
+            // Upgrade optimistic shell seamlessly to live verified user once token is primed
             updateAuthState({
               user: currentUser,
               authError: null,

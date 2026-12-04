@@ -1,12 +1,10 @@
 import {useState, useEffect, useCallback, useMemo, useRef} from 'react';
 import {useAuth} from '../../stores/authStore';
-import {useAppPermissions} from '../../hooks/useAppPermissions';
-import {uploadBase64Image} from '../../lib/storage';
 import {Library} from '../../types';
 import {LibraryScope} from '../../schemas/libraryApi';
 import {toast} from 'sonner';
-import {trpc, trpcVanilla} from '../../lib/trpc';
-import {DebugTelemetryEngine, calculatePayloadBytes} from '../../lib/telemetry';
+import {trpc} from '../../lib/trpc';
+import {useEntityCacheStore} from '../../stores/entityCacheStore';
 
 function normalizeLibraries(data: unknown): Library[] {
   if (Array.isArray(data)) {
@@ -27,8 +25,7 @@ function normalizeLibraries(data: unknown): Library[] {
 export function useLibraries(
   initialScopes: LibraryScope[] = ['owned', 'shared'],
 ) {
-  const {user} = useAuth();
-  const {hasAiPlan} = useAppPermissions();
+  const {user, isOptimisticShell = false} = useAuth() ?? {};
   const utils = trpc.useUtils();
   const utilsRef = useRef(utils);
   utilsRef.current = utils;
@@ -38,7 +35,7 @@ export function useLibraries(
   const librariesQuery = trpc.library.list.useQuery(
     {scopes},
     {
-      enabled: Boolean(user),
+      enabled: Boolean(user && !isOptimisticShell),
       staleTime: 1000 * 60 * 5,
     },
   );
@@ -74,41 +71,16 @@ export function useLibraries(
     },
   });
 
-  const generateLibraryHeroImageMutation =
-    trpc.gemini.generateLibraryHeroImage.useMutation();
-
   const rawData = librariesQuery.data;
   const libraries = useMemo(() => normalizeLibraries(rawData), [rawData]);
 
   // Pre-seed individual library caches once per libraries data change for instant navigation
   useEffect(() => {
     if (libraries.length > 0) {
-      const schedule =
-        typeof window !== 'undefined' && 'requestIdleCallback' in window
-          ? window.requestIdleCallback
-          : (cb: () => void) => setTimeout(cb, 10);
-      const cancel =
-        typeof window !== 'undefined' && 'cancelIdleCallback' in window
-          ? window.cancelIdleCallback
-          : (id: number) => clearTimeout(id);
-
-      const handle = schedule(() => {
-        const payloadBytes = calculatePayloadBytes(libraries);
-        DebugTelemetryEngine.getInstance().addLog(
-          'db_read',
-          `Loaded ${libraries.length} libraries via tRPC (scopes: ${scopes.join(', ')}) (${(payloadBytes / 1024).toFixed(1)} KB)`,
-          {
-            path: 'trpc.library.list',
-            scopes,
-            size: libraries.length,
-            bytes: payloadBytes,
-          },
-        );
-      });
-
       const currentUtils = utilsRef.current;
+      const entityStore = useEntityCacheStore.getState();
       libraries.forEach(lib => {
-        if (lib.id && currentUtils?.library?.get?.setData) {
+        if (lib.id) {
           const normalizedRole =
             lib.callerRole === 'admin' ? 'owner' : lib.callerRole;
           const isOwner =
@@ -116,23 +88,19 @@ export function useLibraries(
             lib.ownershipType === 'owned' ||
             (Boolean(user?.uid) && lib.ownerId === user?.uid);
           const canEdit = isOwner || normalizedRole === 'editor';
-          currentUtils.library.get.setData(
-            {libraryId: lib.id},
-            {
-              ...lib,
-              isOwner,
-              canEdit,
-            },
-          );
+          const hydratedLib = {
+            ...lib,
+            isOwner,
+            canEdit,
+          };
+          entityStore.upsertLibrary(hydratedLib);
+          if (currentUtils?.library?.get?.setData) {
+            currentUtils.library.get.setData({libraryId: lib.id}, hydratedLib);
+          }
         }
       });
-
-      return () => {
-        cancel(handle as number);
-      };
     }
-    return undefined;
-  }, [libraries, scopes, user?.uid]);
+  }, [libraries, user?.uid]);
 
   const createLibrary = async (name: string) => {
     if (!name.trim() || !user || isSubmitting) {
@@ -143,34 +111,11 @@ export function useLibraries(
     setIsSubmitting(true);
 
     try {
-      const result = await createLibraryMutation.mutateAsync({
+      await createLibraryMutation.mutateAsync({
         name: trimmedName,
       });
 
       toast.success('Library created successfully');
-      const createdId = result.id;
-
-      // Generate hero image in background only when user has AI Plan
-      if (hasAiPlan) {
-        generateLibraryHeroImageMutation
-          .mutateAsync({libraryName: trimmedName})
-          .then(async url => {
-            if (url && createdId) {
-              try {
-                const storagePath = `libraries/${createdId}/hero.png`;
-                const storageUrl = await uploadBase64Image(url, storagePath);
-                await trpcVanilla.library.update.mutate({
-                  libraryId: createdId,
-                  heroImageUrl: storageUrl,
-                });
-                void utils.library.list.invalidate();
-              } catch (e) {
-                console.error('Failed to save hero image', e);
-              }
-            }
-          })
-          .catch(console.error);
-      }
     } catch (error) {
       console.error('Failed to create library:', error);
       toast.error('Failed to create library');
@@ -181,7 +126,9 @@ export function useLibraries(
 
   return {
     libraries,
-    isLoading: librariesQuery.isLoading,
+    isLoading:
+      Boolean(librariesQuery.isLoading) ||
+      (Boolean(user && isOptimisticShell) && librariesQuery.data === undefined),
     error: librariesQuery.error,
     refetch: librariesQuery.refetch,
     isSubmitting,

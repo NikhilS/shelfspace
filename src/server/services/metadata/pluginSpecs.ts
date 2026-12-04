@@ -23,7 +23,7 @@ export interface MetadataPluginSpec<Output = unknown> {
 }
 
 const BUILT_IN_PLUGIN_SPECS: Readonly<
-  Partial<Record<MetadataKey, MetadataPluginSpec<unknown>>>
+  Partial<Record<MetadataKey, MetadataPluginSpec>>
 > = {
   [MetadataKey.GEO]: {
     statusKey: 'geo',
@@ -253,6 +253,6 @@ const BUILT_IN_PLUGIN_SPECS: Readonly<
 
 export function getBuiltInMetadataPluginSpec(
   key: MetadataKey,
-): MetadataPluginSpec<unknown> | undefined {
+): MetadataPluginSpec | undefined {
   return BUILT_IN_PLUGIN_SPECS[key];
 }

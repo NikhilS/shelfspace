@@ -1,6 +1,8 @@
 import {describe, it, expect} from 'vitest';
 import {
   bookRecommendationItemSchema,
+  dismissRecommendationInputSchema,
+  dismissRecommendationOutputSchema,
   getRecommendationsInputSchema,
   getRecommendationsOutputSchema,
 } from './recommendation';
@@ -41,14 +43,30 @@ describe('recommendation schemas', () => {
     expect(shelfItem.libraryId).toBe('lib-2');
   });
 
-  it('applies defaults to getRecommendationsInputSchema', () => {
+  it('applies defaults to getRecommendationsInputSchema including mood', () => {
     const parsed = getRecommendationsInputSchema.parse({});
     expect(parsed).toEqual({
       filter: 'all',
+      mood: 'balanced',
       limit: 12,
       includeAi: true,
       refreshSeed: 0,
     });
+  });
+
+  it('validates dismissRecommendation input and output schemas', () => {
+    const input = dismissRecommendationInputSchema.parse({
+      title: 'Hyperion',
+      author: 'Dan Simmons',
+      isbn: '9780553283686',
+    });
+    expect(input.title).toBe('Hyperion');
+
+    const output = dismissRecommendationOutputSchema.parse({
+      success: true,
+      dismissedKey: 'hyperion::dan simmons',
+    });
+    expect(output.success).toBe(true);
   });
 
   it('validates getRecommendationsOutputSchema', () => {
@@ -58,6 +76,7 @@ describe('recommendation schemas', () => {
         topGenres: ['Science Fiction'],
         topAuthors: ['Frank Herbert'],
         activeSeries: ['Dune Chronicles'],
+        recentMomentumTitles: ['Dune'],
         finishedCount: 4,
         unreadShelfCount: 2,
       },

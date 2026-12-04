@@ -17,6 +17,7 @@ import {normalizeFirestoreTimestamp} from './bookPartitioner';
 import {canRunBackgroundSelfHeal} from './bookLegacySelfHealer';
 import type {
   Book,
+  ExportReviewEntry,
   ReadingStatusValue,
   StoredUserReadingStateDoc,
   UserReadingState,
@@ -146,7 +147,7 @@ export interface StoredUserReadingStateWritePayload extends Omit<
   keyType: ReadingStateKeyType;
   bookId: string;
   updatedAt: unknown;
-  readStatusReviewedAt?: string | null | unknown;
+  readStatusReviewedAt?: unknown;
 }
 
 export function getReadingStatesCollection(
@@ -740,6 +741,60 @@ export async function fetchUserReadingStatesProjection(
   }
 
   return map;
+}
+
+/**
+ * Loads only the caller's non-empty personal written reviews via a lightweight Firestore
+ * `.select(...)` projection on `/users/{userId}/readingStates`, omitting `bookSnapshot` bytes.
+ */
+export async function fetchUserExportReviewsProjection(
+  db: FirebaseFirestore.Firestore,
+  userId: string,
+): Promise<Record<string, ExportReviewEntry>> {
+  const reviewsByKey: Record<string, ExportReviewEntry> = {};
+  const readingStatesCol = getReadingStatesCollection(db, userId);
+  if (!readingStatesCol) {
+    return reviewsByKey;
+  }
+
+  const projectedQuery = readingStatesCol.select(
+    'userId',
+    'keyType',
+    'cleanIsbn',
+    'bookId',
+    'libraryId',
+    'rating',
+    'reviewText',
+    'reviewedAt',
+    'updatedAt',
+  );
+  const snap = await projectedQuery.get();
+  for (const doc of snap.docs) {
+    const normalized = normalizeReadingStateDoc(
+      doc.id,
+      doc.data() || {},
+      userId,
+    );
+    const trimmedReview = normalized.reviewText?.trim() || '';
+    if (!trimmedReview) {
+      continue;
+    }
+    reviewsByKey[doc.id] = {
+      stateKey: doc.id,
+      reviewText: trimmedReview,
+      ...(normalized.reviewedAt !== undefined
+        ? {reviewedAt: normalized.reviewedAt}
+        : {}),
+      ...(typeof normalized.rating === 'number'
+        ? {rating: normalized.rating}
+        : {}),
+      ...(normalized.bookId ? {bookId: normalized.bookId} : {}),
+      ...(normalized.libraryId ? {libraryId: normalized.libraryId} : {}),
+      ...(normalized.cleanIsbn ? {cleanIsbn: normalized.cleanIsbn} : {}),
+    };
+  }
+
+  return reviewsByKey;
 }
 
 /**

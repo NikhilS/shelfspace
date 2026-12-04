@@ -36,7 +36,14 @@ export function isApiKeyError(err: unknown): boolean {
   if (!err) {
     return false;
   }
-  const msg = err instanceof Error ? err.message : String(err);
+  const msg =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+        ? err
+        : typeof (err as {message?: unknown}).message === 'string'
+          ? (err as {message: string}).message
+          : '';
   return (
     msg.includes('GEMINI_API_KEY') ||
     msg.includes('key not valid') ||

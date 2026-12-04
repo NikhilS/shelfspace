@@ -22,6 +22,55 @@ export type {CanonicalEnrichmentType};
 export const libraryAccessRoleEnum = z.enum(['owner', 'editor', 'viewer']);
 export type LibraryAccessRole = z.infer<typeof libraryAccessRoleEnum>;
 
+export const LIBRARY_HERO_STYLES = [
+  'collector_spines',
+  'cover_mosaic',
+  'archival_illustration',
+  'vitsoe_rail',
+  'studio_knolling',
+  'ideal_stacks',
+  'exhibition_plinth',
+  'swiss_grid',
+  'ai_illustration',
+] as const;
+
+export const libraryHeroStyleEnum = z.enum(LIBRARY_HERO_STYLES);
+export type LibraryHeroStyle = z.infer<typeof libraryHeroStyleEnum>;
+
+export const heroShowcaseItemSchema = z
+  .object({
+    bookId: safeIdSchema,
+    title: z.string().trim().min(1).max(300),
+    author: z.string().trim().max(200).optional(),
+    publishedDate: z.string().max(40).optional(),
+    coverUrl: safeImageUrlSchema,
+    spineImageUrl: safeImageUrlSchema.optional(),
+    pageCount: z.number().int().min(1).max(50000).optional(),
+    accentHex: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    clusterId: z.number().int().min(0).max(200).optional(),
+  })
+  .strict();
+
+export type HeroShowcaseItem = z.infer<typeof heroShowcaseItemSchema>;
+
+export const libraryHeroConfigSchema = z
+  .object({
+    style: libraryHeroStyleEnum,
+    items: z.array(heroShowcaseItemSchema).max(48),
+    totalClusters: z.number().int().min(0).max(200).optional(),
+    seed: z.number().int().min(0).max(2147483647),
+    updatedAt: z.string().max(100).optional(),
+  })
+  .strict();
+
+export type LibraryHeroConfig = z.infer<typeof libraryHeroConfigSchema>;
+
+export const libraryCurateHeroSchema = z.object({
+  libraryId: safeIdSchema,
+  style: libraryHeroStyleEnum.optional(),
+  reshuffle: z.boolean().optional(),
+});
+
 /**
  * Stored Firestore document schema for `/libraries/{libraryId}`.
  */
@@ -35,6 +84,7 @@ export const storedLibraryDocSchema = z
     collaboratorEmails: z.array(z.string().max(254)).max(200).optional(),
     activeJobId: safeIdSchema.nullable().optional(),
     heroImageUrl: safeImageUrlSchema.nullable().optional(),
+    heroConfig: libraryHeroConfigSchema.nullable().optional(),
     bookCount: z.number().int().min(0).optional(),
     isVirtual: z.boolean().optional(),
     createdAt: z.string().max(100).optional(),
@@ -148,6 +198,19 @@ export type StoredEnrichmentJobDoc = z.infer<
   typeof storedEnrichmentJobDocSchema
 >;
 
+export const dismissedRecommendationEntrySchema = z
+  .object({
+    key: z.string().trim().min(1).max(320),
+    title: z.string().trim().max(300).optional(),
+    isbn: z.string().trim().max(64).optional(),
+    dismissedAt: z.string().max(100),
+  })
+  .strict();
+
+export type DismissedRecommendationEntry = z.infer<
+  typeof dismissedRecommendationEntrySchema
+>;
+
 /**
  * Stored Firestore document schema for `/users/{userId}`.
  */
@@ -157,6 +220,10 @@ export const storedUserProfileDocSchema = z
     email: z.string().max(254).optional(),
     displayName: z.string().max(120).optional(),
     photoURL: safeUrlSchema.optional(),
+    dismissedRecommendations: z
+      .array(dismissedRecommendationEntrySchema)
+      .max(150)
+      .optional(),
     createdAt: z.string().max(100).optional(),
     updatedAt: z.string().max(100).optional(),
   })

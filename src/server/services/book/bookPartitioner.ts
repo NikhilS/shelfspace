@@ -41,9 +41,9 @@ export interface StoredBookWritePayload extends Omit<
 > {
   addedAt?: unknown;
   updatedAt?: unknown;
-  searchTokens?: string[] | unknown;
-  primaryGenreLower?: string | unknown;
-  missingFlags?: string[] | unknown;
+  searchTokens?: unknown;
+  primaryGenreLower?: unknown;
+  missingFlags?: unknown;
   [key: string]: unknown;
 }
 
@@ -80,6 +80,8 @@ export const ALLOWED_CORE_BOOK_FIELDS = new Set([
   'searchTokens',
   'coverUrl',
   'coverUrlRaw',
+  'spineImageUrl',
+  'pageCount',
   'publishedDate',
   'primaryGenre',
   'primaryGenreLower',
@@ -179,12 +181,19 @@ export function normalizeFirestoreTimestamp(val: unknown): string | undefined {
   if (val instanceof Date) {
     return val.toISOString();
   }
-  if (
-    typeof val === 'object' &&
-    'toDate' in val &&
-    typeof (val as {toDate?: () => Date}).toDate === 'function'
-  ) {
-    return (val as {toDate: () => Date}).toDate().toISOString();
+  if (typeof val === 'object') {
+    if (
+      'toDate' in val &&
+      typeof (val as {toDate?: () => Date}).toDate === 'function'
+    ) {
+      return (val as {toDate: () => Date}).toDate().toISOString();
+    }
+    const seconds =
+      (val as {seconds?: unknown; _seconds?: unknown}).seconds ??
+      (val as {_seconds?: unknown})._seconds;
+    if (typeof seconds === 'number' && Number.isFinite(seconds)) {
+      return new Date(seconds * 1000).toISOString();
+    }
   }
   return undefined;
 }
@@ -364,8 +373,8 @@ function augmentBookReadCandidateWithMissingIndexes(
       candidate.searchTokens.length === 0
     ) {
       const computedTokens = computeBookSearchTokens({
-        title: String(candidate.title || ''),
-        author: String(candidate.author || ''),
+        title: typeof candidate.title === 'string' ? candidate.title : '',
+        author: typeof candidate.author === 'string' ? candidate.author : '',
         isbn: typeof candidate.isbn === 'string' ? candidate.isbn : undefined,
         series:
           typeof candidate.series === 'string' ? candidate.series : undefined,
@@ -907,7 +916,7 @@ export class BookPartitioner {
   static mergeBookAndDetails(
     bookId: string,
     bookData: Partial<StoredBookDoc> | Partial<Book>,
-    heavyData?: StoredBookDetailsDoc | BookDetailsPayload,
+    heavyData?: StoredBookDetailsDoc,
   ): Book {
     const normalizedAddedAt =
       normalizeFirestoreTimestamp(bookData.addedAt) || new Date().toISOString();

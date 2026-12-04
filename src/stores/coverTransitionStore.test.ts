@@ -129,4 +129,44 @@ describe('coverTransitionStore', () => {
     expect(store.consumeRouteScrollOffset('/library/lib-39')).toBe(390);
     expect(store.peekRouteScrollOffset('/library/lib-39')).toBeUndefined();
   });
+
+  it('manages grounded library threshold transition phases and preserves Reading Room scrollY', () => {
+    const store = useCoverTransitionStore.getState();
+
+    act(() => {
+      store.armLibraryTransition({
+        libraryId: 'lib-archival',
+        originRouteKey: '/',
+        scrollY: 512,
+      });
+    });
+
+    const activeLib =
+      useCoverTransitionStore.getState().activeLibraryTransition;
+    expect(activeLib).not.toBeNull();
+    expect(activeLib?.libraryId).toBe('lib-archival');
+    expect(activeLib?.phase).toBe('to-library');
+    expect(store.peekRouteScrollOffset('/')).toBe(512);
+
+    act(() => {
+      store.markLibrarySettled();
+    });
+    expect(
+      useCoverTransitionStore.getState().activeLibraryTransition?.phase,
+    ).toBe('in-library');
+
+    act(() => {
+      store.beginReturnToHome();
+    });
+    expect(
+      useCoverTransitionStore.getState().activeLibraryTransition?.phase,
+    ).toBe('to-home');
+
+    act(() => {
+      store.completeLibraryTransition();
+    });
+    expect(
+      useCoverTransitionStore.getState().activeLibraryTransition,
+    ).toBeNull();
+  });
 });
