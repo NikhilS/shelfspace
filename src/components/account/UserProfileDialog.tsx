@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {useNavigate, useLocation} from 'react-router-dom';
 import {motion} from 'motion/react';
 import {
@@ -16,6 +16,8 @@ import {
   Bug,
   ArrowUpRight,
   Users,
+  Smartphone,
+  Bell,
 } from 'lucide-react';
 import {
   Dialog,
@@ -33,6 +35,15 @@ import {useEntityCacheStore} from '../../stores/entityCacheStore';
 import {prefersReducedMotion} from '../../stores/coverTransitionStore';
 import {getAccessFromLibrary} from '../../lib/permissions';
 import {toTitleCase} from '../../lib/utils';
+import {usePwaInstall} from '../../hooks/usePwaInstall';
+import {
+  enableEnrichmentNotifications,
+  getEnrichmentNotificationPermission,
+  isEnrichmentNotificationEnabled,
+  isEnrichmentNotificationSupported,
+  setEnrichmentNotificationEnabled,
+  subscribeEnrichmentNotificationPref,
+} from '../../lib/enrichmentNotifications';
 import {toast} from 'sonner';
 
 export interface UserProfileDialogProps {
@@ -73,6 +84,24 @@ export function UserProfileDialog({
   const location = useLocation();
   const [copiedAppLink, setCopiedAppLink] = useState(false);
   const [copiedLibraryLink, setCopiedLibraryLink] = useState(false);
+  const {isInstallable, isInstalled, isIos, install} = usePwaInstall();
+  const [showIosInstallSteps, setShowIosInstallSteps] = useState(false);
+  const notificationsSupported = isEnrichmentNotificationSupported();
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() =>
+    isEnrichmentNotificationEnabled(),
+  );
+  const [notificationPermission, setNotificationPermission] = useState(() =>
+    getEnrichmentNotificationPermission(),
+  );
+
+  useEffect(() => {
+    setNotificationsEnabled(isEnrichmentNotificationEnabled());
+    setNotificationPermission(getEnrichmentNotificationPermission());
+    return subscribeEnrichmentNotificationPref(() => {
+      setNotificationsEnabled(isEnrichmentNotificationEnabled());
+      setNotificationPermission(getEnrichmentNotificationPermission());
+    });
+  }, [isOpen]);
 
   const currentLibrary = useEntityCacheStore(state =>
     currentLibraryId ? (state.librariesById[currentLibraryId] ?? null) : null,
@@ -163,6 +192,36 @@ export function UserProfileDialog({
   const handleLogOut = async () => {
     onClose();
     await logOut();
+  };
+
+  const handleInstallClick = async () => {
+    if (isInstallable) {
+      const accepted = await install();
+      if (accepted) {
+        toast.success('book(ish) installed on your device');
+      }
+      return;
+    }
+    if (isIos) {
+      setShowIosInstallSteps(prev => !prev);
+    }
+  };
+
+  const handleToggleCompletionAlerts = async () => {
+    if (notificationsEnabled) {
+      setEnrichmentNotificationEnabled(false);
+      toast.info('Background shelf alerts turned off');
+      return;
+    }
+    const res = await enableEnrichmentNotifications();
+    setNotificationPermission(res.permission);
+    if (res.granted) {
+      toast.success(
+        'You will be notified if a shelf update finishes in the background',
+      );
+    } else if (res.permission === 'denied') {
+      toast.error('Notifications are blocked in your browser site settings.');
+    }
   };
 
   const reducedMotion = prefersReducedMotion();
@@ -361,6 +420,93 @@ export function UserProfileDialog({
                   <Check className="w-4 h-4 text-primary shrink-0 ml-2" />
                 )}
               </button>
+
+              {!isInstalled && (isInstallable || isIos) && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => void handleInstallClick()}
+                    data-testid="profile-install-app-btn"
+                    className="w-full flex items-center justify-between p-2.5 rounded-lg text-left hover:bg-surface-container-low active:bg-surface-container text-on-surface transition-colors min-h-[44px] cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-primary shrink-0">
+                        <Smartphone className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-sans font-medium text-on-surface">
+                          Install on Device
+                        </div>
+                        <div className="text-xs text-on-surface-variant truncate">
+                          {isInstallable
+                            ? 'Add home screen app with quick scan shortcuts'
+                            : 'Add book(ish) to your Home Screen'}
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+                  {showIosInstallSteps && isIos && !isInstallable && (
+                    <div
+                      data-testid="profile-ios-install-guide"
+                      className="mx-2.5 mt-1 mb-2 p-3 rounded-lg bg-surface-container-low border border-outline-variant/50 text-xs font-sans text-on-surface-variant space-y-1"
+                    >
+                      <p className="font-semibold text-on-surface">
+                        Install on iPhone or iPad
+                      </p>
+                      <p>
+                        1. Tap the <strong>Share</strong> button in your Safari
+                        toolbar.
+                      </p>
+                      <p>
+                        2. Choose <strong>Add to Home Screen</strong>.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {notificationsSupported && (
+                <div className="w-full flex items-center justify-between gap-3 p-2.5 rounded-lg min-h-[44px]">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-on-surface-variant shrink-0">
+                      <Bell className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-sans font-medium text-on-surface">
+                        Background Shelf Alerts
+                      </div>
+                      <div className="text-xs text-on-surface-variant truncate">
+                        {notificationPermission === 'denied'
+                          ? 'Blocked in browser site settings'
+                          : 'Notify when background shelf updates finish'}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={notificationsEnabled}
+                    aria-label="Background Shelf Alerts"
+                    disabled={notificationPermission === 'denied'}
+                    data-testid="profile-enrichment-alerts-switch"
+                    onClick={() => void handleToggleCompletionAlerts()}
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      notificationsEnabled
+                        ? 'bg-primary border-primary'
+                        : 'bg-surface-container-high border-outline-variant'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`inline-block h-3.5 w-3.5 rounded-full bg-surface shadow-2xs transition-transform duration-150 ${
+                        notificationsEnabled
+                          ? 'translate-x-4'
+                          : 'translate-x-0.5'
+                      }`}
+                    />
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Appearance Segmented Control */}

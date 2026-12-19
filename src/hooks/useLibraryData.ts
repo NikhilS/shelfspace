@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Library, Book} from '../types';
 import {toast} from 'sonner';
 import {trpc, trpcVanilla} from '../lib/trpc';
@@ -23,6 +23,7 @@ export interface UseLibraryDataResult {
   isError: boolean;
   error: unknown;
   refetch: () => Promise<void>;
+  syncChangesNow: () => Promise<void>;
 }
 
 type CachedBookRecord = NonNullable<
@@ -382,201 +383,230 @@ export function useLibraryData(
     completedDrainKey,
   ]);
 
-  // 2c. Incremental Warm Delta Sync (`book.syncChanges`) for Warm Cached Libraries
-  useEffect(() => {
-    const isOffline =
-      typeof navigator !== 'undefined' && navigator.onLine === false;
-    if (
-      !isEnabled ||
-      !libraryId ||
-      libraryId.startsWith('virtual_') ||
-      Boolean(initialNextCursor) ||
-      booksQuery.isLoading ||
-      baseBooks.length === 0 ||
-      isOffline
-    ) {
-      return undefined;
-    }
+  const runIncrementalDeltaSync = useCallback(
+    async (options?: {bypassCooldown?: boolean}) => {
+      const isOffline =
+        typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (
+        !isEnabled ||
+        !libraryId ||
+        libraryId.startsWith('virtual_') ||
+        Boolean(initialNextCursor) ||
+        booksQuery.isLoading ||
+        isOffline
+      ) {
+        return;
+      }
 
-    const lastSyncedAt = lastWarmSyncAtByLibrary.get(libraryId) ?? 0;
-    if (Date.now() - lastSyncedAt < WARM_SYNC_COOLDOWN_MS) {
-      return undefined;
-    }
+      if (baseBooks.length === 0) {
+        if (
+          options?.bypassCooldown &&
+          typeof booksQuery.refetch === 'function'
+        ) {
+          await booksQuery.refetch();
+        }
+        return;
+      }
 
-    const sinceUpdatedAtMs = computeHighWaterUpdatedAtMs(baseBooks);
-    if (sinceUpdatedAtMs <= 0) {
-      return undefined;
-    }
+      const lastSyncedAt = lastWarmSyncAtByLibrary.get(libraryId) ?? 0;
+      if (
+        !options?.bypassCooldown &&
+        Date.now() - lastSyncedAt < WARM_SYNC_COOLDOWN_MS
+      ) {
+        return;
+      }
 
-    lastWarmSyncAtByLibrary.set(libraryId, Date.now());
-    let sharedSync = activeWarmSyncs.get(libraryId);
-    if (!sharedSync) {
-      sharedSync = (async () => {
-        try {
-          const delta = await trpcVanilla.book.syncChanges.query({
-            libraryId,
-            sinceUpdatedAtMs,
-            knownCount: baseBooks.length,
-          });
-          if (!delta) {
-            return;
-          }
-          const currentUtils = utilsRef.current;
-          if (!currentUtils?.book?.list?.setData) {
-            return;
-          }
+      const sinceUpdatedAtMs = computeHighWaterUpdatedAtMs(baseBooks);
+      if (sinceUpdatedAtMs <= 0 && !options?.bypassCooldown) {
+        return;
+      }
 
-          interface SyncReadingStateOverlay {
-            status: string;
-            rating?: number;
-            readStatusReviewedAt?: string | null;
-          }
-
-          const deletedSet = new Set<string>(delta.deletedBookIds ?? []);
-          const activeSet = Array.isArray(delta.activeBookIds)
-            ? new Set<string>(delta.activeBookIds)
-            : null;
-          const upsertedMap = new Map<string, CachedBookRecord>();
-          for (const upserted of delta.upsertedBooks ?? []) {
-            if (upserted?.id) {
-              upsertedMap.set(upserted.id, upserted);
+      lastWarmSyncAtByLibrary.set(libraryId, Date.now());
+      let sharedSync = activeWarmSyncs.get(libraryId);
+      if (!sharedSync) {
+        sharedSync = (async () => {
+          try {
+            const syncQueryFn = trpcVanilla.book?.syncChanges?.query;
+            if (!syncQueryFn) {
+              if (
+                options?.bypassCooldown &&
+                typeof booksQuery.refetch === 'function'
+              ) {
+                await booksQuery.refetch();
+              }
+              return;
             }
-          }
-          const statesMap = (delta.readingStates ?? {}) as Record<
-            string,
-            SyncReadingStateOverlay | undefined
-          >;
-
-          const resolveOverlayForBook = (
-            bookRecord: CachedBookRecord,
-          ): SyncReadingStateOverlay | undefined => {
-            const canonicalKey = computeReadingStateKey({
+            const delta = await syncQueryFn({
               libraryId,
-              isbn: bookRecord.isbn,
-              cleanIsbn: bookRecord.cleanIsbn,
-              bookId: bookRecord.id,
+              sinceUpdatedAtMs: Math.max(0, sinceUpdatedAtMs),
+              knownCount: baseBooks.length,
             });
-            const cleanIsbn = (bookRecord.cleanIsbn || bookRecord.isbn || '')
-              .replace(/[^0-9X]/gi, '')
-              .toUpperCase();
-            return (
-              statesMap[canonicalKey] ??
-              (cleanIsbn ? statesMap[`ext:${cleanIsbn}`] : undefined)
-            );
-          };
-
-          const applyOverlayToBook = (
-            bookRecord: CachedBookRecord,
-          ): CachedBookRecord => {
-            const overlay = resolveOverlayForBook(bookRecord);
-            if (!overlay) {
-              return bookRecord;
+            if (!delta) {
+              return;
             }
-            return {
-              ...bookRecord,
-              readingStatus: normalizeReadingStatus(overlay.status),
-              ...(overlay.rating !== undefined
-                ? {userRating: overlay.rating}
-                : {}),
-              ...(overlay.readStatusReviewedAt !== undefined
-                ? {readStatusReviewedAt: overlay.readStatusReviewedAt}
-                : {}),
-            };
-          };
+            const currentUtils = utilsRef.current;
+            if (!currentUtils?.book?.list?.setData) {
+              return;
+            }
 
-          if (deletedSet.size > 0) {
-            useEntityCacheStore
-              .getState()
-              .removeBooks(libraryId, Array.from(deletedSet));
-          }
-          if (upsertedMap.size > 0) {
-            useEntityCacheStore
-              .getState()
-              .upsertBooksDelta(
+            interface SyncReadingStateOverlay {
+              status: string;
+              rating?: number;
+              readStatusReviewedAt?: string | null;
+            }
+
+            const deletedSet = new Set<string>(delta.deletedBookIds ?? []);
+            const activeSet = Array.isArray(delta.activeBookIds)
+              ? new Set<string>(delta.activeBookIds)
+              : null;
+            const upsertedMap = new Map<string, CachedBookRecord>();
+            for (const upserted of delta.upsertedBooks ?? []) {
+              if (upserted?.id) {
+                upsertedMap.set(upserted.id, upserted);
+              }
+            }
+            const statesMap = (delta.readingStates ?? {}) as Record<
+              string,
+              SyncReadingStateOverlay | undefined
+            >;
+
+            const resolveOverlayForBook = (
+              bookRecord: CachedBookRecord,
+            ): SyncReadingStateOverlay | undefined => {
+              const canonicalKey = computeReadingStateKey({
                 libraryId,
-                Array.from(upsertedMap.values()).map(applyOverlayToBook),
+                isbn: bookRecord.isbn,
+                cleanIsbn: bookRecord.cleanIsbn,
+                bookId: bookRecord.id,
+              });
+              const cleanIsbn = (bookRecord.cleanIsbn || bookRecord.isbn || '')
+                .replace(/[^0-9X]/gi, '')
+                .toUpperCase();
+              return (
+                statesMap[canonicalKey] ??
+                (cleanIsbn ? statesMap[`ext:${cleanIsbn}`] : undefined)
               );
-          }
-
-          currentUtils.book.list.setData({libraryId}, old => {
-            if (!old || !Array.isArray(old.books)) {
-              return old;
-            }
-
-            const seen = new Set<string>();
-            const nextBooks: CachedBookRecord[] = [];
-
-            // Prepend newly created books first so recent additions surface at top
-            for (const [id, upserted] of upsertedMap.entries()) {
-              const existedBefore = old.books.some(b => b.id === id);
-              if (!existedBefore && !deletedSet.has(id)) {
-                seen.add(id);
-                nextBooks.push(applyOverlayToBook(upserted));
-              }
-            }
-
-            for (const existing of old.books) {
-              if (!existing?.id || seen.has(existing.id)) {
-                continue;
-              }
-              if (deletedSet.has(existing.id)) {
-                continue;
-              }
-              if (activeSet && !activeSet.has(existing.id)) {
-                continue;
-              }
-              seen.add(existing.id);
-
-              const upsertedReplacement = upsertedMap.get(existing.id);
-              const mergedBase = upsertedReplacement
-                ? {...existing, ...upsertedReplacement}
-                : existing;
-
-              nextBooks.push(applyOverlayToBook(mergedBase));
-            }
-
-            return {
-              ...old,
-              books: nextBooks,
-              totalCount: delta.totalCount ?? nextBooks.length,
             };
-          });
 
-          if (
-            typeof delta.totalCount === 'number' &&
-            currentUtils.library?.get?.setData
-          ) {
-            currentUtils.library.get.setData({libraryId}, oldLib => {
-              if (!oldLib) {
-                return oldLib;
+            const applyOverlayToBook = (
+              bookRecord: CachedBookRecord,
+            ): CachedBookRecord => {
+              const overlay = resolveOverlayForBook(bookRecord);
+              if (!overlay) {
+                return bookRecord;
               }
               return {
-                ...oldLib,
-                bookCount: delta.totalCount,
+                ...bookRecord,
+                readingStatus: normalizeReadingStatus(overlay.status),
+                ...(overlay.rating !== undefined
+                  ? {userRating: overlay.rating}
+                  : {}),
+                ...(overlay.readStatusReviewedAt !== undefined
+                  ? {readStatusReviewedAt: overlay.readStatusReviewedAt}
+                  : {}),
+              };
+            };
+
+            if (deletedSet.size > 0) {
+              useEntityCacheStore
+                .getState()
+                .removeBooks(libraryId, Array.from(deletedSet));
+            }
+            if (upsertedMap.size > 0) {
+              useEntityCacheStore
+                .getState()
+                .upsertBooksDelta(
+                  libraryId,
+                  Array.from(upsertedMap.values()).map(applyOverlayToBook),
+                );
+            }
+
+            currentUtils.book.list.setData({libraryId}, old => {
+              if (!old || !Array.isArray(old.books)) {
+                return old;
+              }
+
+              const seen = new Set<string>();
+              const nextBooks: CachedBookRecord[] = [];
+
+              // Prepend newly created books first so recent additions surface at top
+              for (const [id, upserted] of upsertedMap.entries()) {
+                const existedBefore = old.books.some(b => b.id === id);
+                if (!existedBefore && !deletedSet.has(id)) {
+                  seen.add(id);
+                  nextBooks.push(applyOverlayToBook(upserted));
+                }
+              }
+
+              for (const existing of old.books) {
+                if (!existing?.id || seen.has(existing.id)) {
+                  continue;
+                }
+                if (deletedSet.has(existing.id)) {
+                  continue;
+                }
+                if (activeSet && !activeSet.has(existing.id)) {
+                  continue;
+                }
+                seen.add(existing.id);
+
+                const upsertedReplacement = upsertedMap.get(existing.id);
+                const mergedBase = upsertedReplacement
+                  ? {...existing, ...upsertedReplacement}
+                  : existing;
+
+                nextBooks.push(applyOverlayToBook(mergedBase));
+              }
+
+              return {
+                ...old,
+                books: nextBooks,
+                totalCount: delta.totalCount ?? nextBooks.length,
               };
             });
-          }
-        } catch (err) {
-          console.warn(
-            `[useLibraryData] Warm delta sync failed for library '${libraryId}':`,
-            err,
-          );
-        }
-      })().finally(() => {
-        activeWarmSyncs.delete(libraryId);
-      });
-      activeWarmSyncs.set(libraryId, sharedSync);
-    }
 
+            if (
+              typeof delta.totalCount === 'number' &&
+              currentUtils.library?.get?.setData
+            ) {
+              currentUtils.library.get.setData({libraryId}, oldLib => {
+                if (!oldLib) {
+                  return oldLib;
+                }
+                return {
+                  ...oldLib,
+                  bookCount: delta.totalCount,
+                };
+              });
+            }
+          } catch (err) {
+            console.warn(
+              `[useLibraryData] Warm delta sync failed for library '${libraryId}':`,
+              err,
+            );
+          }
+        })().finally(() => {
+          activeWarmSyncs.delete(libraryId);
+        });
+        activeWarmSyncs.set(libraryId, sharedSync);
+      }
+      await sharedSync;
+    },
+    [
+      isEnabled,
+      libraryId,
+      initialNextCursor,
+      booksQuery.isLoading,
+      booksQuery.refetch,
+      baseBooks,
+    ],
+  );
+
+  // 2c. Incremental Warm Delta Sync (`book.syncChanges`) for Warm Cached Libraries
+  useEffect(() => {
+    void runIncrementalDeltaSync({bypassCooldown: false});
     return undefined;
-  }, [
-    isEnabled,
-    libraryId,
-    initialNextCursor,
-    booksQuery.isLoading,
-    baseBooks,
-    drainEpoch,
-  ]);
+  }, [runIncrementalDeltaSync, drainEpoch]);
 
   // 3. Normalized Data Derivation (single source of truth in TanStack Query cache)
   const books = useMemo(() => {
@@ -680,7 +710,23 @@ export function useLibraryData(
     fallbackOverflowRef.current = {key: '', books: []};
     setCompletedDrainKey('');
     setDrainEpoch(prev => prev + 1);
-    await Promise.all([libraryQuery.refetch(), booksQuery.refetch()]);
+    await Promise.all([
+      typeof libraryQuery.refetch === 'function'
+        ? libraryQuery.refetch()
+        : Promise.resolve(),
+      typeof booksQuery.refetch === 'function'
+        ? booksQuery.refetch()
+        : Promise.resolve(),
+    ]);
+  };
+
+  const syncChangesNow = async () => {
+    await Promise.all([
+      runIncrementalDeltaSync({bypassCooldown: true}),
+      typeof libraryQuery.refetch === 'function'
+        ? libraryQuery.refetch()
+        : Promise.resolve(),
+    ]);
   };
 
   return {
@@ -694,5 +740,6 @@ export function useLibraryData(
     isError: libraryQuery.isError || booksQuery.isError,
     error: libraryQuery.error || booksQuery.error,
     refetch,
+    syncChangesNow,
   };
 }

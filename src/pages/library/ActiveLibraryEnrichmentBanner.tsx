@@ -5,6 +5,7 @@ import {Button} from '@/components/ui/button';
 import type {EnrichmentTier} from '../../constants/enrichment';
 import {ENRICHMENT_DESCRIPTORS} from '../../constants/enrichmentDescriptors';
 import {useBulkEnrichment} from '../../hooks/useBulkEnrichment';
+import {EnrichmentNotifyButton} from '../../components/import/EnrichmentNotifyButton';
 import type {Book} from '../../types';
 
 interface ActiveLibraryEnrichmentBannerProps {
@@ -108,7 +109,8 @@ export function ActiveLibraryEnrichmentBanner({
             )}
           </div>
 
-          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+          <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto shrink-0">
+            <EnrichmentNotifyButton />
             {isAdmin && canEdit && (
               <Link
                 to={`/library/${libraryId}/spruce-up`}

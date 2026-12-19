@@ -2,6 +2,7 @@ import React, {Suspense, lazy, useState} from 'react';
 import {Link, useLocation, Outlet} from 'react-router-dom';
 import {useAuth} from '../../stores/authStore';
 import {ConnectivityBanner} from './ConnectivityBanner';
+import {MobileBottomNav} from './MobileBottomNav';
 import {UserProfileDialog} from '../account/UserProfileDialog';
 import {Button} from '@/components/ui/button';
 import {prepareReturnFromLibraryTransition} from '../../lib/libraryTransition';
@@ -28,8 +29,8 @@ export function AppLayout({children}: AppLayoutProps) {
   return (
     <div className="bg-background text-on-background font-body-md text-body-md antialiased flex flex-col min-h-screen relative w-full overflow-x-hidden">
       {/* TopNavBar — Warm Archival Studio 3-Zone Contract */}
-      <header className="sticky top-0 w-full z-30 bg-background/92 backdrop-blur-xl border-b border-outline-variant/60 font-body-md text-on-background transition-all">
-        <div className="flex justify-between items-center h-16 px-4 sm:px-6 lg:px-8 w-full max-w-[1280px] mx-auto gap-8">
+      <header className="sticky top-0 w-full z-30 bg-background/92 backdrop-blur-xl border-b border-outline-variant/60 font-body-md text-on-background transition-all pt-[env(safe-area-inset-top,0px)]">
+        <div className="flex justify-between items-center h-[52px] sm:h-16 px-4 sm:px-6 lg:px-8 w-full max-w-[1280px] mx-auto gap-8">
           {/* Zone 1: Brand / Logo */}
           <div className="flex items-center shrink-0">
             <Link
@@ -92,9 +93,12 @@ export function AppLayout({children}: AppLayoutProps) {
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 min-w-0 flex flex-col min-h-screen relative w-full">
+      <main className="flex-1 min-w-0 flex flex-col min-h-screen relative w-full max-sm:pb-[calc(56px+env(safe-area-inset-bottom,0px))]">
         {children || <Outlet />}
       </main>
+
+      {/* Mobile Thumb-Zone Bottom Bar (<= 15% aggregate sticky surface) */}
+      <MobileBottomNav currentLibraryId={currentLibraryId} />
 
       {/* User Profile Dialog */}
       <UserProfileDialog

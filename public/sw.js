@@ -12,8 +12,52 @@ const CORE_SHELL_URLS = [
   '/index.html',
   '/manifest.webmanifest',
   '/icon.png',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-512.png',
 ];
 const MAX_COVER_CACHE_ENTRIES = 500;
+const SHARE_TARGET_DB_NAME = 'bookish-share-target-v1';
+const SHARE_TARGET_STORE_NAME = 'incoming';
+const SHARE_TARGET_LATEST_KEY = 'latest';
+
+function openShareTargetDb() {
+  return new Promise((resolve, reject) => {
+    if (!self.indexedDB) {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = self.indexedDB.open(SHARE_TARGET_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(SHARE_TARGET_STORE_NAME)) {
+        db.createObjectStore(SHARE_TARGET_STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () =>
+      reject(req.error || new Error('Failed to open Share Target DB'));
+  });
+}
+
+async function saveIncomingSharePayload(payload) {
+  const db = await openShareTargetDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(SHARE_TARGET_STORE_NAME, 'readwrite');
+    tx.objectStore(SHARE_TARGET_STORE_NAME).put(
+      payload,
+      SHARE_TARGET_LATEST_KEY,
+    );
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error || new Error('Failed to write Share Target payload'));
+    };
+  });
+}
 
 async function trimCache(cacheName, maxItems) {
   try {
@@ -136,14 +180,59 @@ function isCoverOrExternalImage(url, request) {
 
 self.addEventListener('fetch', event => {
   const {request} = event;
-  if (request.method !== 'GET') {
-    return;
-  }
 
   let url;
   try {
     url = new URL(request.url);
   } catch {
+    return;
+  }
+
+  if (
+    request.method === 'POST' &&
+    url.origin === self.location.origin &&
+    url.pathname === '/share-target'
+  ) {
+    event.respondWith(
+      (async () => {
+        try {
+          const formData = await request.formData();
+          const title = String(formData.get('title') || '').trim();
+          const text = String(formData.get('text') || '').trim();
+          const sharedUrl = String(formData.get('url') || '').trim();
+          const files = formData.getAll('photos');
+          const primaryFile = files.find(
+            item =>
+              item &&
+              typeof item === 'object' &&
+              'size' in item &&
+              item.size > 0,
+          );
+          await saveIncomingSharePayload({
+            title,
+            text,
+            url: sharedUrl,
+            fileBlob: primaryFile || null,
+            fileName:
+              primaryFile && typeof primaryFile.name === 'string'
+                ? primaryFile.name
+                : '',
+            fileType:
+              primaryFile && typeof primaryFile.type === 'string'
+                ? primaryFile.type
+                : '',
+            receivedAtMs: Date.now(),
+          });
+          return Response.redirect('/share-target?received=1', 303);
+        } catch {
+          return Response.redirect('/share-target?error=1', 303);
+        }
+      })(),
+    );
+    return;
+  }
+
+  if (request.method !== 'GET') {
     return;
   }
 
@@ -338,4 +427,43 @@ self.addEventListener('fetch', event => {
       })(),
     );
   }
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const targetUrl =
+    (event.notification.data && typeof event.notification.data.url === 'string'
+      ? event.notification.data.url
+      : '/') || '/';
+
+  event.waitUntil(
+    (async () => {
+      const windowClients = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      });
+      for (const client of windowClients) {
+        if (client.url && 'focus' in client) {
+          try {
+            const clientOrigin = new URL(client.url).origin;
+            if (clientOrigin === self.location.origin) {
+              if (
+                'navigate' in client &&
+                typeof client.navigate === 'function'
+              ) {
+                await client.navigate(targetUrl).catch(() => undefined);
+              }
+              return client.focus();
+            }
+          } catch {
+            // Ignore malformed client URLs
+          }
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })(),
+  );
 });

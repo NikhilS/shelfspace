@@ -42,6 +42,7 @@ import {ActiveLibraryEnrichmentBanner} from './library/ActiveLibraryEnrichmentBa
 import {useLibraryHeroController} from './library/useLibraryHeroController';
 import {QuickAddBookDialog} from '../components/book/QuickAddBookDialog';
 import {ErrorBoundary} from '../components/layout/ErrorBoundary';
+import {PullToSyncContainer} from '../components/layout/PullToSyncContainer';
 import {
   LibraryMainSkeleton,
   LibraryOverviewSkeleton,
@@ -75,6 +76,7 @@ export function LibraryView() {
     isError,
     error,
     refetch,
+    syncChangesNow,
   } = useLibraryData(id, user?.uid);
 
   // Filters and Sorts
@@ -399,7 +401,12 @@ export function LibraryView() {
   }
 
   return (
-    <>
+    <PullToSyncContainer
+      disabled={!isOnline}
+      onSync={syncChangesNow}
+      labelIdle="Pull to sync library"
+      labelSyncing="Syncing library…"
+    >
       <div className="flex-grow flex flex-col min-h-screen w-full">
         <div className="flex-1 flex flex-col min-w-0">
           <ErrorBoundary name="Library Collection Header">
@@ -422,7 +429,7 @@ export function LibraryView() {
             initial={shouldAnimateWorkspace ? {opacity: 0} : false}
             animate={{opacity: 1}}
             transition={{duration: 0.16, ease: WORKSPACE_SETTLE_EASE}}
-            className="sticky top-16 z-20 bg-background/95 backdrop-blur-md border-b border-outline-variant/60"
+            className="sticky top-[52px] sm:top-16 z-20 bg-background/95 backdrop-blur-md border-b border-outline-variant/60"
           >
             <div className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
               {/* Segmented Workspace Mode Switcher */}
@@ -776,6 +783,6 @@ export function LibraryView() {
           )}
         </div>
       </div>
-    </>
+    </PullToSyncContainer>
   );
 }

@@ -1,5 +1,6 @@
 import {useEntityCacheStore} from '../../stores/entityCacheStore';
 import type {ReadingShelfSummary} from '../../types';
+import {triggerHaptics} from '../utils';
 import {commitReadingStatusDeltaInternal} from './deltaCommitters';
 import {
   cancelSlotIfWarm,
@@ -30,6 +31,8 @@ export function applyOptimisticReadingStatusPatch(
   if (!utils || !params.libraryId || !params.bookId) {
     return () => {};
   }
+
+  triggerHaptics(15);
 
   const {libraryId, bookId, reviewedAtIso, bookHint} = params;
   const normalizedStatus = normalizeReadingStatus(params.status);

@@ -1,9 +1,20 @@
-import React, {useRef, useState, useEffect} from 'react';
-import {Camera, X} from 'lucide-react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {Camera, Flashlight, Smartphone, X, ZoomIn} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
+import {useScreenWakeLock} from '../../hooks/useScreenWakeLock';
+import {
+  applyTrackTorch,
+  applyTrackZoom,
+  captureHighResPhotoDataUrl,
+  openRearCameraStream,
+  readTrackCameraCapabilities,
+  type TrackCameraCapabilities,
+} from '../../lib/cameraCapabilities';
+import {convertBlobToResizedJpegDataUrl} from '../../lib/shareTargetStore';
+import {triggerHaptics} from '../../lib/utils';
 
-interface CoverCameraProps {
+export interface CoverCameraProps {
   onCapture: (base64Image: string) => void;
   onCancel: () => void;
 }
@@ -13,15 +24,39 @@ export function CoverCamera({onCapture, onCancel}: CoverCameraProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const streamReqId = useRef<number | null>(null);
-  const [isCameraActive, setIsCameraActive] = useState(false);
+  const nativeCameraInputRef = useRef<HTMLInputElement>(null);
 
-  const startCamera = async () => {
+  const [isCameraActive, setIsCameraActive] = useState(false);
+  const [capabilities, setCapabilities] = useState<TrackCameraCapabilities>({
+    supportsTorch: false,
+    zoom: null,
+  });
+  const [torchOn, setTorchOn] = useState(false);
+  const [zoomLevel, setZoomLevel] = useState(1);
+
+  useScreenWakeLock(isCameraActive);
+
+  const stopCamera = useCallback(() => {
+    if (streamReqId.current !== null) {
+      clearTimeout(streamReqId.current);
+      streamReqId.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(track => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setIsCameraActive(false);
+    setTorchOn(false);
+  }, []);
+
+  const startCamera = useCallback(async () => {
     try {
-      let stream;
+      let stream: MediaStream;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: {facingMode: 'environment'},
-        });
+        stream = await openRearCameraStream();
       } catch (err) {
         const error = err as Error;
         if (
@@ -36,6 +71,11 @@ export function CoverCamera({onCapture, onCancel}: CoverCameraProps) {
         }
       }
       streamRef.current = stream;
+      const caps = readTrackCameraCapabilities(stream);
+      setCapabilities(caps);
+      if (caps.zoom) {
+        setZoomLevel(Math.max(1, caps.zoom.min));
+      }
 
       const attachStream = () => {
         if (!streamRef.current) {
@@ -62,65 +102,82 @@ export function CoverCamera({onCapture, onCancel}: CoverCameraProps) {
         toast.error('Could not access camera');
       }
     }
-  };
-
-  const stopCamera = () => {
-    if (streamReqId.current !== null) {
-      clearTimeout(streamReqId.current);
-      streamReqId.current = null;
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop());
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-    setIsCameraActive(false);
-  };
+  }, []);
 
   useEffect(() => {
     void startCamera();
     return () => stopCamera();
-  }, []);
+  }, [startCamera, stopCamera]);
 
-  const captureCover = () => {
-    if (!videoRef.current || !canvasRef.current) {
-      return;
-    }
+  const captureCover = async () => {
     const video = videoRef.current;
-    if (!video.videoWidth || !video.videoHeight) {
+    if (!video || !video.videoWidth || !video.videoHeight) {
       toast.error('Camera stream not ready yet.');
       return;
     }
-    const MAX_DIMENSION = 800; // ensures the output base64 is safely under 1MB
-    let width = video.videoWidth;
-    let height = video.videoHeight;
-    if (width > height) {
-      if (width > MAX_DIMENSION) {
-        height *= MAX_DIMENSION / width;
-        width = MAX_DIMENSION;
-      }
-    } else {
-      if (height > MAX_DIMENSION) {
-        width *= MAX_DIMENSION / height;
-        height = MAX_DIMENSION;
-      }
-    }
-    const canvas = canvasRef.current;
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
+    triggerHaptics(16);
+    const base64Image = await captureHighResPhotoDataUrl(
+      streamRef.current,
+      video,
+      {
+        maxDimension: 1000,
+        quality: 0.84,
+      },
+    );
+    if (!base64Image) {
+      toast.error('Camera stream not ready yet.');
       return;
     }
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const base64Image = canvas.toDataURL('image/jpeg', 0.8);
     onCapture(base64Image);
   };
 
+  const handleNativePhotoCapture = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0];
+    if (!file) {
+      return;
+    }
+    try {
+      const resized = await convertBlobToResizedJpegDataUrl(file, 1000, 0.84);
+      onCapture(resized);
+    } catch {
+      toast.error('Could not process captured cover photo.');
+    } finally {
+      if (nativeCameraInputRef.current) {
+        nativeCameraInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleToggleTorch = async () => {
+    const nextTorch = !torchOn;
+    const applied = await applyTrackTorch(streamRef.current, nextTorch);
+    if (applied) {
+      triggerHaptics(10);
+      setTorchOn(nextTorch);
+    }
+  };
+
+  const handleStepZoom = async () => {
+    const range = capabilities.zoom;
+    if (!range) {
+      return;
+    }
+    const maxCap = Math.min(range.max, 3);
+    const candidate =
+      zoomLevel >= maxCap - 0.1
+        ? Math.max(1, range.min)
+        : Math.min(maxCap, Math.round((zoomLevel + 0.5) * 10) / 10);
+    const applied = await applyTrackZoom(streamRef.current, candidate, range);
+    if (applied) {
+      triggerHaptics(10);
+      setZoomLevel(candidate);
+    }
+  };
+
   return (
-    <div className="w-full max-w-sm mx-auto aspect-[3/4] bg-on-surface rounded-3xl overflow-hidden relative shadow-elevation-3 border border-outline-variant/20 mb-4">
+    <div className="w-full max-w-sm mx-auto aspect-[3/4] bg-on-surface rounded-2xl overflow-hidden relative shadow-elevation-3 border border-outline-variant/20 mb-4">
       <video
         ref={videoRef}
         autoPlay
@@ -128,22 +185,80 @@ export function CoverCamera({onCapture, onCancel}: CoverCameraProps) {
         className="w-full h-full object-cover"
       />
       <canvas ref={canvasRef} className="hidden" />
-      {isCameraActive && (
-        <Button
-          variant="outline"
-          onClick={captureCover}
-          className="absolute bottom-6 left-1/2 -translate-x-1/2 bg-surface/95 backdrop-blur-md rounded-full font-bold shadow-elevation-2 flex items-center gap-2 hover:bg-surface-container-low hover:scale-105 transition-all outline-none"
-        >
-          <Camera size={18} strokeWidth={2} /> Capture Cover
-        </Button>
+      <input
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        ref={nativeCameraInputRef}
+        onChange={e => void handleNativePhotoCapture(e)}
+      />
+
+      {isCameraActive && (capabilities.supportsTorch || capabilities.zoom) && (
+        <div className="absolute top-3.5 left-3.5 z-20 flex items-center gap-1.5">
+          {capabilities.zoom && (
+            <button
+              type="button"
+              onClick={() => void handleStepZoom()}
+              aria-label={`Camera zoom ${zoomLevel}x`}
+              className="inline-flex items-center gap-1 min-h-[36px] px-2.5 rounded-lg bg-black/70 text-white border border-white/25 text-xs font-mono tabular-nums font-semibold backdrop-blur-sm hover:bg-black/85 transition-colors cursor-pointer"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+              <span>{zoomLevel.toFixed(1)}x</span>
+            </button>
+          )}
+          {capabilities.supportsTorch && (
+            <button
+              type="button"
+              onClick={() => void handleToggleTorch()}
+              aria-pressed={torchOn}
+              aria-label={
+                torchOn ? 'Turn off flashlight' : 'Turn on flashlight'
+              }
+              className={`inline-flex items-center justify-center min-h-[36px] min-w-[36px] px-2.5 rounded-lg border text-xs font-sans font-semibold backdrop-blur-sm transition-colors cursor-pointer ${
+                torchOn
+                  ? 'bg-amber-400 text-stone-950 border-amber-300'
+                  : 'bg-black/70 text-white border-white/25 hover:bg-black/85'
+              }`}
+            >
+              <Flashlight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       )}
+
+      <div className="absolute bottom-4 left-4 right-4 flex items-center justify-center gap-2">
+        {isCameraActive && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void captureCover()}
+            className="bg-surface/95 backdrop-blur-md rounded-lg font-semibold shadow-elevation-2 flex items-center gap-2 hover:bg-surface-container-low min-h-[42px] flex-1 justify-center outline-none whitespace-nowrap"
+          >
+            <Camera size={17} strokeWidth={2} />
+            <span>Capture Cover</span>
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="default"
+          onClick={() => nativeCameraInputRef.current?.click()}
+          className="rounded-lg font-semibold shadow-elevation-2 flex items-center gap-1.5 min-h-[42px] px-3 justify-center text-xs whitespace-nowrap"
+        >
+          <Smartphone size={15} strokeWidth={2} />
+          <span>Phone Camera</span>
+        </Button>
+      </div>
+
       <Button
+        type="button"
         variant="outline"
         size="icon"
         onClick={onCancel}
-        className="absolute top-4 right-4 p-2 bg-on-surface text-surface rounded-full hover:bg-on-surface/90 hover:text-surface transition-colors shadow-md outline-none border-none h-9 w-9"
+        aria-label="Close cover camera"
+        className="absolute top-3.5 right-3.5 p-2 bg-on-surface text-surface rounded-lg hover:bg-on-surface/90 hover:text-surface transition-colors shadow-md outline-none border-none h-9 w-9"
       >
-        <X size={20} strokeWidth={2.5} />
+        <X size={18} strokeWidth={2.5} />
       </Button>
     </div>
   );

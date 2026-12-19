@@ -1,26 +1,60 @@
-import React, {useRef, useState, useEffect} from 'react';
-import {Camera, UploadCloud} from 'lucide-react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {
+  Camera,
+  Flashlight,
+  Smartphone,
+  UploadCloud,
+  ZoomIn,
+} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {ShelfViewfinderIllustration} from '@/components/ui/empty-state-illustrations';
 import {trpc} from '../../lib/trpc';
 import {attachCroppedSpinesFromShelfImage} from '../../lib/spineCropper';
+import {useScreenWakeLock} from '../../hooks/useScreenWakeLock';
+import {
+  applyTrackTorch,
+  applyTrackZoom,
+  captureHighResPhotoDataUrl,
+  openRearCameraStream,
+  readTrackCameraCapabilities,
+  type TrackCameraCapabilities,
+} from '../../lib/cameraCapabilities';
+import {consumeStagedSharedPhoto} from '../../lib/shareTargetStore';
+import {triggerHaptics} from '../../lib/utils';
 
-interface CameraScannerProps {
-  onBooksExtracted: (
-    books: Array<{
-      title: string;
-      author: string;
-      isbn?: string;
-      genres?: string[];
-      format?: 'physical' | 'digital';
-      spineImageUrl?: string;
-    }>,
-  ) => void;
+export interface ExtractedShelfBook {
+  title: string;
+  author: string;
+  isbn?: string;
+  genres?: string[];
+  format?: 'physical' | 'digital';
+  spineImageUrl?: string;
+}
+
+export interface CameraScannerProps {
+  onBooksExtracted: (books: ExtractedShelfBook[]) => void;
   isExtracting: boolean;
   setIsExtracting: (extracting: boolean) => void;
 }
+
+const ALLOWED_UPLOAD_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+]);
+
+type SupportedShelfMimeType =
+  | 'image/jpeg'
+  | 'image/jpg'
+  | 'image/png'
+  | 'image/webp'
+  | 'image/heic'
+  | 'image/heif';
 
 export function CameraScanner({
   onBooksExtracted,
@@ -31,19 +65,87 @@ export function CameraScanner({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const streamReqId = useRef<number | null>(null);
-  const [isCameraActive, setIsCameraActive] = useState(false);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const nativeCameraInputRef = useRef<HTMLInputElement>(null);
+
+  const [isCameraActive, setIsCameraActive] = useState(false);
+  const [capabilities, setCapabilities] = useState<TrackCameraCapabilities>({
+    supportsTorch: false,
+    zoom: null,
+  });
+  const [torchOn, setTorchOn] = useState(false);
+  const [zoomLevel, setZoomLevel] = useState(1);
+
+  useScreenWakeLock(isCameraActive && !isExtracting);
 
   const extractBooksFromImageMutation =
     trpc.gemini.extractBooksFromImage.useMutation();
+  const extractMutationRef = useRef(extractBooksFromImageMutation);
+  extractMutationRef.current = extractBooksFromImageMutation;
 
-  const startCamera = async () => {
-    try {
-      let stream;
+  const onBooksExtractedRef = useRef(onBooksExtracted);
+  onBooksExtractedRef.current = onBooksExtracted;
+  const setIsExtractingRef = useRef(setIsExtracting);
+  setIsExtractingRef.current = setIsExtracting;
+
+  const stopCamera = useCallback(() => {
+    if (streamReqId.current !== null) {
+      clearTimeout(streamReqId.current);
+      streamReqId.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(track => {
+        track.stop();
+      });
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setIsCameraActive(false);
+    setTorchOn(false);
+  }, []);
+
+  const extractFromBase64 = useCallback(
+    async (
+      base64Image: string,
+      mimeType: SupportedShelfMimeType,
+      announceSuccessCount: boolean,
+    ) => {
+      setIsExtractingRef.current(true);
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: {facingMode: 'environment'},
+        const books = await extractMutationRef.current.mutateAsync({
+          base64Image,
+          mimeType,
         });
+        const booksWithSpines = await attachCroppedSpinesFromShelfImage(
+          base64Image,
+          books,
+        );
+        setIsExtractingRef.current(false);
+        onBooksExtractedRef.current(booksWithSpines);
+        if (booksWithSpines.length === 0) {
+          toast.error('No books found in image');
+        } else if (announceSuccessCount) {
+          toast.success(`Found ${booksWithSpines.length} books.`);
+        }
+      } catch (error) {
+        setIsExtractingRef.current(false);
+        if (error instanceof Error) {
+          toast.error(error.message);
+        } else {
+          toast.error('Failed to extract books from image');
+        }
+      }
+    },
+    [],
+  );
+
+  const startCamera = useCallback(async () => {
+    try {
+      let stream: MediaStream;
+      try {
+        stream = await openRearCameraStream();
       } catch (err) {
         const error = err as Error;
         if (
@@ -60,6 +162,11 @@ export function CameraScanner({
         }
       }
       streamRef.current = stream;
+      const caps = readTrackCameraCapabilities(stream);
+      setCapabilities(caps);
+      if (caps.zoom) {
+        setZoomLevel(Math.max(1, caps.zoom.min));
+      }
 
       const attachStream = () => {
         if (!streamRef.current) {
@@ -86,88 +193,40 @@ export function CameraScanner({
         toast.error('Could not access camera');
       }
     }
-  };
-
-  const stopCamera = () => {
-    if (streamReqId.current !== null) {
-      clearTimeout(streamReqId.current);
-      streamReqId.current = null;
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => {
-        track.stop();
-      });
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-    setIsCameraActive(false);
-  };
-
-  useEffect(() => {
-    void startCamera();
-    return () => stopCamera();
   }, []);
 
-  const captureAndExtract = async () => {
-    if (!videoRef.current || !canvasRef.current) {
-      return;
+  useEffect(() => {
+    const sharedPhoto = consumeStagedSharedPhoto();
+    if (sharedPhoto?.dataUrl) {
+      void extractFromBase64(sharedPhoto.dataUrl, 'image/jpeg', true);
+      return () => stopCamera();
     }
+    void startCamera();
+    return () => stopCamera();
+  }, [extractFromBase64, startCamera, stopCamera]);
+
+  const captureAndExtract = async () => {
     const video = videoRef.current;
-    if (!video.videoWidth || !video.videoHeight) {
+    if (!video || !video.videoWidth || !video.videoHeight) {
       toast.error('Camera stream not ready yet.');
       return;
     }
-    const MAX_DIMENSION = 1200;
-    let width = video.videoWidth;
-    let height = video.videoHeight;
-    if (width > height) {
-      if (width > MAX_DIMENSION) {
-        height *= MAX_DIMENSION / width;
-        width = MAX_DIMENSION;
-      }
-    } else {
-      if (height > MAX_DIMENSION) {
-        width *= MAX_DIMENSION / height;
-        height = MAX_DIMENSION;
-      }
-    }
-    const canvas = canvasRef.current;
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
+
+    triggerHaptics(18);
+    const base64Image = await captureHighResPhotoDataUrl(
+      streamRef.current,
+      video,
+      {
+        maxDimension: 1600,
+        quality: 0.85,
+      },
+    );
+    if (!base64Image) {
+      toast.error('Camera stream not ready yet.');
       return;
     }
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const base64Image = canvas.toDataURL('image/jpeg', 0.8);
 
-    // Allow UX to switch to extracting state immediately
-    setIsExtracting(true);
-
-    try {
-      const books = await extractBooksFromImageMutation.mutateAsync({
-        base64Image,
-        mimeType: 'image/jpeg',
-      });
-      const booksWithSpines = await attachCroppedSpinesFromShelfImage(
-        base64Image,
-        books,
-      );
-      setIsExtracting(false);
-      onBooksExtracted(booksWithSpines);
-      if (booksWithSpines.length === 0) {
-        toast.error('No books found in image');
-      }
-    } catch (error) {
-      setIsExtracting(false);
-      if (error instanceof Error) {
-        toast.error(error.message);
-      } else {
-        toast.error('Failed to extract books from image');
-      }
-    }
+    await extractFromBase64(base64Image, 'image/jpeg', false);
   };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -175,57 +234,21 @@ export function CameraScanner({
     if (!file) {
       return;
     }
-    const allowedMimeTypes = new Set([
-      'image/jpeg',
-      'image/jpg',
-      'image/png',
-      'image/webp',
-      'image/heic',
-      'image/heif',
-    ]);
-    if (!allowedMimeTypes.has(file.type)) {
+    const normalizedType = file.type || 'image/jpeg';
+    if (!ALLOWED_UPLOAD_MIME_TYPES.has(normalizedType)) {
       toast.error(
         'Please upload a supported image file (JPEG, PNG, WebP, or HEIC).',
       );
       return;
     }
-    const mimeType = file.type as
-      | 'image/jpeg'
-      | 'image/jpg'
-      | 'image/png'
-      | 'image/webp'
-      | 'image/heic'
-      | 'image/heif';
+    const mimeType = normalizedType as SupportedShelfMimeType;
     setIsExtracting(true);
     stopCamera();
     try {
       const reader = new FileReader();
       reader.onloadend = async () => {
         const base64Image = reader.result as string;
-        try {
-          const books = await extractBooksFromImageMutation.mutateAsync({
-            base64Image,
-            mimeType,
-          });
-          const booksWithSpines = await attachCroppedSpinesFromShelfImage(
-            base64Image,
-            books,
-          );
-          setIsExtracting(false);
-          onBooksExtracted(booksWithSpines);
-          if (booksWithSpines.length === 0) {
-            toast.error('No books found in image');
-          } else {
-            toast.success(`Found ${booksWithSpines.length} books.`);
-          }
-        } catch (err) {
-          setIsExtracting(false);
-          if (err instanceof Error) {
-            toast.error(err.message);
-          } else {
-            toast.error('Failed to extract books from image');
-          }
-        }
+        await extractFromBase64(base64Image, mimeType, true);
       };
       reader.readAsDataURL(file);
     } catch {
@@ -235,12 +258,41 @@ export function CameraScanner({
       if (imageInputRef.current) {
         imageInputRef.current.value = '';
       }
+      if (nativeCameraInputRef.current) {
+        nativeCameraInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleToggleTorch = async () => {
+    const nextTorch = !torchOn;
+    const applied = await applyTrackTorch(streamRef.current, nextTorch);
+    if (applied) {
+      triggerHaptics(10);
+      setTorchOn(nextTorch);
+    }
+  };
+
+  const handleStepZoom = async () => {
+    const range = capabilities.zoom;
+    if (!range) {
+      return;
+    }
+    const maxCap = Math.min(range.max, 3);
+    const candidate =
+      zoomLevel >= maxCap - 0.1
+        ? Math.max(1, range.min)
+        : Math.min(maxCap, Math.round((zoomLevel + 0.5) * 10) / 10);
+    const applied = await applyTrackZoom(streamRef.current, candidate, range);
+    if (applied) {
+      triggerHaptics(10);
+      setZoomLevel(candidate);
     }
   };
 
   if (isExtracting) {
     return (
-      <div className="py-24 flex flex-col items-center justify-center w-full bg-surface-container-low/30 rounded-3xl border border-outline-variant/40">
+      <div className="py-24 flex flex-col items-center justify-center w-full bg-surface-container-low/30 rounded-2xl border border-outline-variant/40">
         <ShelfViewfinderIllustration scanning className="w-24 h-20 mb-5" />
         <h3 className="font-serif font-semibold text-2xl text-on-surface tracking-tight mb-2">
           Analyzing Bookshelf...
@@ -253,7 +305,7 @@ export function CameraScanner({
   }
 
   return (
-    <div className="w-full max-w-md aspect-[3/4] bg-on-surface rounded-3xl overflow-hidden relative shadow-elevation-3 border border-outline-variant/30">
+    <div className="w-full max-w-md aspect-[3/4] bg-on-surface rounded-2xl overflow-hidden relative shadow-elevation-3 border border-outline-variant/30">
       <video
         ref={videoRef}
         autoPlay
@@ -262,29 +314,91 @@ export function CameraScanner({
       />
       <canvas ref={canvasRef} className="hidden" />
 
+      <Input
+        type="file"
+        accept="image/*"
+        className="hidden"
+        ref={imageInputRef}
+        onChange={handleImageUpload}
+      />
+      <input
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        ref={nativeCameraInputRef}
+        data-testid="native-phone-camera-input"
+        onChange={handleImageUpload}
+      />
+
+      {isCameraActive && (capabilities.supportsTorch || capabilities.zoom) && (
+        <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
+          {capabilities.zoom && (
+            <button
+              type="button"
+              onClick={() => void handleStepZoom()}
+              data-testid="shelf-camera-zoom-btn"
+              aria-label={`Camera zoom ${zoomLevel}x`}
+              className="inline-flex items-center gap-1 min-h-[38px] px-2.5 rounded-lg bg-black/70 text-white border border-white/25 text-xs font-mono tabular-nums font-semibold backdrop-blur-sm hover:bg-black/85 transition-colors cursor-pointer"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+              <span>{zoomLevel.toFixed(1)}x</span>
+            </button>
+          )}
+          {capabilities.supportsTorch && (
+            <button
+              type="button"
+              onClick={() => void handleToggleTorch()}
+              data-testid="shelf-camera-torch-toggle"
+              aria-pressed={torchOn}
+              aria-label={
+                torchOn ? 'Turn off flashlight' : 'Turn on flashlight'
+              }
+              className={`inline-flex items-center justify-center min-h-[38px] min-w-[38px] px-2.5 rounded-lg border text-xs font-sans font-semibold backdrop-blur-sm transition-colors cursor-pointer ${
+                torchOn
+                  ? 'bg-amber-400 text-stone-950 border-amber-300'
+                  : 'bg-black/70 text-white border-white/25 hover:bg-black/85'
+              }`}
+            >
+              <Flashlight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      )}
+
       {isCameraActive ? (
-        <div className="absolute bottom-4 sm:bottom-6 left-0 right-0 flex flex-col sm:flex-row justify-center items-center gap-2 sm:gap-3 px-4">
+        <div className="absolute bottom-4 sm:bottom-5 left-0 right-0 flex flex-col gap-2 px-4">
           <Button
+            type="button"
             variant="outline"
-            onClick={captureAndExtract}
+            onClick={() => void captureAndExtract()}
             data-testid="capture-shelf-action"
-            className="bg-surface/95 backdrop-blur-md rounded-full font-bold shadow-elevation-2 flex items-center gap-2 hover:bg-surface-container-low hover:scale-105 transition-all w-full sm:w-auto justify-center"
+            className="bg-surface/95 backdrop-blur-md rounded-lg font-semibold shadow-elevation-2 flex items-center gap-2 hover:bg-surface-container-low min-h-[44px] w-full justify-center whitespace-nowrap"
           >
-            <Camera size={18} strokeWidth={2} /> Capture Shelf
+            <Camera size={18} strokeWidth={2} />
+            <span>Capture Shelf</span>
           </Button>
-          <Input
-            type="file"
-            accept="image/*"
-            className="hidden"
-            ref={imageInputRef}
-            onChange={handleImageUpload}
-          />
-          <Button
-            onClick={() => imageInputRef.current?.click()}
-            className="rounded-full font-bold shadow-elevation-2 flex items-center gap-2 hover:scale-105 transition-all w-full sm:w-auto justify-center"
-          >
-            <UploadCloud size={18} strokeWidth={2} /> Upload Photo
-          </Button>
+          <div className="grid grid-cols-2 gap-2 w-full">
+            <Button
+              type="button"
+              variant="default"
+              onClick={() => nativeCameraInputRef.current?.click()}
+              data-testid="native-phone-camera-btn"
+              className="rounded-lg font-semibold shadow-elevation-2 flex items-center gap-1.5 min-h-[42px] justify-center text-xs whitespace-nowrap"
+            >
+              <Smartphone size={15} strokeWidth={2} />
+              <span>Phone Camera</span>
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              onClick={() => imageInputRef.current?.click()}
+              className="rounded-lg font-semibold shadow-elevation-2 flex items-center gap-1.5 min-h-[42px] justify-center text-xs whitespace-nowrap"
+            >
+              <UploadCloud size={15} strokeWidth={2} />
+              <span>Upload Photo</span>
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center text-surface/80 font-medium px-6 text-center">
@@ -292,20 +406,27 @@ export function CameraScanner({
           <span className="font-serif text-base font-semibold text-surface">
             Camera inactive
           </span>
-          <Input
-            type="file"
-            accept="image/*"
-            className="hidden"
-            ref={imageInputRef}
-            onChange={handleImageUpload}
-          />
-          <Button
-            variant="outline"
-            onClick={() => imageInputRef.current?.click()}
-            className="mt-5 rounded-full font-bold shadow-lg flex items-center gap-2 hover:bg-surface-container-low hover:scale-105 transition-all"
-          >
-            <UploadCloud size={18} strokeWidth={1.75} /> Upload Photo Instead
-          </Button>
+          <div className="mt-5 flex flex-col sm:flex-row items-center gap-2.5">
+            <Button
+              type="button"
+              variant="default"
+              onClick={() => nativeCameraInputRef.current?.click()}
+              data-testid="native-phone-camera-btn"
+              className="rounded-lg font-semibold shadow-lg flex items-center gap-2 min-h-[42px] whitespace-nowrap"
+            >
+              <Smartphone size={17} strokeWidth={1.85} />
+              <span>Use Phone Camera</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => imageInputRef.current?.click()}
+              className="rounded-lg font-semibold shadow-lg flex items-center gap-2 hover:bg-surface-container-low min-h-[42px] whitespace-nowrap"
+            >
+              <UploadCloud size={17} strokeWidth={1.85} />
+              <span>Upload Photo</span>
+            </Button>
+          </div>
         </div>
       )}
     </div>

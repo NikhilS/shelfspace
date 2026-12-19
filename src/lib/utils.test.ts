@@ -1,5 +1,5 @@
-import {describe, it, expect} from 'vitest';
-import {toTitleCase, formatCompactNumber} from './utils';
+import {describe, it, expect, vi} from 'vitest';
+import {toTitleCase, formatCompactNumber, triggerHaptics} from './utils';
 
 describe('utils', () => {
   describe('toTitleCase', () => {
@@ -26,6 +26,32 @@ describe('utils', () => {
       expect(formatCompactNumber(1620)).toBe('1.6k');
       expect(formatCompactNumber(15400)).toBe('15.4k');
       expect(formatCompactNumber(1000000)).toBe('1m');
+    });
+  });
+
+  describe('triggerHaptics', () => {
+    it('invokes navigator.vibrate when supported and reduced motion is off', () => {
+      const vibrateMock = vi.fn().mockReturnValue(true);
+      Object.defineProperty(navigator, 'vibrate', {
+        configurable: true,
+        value: vibrateMock,
+      });
+      window.matchMedia = vi.fn().mockReturnValue({matches: false});
+
+      triggerHaptics(18);
+      expect(vibrateMock).toHaveBeenCalledWith(18);
+    });
+
+    it('suppresses haptics when prefers-reduced-motion is enabled', () => {
+      const vibrateMock = vi.fn().mockReturnValue(true);
+      Object.defineProperty(navigator, 'vibrate', {
+        configurable: true,
+        value: vibrateMock,
+      });
+      window.matchMedia = vi.fn().mockReturnValue({matches: true});
+
+      triggerHaptics(18);
+      expect(vibrateMock).not.toHaveBeenCalled();
     });
   });
 });

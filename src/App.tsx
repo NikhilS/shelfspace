@@ -38,9 +38,12 @@ import {
   VISUALIZER_DESCRIPTORS,
   type VisualizerId,
 } from './constants/visualizerDescriptors';
+import {syncDocumentThemeAndMeta} from './lib/themeSync';
+import {initPwaInstallCapture} from './lib/pwaInstallManager';
 
-// Initialize Auth
+// Initialize Auth & Early PWA Install Prompt Capture
 initAuthListener();
+initPwaInstallCapture();
 
 function lazyWithRetry<Props extends object>(
   factory: () => Promise<{default: React.ComponentType<Props>}>,
@@ -94,6 +97,11 @@ const OauthAuthorizeView = lazyWithRetry(() =>
 const ApiGettingStartedView = lazyWithRetry(() =>
   import('./pages/ApiGettingStartedView').then(m => ({
     default: m.ApiGettingStartedView,
+  })),
+);
+const ShareTargetView = lazyWithRetry(() =>
+  import('./pages/ShareTargetView').then(m => ({
+    default: m.ShareTargetView,
   })),
 );
 const LazyDiagnosticsRuntime = lazyWithRetry(() =>
@@ -286,6 +294,7 @@ function AnimatedRoutes() {
           })}
 
           <Route path="/reading/add" element={<AddBookView />} />
+          <Route path="/share-target" element={<ShareTargetView />} />
 
           {VISUALIZER_DESCRIPTORS.filter(d => Boolean(d.readingRoutePath)).map(
             descriptor => {
@@ -403,20 +412,7 @@ function ThemeProvider({children}: {children: React.ReactNode}) {
   const {theme} = useAppStore();
 
   React.useEffect(() => {
-    const root = window.document.documentElement;
-    root.classList.remove('light', 'dark');
-
-    if (theme === 'dark' || theme === 'light') {
-      root.classList.add(theme);
-      return;
-    }
-
-    const isDark =
-      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-        ? window.matchMedia('(prefers-color-scheme: dark)').matches
-        : false;
-    const systemTheme = isDark ? 'dark' : 'light';
-    root.classList.add(systemTheme);
+    syncDocumentThemeAndMeta(theme);
   }, [theme]);
 
   // Listen for system theme changes if mode is 'system'
@@ -431,9 +427,7 @@ function ThemeProvider({children}: {children: React.ReactNode}) {
 
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     const handleChange = () => {
-      const root = window.document.documentElement;
-      root.classList.remove('light', 'dark');
-      root.classList.add(mediaQuery.matches ? 'dark' : 'light');
+      syncDocumentThemeAndMeta('system');
     };
 
     mediaQuery.addEventListener('change', handleChange);

@@ -109,11 +109,27 @@ export function getFirestoreTime(
 }
 
 /**
- * Triggers haptic feedback on supported devices.
+ * Triggers haptic feedback on supported devices while respecting reduced-motion preferences.
  */
 export function triggerHaptics(pattern: number | number[]) {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function'
+  ) {
+    try {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        return;
+      }
+    } catch {
+      // Ignore matchMedia errors
+    }
+  }
   if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-    navigator.vibrate(pattern);
+    try {
+      navigator.vibrate(pattern);
+    } catch {
+      // Ignore user-activation or permission errors on restricted browsers
+    }
   }
 }
 

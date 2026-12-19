@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#faf7f2" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -11,7 +11,7 @@
     <meta name="description" content="Catalog your physical bookshelves, track your reading life, extract books from photos, and explore your reading across maps and timelines." />
     <meta property="og:title" content="book(ish) — Shelves & Reading Life" />
     <meta property="og:description" content="Catalog your physical bookshelves, track your reading life, extract books from photos, and explore your reading across maps and timelines." />
-    <link rel="icon" type="image/png" href="/icon.png" />
+    <link rel="icon" type="image/png" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -45,10 +45,39 @@
     </noscript>
     <title>book(ish) — Shelves &amp; Reading Life</title>
     <style>
+      :root {
+        --boot-bg: #faf7f2;
+        --boot-fg: #1c1917;
+        --boot-card-bg: #ffffff;
+        --boot-card-border: #e4ddd0;
+        --boot-muted: #686259;
+        --boot-btn-bg: #1c1917;
+        --boot-btn-fg: #faf7f2;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not(.light) {
+          --boot-bg: #12100e;
+          --boot-fg: #f5f2eb;
+          --boot-card-bg: #1a1714;
+          --boot-card-border: #332d27;
+          --boot-muted: #a8a29e;
+          --boot-btn-bg: #f5f2eb;
+          --boot-btn-fg: #12100e;
+        }
+      }
+      :root.dark {
+        --boot-bg: #12100e;
+        --boot-fg: #f5f2eb;
+        --boot-card-bg: #1a1714;
+        --boot-card-border: #332d27;
+        --boot-muted: #a8a29e;
+        --boot-btn-bg: #f5f2eb;
+        --boot-btn-fg: #12100e;
+      }
       body {
         margin: 0;
-        background-color: #faf7f2;
-        color: #1c1917;
+        background-color: var(--boot-bg);
+        color: var(--boot-fg);
         font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       }
       @keyframes bookish-pulse {
@@ -68,25 +97,25 @@
       .boot-card {
         max-width: 440px;
         width: 100%;
-        background: #ffffff;
-        border: 1px solid #e4ddd0;
+        background: var(--boot-card-bg);
+        border: 1px solid var(--boot-card-border);
         border-radius: 12px;
         padding: 32px 24px;
-        box-shadow: 0 1px 3px rgba(28, 25, 23, 0.05);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
       }
       .boot-title {
         font-family: 'Playfair Display', Georgia, Cambria, 'Times New Roman', serif;
         font-style: italic;
         font-size: 26px;
         font-weight: 700;
-        color: #1c1917;
+        color: var(--boot-fg);
         margin: 0 0 8px 0;
       }
       .boot-subtitle {
         font-size: 12px;
         letter-spacing: 0.08em;
         text-transform: uppercase;
-        color: #686259;
+        color: var(--boot-muted);
         font-weight: 600;
         animation: bookish-pulse 1.8s ease-in-out infinite;
       }
@@ -113,8 +142,8 @@
         justify-content: center;
       }
       .boot-btn {
-        background: #1c1917;
-        color: #faf7f2;
+        background: var(--boot-btn-bg);
+        color: var(--boot-btn-fg);
         border: none;
         border-radius: 8px;
         padding: 10px 16px;
@@ -127,6 +156,25 @@
       (function () {
         window.__BOOKISH_BOOT_START__ = Date.now();
         window.__BOOKISH_BOOTED__ = false;
+
+        try {
+          var persistedUi = localStorage.getItem('app-ui-state');
+          var parsedTheme = persistedUi ? JSON.parse(persistedUi) : null;
+          var prefTheme = (parsedTheme && parsedTheme.state && parsedTheme.state.theme) || 'system';
+          var isDarkBoot =
+            prefTheme === 'dark' ||
+            (prefTheme !== 'light' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var rootEl = document.documentElement;
+          rootEl.classList.remove('light', 'dark');
+          rootEl.classList.add(isDarkBoot ? 'dark' : 'light');
+          rootEl.style.colorScheme = isDarkBoot ? 'dark' : 'light';
+          var themeMeta = document.querySelector('meta[name="theme-color"]');
+          if (themeMeta) {
+            themeMeta.setAttribute('content', isDarkBoot ? '#12100e' : '#faf7f2');
+          }
+        } catch (e) {}
 
         try {
           if (typeof window !== 'undefined' && typeof window.fetch === 'function') {

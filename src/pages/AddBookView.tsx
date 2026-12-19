@@ -121,6 +121,21 @@ export function AddBookView() {
   );
   const [allowDuplicates, setAllowDuplicates] = useState(true);
 
+  const requestedUrlTab = searchParams.get('tab');
+  const initialSearchQuery = searchParams.get('q') || '';
+
+  useEffect(() => {
+    if (
+      requestedUrlTab === 'search' ||
+      requestedUrlTab === 'scan' ||
+      requestedUrlTab === 'csv' ||
+      requestedUrlTab === 'manual' ||
+      (!isReadingMode && requestedUrlTab === 'camera')
+    ) {
+      setActiveTab(prev => (prev === requestedUrlTab ? prev : requestedUrlTab));
+    }
+  }, [requestedUrlTab, isReadingMode]);
+
   // Ensure Capture Shelf camera tab is never active in Reading Mode
   useEffect(() => {
     if (isReadingMode && activeTab === 'camera') {
@@ -327,7 +342,12 @@ export function AddBookView() {
                 <div className="w-full sm:w-64">
                   <Select
                     value={activeTab}
-                    onValueChange={(val: TabId) => setActiveTab(val)}
+                    onValueChange={(val: TabId) => {
+                      setActiveTab(val);
+                      const nextParams = new URLSearchParams(searchParams);
+                      nextParams.set('tab', val);
+                      setSearchParams(nextParams, {replace: true});
+                    }}
                   >
                     <SelectTrigger
                       className="w-full bg-surface border-outline-variant/40 hover:border-primary/50 focus:ring-primary/20"
@@ -526,6 +546,7 @@ export function AddBookView() {
                   mode={mode}
                   targetStatus={targetStatus}
                   onTrackExisting={handleTrackExisting}
+                  initialQuery={initialSearchQuery}
                 />
               )}
 

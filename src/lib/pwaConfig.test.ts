@@ -72,5 +72,56 @@ describe('PWA, Service Worker & Stale-Bundle Boot Recovery Configuration', () =>
     expect(swCode).toContain("networkResponse.type === 'opaqueredirect'");
     expect(swCode).toContain('isCacheableStaticResponse');
     expect(swCode).toContain('evictStaleAppShell');
+    expect(swCode).toContain("url.pathname === '/share-target'");
+    expect(swCode).toContain("self.addEventListener('notificationclick'");
+  });
+
+  it('ships genuine PNG icons (including separate padded maskable icon), Android shortcuts, Web Share Target, and viewport-fit=cover', () => {
+    const indexPath = path.resolve(process.cwd(), 'index.html');
+    const html = fs.readFileSync(indexPath, 'utf-8');
+    expect(html).toContain('viewport-fit=cover');
+    expect(html).toContain('#12100e');
+
+    const manifestPath = path.resolve(
+      process.cwd(),
+      'public/manifest.webmanifest',
+    );
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as {
+      launch_handler?: {client_mode?: string};
+      icons: Array<{src: string; sizes: string; purpose: string; type: string}>;
+      shortcuts?: Array<{name: string; url: string}>;
+      share_target?: {
+        action: string;
+        method: string;
+        params?: {files?: Array<{name: string}>};
+      };
+    };
+
+    expect(manifest.launch_handler?.client_mode).toBe('navigate-existing');
+    expect(manifest.shortcuts?.map(s => s.url)).toEqual([
+      '/reading/add?tab=scan',
+      '/reading/add?tab=search',
+      '/?shelf=reading',
+    ]);
+    expect(manifest.share_target?.action).toBe('/share-target');
+    expect(manifest.share_target?.method).toBe('POST');
+    expect(manifest.share_target?.params?.files?.[0]?.name).toBe('photos');
+
+    const anyIcons = manifest.icons.filter(i => i.purpose === 'any');
+    const maskableIcons = manifest.icons.filter(i => i.purpose === 'maskable');
+    expect(anyIcons.length).toBeGreaterThanOrEqual(2);
+    expect(maskableIcons.length).toBe(1);
+    expect(maskableIcons[0]?.src).toBe('/icon-maskable-512.png');
+
+    // Verify all public PNG icon files carry authentic PNG magic bytes (89 50 4e 47)
+    for (const relIcon of [
+      'public/icon.png',
+      'public/icon-192.png',
+      'public/icon-512.png',
+      'public/icon-maskable-512.png',
+    ]) {
+      const buf = fs.readFileSync(path.resolve(process.cwd(), relIcon));
+      expect(buf.subarray(0, 4).toString('hex')).toBe('89504e47');
+    }
   });
 });

@@ -1,4 +1,4 @@
-import React, {useState, useRef, useEffect} from 'react';
+import React, {useState, useRef, useEffect, useCallback} from 'react';
 import {
   Loader2,
   BookPlus,
@@ -48,6 +48,7 @@ export interface BookSearchProps {
   }) => Promise<void>;
   onOpenAdvanced?: () => void;
   autoFocus?: boolean;
+  initialQuery?: string;
 }
 
 export function BookSearch({
@@ -59,8 +60,9 @@ export function BookSearch({
   onTrackExisting,
   onOpenAdvanced,
   autoFocus = false,
+  initialQuery = '',
 }: BookSearchProps) {
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => initialQuery.trim());
   const [lastSearchedQuery, setLastSearchedQuery] = useState('');
   const [searchResults, setSearchResults] = useState<
     UnifiedExternalSearchMatch[]
@@ -74,78 +76,99 @@ export function BookSearch({
   const [trackedIds, setTrackedIds] = useState<Set<string>>(new Set());
   const searchAbortControllerRef = useRef<AbortController | null>(null);
 
+  const autoSearchedQueryRef = useRef<string>('');
+
   useEffect(() => {
     return () => searchAbortControllerRef.current?.abort();
   }, []);
 
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanQuery = searchQuery.trim();
-    if (!cleanQuery) {
-      return;
-    }
-
-    if (searchAbortControllerRef.current) {
-      searchAbortControllerRef.current.abort();
-    }
-    const abortController = new AbortController();
-    searchAbortControllerRef.current = abortController;
-
-    setIsSearching(true);
-    setHasSearched(false);
-    setLastSearchedQuery(cleanQuery);
-    try {
-      if (mode === 'reading') {
-        const res = await trpcVanilla.readingTracker.searchUnified.query({
-          query: cleanQuery,
-        });
-        if (abortController.signal.aborted) {
-          return;
-        }
-        setLibraryMatches(
-          Array.isArray(res?.libraryMatches) ? res.libraryMatches : [],
-        );
-        setSearchResults(
-          Array.isArray(res?.externalMatches) ? res.externalMatches : [],
-        );
-      } else {
-        const isIsbn = /^\d{10,13}$/.test(cleanQuery.replace(/[- ]/g, ''));
-        let books: BookDetails[] = [];
-        if (isIsbn) {
-          const book = await trpcVanilla.metadata.searchByIsbn.mutate({
-            isbn: cleanQuery.replace(/[- ]/g, ''),
-            priority: 'INTERACTIVE',
-          });
-          if (book && book.title) {
-            books = [book];
-          }
-        }
-        if (books.length === 0) {
-          const byTitle = await trpcVanilla.metadata.searchByTitle.mutate({
-            query: cleanQuery,
-            limit: 15,
-          });
-          books = Array.isArray(byTitle) ? byTitle : [];
-        }
-        if (abortController.signal.aborted) {
-          return;
-        }
-        setLibraryMatches([]);
-        setSearchResults(books);
-      }
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
+  const executeSearch = useCallback(
+    async (rawQuery: string) => {
+      const cleanQuery = rawQuery.trim();
+      if (!cleanQuery) {
         return;
       }
-      toast.error('Failed to search books. Please try again.');
-      setLibraryMatches([]);
-      setSearchResults([]);
-    } finally {
-      if (!abortController.signal.aborted) {
-        setIsSearching(false);
-        setHasSearched(true);
+
+      if (searchAbortControllerRef.current) {
+        searchAbortControllerRef.current.abort();
       }
+      const abortController = new AbortController();
+      searchAbortControllerRef.current = abortController;
+
+      setIsSearching(true);
+      setHasSearched(false);
+      setLastSearchedQuery(cleanQuery);
+      try {
+        if (mode === 'reading') {
+          const res = await trpcVanilla.readingTracker.searchUnified.query({
+            query: cleanQuery,
+          });
+          if (abortController.signal.aborted) {
+            return;
+          }
+          setLibraryMatches(
+            Array.isArray(res?.libraryMatches) ? res.libraryMatches : [],
+          );
+          setSearchResults(
+            Array.isArray(res?.externalMatches) ? res.externalMatches : [],
+          );
+        } else {
+          const isIsbn = /^\d{9}[\dXx]$|^\d{13}$/.test(
+            cleanQuery.replace(/[- ]/g, ''),
+          );
+          let books: BookDetails[] = [];
+          if (isIsbn) {
+            const book = await trpcVanilla.metadata.searchByIsbn.mutate({
+              isbn: cleanQuery.replace(/[- ]/g, '').toUpperCase(),
+              priority: 'INTERACTIVE',
+            });
+            if (book && book.title) {
+              books = [book];
+            }
+          }
+          if (books.length === 0) {
+            const byTitle = await trpcVanilla.metadata.searchByTitle.mutate({
+              query: cleanQuery,
+              limit: 15,
+            });
+            books = Array.isArray(byTitle) ? byTitle : [];
+          }
+          if (abortController.signal.aborted) {
+            return;
+          }
+          setLibraryMatches([]);
+          setSearchResults(books);
+        }
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') {
+          return;
+        }
+        toast.error('Failed to search books. Please try again.');
+        setLibraryMatches([]);
+        setSearchResults([]);
+      } finally {
+        if (!abortController.signal.aborted) {
+          setIsSearching(false);
+          setHasSearched(true);
+        }
+      }
+    },
+    [mode],
+  );
+
+  useEffect(() => {
+    const trimmedInitial = initialQuery.trim();
+    if (!trimmedInitial || autoSearchedQueryRef.current === trimmedInitial) {
+      return;
     }
+    autoSearchedQueryRef.current = trimmedInitial;
+    setSearchQuery(trimmedInitial);
+    void executeSearch(trimmedInitial);
+  }, [initialQuery, executeSearch]);
+
+  const handleSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executeSearch(searchQuery);
   };
 
   const handleClearSearch = () => {

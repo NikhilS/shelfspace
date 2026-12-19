@@ -1,6 +1,7 @@
 import React from 'react';
 import {Sparkles, Square} from 'lucide-react';
 import {motion} from 'motion/react';
+import {EnrichmentNotifyButton} from './EnrichmentNotifyButton';
 
 interface BulkEnrichmentBannerProps {
   isBackfilling: boolean;
@@ -73,13 +74,14 @@ export function BulkEnrichmentBanner({
           </p>
         </div>
       </div>
-      <div className="flex items-center gap-3 w-full sm:w-auto shrink-0 justify-between sm:justify-end">
-        <div className="w-full sm:w-36 rounded-full h-1.5 overflow-hidden shrink-0 bg-surface-container-highest">
+      <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto shrink-0 justify-between sm:justify-end">
+        <div className="w-full sm:w-32 rounded-full h-1.5 overflow-hidden shrink-0 bg-surface-container-highest">
           <div
             className={`h-1.5 rounded-full transition-all duration-300 ${progressBarClass}`}
             style={{width: `${percentage}%`}}
           />
         </div>
+        {isBackfilling && <EnrichmentNotifyButton />}
         {onCancel && isBackfilling && (
           <button
             type="button"

@@ -7,6 +7,7 @@ import React, {
   forwardRef,
 } from 'react';
 import {motion, useMotionValue, animate} from 'motion/react';
+import {triggerHaptics} from '../../lib/utils';
 
 export interface BookSwipeDeckHandle {
   slidePrev: () => void;
@@ -221,6 +222,7 @@ export const BookSwipeDeck = forwardRef<
         }
 
         pendingTargetIndexRef.current = targetIdx;
+        triggerHaptics(12);
         onIndexPreview?.(targetIdx);
 
         if (prefersReducedMotion()) {

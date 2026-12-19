@@ -7,6 +7,7 @@ import {useEntityCacheStore} from '../stores/entityCacheStore';
 import {auth} from '../firebase';
 import {findEnrichmentDescriptor} from '../constants/enrichmentDescriptors';
 import {CanonicalEnrichmentType} from '../schemas/libraryApi';
+import {notifyEnrichmentJobCompleted} from '../lib/enrichmentNotifications';
 import {
   emitDiagnosticsEvent,
   isDiagnosticsSinkActive,
@@ -277,8 +278,19 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
             void utilsRef.current?.book?.list?.invalidate({
               libraryId: targetLibId,
             });
-            if (snap.status === 'completed' && successToastRef.current) {
-              toast.success(successToastRef.current);
+            if (snap.status === 'completed') {
+              if (successToastRef.current) {
+                toast.success(successToastRef.current);
+              }
+              void notifyEnrichmentJobCompleted({
+                jobId: snap.jobId || expectedJobId || `${targetLibId}:done`,
+                libraryId: targetLibId,
+                enrichmentLabel: findEnrichmentDescriptor(
+                  snap.enrichmentType ?? canonicalType,
+                )?.label,
+                completedCount: snap.completedBooks || 0,
+                totalCount: snap.totalBooks || 0,
+              });
             }
             onCompleteRef.current?.();
             closeStreamConnection();
@@ -371,11 +383,21 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
       }
 
       if (frame.event === 'job:completed') {
+        let completedJobId = expectedJobId || `${targetLibId}:done`;
+        let completedType: CanonicalEnrichmentType = canonicalType;
+        let completedBooksCount = 0;
+        let totalBooksCount = 0;
         try {
           const snap = parseSseJson<SseJobSnapshotPayload>(frame.data);
           if (snap) {
             if (expectedJobId && snap.jobId && snap.jobId !== expectedJobId) {
               return false;
+            }
+            if (snap.jobId) {
+              completedJobId = snap.jobId;
+            }
+            if (snap.enrichmentType) {
+              completedType = snap.enrichmentType;
             }
             if (snap.perBookStates) {
               setPerBookStates(snap.perBookStates);
@@ -384,10 +406,12 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
               setProviderTelemetry(snap.providerTelemetry);
             }
             if (typeof snap.totalBooks === 'number') {
+              completedBooksCount = snap.completedBooks || 0;
+              totalBooksCount = snap.totalBooks;
               setProgress({
-                completed: snap.completedBooks || 0,
+                completed: completedBooksCount,
                 failed: (snap.failedBooks || 0) + (snap.skippedBooks || 0),
-                total: snap.totalBooks,
+                total: totalBooksCount,
               });
             }
           }
@@ -405,6 +429,13 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
         if (successToastRef.current) {
           toast.success(successToastRef.current);
         }
+        void notifyEnrichmentJobCompleted({
+          jobId: completedJobId,
+          libraryId: targetLibId,
+          enrichmentLabel: findEnrichmentDescriptor(completedType)?.label,
+          completedCount: completedBooksCount,
+          totalCount: totalBooksCount,
+        });
         onCompleteRef.current?.();
         closeStreamConnection();
         return true;
@@ -412,7 +443,7 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
 
       return false;
     },
-    [closeStreamConnection, reconcileCrossReplicaDelta],
+    [canonicalType, closeStreamConnection, reconcileCrossReplicaDelta],
   );
 
   const connectSseStream = useCallback(
@@ -800,75 +831,109 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
       return;
     }
 
-    const interval = setInterval(() => {
-      void (async () => {
-        if (
-          cancelledRef.current ||
-          !isRunningRef.current ||
-          isSseConnectedRef.current
-        ) {
+    const pollJobStatus = async (forceWhenVisible = false) => {
+      if (
+        cancelledRef.current ||
+        !isRunningRef.current ||
+        (isSseConnectedRef.current && !forceWhenVisible)
+      ) {
+        return;
+      }
+      try {
+        const snap = await enrichmentClient.getJobStatus.query({libraryId});
+        if (!snap || (activeJobId && snap.jobId !== activeJobId)) {
           return;
         }
-        try {
-          const snap = await enrichmentClient.getJobStatus.query({libraryId});
-          if (!snap || (activeJobId && snap.jobId !== activeJobId)) {
-            return;
-          }
 
-          if (snap.enrichmentType) {
-            setActiveEnrichmentType(snap.enrichmentType);
-          }
-          setActiveWave(snap.activeWave ?? null);
-          if (snap.perBookStates) {
-            setPerBookStates(snap.perBookStates);
-          }
-          if (snap.providerTelemetry) {
-            setProviderTelemetry(snap.providerTelemetry);
-            setInFlightCount(snap.providerTelemetry.totalInFlight ?? 0);
-          }
-          if (typeof snap.totalBooks === 'number' && snap.totalBooks > 0) {
-            setProgress({
-              completed: snap.completedBooks || 0,
-              failed: (snap.failedBooks || 0) + (snap.skippedBooks || 0),
-              total: snap.totalBooks,
-            });
-          }
-          const polledCompleted = snap.completedBooks || 0;
-          if (
-            (snap.status === 'running' || snap.status === 'cancelling') &&
-            polledCompleted > lastPatchedCompletedCountRef.current
-          ) {
-            lastPatchedCompletedCountRef.current = polledCompleted;
-            void reconcileCrossReplicaDelta(libraryId);
-          }
-          if (
-            snap.status === 'completed' ||
-            snap.status === 'cancelled' ||
-            snap.status === 'failed'
-          ) {
-            isRunningRef.current = false;
-            setIsBackfilling(false);
-            setInFlightCount(0);
-            setActiveWave(null);
-            closeStreamConnection();
-            void reconcileCrossReplicaDelta(libraryId);
-            void utilsRef.current?.book?.list?.invalidate({libraryId});
-            if (snap.status === 'completed' && successToastRef.current) {
+        if (snap.enrichmentType) {
+          setActiveEnrichmentType(snap.enrichmentType);
+        }
+        setActiveWave(snap.activeWave ?? null);
+        if (snap.perBookStates) {
+          setPerBookStates(snap.perBookStates);
+        }
+        if (snap.providerTelemetry) {
+          setProviderTelemetry(snap.providerTelemetry);
+          setInFlightCount(snap.providerTelemetry.totalInFlight ?? 0);
+        }
+        if (typeof snap.totalBooks === 'number' && snap.totalBooks > 0) {
+          setProgress({
+            completed: snap.completedBooks || 0,
+            failed: (snap.failedBooks || 0) + (snap.skippedBooks || 0),
+            total: snap.totalBooks,
+          });
+        }
+        const polledCompleted = snap.completedBooks || 0;
+        if (
+          (snap.status === 'running' || snap.status === 'cancelling') &&
+          polledCompleted > lastPatchedCompletedCountRef.current
+        ) {
+          lastPatchedCompletedCountRef.current = polledCompleted;
+          void reconcileCrossReplicaDelta(libraryId);
+        }
+        if (
+          snap.status === 'completed' ||
+          snap.status === 'cancelled' ||
+          snap.status === 'failed'
+        ) {
+          isRunningRef.current = false;
+          setIsBackfilling(false);
+          setInFlightCount(0);
+          setActiveWave(null);
+          closeStreamConnection();
+          void reconcileCrossReplicaDelta(libraryId);
+          void utilsRef.current?.book?.list?.invalidate({libraryId});
+          if (snap.status === 'completed') {
+            if (successToastRef.current) {
               toast.success(successToastRef.current);
             }
-            onCompleteRef.current?.();
+            void notifyEnrichmentJobCompleted({
+              jobId: snap.jobId || activeJobId,
+              libraryId,
+              enrichmentLabel: findEnrichmentDescriptor(
+                snap.enrichmentType ?? canonicalType,
+              )?.label,
+              completedCount: snap.completedBooks || 0,
+              totalCount: snap.totalBooks || 0,
+            });
           }
-        } catch {
-          // Ignore transient poll errors
+          onCompleteRef.current?.();
         }
-      })();
+      } catch {
+        // Ignore transient poll errors
+      }
+    };
+
+    const interval = setInterval(() => {
+      void pollJobStatus(false);
     }, 1500);
 
-    return () => clearInterval(interval);
+    const handleVisibilityChange = () => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible'
+      ) {
+        void pollJobStatus(true);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener(
+          'visibilitychange',
+          handleVisibilityChange,
+        );
+      }
+    };
   }, [
     isBackfilling,
     libraryId,
     activeJobId,
+    canonicalType,
     closeStreamConnection,
     reconcileCrossReplicaDelta,
   ]);

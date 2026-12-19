@@ -1,9 +1,23 @@
-import React, {Suspense, lazy, useEffect, useMemo, useState} from 'react';
+import React, {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import {motion} from 'motion/react';
 import {useAuth} from '../stores/authStore';
 import {useAppStore} from '../stores/appStore';
-import {Navigate, useNavigate} from 'react-router-dom';
+import {
+  Navigate,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from 'react-router-dom';
 import {Plus, RefreshCw, Search, LayoutDashboard, BookOpen} from 'lucide-react';
+import {trpc} from '../lib/trpc';
+import {PullToSyncContainer} from '../components/layout/PullToSyncContainer';
 import {
   BookshelfBookendsIllustration,
   FallenBookendIllustration,
@@ -70,6 +84,9 @@ const LazyReadingListsDialog = lazy(() =>
 export function Dashboard() {
   const {user} = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const utils = trpc.useUtils();
   const {isAdmin} = useAppPermissions();
   const isOnline = useOnlineStatus();
   const isReturningFromLibrary = useCoverTransitionStore(
@@ -165,18 +182,70 @@ export function Dashboard() {
     };
   }, [setReadingRoomFilteredBooks]);
 
-  const openAllBooksOnShelf = (
-    initialTab: ShelfFilterTab = 'all',
-    initialGenre: string | null = null,
-  ) => {
-    setCollectionShelfTab(initialTab);
-    if (initialGenre !== null) {
-      filters.selectGenreAndGoToCollection(initialGenre);
-    } else {
-      filters.setFilterGenre('');
-      filters.setCurrentTab('collection');
+  const openAllBooksOnShelf = useCallback(
+    (
+      initialTab: ShelfFilterTab = 'all',
+      initialGenre: string | null = null,
+    ) => {
+      setCollectionShelfTab(initialTab);
+      if (initialGenre !== null) {
+        filters.selectGenreAndGoToCollection(initialGenre);
+      } else {
+        filters.setFilterGenre('');
+        filters.setCurrentTab('collection');
+      }
+    },
+    [filters],
+  );
+
+  const shelfParam = searchParams.get('shelf');
+  useEffect(() => {
+    if (!shelfParam) {
+      return;
     }
-  };
+    const validTabs: ShelfFilterTab[] = [
+      'all',
+      'reading',
+      'want_to_read',
+      'finished',
+      'abandoned',
+    ];
+    if (validTabs.includes(shelfParam as ShelfFilterTab)) {
+      openAllBooksOnShelf(shelfParam as ShelfFilterTab);
+    }
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('shelf');
+    setSearchParams(nextParams, {replace: true});
+  }, [shelfParam, searchParams, setSearchParams, openAllBooksOnShelf]);
+
+  useEffect(() => {
+    if (location.hash !== '#libraries') {
+      return undefined;
+    }
+    if (filters.currentTab !== 'overview') {
+      filters.setCurrentTab('overview');
+    }
+    const frameId = window.requestAnimationFrame(() => {
+      const heading = document.getElementById('libraries-section-heading');
+      if (heading && typeof heading.scrollIntoView === 'function') {
+        heading.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
+    });
+    return () => {
+      window.cancelAnimationFrame(frameId);
+    };
+  }, [location.hash, filters]);
+
+  const handlePullSync = useCallback(async () => {
+    await Promise.all([
+      Promise.resolve(refetch?.()),
+      Promise.resolve(utils?.library?.list?.invalidate?.()),
+      Promise.resolve(utils?.readingTracker?.getShelf?.invalidate?.()),
+      Promise.resolve(
+        utils?.readingTracker?.getUnreadLibraryBooks?.invalidate?.(),
+      ),
+    ]);
+  }, [refetch, utils]);
 
   const openTrackBookDialog = (
     defaultShelf:
@@ -300,455 +369,459 @@ export function Dashboard() {
       }}
       className="flex-1 flex flex-col min-w-0 h-full w-full"
     >
-      <div className="layout-page-content space-y-12">
-        {/* Tier 1: Personal Reading Room (Curated Bento Experience + Shared Workspace Tabs) */}
-        <section aria-labelledby="reading-room-heading" className="space-y-6">
-          <div className="layout-header border-none pb-0 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-            <div>
-              <span className="metadata-eyebrow block mb-1">
-                Your Reading Life
-              </span>
-              <h1 id="reading-room-heading" className="layout-header-title">
-                {readerName}&apos;s Reading Room
-              </h1>
-              <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-on-surface-variant mt-1.5 font-sans">
-                <button
-                  type="button"
-                  onClick={() => openAllBooksOnShelf('reading')}
-                  className="hover:text-primary transition-colors cursor-pointer"
-                >
-                  <strong className="font-mono tabular-nums text-on-surface">
-                    {shelfCounts.reading}
-                  </strong>{' '}
-                  Currently Reading
-                </button>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => openAllBooksOnShelf('want_to_read')}
-                  className="hover:text-primary transition-colors cursor-pointer"
-                >
-                  <strong className="font-mono tabular-nums text-on-surface">
-                    {shelfCounts.want_to_read}
-                  </strong>{' '}
-                  Want to Read
-                </button>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => openAllBooksOnShelf('finished')}
-                  className="hover:text-primary transition-colors cursor-pointer"
-                >
-                  <strong className="font-mono tabular-nums text-on-surface">
-                    {shelfCounts.finished}
-                  </strong>{' '}
-                  Read
-                </button>
-              </div>
-            </div>
-
-            {/* Shared Workspace Mode Switcher (Overview | All Books — No Shelf Care) + Track a Book CTA */}
-            <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
-              <div
-                className="flex items-center gap-1 p-1 bg-surface-container rounded-lg border border-outline-variant/60 text-xs font-sans font-medium shrink-0"
-                role="tablist"
-                aria-label="Reading Room Workspace View"
-              >
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  role="tab"
-                  aria-selected={filters.currentTab === 'overview'}
-                  onClick={() => filters.setCurrentTab('overview')}
-                  className={`relative flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 h-8 rounded-md transition-colors hover:bg-transparent ${
-                    filters.currentTab === 'overview'
-                      ? 'text-primary font-semibold'
-                      : 'text-on-surface-variant hover:text-on-surface'
-                  }`}
-                >
-                  {filters.currentTab === 'overview' && (
-                    <motion.span
-                      layoutId="dashboard-workspace-tab-pill"
-                      transition={TAB_SPRING}
-                      className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
-                    />
-                  )}
-                  <span className="relative z-10 flex items-center gap-1.5 sm:gap-2">
-                    <LayoutDashboard
-                      className="w-3.5 h-3.5 shrink-0"
-                      strokeWidth={1.75}
-                    />
-                    <span>Overview</span>
-                  </span>
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  role="tab"
-                  aria-selected={filters.currentTab === 'collection'}
-                  onMouseEnter={() => {
-                    void loadLibraryCollectionModule();
-                  }}
-                  onFocus={() => {
-                    void loadLibraryCollectionModule();
-                  }}
-                  onClick={() => filters.setCurrentTab('collection')}
-                  className={`relative flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 h-8 rounded-md transition-colors hover:bg-transparent ${
-                    filters.currentTab === 'collection'
-                      ? 'text-primary font-semibold'
-                      : 'text-on-surface-variant hover:text-on-surface'
-                  }`}
-                >
-                  {filters.currentTab === 'collection' && (
-                    <motion.span
-                      layoutId="dashboard-workspace-tab-pill"
-                      transition={TAB_SPRING}
-                      className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
-                    />
-                  )}
-                  <span className="relative z-10 flex items-center gap-1.5 sm:gap-2">
-                    <BookOpen
-                      className="w-3.5 h-3.5 shrink-0"
-                      strokeWidth={1.75}
-                    />
-                    <span>All Books</span>
-                    <Badge
-                      variant="outline"
-                      size="sm"
-                      className="ml-0.5 px-1.5 py-0 font-mono tabular-nums text-[10px] font-semibold bg-surface-container-high/80 text-on-surface border-transparent rounded-sm"
-                    >
-                      {formatCompactNumber(shelfCounts.all)}
-                    </Badge>
-                  </span>
-                </Button>
-              </div>
-
-              <Button
-                type="button"
-                disabled={!isOnline}
-                title={!isOnline ? 'Unavailable while offline' : undefined}
-                onClick={() => openTrackBookDialog('want_to_read')}
-                className="flex items-center gap-2 min-h-[40px] px-4 sm:px-5 bg-primary text-on-primary font-sans font-semibold rounded-lg hover:bg-primary/90 shadow-xs transition-all whitespace-nowrap disabled:opacity-50"
-              >
-                <Search className="w-4 h-4 stroke-[2.25]" />
-                <span>Find a Book</span>
-              </Button>
-            </div>
-          </div>
-
-          {isLoadingShelf ? (
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6">
-              <div className="md:col-span-7 h-72 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-              <div className="md:col-span-5 h-72 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-              <div className="md:col-span-5 h-56 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-              <div className="md:col-span-7 h-56 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-            </div>
-          ) : filters.currentTab === 'collection' ? (
-            /* Shared All Books Tab (LibraryCollection + LibraryShelf with Reading Status & Ownership filters) */
-            <div className="pt-1">
-              <Suspense
-                fallback={
-                  <div className="h-96 rounded-xl bg-surface-container/60 border border-outline-variant/40 animate-pulse" />
-                }
-              >
-                <LazyLibraryCollection
-                  libraryId={`virtual_${user.uid}`}
-                  books={shelfFilteredBooks}
-                  sortedBooks={filters.sortedBooks}
-                  searchQuery={filters.searchQuery}
-                  setSearchQuery={filters.setSearchQuery}
-                  sortBy={filters.sortBy}
-                  setSortBy={filters.setSortBy}
-                  sortOrder={filters.sortOrder}
-                  setSortOrder={filters.setSortOrder}
-                  viewMode={filters.viewMode}
-                  setViewMode={filters.setViewMode}
-                  isFiltersOpen={filters.isFiltersOpen}
-                  setIsFiltersOpen={filters.setIsFiltersOpen}
-                  filterGenre={filters.filterGenre}
-                  setFilterGenre={filters.setFilterGenre}
-                  filterSubgenre={filters.filterSubgenre}
-                  setFilterSubgenre={filters.setFilterSubgenre}
-                  activeSubgenres={filters.activeSubgenres}
-                  filterAuthor={filters.filterAuthor}
-                  setFilterAuthor={filters.setFilterAuthor}
-                  filterYearMin={filters.filterYearMin}
-                  setFilterYearMin={filters.setFilterYearMin}
-                  filterYearMax={filters.filterYearMax}
-                  setFilterYearMax={filters.setFilterYearMax}
-                  availableGenres={filters.availableGenres}
-                  availableAuthors={filters.availableAuthors}
-                  clearFilters={() => {
-                    filters.clearFilters();
-                    setCollectionShelfTab('all');
-                    setOwnershipFilter('all');
-                  }}
-                  canEdit={false}
-                  selectedBooks={EMPTY_SELECTED_BOOKS}
-                  toggleBookSelection={NOOP}
-                  toggleAllBooks={NOOP}
-                  handleSort={filters.setSortBy}
-                  user={user}
-                  navigate={navigate}
-                  headerSlot={readingCollectionHeaderSlot}
-                  emptyTitle="No Books on This Shelf Yet"
-                  emptyDescription="Search for a title or pick one from your libraries to start tracking your reading."
-                  onEmptyAction={
-                    isOnline
-                      ? () => openTrackBookDialog('want_to_read')
-                      : undefined
-                  }
-                  emptyActionLabel="Find a Book"
-                  disablePaddingTop
-                />
-              </Suspense>
-            </div>
-          ) : (
-            <ReadingBento
-              mode="personal-reading"
-              books={allItems}
-              unreadLibraryBooks={unreadLibraryBooks}
-              librariesCount={libraryList.length}
-              primaryLibraryId={libraryList[0]?.id}
-              onCreateLibrary={() => setIsCreating(true)}
-              isLoading={isLoadingShelf}
-              onStatusChange={updateItemStatus}
-              onTrackBook={openTrackBookDialog}
-              onOpenShelf={openAllBooksOnShelf}
-            />
-          )}
-        </section>
-
-        {/* Tier 2: Compact Libraries Section (On the Overview Tab) */}
-        {filters.currentTab === 'overview' && (
-          <section
-            aria-labelledby="libraries-section-heading"
-            className="pt-10 border-t border-outline-variant/60 space-y-5"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <PullToSyncContainer disabled={!isOnline} onSync={handlePullSync}>
+        <div className="layout-page-content space-y-12">
+          {/* Tier 1: Personal Reading Room (Curated Bento Experience + Shared Workspace Tabs) */}
+          <section aria-labelledby="reading-room-heading" className="space-y-6">
+            <div className="layout-header border-none pb-0 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
               <div>
-                <span className="metadata-eyebrow block mb-0.5">
-                  Owned &amp; Shared Collections
+                <span className="metadata-eyebrow block mb-1">
+                  Your Reading Life
                 </span>
-                <h2
-                  id="libraries-section-heading"
-                  className="font-serif text-2xl font-semibold tracking-tight text-on-surface"
-                >
-                  Libraries
-                </h2>
-                <p className="font-sans text-xs sm:text-sm text-on-surface-variant mt-0.5">
-                  Your home bookshelves and collections shared with friends and
-                  family.
-                </p>
-              </div>
-              {isLoading ? (
-                <div className="h-[40px] w-36 bg-surface-variant/40 rounded-lg self-start sm:self-auto animate-pulse shrink-0" />
-              ) : (
-                <Button
-                  variant="outline"
-                  disabled={!isOnline}
-                  title={!isOnline ? 'Unavailable while offline' : undefined}
-                  onClick={() => setIsCreating(true)}
-                  className="flex items-center gap-2 min-h-[40px] px-4 font-sans font-semibold rounded-lg self-start sm:self-auto transition-all whitespace-nowrap shrink-0 disabled:opacity-50"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Create Library</span>
-                </Button>
-              )}
-            </div>
-
-            {/* 3-State Filter Controls for User & Admin Scopes */}
-            <LibraryFilterControls
-              scopes={scopes}
-              onToggleScope={toggleScope}
-              isAdmin={isAdmin}
-              totalCount={libraryList.length}
-            />
-
-            <ErrorBoundary name="Dashboard Libraries">
-              {isLoading ? (
-                <LibrarySkeleton />
-              ) : error ? (
-                <div
-                  role="alert"
-                  className="py-12 px-6 bg-surface-container-low rounded-lg border border-error/30 shadow-elevation-1 text-center max-w-2xl mx-auto"
-                >
-                  <FallenBookendIllustration className="mx-auto mb-3" />
-                  <h3 className="font-serif text-lg font-semibold text-on-surface mb-2">
-                    {!isOnline
-                      ? 'Libraries Not Cached Offline Yet'
-                      : 'Unable to Load Libraries'}
-                  </h3>
-                  <p className="font-sans text-sm text-on-surface-variant leading-relaxed mb-6 break-words">
-                    {!isOnline
-                      ? 'Connect to the internet once to sync your libraries for offline browsing.'
-                      : error instanceof Error
-                        ? error.message
-                        : 'An unexpected server error occurred while fetching your libraries.'}
-                  </p>
-                  <Button
-                    disabled={!isOnline}
-                    title={!isOnline ? 'Unavailable while offline' : undefined}
-                    onClick={() => void refetch?.()}
-                    variant="outline"
-                    className="mx-auto flex items-center gap-2 rounded-lg font-sans font-semibold disabled:opacity-50"
+                <h1 id="reading-room-heading" className="layout-header-title">
+                  {readerName}&apos;s Reading Room
+                </h1>
+                <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-on-surface-variant mt-1.5 font-sans">
+                  <button
+                    type="button"
+                    onClick={() => openAllBooksOnShelf('reading')}
+                    className="hover:text-primary transition-colors cursor-pointer"
                   >
-                    <RefreshCw className="w-4 h-4" />
-                    <span>Retry</span>
+                    <strong className="font-mono tabular-nums text-on-surface">
+                      {shelfCounts.reading}
+                    </strong>{' '}
+                    Currently Reading
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => openAllBooksOnShelf('want_to_read')}
+                    className="hover:text-primary transition-colors cursor-pointer"
+                  >
+                    <strong className="font-mono tabular-nums text-on-surface">
+                      {shelfCounts.want_to_read}
+                    </strong>{' '}
+                    Want to Read
+                  </button>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => openAllBooksOnShelf('finished')}
+                    className="hover:text-primary transition-colors cursor-pointer"
+                  >
+                    <strong className="font-mono tabular-nums text-on-surface">
+                      {shelfCounts.finished}
+                    </strong>{' '}
+                    Read
+                  </button>
+                </div>
+              </div>
+
+              {/* Shared Workspace Mode Switcher (Overview | All Books — No Shelf Care) + Track a Book CTA */}
+              <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
+                <div
+                  className="flex items-center gap-1 p-1 bg-surface-container rounded-lg border border-outline-variant/60 text-xs font-sans font-medium shrink-0"
+                  role="tablist"
+                  aria-label="Reading Room Workspace View"
+                >
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    role="tab"
+                    aria-selected={filters.currentTab === 'overview'}
+                    onClick={() => filters.setCurrentTab('overview')}
+                    className={`relative flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 h-8 rounded-md transition-colors hover:bg-transparent ${
+                      filters.currentTab === 'overview'
+                        ? 'text-primary font-semibold'
+                        : 'text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    {filters.currentTab === 'overview' && (
+                      <motion.span
+                        layoutId="dashboard-workspace-tab-pill"
+                        transition={TAB_SPRING}
+                        className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
+                      />
+                    )}
+                    <span className="relative z-10 flex items-center gap-1.5 sm:gap-2">
+                      <LayoutDashboard
+                        className="w-3.5 h-3.5 shrink-0"
+                        strokeWidth={1.75}
+                      />
+                      <span>Overview</span>
+                    </span>
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    role="tab"
+                    aria-selected={filters.currentTab === 'collection'}
+                    onMouseEnter={() => {
+                      void loadLibraryCollectionModule();
+                    }}
+                    onFocus={() => {
+                      void loadLibraryCollectionModule();
+                    }}
+                    onClick={() => filters.setCurrentTab('collection')}
+                    className={`relative flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 h-8 rounded-md transition-colors hover:bg-transparent ${
+                      filters.currentTab === 'collection'
+                        ? 'text-primary font-semibold'
+                        : 'text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    {filters.currentTab === 'collection' && (
+                      <motion.span
+                        layoutId="dashboard-workspace-tab-pill"
+                        transition={TAB_SPRING}
+                        className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
+                      />
+                    )}
+                    <span className="relative z-10 flex items-center gap-1.5 sm:gap-2">
+                      <BookOpen
+                        className="w-3.5 h-3.5 shrink-0"
+                        strokeWidth={1.75}
+                      />
+                      <span>All Books</span>
+                      <Badge
+                        variant="outline"
+                        size="sm"
+                        className="ml-0.5 px-1.5 py-0 font-mono tabular-nums text-[10px] font-semibold bg-surface-container-high/80 text-on-surface border-transparent rounded-sm"
+                      >
+                        {formatCompactNumber(shelfCounts.all)}
+                      </Badge>
+                    </span>
                   </Button>
                 </div>
-              ) : libraryList.length === 0 && !isCreating ? (
-                <div
-                  data-testid="empty-libraries-guide"
-                  className="py-10 px-6 sm:px-8 bg-surface-container-low rounded-xl border border-outline-variant/40 space-y-6"
+
+                <Button
+                  type="button"
+                  disabled={!isOnline}
+                  title={!isOnline ? 'Unavailable while offline' : undefined}
+                  onClick={() => openTrackBookDialog('want_to_read')}
+                  className="flex items-center gap-2 min-h-[40px] px-4 sm:px-5 bg-primary text-on-primary font-sans font-semibold rounded-lg hover:bg-primary/90 shadow-xs transition-all whitespace-nowrap disabled:opacity-50"
                 >
-                  <div className="text-center max-w-lg mx-auto">
-                    <BookshelfBookendsIllustration className="mx-auto mb-3" />
-                    <h3 className="empty-state-title">
-                      {scopes.includes('all')
-                        ? 'No Libraries Created Yet'
-                        : scopes.length === 1 && scopes[0] === 'shared'
-                          ? 'No Shared Libraries Yet'
-                          : scopes.length === 1 && scopes[0] === 'owned'
-                            ? 'No Personal Libraries Yet'
-                            : 'No Libraries Yet'}
-                    </h3>
-                    <p className="empty-state-description mt-1">
-                      {scopes.includes('all')
-                        ? 'No libraries have been set up across the workspace yet.'
-                        : scopes.length === 1 && scopes[0] === 'shared'
-                          ? 'When friends or family share a library with you, it will appear here.'
-                          : scopes.length === 1 && scopes[0] === 'owned'
-                            ? 'Create a library to organize the physical or digital books you own.'
-                            : 'Create a library to catalog the physical or digital books on your shelves.'}
-                    </p>
-                  </div>
+                  <Search className="w-4 h-4 stroke-[2.25]" />
+                  <span>Find a Book</span>
+                </Button>
+              </div>
+            </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-3xl mx-auto text-left">
-                    <div className="p-4 rounded-xl bg-surface border border-outline-variant/50 flex flex-col justify-between gap-3">
-                      <div className="space-y-1">
-                        <span className="font-mono text-[10px] uppercase tracking-wider text-tertiary font-semibold">
-                          Personal Collection
-                        </span>
-                        <h4 className="font-serif text-sm sm:text-base font-semibold text-on-surface">
-                          Catalog Your Home Bookshelves
-                        </h4>
-                        <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
-                          Create a library and add books by snapping a photo of
-                          your shelf, scanning ISBN barcodes, or searching by
-                          title.
-                        </p>
-                      </div>
-                      {(!scopes.includes('shared') ||
-                        scopes.includes('owned')) && (
-                        <div>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={!isOnline}
-                            title={
-                              !isOnline
-                                ? 'Unavailable while offline'
-                                : undefined
-                            }
-                            onClick={() => setIsCreating(true)}
-                            className="flex items-center gap-2 h-9 px-4 rounded-lg font-sans text-xs font-semibold disabled:opacity-50"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>Create Your First Library</span>
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="p-4 rounded-xl bg-surface border border-outline-variant/50 flex flex-col justify-between gap-3">
-                      <div className="space-y-1">
-                        <span className="font-mono text-[10px] uppercase tracking-wider text-tertiary font-semibold">
-                          Shared Shelves
-                        </span>
-                        <h4 className="font-serif text-sm sm:text-base font-semibold text-on-surface">
-                          Browse Friends &amp; Family Libraries
-                        </h4>
-                        <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
-                          When someone shares their library with{' '}
-                          <span className="font-mono text-on-surface">
-                            {user.email || 'your email'}
-                          </span>
-                          , it appears here automatically and feeds your{' '}
-                          <em>Have You Read It?</em> swipe deck.
-                        </p>
-                      </div>
-                      <span className="font-sans text-[11px] text-on-surface-variant">
-                        You can also share any library you create with
-                        collaborators or viewers.
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div
-                  className={
-                    libraryList.length === 1
-                      ? 'grid grid-cols-1 max-w-3xl gap-6 sm:gap-7'
-                      : libraryList.length === 2 || libraryList.length === 4
-                        ? 'grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-7'
-                        : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 sm:gap-7'
+            {isLoadingShelf ? (
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6">
+                <div className="md:col-span-7 h-72 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
+                <div className="md:col-span-5 h-72 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
+                <div className="md:col-span-5 h-56 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
+                <div className="md:col-span-7 h-56 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
+              </div>
+            ) : filters.currentTab === 'collection' ? (
+              /* Shared All Books Tab (LibraryCollection + LibraryShelf with Reading Status & Ownership filters) */
+              <div className="pt-1">
+                <Suspense
+                  fallback={
+                    <div className="h-96 rounded-xl bg-surface-container/60 border border-outline-variant/40 animate-pulse" />
                   }
                 >
-                  {libraryList.map((lib, index) => (
-                    <LibraryCard key={lib.id} lib={lib} index={index} />
-                  ))}
-                </div>
-              )}
-            </ErrorBoundary>
-          </section>
-        )}
-
-        {/* Shared Dialogs available on both Overview and All Books tabs (lazy-loaded on open) */}
-        <ErrorBoundary name="Dashboard Modals">
-          {isCreating && (
-            <Suspense fallback={null}>
-              <LazyCreateLibraryDialog
-                isOpen={isCreating}
-                isSubmitting={isSubmitting}
-                onClose={() => setIsCreating(false)}
-                onCreate={createLibrary}
-              />
-            </Suspense>
-          )}
-
-          {isQuickAddOpen && (
-            <Suspense fallback={null}>
-              <LazyQuickAddBookDialog
-                isOpen={isQuickAddOpen}
-                onClose={() => setIsQuickAddOpen(false)}
-                mode="reading"
-                initialStatus={quickAddStatus}
-              />
-            </Suspense>
-          )}
-
-          {listsModalState.isOpen && (
-            <Suspense fallback={null}>
-              <LazyReadingListsDialog
-                isOpen={listsModalState.isOpen}
-                onClose={() =>
-                  setListsModalState(prev => ({...prev, isOpen: false}))
-                }
-                allItems={allItems}
-                counts={shelfCounts}
-                initialTab={listsModalState.initialTab}
-                initialGenre={listsModalState.initialGenre}
+                  <LazyLibraryCollection
+                    libraryId={`virtual_${user.uid}`}
+                    books={shelfFilteredBooks}
+                    sortedBooks={filters.sortedBooks}
+                    searchQuery={filters.searchQuery}
+                    setSearchQuery={filters.setSearchQuery}
+                    sortBy={filters.sortBy}
+                    setSortBy={filters.setSortBy}
+                    sortOrder={filters.sortOrder}
+                    setSortOrder={filters.setSortOrder}
+                    viewMode={filters.viewMode}
+                    setViewMode={filters.setViewMode}
+                    isFiltersOpen={filters.isFiltersOpen}
+                    setIsFiltersOpen={filters.setIsFiltersOpen}
+                    filterGenre={filters.filterGenre}
+                    setFilterGenre={filters.setFilterGenre}
+                    filterSubgenre={filters.filterSubgenre}
+                    setFilterSubgenre={filters.setFilterSubgenre}
+                    activeSubgenres={filters.activeSubgenres}
+                    filterAuthor={filters.filterAuthor}
+                    setFilterAuthor={filters.setFilterAuthor}
+                    filterYearMin={filters.filterYearMin}
+                    setFilterYearMin={filters.setFilterYearMin}
+                    filterYearMax={filters.filterYearMax}
+                    setFilterYearMax={filters.setFilterYearMax}
+                    availableGenres={filters.availableGenres}
+                    availableAuthors={filters.availableAuthors}
+                    clearFilters={() => {
+                      filters.clearFilters();
+                      setCollectionShelfTab('all');
+                      setOwnershipFilter('all');
+                    }}
+                    canEdit={false}
+                    selectedBooks={EMPTY_SELECTED_BOOKS}
+                    toggleBookSelection={NOOP}
+                    toggleAllBooks={NOOP}
+                    handleSort={filters.setSortBy}
+                    user={user}
+                    navigate={navigate}
+                    headerSlot={readingCollectionHeaderSlot}
+                    emptyTitle="No Books on This Shelf Yet"
+                    emptyDescription="Search for a title or pick one from your libraries to start tracking your reading."
+                    onEmptyAction={
+                      isOnline
+                        ? () => openTrackBookDialog('want_to_read')
+                        : undefined
+                    }
+                    emptyActionLabel="Find a Book"
+                    disablePaddingTop
+                  />
+                </Suspense>
+              </div>
+            ) : (
+              <ReadingBento
+                mode="personal-reading"
+                books={allItems}
+                unreadLibraryBooks={unreadLibraryBooks}
+                librariesCount={libraryList.length}
+                primaryLibraryId={libraryList[0]?.id}
+                onCreateLibrary={() => setIsCreating(true)}
+                isLoading={isLoadingShelf}
                 onStatusChange={updateItemStatus}
-                onOpenTrackBook={() => openTrackBookDialog('want_to_read')}
+                onTrackBook={openTrackBookDialog}
+                onOpenShelf={openAllBooksOnShelf}
               />
-            </Suspense>
+            )}
+          </section>
+
+          {/* Tier 2: Compact Libraries Section (On the Overview Tab) */}
+          {filters.currentTab === 'overview' && (
+            <section
+              aria-labelledby="libraries-section-heading"
+              className="pt-10 border-t border-outline-variant/60 space-y-5"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div>
+                  <span className="metadata-eyebrow block mb-0.5">
+                    Owned &amp; Shared Collections
+                  </span>
+                  <h2
+                    id="libraries-section-heading"
+                    className="font-serif text-2xl font-semibold tracking-tight text-on-surface"
+                  >
+                    Libraries
+                  </h2>
+                  <p className="font-sans text-xs sm:text-sm text-on-surface-variant mt-0.5">
+                    Your home bookshelves and collections shared with friends
+                    and family.
+                  </p>
+                </div>
+                {isLoading ? (
+                  <div className="h-[40px] w-36 bg-surface-variant/40 rounded-lg self-start sm:self-auto animate-pulse shrink-0" />
+                ) : (
+                  <Button
+                    variant="outline"
+                    disabled={!isOnline}
+                    title={!isOnline ? 'Unavailable while offline' : undefined}
+                    onClick={() => setIsCreating(true)}
+                    className="flex items-center gap-2 min-h-[40px] px-4 font-sans font-semibold rounded-lg self-start sm:self-auto transition-all whitespace-nowrap shrink-0 disabled:opacity-50"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Create Library</span>
+                  </Button>
+                )}
+              </div>
+
+              {/* 3-State Filter Controls for User & Admin Scopes */}
+              <LibraryFilterControls
+                scopes={scopes}
+                onToggleScope={toggleScope}
+                isAdmin={isAdmin}
+                totalCount={libraryList.length}
+              />
+
+              <ErrorBoundary name="Dashboard Libraries">
+                {isLoading ? (
+                  <LibrarySkeleton />
+                ) : error ? (
+                  <div
+                    role="alert"
+                    className="py-12 px-6 bg-surface-container-low rounded-lg border border-error/30 shadow-elevation-1 text-center max-w-2xl mx-auto"
+                  >
+                    <FallenBookendIllustration className="mx-auto mb-3" />
+                    <h3 className="font-serif text-lg font-semibold text-on-surface mb-2">
+                      {!isOnline
+                        ? 'Libraries Not Cached Offline Yet'
+                        : 'Unable to Load Libraries'}
+                    </h3>
+                    <p className="font-sans text-sm text-on-surface-variant leading-relaxed mb-6 break-words">
+                      {!isOnline
+                        ? 'Connect to the internet once to sync your libraries for offline browsing.'
+                        : error instanceof Error
+                          ? error.message
+                          : 'An unexpected server error occurred while fetching your libraries.'}
+                    </p>
+                    <Button
+                      disabled={!isOnline}
+                      title={
+                        !isOnline ? 'Unavailable while offline' : undefined
+                      }
+                      onClick={() => void refetch?.()}
+                      variant="outline"
+                      className="mx-auto flex items-center gap-2 rounded-lg font-sans font-semibold disabled:opacity-50"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                      <span>Retry</span>
+                    </Button>
+                  </div>
+                ) : libraryList.length === 0 && !isCreating ? (
+                  <div
+                    data-testid="empty-libraries-guide"
+                    className="py-10 px-6 sm:px-8 bg-surface-container-low rounded-xl border border-outline-variant/40 space-y-6"
+                  >
+                    <div className="text-center max-w-lg mx-auto">
+                      <BookshelfBookendsIllustration className="mx-auto mb-3" />
+                      <h3 className="empty-state-title">
+                        {scopes.includes('all')
+                          ? 'No Libraries Created Yet'
+                          : scopes.length === 1 && scopes[0] === 'shared'
+                            ? 'No Shared Libraries Yet'
+                            : scopes.length === 1 && scopes[0] === 'owned'
+                              ? 'No Personal Libraries Yet'
+                              : 'No Libraries Yet'}
+                      </h3>
+                      <p className="empty-state-description mt-1">
+                        {scopes.includes('all')
+                          ? 'No libraries have been set up across the workspace yet.'
+                          : scopes.length === 1 && scopes[0] === 'shared'
+                            ? 'When friends or family share a library with you, it will appear here.'
+                            : scopes.length === 1 && scopes[0] === 'owned'
+                              ? 'Create a library to organize the physical or digital books you own.'
+                              : 'Create a library to catalog the physical or digital books on your shelves.'}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-3xl mx-auto text-left">
+                      <div className="p-4 rounded-xl bg-surface border border-outline-variant/50 flex flex-col justify-between gap-3">
+                        <div className="space-y-1">
+                          <span className="font-mono text-[10px] uppercase tracking-wider text-tertiary font-semibold">
+                            Personal Collection
+                          </span>
+                          <h4 className="font-serif text-sm sm:text-base font-semibold text-on-surface">
+                            Catalog Your Home Bookshelves
+                          </h4>
+                          <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
+                            Create a library and add books by snapping a photo
+                            of your shelf, scanning ISBN barcodes, or searching
+                            by title.
+                          </p>
+                        </div>
+                        {(!scopes.includes('shared') ||
+                          scopes.includes('owned')) && (
+                          <div>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={!isOnline}
+                              title={
+                                !isOnline
+                                  ? 'Unavailable while offline'
+                                  : undefined
+                              }
+                              onClick={() => setIsCreating(true)}
+                              className="flex items-center gap-2 h-9 px-4 rounded-lg font-sans text-xs font-semibold disabled:opacity-50"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Create Your First Library</span>
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-4 rounded-xl bg-surface border border-outline-variant/50 flex flex-col justify-between gap-3">
+                        <div className="space-y-1">
+                          <span className="font-mono text-[10px] uppercase tracking-wider text-tertiary font-semibold">
+                            Shared Shelves
+                          </span>
+                          <h4 className="font-serif text-sm sm:text-base font-semibold text-on-surface">
+                            Browse Friends &amp; Family Libraries
+                          </h4>
+                          <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
+                            When someone shares their library with{' '}
+                            <span className="font-mono text-on-surface">
+                              {user.email || 'your email'}
+                            </span>
+                            , it appears here automatically and feeds your{' '}
+                            <em>Have You Read It?</em> swipe deck.
+                          </p>
+                        </div>
+                        <span className="font-sans text-[11px] text-on-surface-variant">
+                          You can also share any library you create with
+                          collaborators or viewers.
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className={
+                      libraryList.length === 1
+                        ? 'grid grid-cols-1 max-w-3xl gap-6 sm:gap-7'
+                        : libraryList.length === 2 || libraryList.length === 4
+                          ? 'grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-7'
+                          : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 sm:gap-7'
+                    }
+                  >
+                    {libraryList.map((lib, index) => (
+                      <LibraryCard key={lib.id} lib={lib} index={index} />
+                    ))}
+                  </div>
+                )}
+              </ErrorBoundary>
+            </section>
           )}
-        </ErrorBoundary>
-      </div>
+
+          {/* Shared Dialogs available on both Overview and All Books tabs (lazy-loaded on open) */}
+          <ErrorBoundary name="Dashboard Modals">
+            {isCreating && (
+              <Suspense fallback={null}>
+                <LazyCreateLibraryDialog
+                  isOpen={isCreating}
+                  isSubmitting={isSubmitting}
+                  onClose={() => setIsCreating(false)}
+                  onCreate={createLibrary}
+                />
+              </Suspense>
+            )}
+
+            {isQuickAddOpen && (
+              <Suspense fallback={null}>
+                <LazyQuickAddBookDialog
+                  isOpen={isQuickAddOpen}
+                  onClose={() => setIsQuickAddOpen(false)}
+                  mode="reading"
+                  initialStatus={quickAddStatus}
+                />
+              </Suspense>
+            )}
+
+            {listsModalState.isOpen && (
+              <Suspense fallback={null}>
+                <LazyReadingListsDialog
+                  isOpen={listsModalState.isOpen}
+                  onClose={() =>
+                    setListsModalState(prev => ({...prev, isOpen: false}))
+                  }
+                  allItems={allItems}
+                  counts={shelfCounts}
+                  initialTab={listsModalState.initialTab}
+                  initialGenre={listsModalState.initialGenre}
+                  onStatusChange={updateItemStatus}
+                  onOpenTrackBook={() => openTrackBookDialog('want_to_read')}
+                />
+              </Suspense>
+            )}
+          </ErrorBoundary>
+        </div>
+      </PullToSyncContainer>
     </motion.div>
   );
 }
