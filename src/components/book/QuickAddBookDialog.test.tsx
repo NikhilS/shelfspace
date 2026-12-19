@@ -9,12 +9,18 @@ import {useAuth} from '../../stores/authStore';
 const {
   mockNavigate,
   mockBatchUpsertMutate,
+  mockStageBooksMutate,
   mockSearchUnifiedQuery,
   mockSearchByTitleMutate,
   mockTrackBookMutate,
 } = vi.hoisted(() => ({
   mockNavigate: vi.fn(),
   mockBatchUpsertMutate: vi.fn().mockResolvedValue({success: true}),
+  mockStageBooksMutate: vi.fn().mockResolvedValue({
+    staged: [{id: 'st-1', title: 'Project Hail Mary'}],
+    deduplicatedCount: 0,
+    pendingStagedCount: 1,
+  }),
   mockSearchUnifiedQuery: vi.fn().mockResolvedValue({
     libraryMatches: [
       {
@@ -65,6 +71,10 @@ vi.mock('../../lib/trpc', () => ({
         list: {invalidate: vi.fn(), getData: vi.fn()},
       },
       library: {
+        list: {invalidate: vi.fn(), setData: vi.fn()},
+        get: {invalidate: vi.fn(), setData: vi.fn()},
+      },
+      staging: {
         list: {invalidate: vi.fn()},
       },
       readingTracker: {
@@ -112,6 +122,11 @@ vi.mock('../../lib/trpc', () => ({
     book: {
       batchUpsert: {
         mutate: mockBatchUpsertMutate,
+      },
+    },
+    staging: {
+      stageBooks: {
+        mutate: mockStageBooksMutate,
       },
     },
     readingTracker: {
@@ -259,5 +274,57 @@ describe('QuickAddBookDialog', () => {
 
     fireEvent.click(screen.getByTestId('quick-add-advanced-link'));
     expect(mockNavigate).toHaveBeenCalledWith('/library/lib-42/add');
+  });
+
+  it('can switch to Stage for Review destination in Library Mode and forward ?destination=staging to Advanced', async () => {
+    const onClose = vi.fn();
+    const queryClient = new QueryClient();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <QuickAddBookDialog
+            isOpen={true}
+            onClose={onClose}
+            mode="library"
+            libraryId="lib-42"
+            libraryName="Home Study"
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('quick-add-dest-staging'));
+    fireEvent.change(screen.getByTestId('quick-add-staging-note'), {
+      target: {value: 'Gift suggestion'},
+    });
+
+    const searchInput = screen.getByPlaceholderText(
+      /Search by title, author, or ISBN/i,
+    );
+    fireEvent.change(searchInput, {target: {value: 'Project Hail Mary'}});
+    fireEvent.submit(searchInput.closest('form')!);
+
+    expect(await screen.findByText('Project Hail Mary')).toBeInTheDocument();
+
+    const addButtons = screen.getAllByRole('button', {name: /Add/i});
+    fireEvent.click(addButtons[0]);
+
+    await waitFor(() => {
+      expect(mockStageBooksMutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          libraryId: 'lib-42',
+          source: 'ui',
+          sourceLabel: 'Gift suggestion',
+          autoEnrich: true,
+        }),
+      );
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(screen.getByTestId('quick-add-advanced-link'));
+    expect(mockNavigate).toHaveBeenCalledWith(
+      '/library/lib-42/add?destination=staging&note=Gift+suggestion',
+    );
   });
 });

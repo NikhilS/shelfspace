@@ -38,9 +38,18 @@ import {
   type StoredAllowlistUserDoc,
   type StoredWaitlistEntryDoc,
 } from './waitlist';
+import {storedStagedBookDocSchema, type StoredStagedBookDoc} from './staging';
+import {
+  storedOauthAuthCodeDocSchema,
+  storedOauthClientDocSchema,
+  storedOauthTokenDocSchema,
+  type StoredOauthAuthCodeDoc,
+  type StoredOauthClientDoc,
+  type StoredOauthTokenDoc,
+} from './oauth';
 
 /**
- * Registry of all 12 persisted Firestore stores and their corresponding
+ * Registry of all 16 persisted Firestore stores and their corresponding
  * strict Zod schemas.
  */
 export const STORED_DOCUMENT_SCHEMAS = {
@@ -49,6 +58,7 @@ export const STORED_DOCUMENT_SCHEMAS = {
   libraries: storedLibraryDocSchema,
   books: storedBookDocSchema,
   bookDetails: storedBookDetailsDocSchema,
+  stagedBooks: storedStagedBookDocSchema,
   reviews: storedReviewDocSchema,
   allowedDuplicates: storedAllowedDuplicateDocSchema,
   jobs: storedEnrichmentJobDocSchema,
@@ -56,6 +66,9 @@ export const STORED_DOCUMENT_SCHEMAS = {
   allowlist: storedAllowlistUserDocSchema,
   waitlist: storedWaitlistEntryDocSchema,
   geolocationCache: storedGeolocationCacheDocSchema,
+  oauthClients: storedOauthClientDocSchema,
+  oauthAuthCodes: storedOauthAuthCodeDocSchema,
+  oauthTokens: storedOauthTokenDocSchema,
 } as const;
 
 export type StoredCollectionName = keyof typeof STORED_DOCUMENT_SCHEMAS;
@@ -346,4 +359,122 @@ export function buildValidStoredGeolocationFixture(
       operation: 'read',
     },
   );
+}
+
+/**
+ * Builds a schema-validated `StoredStagedBookDoc` fixture for tests.
+ */
+export function buildValidStoredStagedBookFixture(
+  overrides: Partial<StoredStagedBookDoc> = {},
+): StoredStagedBookDoc {
+  const candidate: StoredStagedBookDoc = {
+    id: 'staged-1',
+    title: 'Notes on the Analytical Engine',
+    author: 'Ada Lovelace',
+    isbn: '9780140449136',
+    cleanIsbn: '9780140449136',
+    dedupeKey: 'notes on the analytical engine::ada lovelace',
+    coverUrl: 'https://example.com/cover.jpg',
+    primaryGenre: 'Science',
+    status: 'pending',
+    source: 'ui',
+    enrichmentStatus: 'enriched',
+    stagedByUid: 'user-1',
+    stagedByName: 'Ada Lovelace',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+  return validateFirestoreReadPayload(storedStagedBookDocSchema, candidate, {
+    entity: 'StoredStagedBookDoc',
+    documentPath: 'libraries/lib-1/stagedBooks/staged-1',
+    operation: 'read',
+  });
+}
+
+/**
+ * Builds a schema-validated `StoredOauthClientDoc` fixture for tests.
+ */
+export function buildValidStoredOauthClientFixture(
+  overrides: Partial<StoredOauthClientDoc> = {},
+): StoredOauthClientDoc {
+  const candidate: StoredOauthClientDoc = {
+    id: 'bk_client_fixture1',
+    name: 'Email Purchase Scanner',
+    description: 'Scans order confirmation emails and stages new books.',
+    ownerUid: 'user-1',
+    ownerEmail: 'ada@example.com',
+    ownerName: 'Ada Lovelace',
+    clientSecretHash: 'a'.repeat(128),
+    clientSecretSalt: 'b'.repeat(32),
+    secretPrefix: 'bk_cs_fixture',
+    grantTypes: ['authorization_code', 'client_credentials'],
+    redirectUris: ['https://hooks.example.com/oauth/callback'],
+    scopes: ['staging:write'],
+    status: 'active',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+  return validateFirestoreReadPayload(storedOauthClientDocSchema, candidate, {
+    entity: 'StoredOauthClientDoc',
+    documentPath: 'oauthClients/bk_client_fixture1',
+    operation: 'read',
+  });
+}
+
+/**
+ * Builds a schema-validated `StoredOauthAuthCodeDoc` fixture for tests.
+ */
+export function buildValidStoredOauthAuthCodeFixture(
+  overrides: Partial<StoredOauthAuthCodeDoc> = {},
+): StoredOauthAuthCodeDoc {
+  const codeHash = 'c'.repeat(64);
+  const candidate: StoredOauthAuthCodeDoc = {
+    id: codeHash,
+    clientId: 'bk_client_fixture1',
+    userId: 'user-1',
+    userEmail: 'ada@example.com',
+    userName: 'Ada Lovelace',
+    redirectUri: 'https://hooks.example.com/oauth/callback',
+    scopes: ['staging:write'],
+    codeChallenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+    codeChallengeMethod: 'S256',
+    expiresAtMs: 1767225900000,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+  return validateFirestoreReadPayload(storedOauthAuthCodeDocSchema, candidate, {
+    entity: 'StoredOauthAuthCodeDoc',
+    documentPath: `oauthAuthCodes/${candidate.id}`,
+    operation: 'read',
+  });
+}
+
+/**
+ * Builds a schema-validated `StoredOauthTokenDoc` fixture for tests.
+ */
+export function buildValidStoredOauthTokenFixture(
+  overrides: Partial<StoredOauthTokenDoc> = {},
+): StoredOauthTokenDoc {
+  const tokenHash = 'd'.repeat(64);
+  const candidate: StoredOauthTokenDoc = {
+    id: tokenHash,
+    tokenType: 'access',
+    grantId: 'grant_fixture1',
+    grantType: 'client_credentials',
+    clientId: 'bk_client_fixture1',
+    userId: 'user-1',
+    userEmail: 'ada@example.com',
+    userName: 'Ada Lovelace',
+    scopes: ['staging:write'],
+    expiresAtMs: 1767229200000,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+  return validateFirestoreReadPayload(storedOauthTokenDocSchema, candidate, {
+    entity: 'StoredOauthTokenDoc',
+    documentPath: `oauthTokens/${candidate.id}`,
+    operation: 'read',
+  });
 }

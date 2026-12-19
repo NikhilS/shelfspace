@@ -1,4 +1,5 @@
-import admin from 'firebase-admin';
+import {getAuth} from 'firebase-admin/auth';
+import {getAdminApp} from '../services/firebaseAdmin';
 import type {AuthUser} from './types';
 
 export class TokenVerifier {
@@ -33,7 +34,7 @@ export class TokenVerifier {
     }
 
     try {
-      const decoded = await admin.auth().verifyIdToken(token);
+      const decoded = await getAuth(getAdminApp()).verifyIdToken(token);
       if (
         !decoded ||
         !decoded.uid ||

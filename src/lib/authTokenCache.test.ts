@@ -1,4 +1,5 @@
 import {describe, it, expect, beforeEach, vi} from 'vitest';
+import type {User} from 'firebase/auth';
 import {
   AUTH_SHELL_STORAGE_KEY,
   clearAuthShellSnapshot,
@@ -8,6 +9,7 @@ import {
   getCachedIdToken,
   markLiveAuthResolved,
   primeCachedIdToken,
+  primeIdTokenFromUser,
   readAuthShellSnapshot,
   resetLiveAuthGateForTests,
   waitForLiveAuthResolution,
@@ -100,5 +102,36 @@ describe('authTokenCache', () => {
 
     await waitPromise;
     expect(resolvedOrder).toEqual(['resolved']);
+  });
+
+  it('deduplicates concurrent primeIdTokenFromUser calls and returns cached token in 0ms afterwards', async () => {
+    const futureExpSec = Math.floor((Date.now() + 600_000) / 1000);
+    const jwt = buildUnsignedJwt(futureExpSec);
+    let resolveToken: (val: string) => void = () => {};
+    const getIdTokenSpy = vi.fn(
+      () =>
+        new Promise<string>(resolve => {
+          resolveToken = resolve;
+        }),
+    );
+
+    const mockUser = {
+      uid: 'u-dedupe',
+      getIdToken: getIdTokenSpy,
+    } as unknown as User;
+
+    const firstCall = primeIdTokenFromUser(mockUser);
+    const secondCall = primeIdTokenFromUser(mockUser);
+    expect(getIdTokenSpy).toHaveBeenCalledTimes(1);
+
+    resolveToken(jwt);
+    const [t1, t2] = await Promise.all([firstCall, secondCall]);
+    expect(t1).toBe(jwt);
+    expect(t2).toBe(jwt);
+
+    // Subsequent call resolves immediately from memory without invoking getIdToken again
+    const thirdToken = await primeIdTokenFromUser(mockUser);
+    expect(thirdToken).toBe(jwt);
+    expect(getIdTokenSpy).toHaveBeenCalledTimes(1);
   });
 });

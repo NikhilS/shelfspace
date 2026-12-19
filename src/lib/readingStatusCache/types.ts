@@ -9,6 +9,7 @@ export interface TrpcCacheSlot<Input, Data> {
     input: Input,
     updater: Data | ((old: Data | undefined) => Data | undefined),
   ): void;
+  cancel?(input?: Input): unknown;
   invalidate?(input?: Input): unknown;
 }
 

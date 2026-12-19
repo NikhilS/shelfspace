@@ -2,14 +2,16 @@ import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
 import {createFakeFirestore} from '../../testing/fakeFirestore';
 import {
   clearCoverQualityCacheForTests,
-  curateLibraryHero,
   deriveBookAccentHex,
-  evolveLibraryHeroOnBooksAdded,
   GOOGLE_BOOKS_PLACEHOLDER_BYTE_LENGTH,
-  healLibraryHeroOnBooksRemoved,
   parseRasterDimensions,
   upgradeCatalogCoverUrl,
   verifyHighQualityCoverUrl,
+} from './heroCoverVerifier';
+import {
+  curateLibraryHero,
+  evolveLibraryHeroOnBooksAdded,
+  healLibraryHeroOnBooksRemoved,
 } from './libraryHeroCurator';
 import {LibraryMetadataCache} from './libraryMetadataCache';
 

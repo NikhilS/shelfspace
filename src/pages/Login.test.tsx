@@ -90,5 +90,17 @@ describe('Login', () => {
     expect(
       screen.queryByText(/Built for book lovers, not social feeds/i),
     ).not.toBeInTheDocument();
+
+    // Public Getting Started with the API links off the marketing page
+    const headerApiGuideLink = screen.getByRole('link', {name: /^API Guide$/i});
+    expect(headerApiGuideLink).toHaveAttribute('href', '/developers');
+
+    const gettingStartedLinks = screen.getAllByRole('link', {
+      name: /Getting Started with the API/i,
+    });
+    expect(gettingStartedLinks.length).toBeGreaterThanOrEqual(1);
+    for (const link of gettingStartedLinks) {
+      expect(link).toHaveAttribute('href', '/developers');
+    }
   });
 });

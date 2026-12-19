@@ -304,4 +304,51 @@ describe('Express HTTP & SSE API endpoints', () => {
     ac2.abort();
     await reconnectRes.body?.cancel().catch(() => {});
   });
+
+  it('compresses standard batched /trpc JSON responses with gzip while keeping jsonl streaming responses unbuffered', async () => {
+    const largeItems = Array.from({length: 120}, (_, idx) => ({
+      id: `book_${idx}`,
+      title: `Collected Archival Edition Volume ${idx}`,
+      synopsis:
+        'A richly detailed scholarly monograph exploring literary cartography and bibliography.',
+    }));
+
+    const app = createApiApp({
+      isProd: true,
+      loadBackendModules: async () => ({
+        trpcMiddleware: (_req, res) => {
+          res.status(200).json([{result: {data: largeItems}}]);
+        },
+        TokenVerifier: {} as LoadedBackendModules['TokenVerifier'],
+        AllowlistService: {} as LoadedBackendModules['AllowlistService'],
+        LibraryService: {} as LoadedBackendModules['LibraryService'],
+      }),
+    });
+    running = await startTestServer(app);
+
+    const requestRawHeaders = (headers: Record<string, string>) =>
+      new Promise<http.IncomingHttpHeaders>((resolve, reject) => {
+        const req = http.request(
+          `${running!.baseUrl}/trpc/library.list,readingTracker.getShelf?batch=1`,
+          {method: 'GET', headers},
+          res => {
+            res.resume();
+            res.on('end', () => resolve(res.headers));
+          },
+        );
+        req.on('error', reject);
+        req.end();
+      });
+
+    const fastLaneHeaders = await requestRawHeaders({
+      'Accept-Encoding': 'gzip',
+    });
+    expect(fastLaneHeaders['content-encoding']).toBe('gzip');
+
+    const slowLaneStreamHeaders = await requestRawHeaders({
+      'Accept-Encoding': 'gzip',
+      'trpc-accept': 'application/jsonl',
+    });
+    expect(slowLaneStreamHeaders['content-encoding']).toBeUndefined();
+  });
 });

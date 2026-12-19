@@ -1,6 +1,7 @@
 import {z} from 'zod';
-import {router, protectedProcedure} from '../trpc';
+import {router, protectedProcedure, adminProcedure} from '../trpc';
 import {UserService} from '../../services/userService';
+import {auditAndSweepLegacySchema} from '../../services/legacyQuarantine';
 import {
   safeIdSchema,
   safeEmailSchema,
@@ -27,5 +28,17 @@ export const userRouter = router({
         displayName: input?.displayName || ctx.user.displayName,
         photoURL: input?.photoURL || ctx.user.photoURL,
       });
+    }),
+
+  auditLegacySchema: adminProcedure
+    .input(
+      z
+        .object({
+          dryRun: z.boolean().default(true),
+        })
+        .strict(),
+    )
+    .mutation(async ({input}) => {
+      return await auditAndSweepLegacySchema({dryRun: input.dryRun});
     }),
 });

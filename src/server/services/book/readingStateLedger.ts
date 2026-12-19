@@ -14,7 +14,10 @@ import {
 } from '../../../schemas/readingState';
 import {normalizeIsbnForDedupe} from '../../../lib/duplicateDetection';
 import {normalizeFirestoreTimestamp} from './bookPartitioner';
-import {canRunBackgroundSelfHeal} from './bookLegacySelfHealer';
+import {
+  scheduleReadingStateSelfHeal,
+  stripDeprecatedReadingStateSnapshotFields,
+} from '../legacyQuarantine';
 import type {
   Book,
   ExportReviewEntry,
@@ -27,42 +30,6 @@ import type {
 export {computeReadingStateKey, resolveReadingStateKeyType};
 
 const MAX_SNAPSHOT_COVER_URL_LENGTH = 2048;
-
-const DEPRECATED_BOOK_SNAPSHOT_KEYS = new Set([
-  'id',
-  'synopsis',
-  'description',
-  'summary',
-  'authorBio',
-  'subgenres',
-  'genres',
-  'genre',
-  'isCustomPrimary',
-  'geoMetadata',
-  'temporalMetadata',
-  'clusterCoordinates',
-  'embedding',
-  'enrichmentStatus',
-  'bookDetailsMetadata',
-  'missingFlags',
-  'primaryGenreLower',
-  'dedupeKey',
-  'searchTokens',
-  'coverUrlRaw',
-  'coverCandidates',
-  'sources',
-  'fieldSources',
-  'skippedProviders',
-  'addedBy',
-  'addedAt',
-  'updatedAt',
-  'createdAt',
-  'isVirtual',
-  'readingStatus',
-  'userRating',
-]);
-
-const inFlightReadingStateHeals = new Set<string>();
 
 /**
  * Normalizes a book identifier that may either be a raw Firestore document ID (`abc123`)
@@ -398,23 +365,15 @@ export const readingStateConverter = {
 
     let normalizedSnapshot: UserReadingStateBookSnapshot | undefined;
     if (raw.bookSnapshot && typeof raw.bookSnapshot === 'object') {
-      const snapCopy: Record<string, unknown> = {
-        ...(raw.bookSnapshot as Record<string, unknown>),
-      };
-      for (const k of Object.keys(snapCopy)) {
-        if (snapCopy[k] === undefined || snapCopy[k] === null) {
-          if (snapCopy[k] === null) {
-            needsSelfHeal = true;
-          }
-          delete snapCopy[k];
-        } else if (DEPRECATED_BOOK_SNAPSHOT_KEYS.has(k)) {
-          delete snapCopy[k];
-          needsSelfHeal = true;
-        }
+      const stripped = stripDeprecatedReadingStateSnapshotFields(
+        raw.bookSnapshot as Record<string, unknown>,
+      );
+      if (stripped.mutated) {
+        needsSelfHeal = true;
       }
       normalizedSnapshot = validateFirestoreReadPayload(
         userReadingStateBookSnapshotSchema,
-        snapCopy,
+        stripped.cleaned,
         {
           entity: 'UserReadingStateBookSnapshot',
           documentPath: `readingStates/${docId}`,
@@ -524,45 +483,8 @@ export const readingStateConverter = {
       },
     );
 
-    if (
-      needsSelfHeal &&
-      resolvedUserId !== 'unknown_user' &&
-      canRunBackgroundSelfHeal()
-    ) {
-      const healKey = `${resolvedUserId}:${docId}`;
-      if (!inFlightReadingStateHeals.has(healKey)) {
-        inFlightReadingStateHeals.add(healKey);
-        const healPatch: Record<string, unknown> = {};
-        if (parsedState.status !== undefined) {
-          healPatch.status = parsedState.status;
-        }
-        if (parsedState.bookSnapshot !== undefined) {
-          healPatch.bookSnapshot = parsedState.bookSnapshot;
-        }
-        if (Object.keys(healPatch).length > 0) {
-          validateFirestoreWritePayload(
-            storedUserReadingStateDocSchema.partial(),
-            healPatch,
-            {
-              entity: 'StoredUserReadingStateDoc',
-              documentPath: `/users/${resolvedUserId}/readingStates/${docId}`,
-              operation: 'update',
-            },
-          );
-          void getAdminDb()
-            .collection('users')
-            .doc(resolvedUserId)
-            .collection('readingStates')
-            .doc(docId)
-            .update(healPatch)
-            .catch(() => {})
-            .finally(() => {
-              inFlightReadingStateHeals.delete(healKey);
-            });
-        } else {
-          inFlightReadingStateHeals.delete(healKey);
-        }
-      }
+    if (needsSelfHeal) {
+      scheduleReadingStateSelfHeal(resolvedUserId, docId, parsedState);
     }
 
     return parsedState;

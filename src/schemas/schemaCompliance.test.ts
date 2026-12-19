@@ -26,8 +26,12 @@ import {
   buildValidStoredEnrichmentJobFixture,
   buildValidStoredGeolocationFixture,
   buildValidStoredLibraryFixture,
+  buildValidStoredOauthAuthCodeFixture,
+  buildValidStoredOauthClientFixture,
+  buildValidStoredOauthTokenFixture,
   buildValidStoredReadingStateFixture,
   buildValidStoredReviewFixture,
+  buildValidStoredStagedBookFixture,
   buildValidStoredUserProfileFixture,
   buildValidStoredWaitlistFixture,
 } from './schemaCompliance';
@@ -51,13 +55,14 @@ function collectServerSourceFiles(dir: string): string[] {
 }
 
 describe('Schema Compliance & Strict Converter Enforcement', () => {
-  it('validates all 12 canonical collection fixtures and strictly rejects unknown fields', () => {
+  it('validates all 16 canonical collection fixtures and strictly rejects unknown fields', () => {
     const fixtures = {
       users: buildValidStoredUserProfileFixture(),
       readingStates: buildValidStoredReadingStateFixture(),
       libraries: buildValidStoredLibraryFixture(),
       books: buildValidStoredBookFixture(),
       bookDetails: buildValidStoredBookDetailsFixture(),
+      stagedBooks: buildValidStoredStagedBookFixture(),
       reviews: buildValidStoredReviewFixture(),
       allowedDuplicates: buildValidStoredAllowedDuplicateFixture(),
       jobs: buildValidStoredEnrichmentJobFixture(),
@@ -65,6 +70,9 @@ describe('Schema Compliance & Strict Converter Enforcement', () => {
       allowlist: buildValidStoredAllowlistFixture(),
       waitlist: buildValidStoredWaitlistFixture(),
       geolocationCache: buildValidStoredGeolocationFixture(),
+      oauthClients: buildValidStoredOauthClientFixture(),
+      oauthAuthCodes: buildValidStoredOauthAuthCodeFixture(),
+      oauthTokens: buildValidStoredOauthTokenFixture(),
     };
 
     for (const [collectionName, schema] of Object.entries(

@@ -1,5 +1,10 @@
-import {useState, useMemo, useCallback} from 'react';
+import {useState, useMemo, useCallback, useEffect, useRef} from 'react';
 import {useAuth} from '../../stores/authStore';
+import {
+  reconcileShelfSummaryWithLocalMutations,
+  reconcileUnreadBooksWithLocalMutations,
+  useEntityCacheStore,
+} from '../../stores/entityCacheStore';
 import {trpc, trpcVanilla} from '../../lib/trpc';
 import {toast} from 'sonner';
 import {
@@ -30,6 +35,49 @@ const EMPTY_SUMMARY: ReadingShelfSummary = {
   },
 };
 
+interface FetchOriginTracker {
+  wasFetching: boolean;
+  activeFetchStartedAtMs: number;
+  dataOriginStartedAtMs: number;
+  lastData: unknown;
+}
+
+function createFetchOriginTracker(): FetchOriginTracker {
+  return {
+    wasFetching: false,
+    activeFetchStartedAtMs: 0,
+    dataOriginStartedAtMs: 0,
+    lastData: undefined,
+  };
+}
+
+function updateFetchOriginTracker(
+  tracker: FetchOriginTracker,
+  isFetching: boolean,
+  data: unknown,
+  dataUpdatedAt: number | undefined,
+): number {
+  if (isFetching && !tracker.wasFetching) {
+    tracker.wasFetching = true;
+    tracker.activeFetchStartedAtMs = Date.now();
+  } else if (!isFetching && tracker.wasFetching) {
+    tracker.wasFetching = false;
+    if (data !== undefined && data !== tracker.lastData) {
+      tracker.dataOriginStartedAtMs = tracker.activeFetchStartedAtMs;
+      tracker.lastData = data;
+    }
+  }
+
+  if (data !== undefined && data !== tracker.lastData) {
+    if (typeof dataUpdatedAt === 'number' && dataUpdatedAt > 0) {
+      tracker.dataOriginStartedAtMs = dataUpdatedAt;
+    }
+    tracker.lastData = data;
+  }
+
+  return tracker.dataOriginStartedAtMs;
+}
+
 export function useReadingShelf(options?: {enabled?: boolean}) {
   const {user, isOptimisticShell = false} = useAuth() ?? {};
   const [activeShelf, setActiveShelf] = useState<ShelfFilterTab>('all');
@@ -37,6 +85,19 @@ export function useReadingShelf(options?: {enabled?: boolean}) {
   const canFetch = Boolean(user && !isOptimisticShell) && isEnabled;
 
   const utils = trpc.useUtils();
+  const utilsRef = useRef(utils);
+  utilsRef.current = utils;
+
+  const localReadingMutations = useEntityCacheStore(
+    state => state.localReadingMutationsByEntityKey,
+  );
+
+  const shelfFetchTrackerRef = useRef<FetchOriginTracker>(
+    createFetchOriginTracker(),
+  );
+  const unreadFetchTrackerRef = useRef<FetchOriginTracker>(
+    createFetchOriginTracker(),
+  );
 
   const shelfQuery = trpc.readingTracker.getShelf.useQuery(
     {shelf: 'all'},
@@ -54,18 +115,62 @@ export function useReadingShelf(options?: {enabled?: boolean}) {
     },
   );
 
-  const summary: ReadingShelfSummary = useMemo(() => {
+  const shelfDataOriginStartedAtMs = updateFetchOriginTracker(
+    shelfFetchTrackerRef.current,
+    Boolean(shelfQuery?.isFetching),
+    shelfQuery?.data,
+    shelfQuery?.dataUpdatedAt,
+  );
+
+  const unreadDataOriginStartedAtMs = updateFetchOriginTracker(
+    unreadFetchTrackerRef.current,
+    Boolean(unreadQuery?.isFetching),
+    unreadQuery?.data,
+    unreadQuery?.dataUpdatedAt,
+  );
+
+  const reconciledShelf = useMemo(() => {
     const data = shelfQuery?.data as ReadingShelfSummary | undefined;
     if (!data || !Array.isArray(data.items)) {
-      return EMPTY_SUMMARY;
+      return {summary: EMPTY_SUMMARY, hasCommittedDrift: false};
     }
-    return data;
-  }, [shelfQuery?.data]);
+    const entityState = useEntityCacheStore.getState();
+    return reconcileShelfSummaryWithLocalMutations(
+      data,
+      {
+        booksByKey: entityState.booksByKey,
+        librariesById: entityState.librariesById,
+        readingStatesByBookKey: entityState.readingStatesByBookKey,
+        isbnReadingStateIndex: entityState.isbnReadingStateIndex,
+        localReadingMutationsByEntityKey: localReadingMutations,
+      },
+      shelfDataOriginStartedAtMs,
+    );
+  }, [shelfQuery?.data, localReadingMutations, shelfDataOriginStartedAtMs]);
+
+  const summary = reconciledShelf.summary;
+
+  useEffect(() => {
+    if (summary.items.length > 0) {
+      useEntityCacheStore.getState().hydrateTrackedShelfItems(summary.items);
+    }
+    if (reconciledShelf.hasCommittedDrift) {
+      utilsRef.current?.readingTracker?.getShelf?.setData?.(
+        {shelf: 'all'},
+        summary,
+      );
+    }
+  }, [summary, reconciledShelf.hasCommittedDrift]);
 
   const unreadLibraryBooks = useMemo<UnreadLibraryBookItem[]>(() => {
     const raw = unreadQuery?.data;
-    return Array.isArray(raw) ? raw : [];
-  }, [unreadQuery?.data]);
+    const baseList = Array.isArray(raw) ? raw : [];
+    return reconcileUnreadBooksWithLocalMutations(
+      baseList,
+      localReadingMutations,
+      unreadDataOriginStartedAtMs,
+    );
+  }, [unreadQuery?.data, localReadingMutations, unreadDataOriginStartedAtMs]);
 
   const filteredItems = useMemo<TrackedBookItem[]>(() => {
     if (activeShelf === 'all') {

@@ -20,7 +20,11 @@ import {LibraryService} from './index';
 import {evaluateRoleFromLibraryData} from './libraryShareService';
 import {LibraryMetadataCache} from './libraryMetadataCache';
 import {normalizeFirestoreTimestamp} from '../book/bookPartitioner';
-import {hashStringToSeed} from './libraryHeroCurator';
+import {hashStringToSeed} from './heroCoverVerifier';
+import {
+  collectDeprecatedLibraryFieldDeletes,
+  scheduleLibrarySelfHeal,
+} from '../legacyQuarantine';
 
 export interface LibraryApiRecord {
   id: string;
@@ -33,6 +37,7 @@ export interface LibraryApiRecord {
   heroImageUrl?: string | null;
   heroConfig?: LibraryHeroConfig | null;
   bookCount?: number;
+  pendingStagedCount?: number;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -51,34 +56,6 @@ export function computeCollaboratorEmails(
     }
   }
   return Array.from(seen).slice(0, 200);
-}
-
-const DEPRECATED_LIBRARY_DOC_KEYS = [
-  'sharedWith',
-  'customGenres',
-  'description',
-  'collaborators',
-  'members',
-  'memberIds',
-  'bookIds',
-] as const;
-
-const inFlightLibrarySelfHeals = new Set<string>();
-
-/**
- * Builds a `FieldValue.delete()` patch for any deprecated pre-migration library keys
- * (such as `sharedWith` left on disk by earlier catalog index backfills) present on `raw`.
- */
-export function collectDeprecatedLibraryFieldDeletes(
-  raw: Record<string, unknown>,
-): Record<string, unknown> {
-  const deletes: Record<string, unknown> = {};
-  for (const key of DEPRECATED_LIBRARY_DOC_KEYS) {
-    if (Object.prototype.hasOwnProperty.call(raw, key)) {
-      deletes[key] = FieldValue.delete();
-    }
-  }
-  return deletes;
 }
 
 /**
@@ -124,34 +101,7 @@ export function parseAndSelfHealLibrarySnapshot(
       healPatch.collaboratorEmails = expectedCollaborators;
     }
 
-    if (
-      docRef &&
-      typeof docRef.update === 'function' &&
-      !docId.startsWith('virtual_') &&
-      !inFlightLibrarySelfHeals.has(docId)
-    ) {
-      inFlightLibrarySelfHeals.add(docId);
-      validateFirestoreWritePayload(
-        storedLibraryDocSchema.partial(),
-        healPatch,
-        {
-          entity: 'StoredLibraryDoc',
-          documentPath: `/libraries/${docId}`,
-          operation: 'update',
-        },
-      );
-      void docRef
-        .update(healPatch)
-        .catch(err => {
-          console.warn(
-            `[LibraryService] Failed to self-heal /libraries/${docId}:`,
-            formatFirestoreAdminError(err),
-          );
-        })
-        .finally(() => {
-          inFlightLibrarySelfHeals.delete(docId);
-        });
-    }
+    scheduleLibrarySelfHeal(docId, healPatch, docRef);
   }
 
   return libraryDocConverter.fromFirestore(docId, cleanedRaw, fallbackOwnerId);
@@ -248,6 +198,15 @@ export const libraryDocConverter = {
       candidate.bookCount = raw.bookCount;
     } else {
       delete candidate.bookCount;
+    }
+    if (
+      typeof raw.pendingStagedCount === 'number' &&
+      Number.isFinite(raw.pendingStagedCount) &&
+      raw.pendingStagedCount >= 0
+    ) {
+      candidate.pendingStagedCount = Math.floor(raw.pendingStagedCount);
+    } else {
+      delete candidate.pendingStagedCount;
     }
     if (raw.isVirtual !== undefined) {
       candidate.isVirtual = Boolean(raw.isVirtual);
@@ -405,6 +364,7 @@ export async function getUserLibraries(
             heroImageUrl: storedLib.heroImageUrl || undefined,
             heroConfig: storedLib.heroConfig ?? undefined,
             bookCount: storedLib.bookCount,
+            pendingStagedCount: storedLib.pendingStagedCount,
             createdAt: storedLib.createdAt,
             updatedAt: storedLib.updatedAt,
           });
@@ -738,14 +698,21 @@ export async function deleteLibrary(
     const libRef = db.collection('libraries').doc(libraryId);
     const detailsCol = libRef.collection('bookDetails');
 
-    const [booksSnap, dupSnap, detailsSnap, jobsSnap, tombstonesSnap] =
-      await Promise.all([
-        libRef.collection('books').select().get(),
-        libRef.collection('allowedDuplicates').select().get(),
-        detailsCol.select().get(),
-        libRef.collection('jobs').select().get(),
-        libRef.collection('tombstones').select().get(),
-      ]);
+    const [
+      booksSnap,
+      dupSnap,
+      detailsSnap,
+      jobsSnap,
+      tombstonesSnap,
+      stagedSnap,
+    ] = await Promise.all([
+      libRef.collection('books').select().get(),
+      libRef.collection('allowedDuplicates').select().get(),
+      detailsCol.select().get(),
+      libRef.collection('jobs').select().get(),
+      libRef.collection('tombstones').select().get(),
+      libRef.collection('stagedBooks').select().get(),
+    ]);
 
     // Pre-fetch reviews subcollections in bounded concurrency chunks of 25
     const REVIEW_FETCH_CONCURRENCY = 25;
@@ -827,6 +794,12 @@ export async function deleteLibrary(
 
     for (const tombstoneDoc of tombstonesSnap.docs) {
       batch.delete(tombstoneDoc.ref);
+      count++;
+      await commitIfFull();
+    }
+
+    for (const stagedDoc of stagedSnap.docs) {
+      batch.delete(stagedDoc.ref);
       count++;
       await commitIfFull();
     }

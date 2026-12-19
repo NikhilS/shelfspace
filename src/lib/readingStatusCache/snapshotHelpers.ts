@@ -13,7 +13,34 @@ import type {
   TrackedBookItem,
   UnreadLibraryBookItem,
 } from '../../types';
-import type {CanonicalReadingStatus, ReadingStatusCacheUtils} from './types';
+import type {
+  CanonicalReadingStatus,
+  ReadingStatusCacheUtils,
+  TrpcCacheSlot,
+} from './types';
+
+/**
+ * Synchronously cancels an in-flight TanStack Query fetch on a tRPC cache slot
+ * before applying an optimistic or authoritative `setData` patch so a slower
+ * stale network response cannot overwrite newer local state.
+ *
+ * Skips cancellation when the slot has no warm cached data (`getData(input) === undefined`)
+ * unless `options.force` is true, ensuring cold initial fetches are not aborted into an
+ * empty `undefined` state when a partial updater requires existing data.
+ */
+export function cancelSlotIfWarm<Input, Data>(
+  slot: TrpcCacheSlot<Input, Data> | undefined,
+  input: Input,
+  options?: {force?: boolean},
+): void {
+  if (!slot?.cancel) {
+    return;
+  }
+  if (!options?.force && slot.getData?.(input) === undefined) {
+    return;
+  }
+  void slot.cancel(input);
+}
 
 /**
  * Builds a strict-schema-validated `< 2KB` `MinimalBookStub` (`UserReadingStateBookSnapshot`)
@@ -203,6 +230,7 @@ export function adjustLibraryBookCountInCaches(
     return;
   }
 
+  cancelSlotIfWarm(utils.library?.get, {libraryId});
   utils.library?.get?.setData?.({libraryId}, (old: unknown) => {
     if (!old || typeof old !== 'object') {
       return old;
@@ -250,6 +278,71 @@ export function adjustLibraryBookCountInCaches(
   > = [undefined, {scopes: ['owned', 'shared']}, {scopes: ['all']}];
 
   for (const listInput of listInputs) {
+    cancelSlotIfWarm(utils.library?.list, listInput);
+    utils.library?.list?.setData?.(listInput, patchLibraryList);
+  }
+}
+
+export function setLibraryPendingStagedCountInCaches(
+  utils: ReadingStatusCacheUtils,
+  libraryId: string,
+  count: number,
+): void {
+  if (!libraryId || libraryId.startsWith('virtual_')) {
+    return;
+  }
+  const safeCount = Math.max(0, Math.floor(count));
+  useEntityCacheStore
+    .getState()
+    .setLibraryPendingStagedCount(libraryId, safeCount);
+
+  cancelSlotIfWarm(utils.library?.get, {libraryId});
+  utils.library?.get?.setData?.({libraryId}, (old: unknown) => {
+    if (!old || typeof old !== 'object') {
+      return old;
+    }
+    const lib = old as Library;
+    return {
+      ...lib,
+      pendingStagedCount: safeCount,
+    };
+  });
+
+  const patchLibraryList = (old: unknown): unknown => {
+    if (!old) {
+      return old;
+    }
+    const updateLib = (lib: Library): Library => {
+      if (lib.id !== libraryId) {
+        return lib;
+      }
+      return {
+        ...lib,
+        pendingStagedCount: safeCount,
+      };
+    };
+    if (Array.isArray(old)) {
+      return (old as Library[]).map(updateLib);
+    }
+    if (
+      typeof old === 'object' &&
+      Array.isArray((old as {libraries?: unknown}).libraries)
+    ) {
+      const container = old as {libraries: Library[]; [k: string]: unknown};
+      return {
+        ...container,
+        libraries: container.libraries.map(updateLib),
+      };
+    }
+    return old;
+  };
+
+  const listInputs: Array<
+    {scopes?: Array<'owned' | 'shared' | 'all'>} | undefined
+  > = [undefined, {scopes: ['owned', 'shared']}, {scopes: ['all']}];
+
+  for (const listInput of listInputs) {
+    cancelSlotIfWarm(utils.library?.list, listInput);
     utils.library?.list?.setData?.(listInput, patchLibraryList);
   }
 }

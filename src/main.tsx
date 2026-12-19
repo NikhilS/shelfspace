@@ -2,7 +2,7 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {App} from './App';
 import './index.css';
-import {preloadAllRouteChunks, preloadRouteChunk} from './lib/routePreload';
+import {preloadCoreRouteChunks} from './lib/routePreload';
 
 const bootStart =
   typeof window !== 'undefined' &&
@@ -19,10 +19,10 @@ function scheduleIdleWork(callback: () => void): void {
     return;
   }
   if ('requestIdleCallback' in window) {
-    window.requestIdleCallback(callback);
+    window.requestIdleCallback(callback, {timeout: 3000});
     return;
   }
-  setTimeout(callback, 1200);
+  setTimeout(callback, 1500);
 }
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
@@ -41,8 +41,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         .catch(() => {});
     }
     scheduleIdleWork(() => {
-      preloadRouteChunk('library');
-      preloadRouteChunk('bookDetails');
+      preloadCoreRouteChunks();
     });
   } else {
     window.addEventListener('load', () => {
@@ -51,14 +50,13 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         .then(reg => {
           void reg.update().catch(() => {});
           scheduleIdleWork(() => {
-            preloadAllRouteChunks();
+            preloadCoreRouteChunks();
           });
         })
         .catch(err => {
           console.warn('[boot] Service Worker registration skipped:', err);
           scheduleIdleWork(() => {
-            preloadRouteChunk('library');
-            preloadRouteChunk('bookDetails');
+            preloadCoreRouteChunks();
           });
         });
     });

@@ -17,10 +17,10 @@ import {
 } from '../../../schemas/common';
 import {storedLibraryDocSchema} from '../../../schemas/libraryApi';
 import {
-  collectDeprecatedLibraryFieldDeletes,
   computeCollaboratorEmails,
   parseAndSelfHealLibrarySnapshot,
 } from './libraryCrudService';
+import {collectDeprecatedLibraryFieldDeletes} from '../legacyQuarantine';
 import {LibraryMetadataCache} from './libraryMetadataCache';
 
 export interface ResolvedLibraryAccess {

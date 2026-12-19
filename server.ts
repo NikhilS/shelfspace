@@ -41,44 +41,53 @@ async function startServer() {
 
   const app = createApiApp({isProd});
 
-  // Vite middleware for development (non-blocking startup so port 3000 binds immediately)
+  // Vite middleware for development (lazy-memoized and warmed after port 3000 binds so TCP/health probes succeed immediately)
+  let viteServerPromise: Promise<import('vite').ViteDevServer> | null = null;
+  const getViteServer = (): Promise<import('vite').ViteDevServer> => {
+    if (!viteServerPromise) {
+      viteServerPromise = import('vite').then(
+        async ({createServer: createViteServer}) => {
+          const vite = await createViteServer({
+            server: {
+              middlewareMode: true,
+              hmr: false,
+              watch: null,
+              allowedHosts: true,
+            },
+            appType: 'custom',
+            root: process.cwd(),
+          });
+
+          // Pre-warm index.html, Tailwind v4 CSS, and the main entry graph after Vite initializes
+          // so the first browser visit after a dev-server restart never stalls on cold compilation.
+          void (async () => {
+            try {
+              const rawHtml = fs.readFileSync(
+                path.resolve(process.cwd(), 'index.html'),
+                'utf-8',
+              );
+              await vite.transformIndexHtml('/', rawHtml);
+              await Promise.allSettled([
+                vite.warmupRequest?.('/src/main.tsx'),
+                vite.warmupRequest?.('/src/index.css'),
+              ]);
+              console.log('[server] Vite entry & Tailwind CSS pipeline warmed');
+            } catch (warmupErr) {
+              console.warn(
+                '[server] Non-fatal Vite warmup warning:',
+                warmupErr,
+              );
+            }
+          })();
+
+          return vite;
+        },
+      );
+    }
+    return viteServerPromise;
+  };
+
   if (!isProd) {
-    const vitePromise = import('vite').then(
-      async ({createServer: createViteServer}) => {
-        const vite = await createViteServer({
-          server: {
-            middlewareMode: true,
-            hmr: false,
-            watch: null,
-            allowedHosts: true,
-          },
-          appType: 'custom',
-          root: process.cwd(),
-        });
-
-        // Pre-warm index.html, Tailwind v4 CSS, and the main entry graph immediately on boot
-        // so the first browser visit after a dev-server restart never stalls on cold compilation.
-        void (async () => {
-          try {
-            const rawHtml = fs.readFileSync(
-              path.resolve(process.cwd(), 'index.html'),
-              'utf-8',
-            );
-            await vite.transformIndexHtml('/', rawHtml);
-            await Promise.allSettled([
-              vite.warmupRequest?.('/src/main.tsx'),
-              vite.warmupRequest?.('/src/index.css'),
-            ]);
-            console.log('[server] Vite entry & Tailwind CSS pipeline warmed');
-          } catch (warmupErr) {
-            console.warn('[server] Non-fatal Vite warmup warning:', warmupErr);
-          }
-        })();
-
-        return vite;
-      },
-    );
-
     // Prevent browsers & mobile WebViews from serving stale 304-cached /src/* module transforms
     // pointing to outdated /node_modules/.vite/deps/* hashes across dev-server restarts.
     app.use((req, res, next) => {
@@ -94,7 +103,7 @@ async function startServer() {
           'no-store, no-cache, must-revalidate, max-age=0',
         );
       }
-      void vitePromise
+      void getViteServer()
         .then(vite => {
           vite.middlewares(req, res, next);
         })
@@ -105,7 +114,7 @@ async function startServer() {
     // (e.g. /assets/index-OLDHASH.js), return a strict non-cacheable 404 (never 200 fake JS, which poisons
     // Service Worker caches and crashes ES Module named-export linking before recovery code can execute).
     // index.html's capture-phase <script>/<link> error handler catches this 404 in <100ms, purges SW/caches, and reloads.
-    app.use('*', (req, res, next) => {
+    app.use((req, res, next) => {
       void (async () => {
         const url = req.originalUrl || req.url;
         const parsedPath = url.split('?')[0];
@@ -157,7 +166,7 @@ async function startServer() {
           return;
         }
         try {
-          const vite = await vitePromise;
+          const vite = await getViteServer();
           let template = fs.readFileSync(
             path.resolve(process.cwd(), 'index.html'),
             'utf-8',
@@ -179,7 +188,7 @@ async function startServer() {
             })
             .end(template);
         } catch (e) {
-          const vite = await vitePromise.catch(() => null);
+          const vite = await getViteServer().catch(() => null);
           vite?.ssrFixStacktrace(e as Error);
           console.error(
             `[server] Error transforming index.html for ${url}:`,
@@ -213,7 +222,7 @@ async function startServer() {
         },
       }),
     );
-    app.get('*', (req, res) => {
+    app.get('/{*splat}', (req, res) => {
       const url = req.originalUrl || req.url;
       const parsedPath = url.split('?')[0];
       const ext = path.extname(parsedPath).toLowerCase();
@@ -256,13 +265,50 @@ async function startServer() {
     });
   }
 
+  let activeServer: ReturnType<typeof app.listen> | null = null;
+  let shuttingDown = false;
+
+  const shutdownGracefully = () => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
+    activeServer?.close();
+    if (viteServerPromise) {
+      void viteServerPromise.then(vite => vite.close()).catch(() => undefined);
+    }
+  };
+
+  process.once('SIGTERM', shutdownGracefully);
+  process.once('SIGINT', shutdownGracefully);
+
   const listenWithRetry = (retries = 20, delay = 500) => {
     const server = app
       .listen(PORT, '0.0.0.0', () => {
+        activeServer = server;
         console.log(`[server] Ready and listening on http://localhost:${PORT}`);
+
+        // Stagger Vite 8 and tRPC/Firebase Admin warmup after port 3000 is bound
+        // so TCP/HTTP readiness probes succeed in <150ms without main-thread starvation.
+        setImmediate(() => {
+          const warmBackend = () => {
+            void getDefaultBackendModules().catch(err => {
+              console.error('[server] Error pre-warming backend modules:', err);
+            });
+          };
+          if (!isProd) {
+            void getViteServer()
+              .catch(err => {
+                console.error('[server] Error initializing Vite server:', err);
+              })
+              .finally(warmBackend);
+          } else {
+            warmBackend();
+          }
+        });
       })
       .on('error', (err: NodeJS.ErrnoException) => {
-        if (err.code === 'EADDRINUSE' && retries > 0) {
+        if (err.code === 'EADDRINUSE' && retries > 0 && !shuttingDown) {
           console.warn(
             `[server] Port ${PORT} in use, retrying in ${delay}ms... (${retries} retries left)`,
           );
@@ -273,14 +319,11 @@ async function startServer() {
           console.error(`[server] Failed to bind to port ${PORT}:`, err);
         }
       });
+    activeServer = server;
     return server;
   };
 
   listenWithRetry();
-  // Begin warming backend router & Firebase Admin immediately after binding port 3000
-  void getDefaultBackendModules().catch(err => {
-    console.error('[server] Error pre-warming backend modules:', err);
-  });
 }
 
 startServer().catch(err => {

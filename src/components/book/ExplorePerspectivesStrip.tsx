@@ -322,8 +322,9 @@ export function ExplorePerspectivesStrip({
         <div className="flex items-center gap-2">
           <Compass className="w-4 h-4 text-tertiary stroke-[1.75]" />
           <h2 className="section-heading">{heading}</h2>
-          <span className="hidden sm:inline-flex font-mono tabular-nums text-[11px] font-medium text-on-surface-variant ml-1">
-            · {activeVisualizers.length} Perspectives
+          <span className="hidden sm:inline-flex items-center gap-1.5 font-mono tabular-nums text-[11px] font-medium text-on-surface-variant ml-1">
+            <span aria-hidden="true">·</span>
+            <span>{activeVisualizers.length} Perspectives</span>
           </span>
         </div>
         <p className="hidden md:block font-sans text-xs text-on-surface-variant">

@@ -3,13 +3,131 @@ import type {
   Book,
   CanonicalEnrichmentType,
   Library,
+  ReadingShelfSummary,
   TrackedBookItem,
   TrackedShelfStatus,
+  UnreadLibraryBookItem,
 } from '../types';
 import type {
   EntityCacheState,
+  EntityRollbackSnapshot,
+  LocalReadingMutationEntry,
   NormalizedEntityReadingStatus,
+  NormalizedReadingStateEntry,
 } from './entityCacheStore';
+
+export function applyEntityRollbackState(
+  state: EntityCacheState,
+  snapshot: EntityRollbackSnapshot,
+): Partial<EntityCacheState> {
+  const nextBooksByKey = {...state.booksByKey};
+  const nextBookIdsByLibrary = {...state.bookIdsByLibrary};
+  const nextReadingStates = {...state.readingStatesByBookKey};
+  const nextLocalMutations = {...state.localReadingMutationsByEntityKey};
+  const nextIsbnIndex = {...state.isbnReadingStateIndex};
+
+  if (snapshot.previousBook) {
+    nextBooksByKey[snapshot.entityKey] = snapshot.previousBook;
+  } else {
+    delete nextBooksByKey[snapshot.entityKey];
+  }
+
+  if (snapshot.previousLibraryBookIds !== undefined) {
+    nextBookIdsByLibrary[snapshot.libraryId] = snapshot.previousLibraryBookIds;
+  }
+
+  if (snapshot.previousReadingState) {
+    nextReadingStates[snapshot.stateKey] = snapshot.previousReadingState;
+  } else {
+    delete nextReadingStates[snapshot.stateKey];
+  }
+
+  if (snapshot.previousLocalReadingMutation) {
+    nextLocalMutations[snapshot.entityKey] =
+      snapshot.previousLocalReadingMutation;
+  } else {
+    delete nextLocalMutations[snapshot.entityKey];
+  }
+
+  if (snapshot.previousIsbnStateKey) {
+    const {cleanIsbn, stateKey} = snapshot.previousIsbnStateKey;
+    if (stateKey) {
+      nextIsbnIndex[cleanIsbn] = stateKey;
+    } else {
+      delete nextIsbnIndex[cleanIsbn];
+    }
+  }
+
+  return {
+    booksByKey: nextBooksByKey,
+    bookIdsByLibrary: nextBookIdsByLibrary,
+    readingStatesByBookKey: nextReadingStates,
+    localReadingMutationsByEntityKey: nextLocalMutations,
+    isbnReadingStateIndex: nextIsbnIndex,
+  };
+}
+
+export function applyTrackedShelfItemsHydration(
+  state: EntityCacheState,
+  items: TrackedBookItem[],
+): EntityCacheState | Partial<EntityCacheState> {
+  const nextReadingStates: Record<string, NormalizedReadingStateEntry> = {
+    ...state.readingStatesByBookKey,
+  };
+  const nextIsbnIndex = {...state.isbnReadingStateIndex};
+  let changed = false;
+  const nowMs = Date.now();
+
+  for (const item of items) {
+    if (!item?.id || !item?.libraryId) {
+      continue;
+    }
+    const entityKey = makeEntityBookKey(item.libraryId, item.id);
+    if (state.mutationVersionByEntityKey[entityKey]) {
+      continue;
+    }
+    const cleanIsbn = normalizeCleanIsbn(item.isbn);
+    const stateKey = computeReadingStateKey({
+      libraryId: item.libraryId,
+      isbn: item.isbn,
+      cleanIsbn,
+      bookId: item.id,
+    });
+    if (nextReadingStates[stateKey]) {
+      continue;
+    }
+    const normalizedStatus = normalizeStatusValue(item.readingStatus);
+    if (normalizedStatus === 'unset') {
+      continue;
+    }
+    nextReadingStates[stateKey] = {
+      stateKey,
+      libraryId: item.libraryId,
+      bookId: item.id,
+      ...(cleanIsbn ? {cleanIsbn} : {}),
+      status: normalizedStatus,
+      ...(item.userRating !== undefined ? {rating: item.userRating} : {}),
+      ...(item.readStatusReviewedAt !== undefined
+        ? {reviewedAt: item.readStatusReviewedAt}
+        : {}),
+      ...(item.startedAt !== undefined ? {startedAt: item.startedAt} : {}),
+      ...(item.finishedAt !== undefined ? {finishedAt: item.finishedAt} : {}),
+      updatedAtMs: nowMs,
+    };
+    if (cleanIsbn && !nextIsbnIndex[cleanIsbn]) {
+      nextIsbnIndex[cleanIsbn] = stateKey;
+    }
+    changed = true;
+  }
+
+  if (!changed) {
+    return state;
+  }
+  return {
+    readingStatesByBookKey: nextReadingStates,
+    isbnReadingStateIndex: nextIsbnIndex,
+  };
+}
 
 export function normalizeStatusValue(
   raw: string | null | undefined,
@@ -288,4 +406,254 @@ export function hydrateEntityStoreFromPersistedQuery(
       );
     }
   }
+}
+
+function computeTrackedShelfCounts(
+  items: TrackedBookItem[],
+): ReadingShelfSummary['counts'] {
+  const counts: ReadingShelfSummary['counts'] = {
+    all: items.length,
+    want_to_read: 0,
+    reading: 0,
+    finished: 0,
+    abandoned: 0,
+  };
+  for (const item of items) {
+    if (item.readingStatus === 'want_to_read') {
+      counts.want_to_read += 1;
+    } else if (item.readingStatus === 'reading') {
+      counts.reading += 1;
+    } else if (item.readingStatus === 'finished') {
+      counts.finished += 1;
+    } else if (item.readingStatus === 'abandoned') {
+      counts.abandoned += 1;
+    }
+  }
+  return counts;
+}
+
+export interface ReconciledReadingShelfResult {
+  summary: ReadingShelfSummary;
+  hasCommittedDrift: boolean;
+}
+
+/**
+ * Overlays in-flight optimistic reading-status updates and committed local
+ * mutations that occurred after a `readingTracker.getShelf` request began,
+ * preventing late-resolving stale shelf payloads from reverting newer status changes.
+ */
+export function reconcileShelfSummaryWithLocalMutations(
+  summary: ReadingShelfSummary,
+  entityState: Pick<
+    EntityCacheState,
+    | 'booksByKey'
+    | 'librariesById'
+    | 'readingStatesByBookKey'
+    | 'isbnReadingStateIndex'
+    | 'localReadingMutationsByEntityKey'
+  >,
+  dataOriginStartedAtMs: number,
+): ReconciledReadingShelfResult {
+  const mutationEntries = Object.values(
+    entityState.localReadingMutationsByEntityKey,
+  );
+  if (mutationEntries.length === 0) {
+    return {summary, hasCommittedDrift: false};
+  }
+
+  const activeOverrides = mutationEntries.filter(
+    entry => entry.isOptimistic || entry.updatedAtMs >= dataOriginStartedAtMs,
+  );
+  if (activeOverrides.length === 0) {
+    return {summary, hasCommittedDrift: false};
+  }
+
+  let nextItems = summary.items;
+  let mutated = false;
+  let hasCommittedDrift = false;
+
+  for (const override of activeOverrides) {
+    const exactIdx = nextItems.findIndex(
+      item =>
+        item.id === override.bookId && item.libraryId === override.libraryId,
+    );
+    const existingIdx =
+      exactIdx !== -1
+        ? exactIdx
+        : nextItems.findIndex(item => item.id === override.bookId);
+
+    if (override.status === 'unset') {
+      if (existingIdx !== -1) {
+        nextItems = nextItems.filter((_, idx) => idx !== existingIdx);
+        mutated = true;
+        if (!override.isOptimistic) {
+          hasCommittedDrift = true;
+        }
+      }
+      continue;
+    }
+
+    if (existingIdx !== -1) {
+      const existing = nextItems[existingIdx];
+      const expectedStartedAt =
+        override.startedAt !== undefined
+          ? (override.startedAt ?? undefined)
+          : existing.startedAt;
+      const expectedFinishedAt =
+        override.finishedAt !== undefined
+          ? (override.finishedAt ?? undefined)
+          : existing.finishedAt;
+      const differs =
+        existing.readingStatus !== override.status ||
+        (override.rating !== undefined &&
+          existing.userRating !== override.rating) ||
+        (override.reviewedAt !== undefined &&
+          existing.readStatusReviewedAt !== override.reviewedAt) ||
+        existing.startedAt !== expectedStartedAt ||
+        existing.finishedAt !== expectedFinishedAt;
+
+      if (differs) {
+        const updatedItem: TrackedBookItem = {
+          ...existing,
+          readingStatus: override.status,
+          ...(override.rating !== undefined
+            ? {userRating: override.rating}
+            : {}),
+          ...(override.reviewedAt !== undefined
+            ? {readStatusReviewedAt: override.reviewedAt}
+            : {}),
+          ...(override.startedAt !== undefined
+            ? {startedAt: expectedStartedAt}
+            : {}),
+          ...(override.finishedAt !== undefined
+            ? {finishedAt: expectedFinishedAt}
+            : {}),
+        };
+        nextItems = nextItems.map((item, idx) =>
+          idx === existingIdx ? updatedItem : item,
+        );
+        mutated = true;
+        if (!override.isOptimistic) {
+          hasCommittedDrift = true;
+        }
+      }
+      continue;
+    }
+
+    const fromBookStore = selectBookWithOverlay(
+      entityState,
+      override.libraryId,
+      override.bookId,
+    );
+    const hint = override.bookHint;
+    const title = fromBookStore?.title ?? hint?.title;
+    if (title) {
+      const isVirtual = override.libraryId.startsWith('virtual_');
+      const libraryName =
+        hint?.libraryName ??
+        entityState.librariesById[override.libraryId]?.name ??
+        (isVirtual ? 'Reading Shelf' : 'Library');
+      const newItem: TrackedBookItem = {
+        id: override.bookId,
+        libraryId: override.libraryId,
+        libraryName,
+        isVirtual,
+        ownershipStatus:
+          fromBookStore?.ownershipStatus ??
+          hint?.ownershipStatus ??
+          (isVirtual ? 'unowned' : 'owned'),
+        title,
+        author: fromBookStore?.author ?? hint?.author ?? 'Unknown Author',
+        coverUrl: fromBookStore?.coverUrl ?? hint?.coverUrl,
+        coverUrlRaw: fromBookStore?.coverUrlRaw ?? hint?.coverUrlRaw,
+        isbn: fromBookStore?.isbn ?? hint?.isbn,
+        publishedDate: fromBookStore?.publishedDate ?? hint?.publishedDate,
+        primaryGenre: fromBookStore?.primaryGenre ?? hint?.primaryGenre,
+        subgenres: fromBookStore?.subgenres ?? hint?.subgenres,
+        series: fromBookStore?.series ?? hint?.series,
+        synopsis: fromBookStore?.synopsis ?? hint?.synopsis,
+        format: fromBookStore?.format ?? hint?.format ?? 'physical',
+        addedAt:
+          fromBookStore?.addedAt ?? hint?.addedAt ?? new Date().toISOString(),
+        readingStatus: override.status,
+        ...(override.reviewedAt !== undefined
+          ? {readStatusReviewedAt: override.reviewedAt}
+          : {}),
+        ...(override.rating !== undefined ? {userRating: override.rating} : {}),
+        ...(override.startedAt ? {startedAt: override.startedAt} : {}),
+        ...(override.finishedAt ? {finishedAt: override.finishedAt} : {}),
+      };
+      nextItems = [newItem, ...nextItems];
+      mutated = true;
+      if (!override.isOptimistic) {
+        hasCommittedDrift = true;
+      }
+    }
+  }
+
+  if (!mutated) {
+    return {summary, hasCommittedDrift: false};
+  }
+
+  return {
+    summary: {
+      ...summary,
+      items: nextItems,
+      counts: computeTrackedShelfCounts(nextItems),
+    },
+    hasCommittedDrift,
+  };
+}
+
+/**
+ * Reconciles `readingTracker.getUnreadLibraryBooks` items against active local
+ * reading-status mutations so books marked as reading/finished/abandoned do not
+ * reappear from late-resolving background fetches.
+ */
+export function reconcileUnreadBooksWithLocalMutations(
+  unreadBooks: UnreadLibraryBookItem[],
+  localMutations: Record<string, LocalReadingMutationEntry>,
+  dataOriginStartedAtMs: number,
+): UnreadLibraryBookItem[] {
+  if (unreadBooks.length === 0) {
+    return unreadBooks;
+  }
+  const activeOverrides = Object.values(localMutations).filter(
+    entry => entry.isOptimistic || entry.updatedAtMs >= dataOriginStartedAtMs,
+  );
+  if (activeOverrides.length === 0) {
+    return unreadBooks;
+  }
+
+  let nextUnread = unreadBooks;
+  for (const override of activeOverrides) {
+    if (
+      override.status === 'reading' ||
+      override.status === 'finished' ||
+      override.status === 'abandoned'
+    ) {
+      const idx = nextUnread.findIndex(
+        item =>
+          item.id === override.bookId && item.libraryId === override.libraryId,
+      );
+      if (idx !== -1) {
+        nextUnread = nextUnread.filter((_, i) => i !== idx);
+      }
+    } else if (
+      override.status === 'want_to_read' ||
+      override.status === 'unset'
+    ) {
+      const idx = nextUnread.findIndex(
+        item =>
+          item.id === override.bookId && item.libraryId === override.libraryId,
+      );
+      if (idx !== -1 && nextUnread[idx].readingStatus !== override.status) {
+        nextUnread = nextUnread.map((item, i) =>
+          i === idx ? {...item, readingStatus: override.status} : item,
+        );
+      }
+    }
+  }
+
+  return nextUnread;
 }

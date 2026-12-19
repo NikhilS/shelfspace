@@ -3,12 +3,14 @@ import {TokenVerifier} from './tokenVerifier';
 
 const mockVerifyIdToken = vi.fn();
 
-vi.mock('firebase-admin', () => ({
-  default: {
-    auth: () => ({
-      verifyIdToken: mockVerifyIdToken,
-    }),
-  },
+vi.mock('../services/firebaseAdmin', () => ({
+  getAdminApp: () => ({}),
+}));
+
+vi.mock('firebase-admin/auth', () => ({
+  getAuth: () => ({
+    verifyIdToken: mockVerifyIdToken,
+  }),
 }));
 
 describe('TokenVerifier', () => {

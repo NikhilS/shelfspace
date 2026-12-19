@@ -8,6 +8,7 @@ export interface ArchivalCoverImageProps {
   publishedYear?: string | null;
   variant?: 'card' | 'compact' | 'detail' | 'micro';
   loading?: 'eager' | 'lazy';
+  fetchPriority?: 'high' | 'low' | 'auto';
   draggable?: boolean;
   className?: string;
   imgClassName?: string;
@@ -22,6 +23,7 @@ export function ArchivalCoverImage({
   publishedYear,
   variant = 'card',
   loading = 'lazy',
+  fetchPriority,
   draggable = true,
   className = '',
   imgClassName = '',
@@ -63,6 +65,7 @@ export function ArchivalCoverImage({
           alt={alt}
           draggable={draggable}
           loading={loading}
+          fetchPriority={fetchPriority}
           decoding="async"
           referrerPolicy="no-referrer"
           onLoad={() => setIsLoaded(true)}

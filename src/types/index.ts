@@ -38,6 +38,25 @@ import type {
   GeolocationCoordinates,
   StoredGeolocationCacheDoc,
 } from '../schemas/geolocation';
+import type {
+  StageBookInputItem,
+  StagedBookEditableFields,
+  StagedBookEnrichmentStatus,
+  StagedBookSource,
+  StagedBookStatus,
+  StagedDuplicateEntityType,
+  StagedDuplicateMatch,
+  StagedDuplicateMatchReason,
+  StoredStagedBookDoc,
+} from '../schemas/staging';
+import type {
+  OauthClientStatus,
+  OauthClientSummary,
+  OauthGrantType,
+  OauthScope,
+  PublicStageBooksRequest,
+  PublicStageBooksResponse,
+} from '../schemas/oauth';
 import {
   computeReadingStateKey,
   resolveReadingStateKeyType,
@@ -81,6 +100,21 @@ export type {
   StoredWaitlistEntryDoc,
   GeolocationCoordinates,
   StoredGeolocationCacheDoc,
+  StageBookInputItem,
+  StagedBookEditableFields,
+  StagedBookEnrichmentStatus,
+  StagedBookSource,
+  StagedBookStatus,
+  StagedDuplicateEntityType,
+  StagedDuplicateMatch,
+  StagedDuplicateMatchReason,
+  StoredStagedBookDoc,
+  OauthClientStatus,
+  OauthClientSummary,
+  OauthGrantType,
+  OauthScope,
+  PublicStageBooksRequest,
+  PublicStageBooksResponse,
 };
 
 export interface Timestamp {
@@ -110,6 +144,7 @@ export interface Library {
   heroImageUrl?: string | null;
   heroConfig?: LibraryHeroConfig | null;
   bookCount?: number;
+  pendingStagedCount?: number;
   isVirtual?: boolean;
   callerRole?: 'owner' | 'editor' | 'viewer' | 'admin' | null;
   ownershipType?: 'owned' | 'shared' | 'global_admin';

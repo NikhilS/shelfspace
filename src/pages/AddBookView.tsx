@@ -7,17 +7,20 @@ import {
   Search,
   WifiOff,
   BookOpen,
+  Inbox,
   Library as LibraryIcon,
 } from 'lucide-react';
 import {BookDetails} from '../types';
 import {toast} from 'sonner';
-import {useParams, useSearchParams} from 'react-router-dom';
+import {Link, useNavigate, useParams, useSearchParams} from 'react-router-dom';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
-import {useAddBooks} from './add-book/useAddBooks';
+import {useAddBooks, type AddBookDestination} from './add-book/useAddBooks';
 import {useExistingBooks} from './add-book/useExistingBooks';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {Checkbox} from '../components/ui/checkbox';
+import {Input} from '../components/ui/input';
+import {useEntityCacheStore} from '../stores/entityCacheStore';
 import {isDuplicateBook, normalizeBookDetails, toTitleCase} from '../lib/utils';
 import {BookLoader} from '../components/book/BookLoader';
 import {trpc, trpcVanilla} from '../lib/trpc';
@@ -77,6 +80,7 @@ function parseInitialStatus(
 
 export function AddBookView() {
   const {id: libraryId} = useParams<{id: string}>();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const isOnline = useOnlineStatus();
   const {hasAiPlan} = useAppPermissions();
@@ -84,6 +88,12 @@ export function AddBookView() {
 
   const isReadingMode = !libraryId || libraryId.startsWith('virtual_');
   const mode: 'library' | 'reading' = isReadingMode ? 'reading' : 'library';
+
+  const pendingStagedCount = useEntityCacheStore(state =>
+    libraryId && !isReadingMode
+      ? state.librariesById[libraryId]?.pendingStagedCount
+      : undefined,
+  );
 
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     const requestedTab = searchParams.get('tab');
@@ -101,6 +111,14 @@ export function AddBookView() {
   const [targetStatus, setTargetStatus] = useState<
     TrackedShelfStatus | 'unset'
   >(() => parseInitialStatus(searchParams.get('status'), isReadingMode));
+  const [destination, setDestination] = useState<AddBookDestination>(() =>
+    !isReadingMode && searchParams.get('destination') === 'staging'
+      ? 'staging'
+      : 'shelf',
+  );
+  const [sourceLabel, setSourceLabel] = useState(
+    () => searchParams.get('note') || '',
+  );
   const [allowDuplicates, setAllowDuplicates] = useState(true);
 
   // Ensure Capture Shelf camera tab is never active in Reading Mode
@@ -114,7 +132,27 @@ export function AddBookView() {
   const {addBooks, isAddingAll} = useAddBooks(libraryId, {
     mode,
     initialStatus: targetStatus,
+    destination: isReadingMode ? 'shelf' : destination,
+    sourceLabel,
+    onOpenStagingQueue:
+      libraryId && !isReadingMode
+        ? () => {
+            void navigate(`/library/${encodeURIComponent(libraryId)}/staging`);
+          }
+        : undefined,
   });
+
+  const handleDestinationSelect = (nextDest: AddBookDestination) => {
+    setDestination(nextDest);
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextDest === 'staging') {
+      nextParams.set('destination', 'staging');
+    } else {
+      nextParams.delete('destination');
+      nextParams.delete('note');
+    }
+    setSearchParams(nextParams, {replace: true});
+  };
 
   const handleStatusSelect = (nextStatus: TrackedShelfStatus | 'unset') => {
     setTargetStatus(nextStatus);
@@ -133,7 +171,11 @@ export function AddBookView() {
 
     const bookToAdd = normalizeBookDetails(book);
 
-    if (!allowDuplicates && isDuplicateBook(bookToAdd, existingBooks)) {
+    if (
+      destination === 'shelf' &&
+      !allowDuplicates &&
+      isDuplicateBook(bookToAdd, existingBooks)
+    ) {
       toast.info(`Skipped duplicate: ${bookToAdd.title}`);
       return;
     }
@@ -206,12 +248,16 @@ export function AddBookView() {
   return (
     <>
       <div className="layout-page-content">
-        <div className="layout-header">
+        <div className="layout-header flex flex-col md:flex-row md:items-end md:justify-between gap-4">
           <div className="space-y-1">
             <BackToLibrary libraryId={libraryId} mode={mode} className="mb-2" />
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="layout-header-title">
-                {isReadingMode ? 'Find a Book' : 'Add Books'}
+                {isReadingMode
+                  ? 'Find a Book'
+                  : destination === 'staging'
+                    ? 'Stage Books for Review'
+                    : 'Add Books'}
               </h1>
               <span
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-sans font-semibold bg-surface-container text-on-surface-variant border border-outline-variant/50"
@@ -233,9 +279,28 @@ export function AddBookView() {
             <p className="layout-header-subtitle">
               {isReadingMode
                 ? 'Search across your libraries and global catalogs, scan an ISBN barcode, import a CSV, or add a book manually. Books added here are marked as un-owned on your reading shelf.'
-                : 'Add books from your shelves by search, ISBN barcode scan, shelf photo, CSV import, or manual entry.'}
+                : destination === 'staging'
+                  ? 'Send books from search, barcode scan, shelf photo, CSV import, or manual entry into your staging queue with automatic catalog details and duplicate checks.'
+                  : 'Add books from your shelves by search, ISBN barcode scan, shelf photo, CSV import, or manual entry.'}
             </p>
           </div>
+
+          {!isReadingMode && libraryId && (
+            <Link
+              to={`/library/${encodeURIComponent(libraryId)}/staging`}
+              data-testid="add-book-open-staging-link"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-outline-variant/60 bg-surface text-xs font-sans font-semibold text-on-surface hover:bg-surface-container-low transition-colors whitespace-nowrap shrink-0 self-start md:self-auto"
+            >
+              <Inbox className="w-3.5 h-3.5 text-primary" />
+              <span>Staging Queue</span>
+              {typeof pendingStagedCount === 'number' &&
+                pendingStagedCount > 0 && (
+                  <span className="ml-0.5 font-mono tabular-nums text-[11px] text-tertiary font-semibold">
+                    ({pendingStagedCount})
+                  </span>
+                )}
+            </Link>
+          )}
         </div>
 
         {!isOnline && (
@@ -333,6 +398,64 @@ export function AddBookView() {
                 Allow duplicate copies
               </label>
             </div>
+
+            {/* Destination Selector Bar (Library Mode only) */}
+            {!isReadingMode && (
+              <div className="pt-2.5 border-t border-outline-variant/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <span className="text-xs font-sans font-semibold text-on-surface-variant">
+                    Destination:
+                  </span>
+                  <div
+                    className="flex items-center gap-1 p-1 bg-surface-container rounded-lg"
+                    role="radiogroup"
+                    aria-label="Destination for added books"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={destination === 'shelf'}
+                      onClick={() => handleDestinationSelect('shelf')}
+                      data-testid="add-book-dest-shelf"
+                      className={`px-3 py-1.5 rounded-md text-xs font-sans font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                        destination === 'shelf'
+                          ? 'bg-surface text-primary font-semibold shadow-2xs'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      Add to Live Shelf
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={destination === 'staging'}
+                      onClick={() => handleDestinationSelect('staging')}
+                      data-testid="add-book-dest-staging"
+                      className={`px-3 py-1.5 rounded-md text-xs font-sans font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                        destination === 'staging'
+                          ? 'bg-surface text-primary font-semibold shadow-2xs'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      Stage for Review
+                    </button>
+                  </div>
+                </div>
+
+                {destination === 'staging' && (
+                  <div className="flex-1 sm:max-w-xs">
+                    <Input
+                      value={sourceLabel}
+                      onChange={e => setSourceLabel(e.target.value)}
+                      placeholder="Optional staging note (e.g., Bookshop haul)"
+                      aria-label="Staging note"
+                      data-testid="add-book-staging-note"
+                      className="h-8 text-xs bg-surface"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Target Reading Status Selector Bar */}
             <div className="pt-2.5 border-t border-outline-variant/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -440,6 +563,7 @@ export function AddBookView() {
                   allowDuplicates={allowDuplicates}
                   addBooks={addBooks}
                   mode={mode}
+                  destination={destination}
                 />
               )}
             </Suspense>

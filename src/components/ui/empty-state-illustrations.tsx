@@ -547,6 +547,92 @@ export function MagnifyingBookmarkIllustration({
   );
 }
 
+/**
+ * 8. StagingTrayIllustration
+ * Archival wooden sorting tray holding two incoming draft editions with a terracotta ribbon and check seal.
+ */
+export function StagingTrayIllustration({
+  className,
+  ...props
+}: SpotIllustrationProps) {
+  return (
+    <svg
+      viewBox="0 0 88 68"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={cn('w-20 h-16 text-on-surface', className)}
+      {...props}
+    >
+      {/* Soft warm base shadow */}
+      <ellipse
+        cx="44"
+        cy="56"
+        rx="30"
+        ry="5.5"
+        className="fill-tertiary/10 dark:fill-tertiary/18"
+      />
+      {/* Left draft book standing in tray */}
+      <rect
+        x="23"
+        y="16"
+        width="17"
+        height="26"
+        rx="2"
+        transform="rotate(-5 23 16)"
+        className="fill-surface stroke-current"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M27 23H35M27.5 27.5H33.5"
+        stroke="currentColor"
+        strokeOpacity="0.34"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+      {/* Right draft book with terracotta bookmark */}
+      <rect
+        x="43"
+        y="14"
+        width="18"
+        height="28"
+        rx="2"
+        transform="rotate(4 43 14)"
+        className="fill-surface stroke-current"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M53 14.5V23L55.5 21L58 23.2V14.8"
+        className="fill-tertiary/22 dark:fill-tertiary/30 stroke-tertiary"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      {/* Archival review inbox tray front & lip */}
+      <path
+        d="M15 38H31L34.5 43H53.5L57 38H73L70 52C69.6 53.7 68.1 55 66.3 55H21.7C19.9 55 18.4 53.7 18 52L15 38Z"
+        className="fill-surface stroke-current"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      {/* Subtle terracotta review check medallion */}
+      <circle
+        cx="65"
+        cy="22"
+        r="6.5"
+        className="fill-tertiary/16 dark:fill-tertiary/26 stroke-tertiary"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M62.3 22.1L64.2 24L67.8 20.2"
+        className="stroke-tertiary"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export {
   TidyShelfCheckIllustration,
   ArchivalLedgerImportIllustration,

@@ -1,6 +1,7 @@
 import {createTRPCReact} from '@trpc/react-query';
 import {
   createTRPCClient,
+  httpBatchLink,
   httpBatchStreamLink,
   httpLink,
   splitLink,
@@ -25,6 +26,8 @@ const SLOW_LANE_PREFIXES = ['gemini.', 'metadata.', 'enrichment.'];
 const SLOW_LANE_PROCEDURES = new Set<string>([
   'readingTracker.getRecommendations',
   'readingTracker.searchUnified',
+  'staging.stageBooks',
+  'staging.approve',
 ]);
 
 /**
@@ -422,7 +425,7 @@ export const trpcClient = trpc.createClient({
         fetch: customFetch,
         maxURLLength: 2083,
       }),
-      false: httpBatchStreamLink({
+      false: httpBatchLink({
         url: '/trpc',
         headers: getAuthHeaders,
         fetch: customFetch,

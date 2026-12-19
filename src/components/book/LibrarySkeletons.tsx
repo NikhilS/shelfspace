@@ -9,6 +9,7 @@ import {
   Clock,
   Wand2,
   Plus,
+  Inbox,
 } from 'lucide-react';
 import {Library, Book} from '../../types';
 import {LibraryHeader} from '../../pages/library/LibraryHeader';
@@ -22,7 +23,8 @@ export type LibrarySkeletonViewType =
   | 'timeline'
   | 'book-details'
   | 'add-book'
-  | 'spruce-up';
+  | 'spruce-up'
+  | 'staging';
 
 export interface WarmSkeletonContextProps {
   isWarm?: boolean;
@@ -540,7 +542,7 @@ export function BookDetailsSkeleton({
   );
 }
 
-// WORKBENCH FORM SKELETON: Dedicated skeleton for AddBookView & SpruceUpView
+// WORKBENCH FORM SKELETON: Dedicated skeleton for AddBookView, SpruceUpView & StagingView
 export function WorkbenchFormSkeleton({
   variant = 'add-book',
   isWarm = false,
@@ -549,11 +551,15 @@ export function WorkbenchFormSkeleton({
   currentUserId,
   isReadingShelf = false,
 }: WarmSkeletonContextProps & {
-  variant?: 'add-book' | 'spruce-up';
+  variant?: 'add-book' | 'spruce-up' | 'staging';
 }) {
   const showRealHeader = Boolean(isWarm && cachedLibrary);
   const title =
-    variant === 'spruce-up' ? 'Shelf Care & Metadata Audit' : 'Add Books';
+    variant === 'spruce-up'
+      ? 'Shelf Care & Metadata Audit'
+      : variant === 'staging'
+        ? 'Staging Queue'
+        : 'Add Books';
 
   return (
     <div
@@ -594,6 +600,8 @@ export function WorkbenchFormSkeleton({
             <div className="flex items-center gap-2 text-on-surface font-sans font-semibold text-sm">
               {variant === 'spruce-up' ? (
                 <Wand2 className="w-4 h-4 text-primary" />
+              ) : variant === 'staging' ? (
+                <Inbox className="w-4 h-4 text-primary" />
               ) : (
                 <Plus className="w-4 h-4 text-primary" />
               )}
@@ -696,7 +704,11 @@ export function LibraryMainSkeleton({
     );
   }
 
-  if (resolvedView === 'add-book' || resolvedView === 'spruce-up') {
+  if (
+    resolvedView === 'add-book' ||
+    resolvedView === 'spruce-up' ||
+    resolvedView === 'staging'
+  ) {
     return (
       <WorkbenchFormSkeleton
         variant={resolvedView}

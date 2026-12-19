@@ -15,7 +15,7 @@ import {
   computePrimaryGenreLower,
   normalizeFirestoreTimestamp,
 } from './bookPartitioner';
-import {extractRescuedLegacyBookDetails} from './bookLegacyNormalizers';
+import {extractRescuedLegacyBookDetails} from '../legacyQuarantine';
 import {
   computeReadingStateKey,
   fetchUserReadingStateForBook,

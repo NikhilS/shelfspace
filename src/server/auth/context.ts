@@ -3,7 +3,9 @@ import {TokenVerifier} from './tokenVerifier';
 import {AllowlistService} from './allowlistService';
 import type {AuthUser, RequestScopedLoaders, SecurityContext} from './types';
 
-function createRequestScopedLoaders(): RequestScopedLoaders {
+function createRequestScopedLoaders(
+  callerIsAdmin = false,
+): RequestScopedLoaders {
   const userLibrariesByKey = new Map<
     string,
     Promise<{
@@ -18,7 +20,7 @@ function createRequestScopedLoaders(): RequestScopedLoaders {
   >();
 
   return {
-    getUserLibraries(userId, userEmail, isAdmin = false) {
+    getUserLibraries(userId, userEmail, isAdmin = callerIsAdmin) {
       const cacheKey = `${userId}::${(userEmail || '').trim().toLowerCase()}::${isAdmin ? '1' : '0'}`;
       const existing = userLibrariesByKey.get(cacheKey);
       if (existing) {
@@ -93,6 +95,37 @@ export async function createSecurityContext({
     hasAiPlan,
     authDurationMs,
     libraryAccessCache: new Map(),
-    requestLoaders: createRequestScopedLoaders(),
+    requestLoaders: createRequestScopedLoaders(isAdmin),
+  };
+}
+
+/**
+ * Builds a unified SecurityContext from a verified OAuth 2.0 Bearer access token so
+ * the public REST API can delegate directly to `appRouter.createCaller(ctx)` and share
+ * 100% of RBAC (`libraryProcedure('editor')`), telemetry, and `StagingService` logic.
+ */
+export function createOauthSecurityContext({
+  req,
+  res,
+  user,
+  hasAiPlan,
+  authDurationMs,
+}: {
+  req: express.Request;
+  res: express.Response;
+  user: AuthUser;
+  hasAiPlan: boolean;
+  authDurationMs: number;
+}): SecurityContext {
+  return {
+    req,
+    res,
+    user,
+    isAppAllowed: true,
+    isAdmin: true,
+    hasAiPlan,
+    authDurationMs,
+    libraryAccessCache: new Map(),
+    requestLoaders: createRequestScopedLoaders(true),
   };
 }

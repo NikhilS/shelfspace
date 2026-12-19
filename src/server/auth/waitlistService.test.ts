@@ -53,12 +53,6 @@ vi.mock('../services/firebaseAdmin', () => ({
   },
 }));
 
-vi.mock('firebase-admin', () => ({
-  default: {
-    firestore: () => mockFirestore,
-  },
-}));
-
 vi.mock('./allowlistService', async importOriginal => {
   const actual = await importOriginal<typeof import('./allowlistService')>();
   return {

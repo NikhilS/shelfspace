@@ -51,15 +51,13 @@ vi.mock('firebase-admin/firestore', () => ({
   },
 }));
 
-vi.mock('firebase-admin', () => ({
-  default: {
-    storage: () => ({
-      bucket: () => ({
-        name: 'test-project.firebasestorage.app',
-        file: mockBucketFile,
-      }),
+vi.mock('firebase-admin/storage', () => ({
+  getStorage: () => ({
+    bucket: () => ({
+      name: 'test-project.firebasestorage.app',
+      file: mockBucketFile,
     }),
-  },
+  }),
 }));
 
 describe('librarySpruceService — Image Upload & Magic-Byte Validation (SEC-02)', () => {

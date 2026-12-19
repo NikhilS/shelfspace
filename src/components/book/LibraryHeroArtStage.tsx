@@ -14,7 +14,7 @@ import {
   StudioKnollingStage,
   SwissGridStage,
   VitsoeRailStage,
-} from './libraryHeroStyles';
+} from './hero-styles';
 
 export interface LibraryHeroArtStageProps {
   variant: HeroStageVariant;

@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {Suspense, lazy, useEffect, useMemo, useState} from 'react';
 import {motion} from 'motion/react';
 import {useAuth} from '../stores/authStore';
 import {useAppStore} from '../stores/appStore';
@@ -8,24 +8,17 @@ import {
   BookshelfBookendsIllustration,
   FallenBookendIllustration,
 } from '@/components/ui/empty-state-illustrations';
-import {toast} from 'sonner';
-import {toTitleCase, formatCompactNumber} from '../lib/utils';
+import {formatCompactNumber} from '../lib/utils';
 import {ErrorBoundary} from '../components/layout/ErrorBoundary';
 import {useLibraries} from './dashboard/useLibraries';
 import {
   useReadingShelf,
   type ShelfFilterTab,
 } from './dashboard/useReadingShelf';
-import {ReadingListsDialog} from './dashboard/ReadingListsDialog';
 import {LibraryCard} from './dashboard/LibraryCard';
 import {LibrarySkeleton} from './dashboard/LibrarySkeleton';
-import {CreateLibraryDialog} from './dashboard/CreateLibraryDialog';
 import {LibraryFilterControls} from './dashboard/LibraryFilterControls';
-import {LibraryCollection} from './library/LibraryCollection';
-import {type CuratorPickItem} from '../components/book/CuratorPickCard';
 import {ReadingBento} from '../components/book/ReadingBento';
-import {QuickAddBookDialog} from '../components/book/QuickAddBookDialog';
-import {usePickOfTheDay} from '../hooks/usePickOfTheDay';
 import {useBookFilters} from '../hooks/useBookFilters';
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
@@ -50,6 +43,29 @@ const EMPTY_SELECTED_BOOKS = new Set<string>();
 const NOOP = () => {};
 const TAB_SPRING = {type: 'spring' as const, stiffness: 500, damping: 38};
 const RETURN_SETTLE_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
+
+function loadLibraryCollectionModule() {
+  return import('./library/LibraryCollection');
+}
+
+const LazyLibraryCollection = lazy(() =>
+  loadLibraryCollectionModule().then(m => ({default: m.LibraryCollection})),
+);
+const LazyCreateLibraryDialog = lazy(() =>
+  import('./dashboard/CreateLibraryDialog').then(m => ({
+    default: m.CreateLibraryDialog,
+  })),
+);
+const LazyQuickAddBookDialog = lazy(() =>
+  import('../components/book/QuickAddBookDialog').then(m => ({
+    default: m.QuickAddBookDialog,
+  })),
+);
+const LazyReadingListsDialog = lazy(() =>
+  import('./dashboard/ReadingListsDialog').then(m => ({
+    default: m.ReadingListsDialog,
+  })),
+);
 
 export function Dashboard() {
   const {user} = useAuth();
@@ -76,7 +92,6 @@ export function Dashboard() {
     counts: shelfCounts,
     isLoading: isLoadingShelf,
     updateItemStatus,
-    trackBookItem,
   } = useReadingShelf();
 
   const setReadingRoomFilteredBooks = useAppStore(
@@ -103,21 +118,6 @@ export function Dashboard() {
     initialTab: 'all',
     initialGenre: null,
   });
-
-  const [isSavingPick, setIsSavingPick] = useState(false);
-  const [savedPickTitles, setSavedPickTitles] = useState<Set<string>>(
-    new Set(),
-  );
-
-  // Partition personal reading shelves
-  const readingBooks = useMemo(
-    () => allItems.filter(item => item.readingStatus === 'reading'),
-    [allItems],
-  );
-  const finishedBooks = useMemo(
-    () => allItems.filter(item => item.readingStatus === 'finished'),
-    [allItems],
-  );
 
   // Scoped books for the shared "All Books" collection view
   const shelfFilteredBooks = useMemo(() => {
@@ -164,60 +164,6 @@ export function Dashboard() {
       setReadingRoomFilteredBooks(null);
     };
   }, [setReadingRoomFilteredBooks]);
-
-  // Seed Pick of the Day from reading history (finished + currently reading, or all tracked if new reader)
-  const readingHistorySeed = useMemo(() => {
-    const history = [...finishedBooks, ...readingBooks];
-    return history.length > 0 ? history : allItems;
-  }, [finishedBooks, readingBooks, allItems]);
-
-  const {
-    pickOfTheDay,
-    isGeneratingPick,
-    generateNewPick,
-    error: pickError,
-  } = usePickOfTheDay(readingHistorySeed, true, 'personal-reading-room');
-
-  const isPickAlreadyTracked = useMemo(() => {
-    if (!pickOfTheDay) {
-      return false;
-    }
-    const key = `${pickOfTheDay.title.toLowerCase()}::${pickOfTheDay.author.toLowerCase()}`;
-    if (savedPickTitles.has(key)) {
-      return true;
-    }
-    return allItems.some(
-      b =>
-        b.title.toLowerCase() === pickOfTheDay.title.toLowerCase() &&
-        b.author.toLowerCase() === pickOfTheDay.author.toLowerCase(),
-    );
-  }, [pickOfTheDay, savedPickTitles, allItems]);
-
-  const handleAddPickToWantToRead = async (pick: CuratorPickItem) => {
-    if (isSavingPick || isPickAlreadyTracked) {
-      return;
-    }
-    setIsSavingPick(true);
-    try {
-      await trackBookItem({
-        source: 'external',
-        status: 'want_to_read',
-        bookData: {
-          title: pick.title,
-          author: pick.author,
-          coverUrl: pick.coverUrl,
-          synopsis: pick.reason,
-        },
-      });
-      const key = `${pick.title.toLowerCase()}::${pick.author.toLowerCase()}`;
-      setSavedPickTitles(prev => new Set(prev).add(key));
-      toast.success(`Added "${toTitleCase(pick.title)}" to Want to Read`);
-    } catch {
-      toast.error('Failed to add recommendation to Want to Read');
-    } finally {
-      setIsSavingPick(false);
-    }
-  };
 
   const openAllBooksOnShelf = (
     initialTab: ShelfFilterTab = 'all',
@@ -443,6 +389,12 @@ export function Dashboard() {
                   size="sm"
                   role="tab"
                   aria-selected={filters.currentTab === 'collection'}
+                  onMouseEnter={() => {
+                    void loadLibraryCollectionModule();
+                  }}
+                  onFocus={() => {
+                    void loadLibraryCollectionModule();
+                  }}
                   onClick={() => filters.setCurrentTab('collection')}
                   className={`relative flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 h-8 rounded-md transition-colors hover:bg-transparent ${
                     filters.currentTab === 'collection'
@@ -497,56 +449,62 @@ export function Dashboard() {
           ) : filters.currentTab === 'collection' ? (
             /* Shared All Books Tab (LibraryCollection + LibraryShelf with Reading Status & Ownership filters) */
             <div className="pt-1">
-              <LibraryCollection
-                libraryId={`virtual_${user.uid}`}
-                books={shelfFilteredBooks}
-                sortedBooks={filters.sortedBooks}
-                searchQuery={filters.searchQuery}
-                setSearchQuery={filters.setSearchQuery}
-                sortBy={filters.sortBy}
-                setSortBy={filters.setSortBy}
-                sortOrder={filters.sortOrder}
-                setSortOrder={filters.setSortOrder}
-                viewMode={filters.viewMode}
-                setViewMode={filters.setViewMode}
-                isFiltersOpen={filters.isFiltersOpen}
-                setIsFiltersOpen={filters.setIsFiltersOpen}
-                filterGenre={filters.filterGenre}
-                setFilterGenre={filters.setFilterGenre}
-                filterSubgenre={filters.filterSubgenre}
-                setFilterSubgenre={filters.setFilterSubgenre}
-                activeSubgenres={filters.activeSubgenres}
-                filterAuthor={filters.filterAuthor}
-                setFilterAuthor={filters.setFilterAuthor}
-                filterYearMin={filters.filterYearMin}
-                setFilterYearMin={filters.setFilterYearMin}
-                filterYearMax={filters.filterYearMax}
-                setFilterYearMax={filters.setFilterYearMax}
-                availableGenres={filters.availableGenres}
-                availableAuthors={filters.availableAuthors}
-                clearFilters={() => {
-                  filters.clearFilters();
-                  setCollectionShelfTab('all');
-                  setOwnershipFilter('all');
-                }}
-                canEdit={false}
-                selectedBooks={EMPTY_SELECTED_BOOKS}
-                toggleBookSelection={NOOP}
-                toggleAllBooks={NOOP}
-                handleSort={filters.setSortBy}
-                user={user}
-                navigate={navigate}
-                headerSlot={readingCollectionHeaderSlot}
-                emptyTitle="No Books on This Shelf Yet"
-                emptyDescription="Search for a title or pick one from your libraries to start tracking your reading."
-                onEmptyAction={
-                  isOnline
-                    ? () => openTrackBookDialog('want_to_read')
-                    : undefined
+              <Suspense
+                fallback={
+                  <div className="h-96 rounded-xl bg-surface-container/60 border border-outline-variant/40 animate-pulse" />
                 }
-                emptyActionLabel="Find a Book"
-                disablePaddingTop
-              />
+              >
+                <LazyLibraryCollection
+                  libraryId={`virtual_${user.uid}`}
+                  books={shelfFilteredBooks}
+                  sortedBooks={filters.sortedBooks}
+                  searchQuery={filters.searchQuery}
+                  setSearchQuery={filters.setSearchQuery}
+                  sortBy={filters.sortBy}
+                  setSortBy={filters.setSortBy}
+                  sortOrder={filters.sortOrder}
+                  setSortOrder={filters.setSortOrder}
+                  viewMode={filters.viewMode}
+                  setViewMode={filters.setViewMode}
+                  isFiltersOpen={filters.isFiltersOpen}
+                  setIsFiltersOpen={filters.setIsFiltersOpen}
+                  filterGenre={filters.filterGenre}
+                  setFilterGenre={filters.setFilterGenre}
+                  filterSubgenre={filters.filterSubgenre}
+                  setFilterSubgenre={filters.setFilterSubgenre}
+                  activeSubgenres={filters.activeSubgenres}
+                  filterAuthor={filters.filterAuthor}
+                  setFilterAuthor={filters.setFilterAuthor}
+                  filterYearMin={filters.filterYearMin}
+                  setFilterYearMin={filters.setFilterYearMin}
+                  filterYearMax={filters.filterYearMax}
+                  setFilterYearMax={filters.setFilterYearMax}
+                  availableGenres={filters.availableGenres}
+                  availableAuthors={filters.availableAuthors}
+                  clearFilters={() => {
+                    filters.clearFilters();
+                    setCollectionShelfTab('all');
+                    setOwnershipFilter('all');
+                  }}
+                  canEdit={false}
+                  selectedBooks={EMPTY_SELECTED_BOOKS}
+                  toggleBookSelection={NOOP}
+                  toggleAllBooks={NOOP}
+                  handleSort={filters.setSortBy}
+                  user={user}
+                  navigate={navigate}
+                  headerSlot={readingCollectionHeaderSlot}
+                  emptyTitle="No Books on This Shelf Yet"
+                  emptyDescription="Search for a title or pick one from your libraries to start tracking your reading."
+                  onEmptyAction={
+                    isOnline
+                      ? () => openTrackBookDialog('want_to_read')
+                      : undefined
+                  }
+                  emptyActionLabel="Find a Book"
+                  disablePaddingTop
+                />
+              </Suspense>
             </div>
           ) : (
             <ReadingBento
@@ -560,15 +518,6 @@ export function Dashboard() {
               onStatusChange={updateItemStatus}
               onTrackBook={openTrackBookDialog}
               onOpenShelf={openAllBooksOnShelf}
-              pickOfTheDay={pickOfTheDay}
-              isGeneratingPick={isGeneratingPick}
-              generateNewPick={() => void generateNewPick()}
-              pickError={pickError}
-              onAddPickToWantToRead={pick =>
-                void handleAddPickToWantToRead(pick)
-              }
-              isPickAlreadyTracked={isPickAlreadyTracked}
-              isSavingPick={isSavingPick}
             />
           )}
         </section>
@@ -758,34 +707,46 @@ export function Dashboard() {
           </section>
         )}
 
-        {/* Shared Dialogs available on both Overview and All Books tabs */}
+        {/* Shared Dialogs available on both Overview and All Books tabs (lazy-loaded on open) */}
         <ErrorBoundary name="Dashboard Modals">
-          <CreateLibraryDialog
-            isOpen={isCreating}
-            isSubmitting={isSubmitting}
-            onClose={() => setIsCreating(false)}
-            onCreate={createLibrary}
-          />
+          {isCreating && (
+            <Suspense fallback={null}>
+              <LazyCreateLibraryDialog
+                isOpen={isCreating}
+                isSubmitting={isSubmitting}
+                onClose={() => setIsCreating(false)}
+                onCreate={createLibrary}
+              />
+            </Suspense>
+          )}
 
-          <QuickAddBookDialog
-            isOpen={isQuickAddOpen}
-            onClose={() => setIsQuickAddOpen(false)}
-            mode="reading"
-            initialStatus={quickAddStatus}
-          />
+          {isQuickAddOpen && (
+            <Suspense fallback={null}>
+              <LazyQuickAddBookDialog
+                isOpen={isQuickAddOpen}
+                onClose={() => setIsQuickAddOpen(false)}
+                mode="reading"
+                initialStatus={quickAddStatus}
+              />
+            </Suspense>
+          )}
 
-          <ReadingListsDialog
-            isOpen={listsModalState.isOpen}
-            onClose={() =>
-              setListsModalState(prev => ({...prev, isOpen: false}))
-            }
-            allItems={allItems}
-            counts={shelfCounts}
-            initialTab={listsModalState.initialTab}
-            initialGenre={listsModalState.initialGenre}
-            onStatusChange={updateItemStatus}
-            onOpenTrackBook={() => openTrackBookDialog('want_to_read')}
-          />
+          {listsModalState.isOpen && (
+            <Suspense fallback={null}>
+              <LazyReadingListsDialog
+                isOpen={listsModalState.isOpen}
+                onClose={() =>
+                  setListsModalState(prev => ({...prev, isOpen: false}))
+                }
+                allItems={allItems}
+                counts={shelfCounts}
+                initialTab={listsModalState.initialTab}
+                initialGenre={listsModalState.initialGenre}
+                onStatusChange={updateItemStatus}
+                onOpenTrackBook={() => openTrackBookDialog('want_to_read')}
+              />
+            </Suspense>
+          )}
         </ErrorBoundary>
       </div>
     </motion.div>

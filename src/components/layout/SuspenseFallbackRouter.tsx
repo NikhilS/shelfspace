@@ -134,6 +134,14 @@ export function parseRouteForFallback(
       };
     }
 
+    if (subPath === 'staging') {
+      return {
+        routeCategory: 'library',
+        libraryId,
+        viewType: 'staging',
+      };
+    }
+
     if (subPath.startsWith('book/')) {
       return {
         routeCategory: 'library',

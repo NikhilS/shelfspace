@@ -1,13 +1,15 @@
 import {z} from 'zod';
 import {router, protectedProcedure, aiProtectedProcedure} from '../trpc';
-import {
-  extractBooksFromImage,
-  extractBooksFromCsv,
-  generateLibraryHeroImage,
-  generateClusterThemes,
-  generateBookInsights,
-  getPickOfTheDay,
-} from '../../services/gemini';
+
+type GeminiServiceModule = typeof import('../../services/gemini');
+let geminiServicePromise: Promise<GeminiServiceModule> | null = null;
+
+function loadGeminiService(): Promise<GeminiServiceModule> {
+  if (!geminiServicePromise) {
+    geminiServicePromise = import('../../services/gemini');
+  }
+  return geminiServicePromise;
+}
 
 const ALLOWED_VISION_MIME_TYPES = z.enum([
   'image/jpeg',
@@ -56,6 +58,7 @@ export const geminiRouter = router({
       }),
     )
     .mutation(async ({input}) => {
+      const {extractBooksFromImage} = await loadGeminiService();
       return await extractBooksFromImage(input.base64Image, input.mimeType);
     }),
 
@@ -70,6 +73,7 @@ export const geminiRouter = router({
     )
     .mutation(async ({ctx, input}) => {
       const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan !== false);
+      const {extractBooksFromCsv} = await loadGeminiService();
       return await extractBooksFromCsv(input.csvText, {allowAiFallback});
     }),
 
@@ -81,6 +85,7 @@ export const geminiRouter = router({
       }),
     )
     .mutation(async ({input}) => {
+      const {generateLibraryHeroImage} = await loadGeminiService();
       return await generateLibraryHeroImage(
         input.libraryName,
         input.sampledThemes,
@@ -94,6 +99,7 @@ export const geminiRouter = router({
       }),
     )
     .mutation(async ({input}) => {
+      const {generateClusterThemes} = await loadGeminiService();
       return await generateClusterThemes(input.clusters);
     }),
 
@@ -106,6 +112,7 @@ export const geminiRouter = router({
       }),
     )
     .mutation(async ({input}) => {
+      const {getPickOfTheDay} = await loadGeminiService();
       return await getPickOfTheDay(input.books);
     }),
 
@@ -124,6 +131,7 @@ export const geminiRouter = router({
       }),
     )
     .mutation(async ({input}) => {
+      const {generateBookInsights} = await loadGeminiService();
       return await generateBookInsights(input.title, input.author, input.type);
     }),
 });

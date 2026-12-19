@@ -25,6 +25,7 @@ let cachedJwt: CachedJwtEntry | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 let liveAuthResolved = false;
 const liveAuthWaiters = new Set<() => void>();
+const inFlightTokenPrimesByUid = new Map<string, Promise<string | null>>();
 
 function clearRefreshTimer(): void {
   if (refreshTimer !== null) {
@@ -115,6 +116,7 @@ export function getCachedIdToken(expectedUid?: string): string | null {
 
 export function clearCachedIdToken(): void {
   cachedJwt = null;
+  inFlightTokenPrimesByUid.clear();
   clearRefreshTimer();
 }
 
@@ -193,6 +195,44 @@ function scheduleProactiveTokenRefresh(user: User, expiresAtMs: number): void {
 }
 
 /**
+ * Deduplicates concurrent warm-boot `user.getIdToken(false)` calls across
+ * `onIdTokenChanged` and `onAuthStateChanged`, returning in 0ms if already primed.
+ */
+export function primeIdTokenFromUser(user: User): Promise<string | null> {
+  if (!user?.uid || typeof user.getIdToken !== 'function') {
+    return Promise.resolve(null);
+  }
+  const existingCached = getCachedIdToken(user.uid);
+  if (existingCached) {
+    return Promise.resolve(existingCached);
+  }
+  const inFlight = inFlightTokenPrimesByUid.get(user.uid);
+  if (inFlight) {
+    return inFlight;
+  }
+  const uid = user.uid;
+  const request = user
+    .getIdToken(false)
+    .then(token => {
+      if (token) {
+        const expMs =
+          decodeJwtExpirationMs(token) ?? Date.now() + DEFAULT_FALLBACK_TTL_MS;
+        primeCachedIdToken(token, uid, expMs);
+        scheduleProactiveTokenRefresh(user, expMs);
+        return token;
+      }
+      return null;
+    })
+    .finally(() => {
+      if (inFlightTokenPrimesByUid.get(uid) === request) {
+        inFlightTokenPrimesByUid.delete(uid);
+      }
+    });
+  inFlightTokenPrimesByUid.set(uid, request);
+  return request;
+}
+
+/**
  * Subscribes to Firebase `onIdTokenChanged` to keep the synchronous in-memory JWT
  * header cache warm and proactively refreshed ahead of token expiration.
  */
@@ -227,16 +267,8 @@ export function initAuthTokenCacheListener(
         markLiveAuthResolved();
         return;
       }
-      void tokenUser
-        .getIdToken(false)
-        .then(token => {
-          if (token) {
-            const expMs =
-              decodeJwtExpirationMs(token) ??
-              Date.now() + DEFAULT_FALLBACK_TTL_MS;
-            primeCachedIdToken(token, tokenUser.uid, expMs);
-            scheduleProactiveTokenRefresh(tokenUser, expMs);
-          }
+      void primeIdTokenFromUser(tokenUser)
+        .then(() => {
           markLiveAuthResolved();
         })
         .catch(() => {

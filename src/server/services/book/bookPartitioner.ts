@@ -25,11 +25,9 @@ import {
 import {
   normalizeLegacyBookDetailsReadCandidate,
   normalizeLegacyBookReadCandidate,
-} from './bookLegacyNormalizers';
-import {
   scheduleBookDetailsSelfHeal,
   scheduleBookSelfHeal,
-} from './bookLegacySelfHealer';
+} from '../legacyQuarantine';
 
 export interface StoredBookWritePayload extends Omit<
   Partial<StoredBookDoc>,

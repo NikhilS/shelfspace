@@ -207,6 +207,8 @@ export function CurrentlyReadingCard({
             alt={book.title}
             author={book.author}
             variant="compact"
+            loading={isSlideActive ? 'eager' : 'lazy'}
+            fetchPriority={isSlideActive ? 'high' : undefined}
             draggable={false}
             showSpineHighlight={true}
             className="w-full h-full"

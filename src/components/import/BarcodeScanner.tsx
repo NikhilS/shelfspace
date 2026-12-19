@@ -15,8 +15,8 @@ export function BarcodeScanner({onScan, paused = false}: BarcodeScannerProps) {
       ? {video: true}
       : {video: {facingMode: 'environment'}},
     onDecodeResult(result) {
-      if (!paused) {
-        onScan(result.getText());
+      if (!paused && result.rawValue) {
+        onScan(result.rawValue);
       }
     },
     onError(error: unknown) {

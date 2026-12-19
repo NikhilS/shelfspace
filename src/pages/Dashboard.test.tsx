@@ -7,6 +7,7 @@ import {Dashboard} from './Dashboard';
 import {useAuth} from '../stores/authStore';
 import {useAppStore} from '../stores/appStore';
 import {useCoverTransitionStore} from '../stores/coverTransitionStore';
+import {useEntityCacheStore} from '../stores/entityCacheStore';
 
 vi.mock('../stores/authStore');
 
@@ -196,6 +197,7 @@ describe('Dashboard', () => {
     vi.clearAllMocks();
     useAppStore.getState().setReadingRoomFilteredBooks(null);
     useCoverTransitionStore.getState().resetCoverTransitions();
+    useEntityCacheStore.getState().clearAllEntities();
     mockGetUnreadLibraryBooksUseQuery.mockReturnValue({
       data: [],
       isLoading: false,

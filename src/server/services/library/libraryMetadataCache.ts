@@ -120,6 +120,42 @@ export class LibraryMetadataCache {
     }
   }
 
+  static adjustPendingStagedCount(libraryId: string, delta: number): void {
+    if (!this.isCacheEnabled() || !libraryId || delta === 0) {
+      return;
+    }
+    const entry = this.entries.get(libraryId);
+    if (!entry || entry.expiresAtMs <= Date.now()) {
+      this.entries.delete(libraryId);
+      return;
+    }
+    const current =
+      typeof entry.doc.pendingStagedCount === 'number'
+        ? entry.doc.pendingStagedCount
+        : 0;
+    entry.doc = {
+      ...entry.doc,
+      pendingStagedCount: Math.max(0, current + delta),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  static setPendingStagedCount(libraryId: string, count: number): void {
+    if (!this.isCacheEnabled() || !libraryId) {
+      return;
+    }
+    const entry = this.entries.get(libraryId);
+    if (!entry || entry.expiresAtMs <= Date.now()) {
+      this.entries.delete(libraryId);
+      return;
+    }
+    entry.doc = {
+      ...entry.doc,
+      pendingStagedCount: Math.max(0, Math.floor(count)),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
   static recordDeletedBooks(
     libraryId: string,
     bookIds: string[],

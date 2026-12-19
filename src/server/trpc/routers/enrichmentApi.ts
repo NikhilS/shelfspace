@@ -8,13 +8,6 @@ import {
   enrichmentStartJobSchema,
   enrichmentTriggerSchema,
 } from '../../../schemas/libraryApi';
-import {EnrichmentService} from '../../services/enrichmentService';
-import {enrichmentJobCoordinator} from '../../services/enrichmentJobCoordinator';
-import {
-  adjudicateDuplicateGroups,
-  geminiDecisionProvider,
-} from '../../services/gemini';
-import {LibraryService} from '../../services/library';
 import {libraryProcedure, router} from '../trpc';
 
 function assertEnrichmentAiPlanAccess(
@@ -37,6 +30,8 @@ export const enrichmentApiRouter = router({
       const enrichmentType = input.enrichmentType;
       const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan !== false);
       assertEnrichmentAiPlanAccess(enrichmentType, allowAiFallback);
+      const {EnrichmentService} =
+        await import('../../services/enrichmentService');
       return await EnrichmentService.triggerBatchEnrichment(
         ctx.user.uid,
         ctx.user.email,
@@ -58,6 +53,8 @@ export const enrichmentApiRouter = router({
       const enrichmentType = input.enrichmentType;
       const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan !== false);
       assertEnrichmentAiPlanAccess(enrichmentType, allowAiFallback);
+      const {enrichmentJobCoordinator} =
+        await import('../../services/enrichmentJobCoordinator');
       return await enrichmentJobCoordinator.startJob(
         ctx.user.uid,
         ctx.user.email,
@@ -76,6 +73,8 @@ export const enrichmentApiRouter = router({
   cancelJob: libraryProcedure('editor')
     .input(enrichmentCancelJobSchema)
     .mutation(async ({ctx, input}) => {
+      const {enrichmentJobCoordinator} =
+        await import('../../services/enrichmentJobCoordinator');
       return await enrichmentJobCoordinator.cancelJob(
         ctx.user.uid,
         ctx.user.email,
@@ -88,6 +87,8 @@ export const enrichmentApiRouter = router({
   getJobStatus: libraryProcedure('viewer')
     .input(enrichmentJobStatusSchema)
     .query(async ({input}) => {
+      const {enrichmentJobCoordinator} =
+        await import('../../services/enrichmentJobCoordinator');
       return await enrichmentJobCoordinator.getJobStatus(input.libraryId);
     }),
 
@@ -97,6 +98,7 @@ export const enrichmentApiRouter = router({
       const allowVisualAudit =
         Boolean(input.enableVisualAudit) &&
         Boolean(ctx.isAdmin || ctx.hasAiPlan !== false);
+      const {LibraryService} = await import('../../services/library');
       return await LibraryService.auditPlaceholderCovers(
         ctx.user.uid,
         ctx.user.email,
@@ -112,7 +114,19 @@ export const enrichmentApiRouter = router({
     .input(enrichmentAdjudicateDuplicatesSchema)
     .mutation(async ({ctx, input}) => {
       const allowAi = Boolean(ctx.isAdmin || ctx.hasAiPlan !== false);
-      if (!allowAi || !geminiDecisionProvider.isAvailable()) {
+      if (!allowAi) {
+        return {
+          results: input.groups.map(group => ({
+            groupKey: group.groupKey,
+            isDuplicate: true,
+            calibratedConfidence: 88,
+            preferredSurvivorId: group.books[0]?.id,
+          })),
+        };
+      }
+      const {adjudicateDuplicateGroups, geminiDecisionProvider} =
+        await import('../../services/gemini');
+      if (!geminiDecisionProvider.isAvailable()) {
         return {
           results: input.groups.map(group => ({
             groupKey: group.groupKey,

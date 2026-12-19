@@ -1,10 +1,11 @@
 import React from 'react';
 import {useAuth} from '../stores/authStore';
-import {Navigate} from 'react-router-dom';
+import {Link, Navigate} from 'react-router-dom';
 import {motion} from 'motion/react';
 import {ArrowRight, BookOpen, Library, Camera, Compass} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {BookLoader} from '../components/book/BookLoader';
+import {preloadRouteChunk} from '../lib/routePreload';
 
 import {HeroShowcaseCard} from './marketing/HeroShowcaseCard';
 import {DimensionsBento} from './marketing/DimensionsBento';
@@ -32,21 +33,38 @@ export function Login() {
 
   return (
     <div className="bg-background text-on-background font-body-md text-body-md antialiased selection:bg-primary/20 selection:text-primary min-h-screen flex flex-col overflow-x-hidden">
-      {/* Top Header — Matches signed-in AppLayout */}
+      {/* 3-Zone Top Bar Contract */}
       <header className="sticky top-0 w-full z-30 bg-background/92 backdrop-blur-xl border-b border-outline-variant/60 transition-all">
-        <div className="flex justify-between items-center h-16 px-4 sm:px-6 lg:px-8 w-full max-w-[1280px] mx-auto gap-6">
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="font-brand italic text-2xl sm:text-[28px] font-bold tracking-tight text-primary leading-none select-none inline-flex items-center">
-              book(ish)
-            </span>
-            <span
-              className="hidden sm:inline-block h-4 w-px bg-outline-variant/70 shrink-0 self-center"
-              aria-hidden="true"
-            />
-            <span className="hidden sm:inline-flex items-center font-sans font-semibold text-[11px] tracking-widest uppercase text-on-surface-variant select-none leading-none">
-              Shelves &amp; Reading Life
-            </span>
-          </div>
+        <div className="flex justify-between items-center h-16 px-4 sm:px-6 lg:px-8 w-full max-w-[1280px] mx-auto gap-8">
+          <span className="font-brand italic text-2xl sm:text-[28px] font-bold tracking-tight text-primary leading-none select-none whitespace-nowrap shrink-0">
+            book(ish)
+          </span>
+
+          <nav
+            aria-label="Marketing navigation"
+            className="flex items-center gap-5 sm:gap-7 text-xs sm:text-sm font-sans font-medium text-on-surface-variant"
+          >
+            <a
+              href="#features"
+              className="hidden sm:inline-block hover:text-on-surface hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Features
+            </a>
+            <a
+              href="#automation-api"
+              className="hidden md:inline-block hover:text-on-surface hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Automation
+            </a>
+            <Link
+              to="/developers"
+              onMouseEnter={() => preloadRouteChunk('developers')}
+              onFocus={() => preloadRouteChunk('developers')}
+              className="hover:text-on-surface hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              API Guide
+            </Link>
+          </nav>
 
           <div className="flex items-center shrink-0">
             <Button
@@ -123,9 +141,58 @@ export function Login() {
         </section>
 
         {/* SECTION 2: VISUAL 4-CARD FEATURE BENTO GRID */}
-        <DimensionsBento />
+        <div id="features" className="w-full scroll-mt-20">
+          <DimensionsBento />
+        </div>
 
-        {/* SECTION 3: CLOSING SIGN-IN CTA */}
+        {/* SECTION 3: PUBLIC STAGING API & AGENT AUTOMATION CALLOUT */}
+        <section
+          id="automation-api"
+          className="w-full py-14 sm:py-18 border-t border-outline-variant/50 scroll-mt-20"
+        >
+          <div className="max-w-[1120px] mx-auto px-6 sm:px-12">
+            <div className="bento-card rounded-2xl p-7 sm:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
+              <div className="max-w-2xl">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-sans font-medium text-on-surface-variant">
+                  <span className="text-tertiary font-semibold">
+                    Public OAuth 2.0 API
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>OpenAPI 3.1</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Agent-Ready Markdown</span>
+                </div>
+                <h2 className="font-serif text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-2 [text-wrap:balance]">
+                  Buy books online? Let your agent stage them from your purchase
+                  emails.
+                </h2>
+                <p className="font-sans text-sm sm:text-base text-on-surface-variant leading-relaxed mt-2.5">
+                  Point Claude Code, Cursor, or an inbox script at our public
+                  API guide to push newly purchased books into your Staging
+                  Queue—complete with automatic cover lookup, duplicate checks,
+                  and 1-click human approval.
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row lg:flex-col items-start sm:items-center lg:items-end gap-3 shrink-0">
+                <Link
+                  to="/developers"
+                  onMouseEnter={() => preloadRouteChunk('developers')}
+                  onFocus={() => preloadRouteChunk('developers')}
+                  className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg border border-outline-variant bg-surface-container-lowest hover:bg-surface-container text-on-surface font-sans text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+                >
+                  <span>Getting Started with the API</span>
+                  <ArrowRight className="w-4 h-4 text-tertiary" />
+                </Link>
+                <span className="font-mono text-xs text-on-surface-variant">
+                  /developers · /llms.txt · /api/v1/openapi.json
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 4: CLOSING SIGN-IN CTA */}
         <section className="w-full py-16 sm:py-20 border-t border-outline-variant/50">
           <div className="max-w-3xl mx-auto px-6 sm:px-12">
             <div className="bento-card rounded-2xl p-8 sm:p-11 text-center shadow-elevation-2 flex flex-col items-center">
@@ -159,12 +226,32 @@ export function Login() {
       {/* Minimal Footer */}
       <footer className="py-8 border-t border-outline-variant/50 bg-surface-container-low/50">
         <div className="max-w-[1280px] mx-auto px-6 sm:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-sans text-on-surface-variant">
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
             <span className="font-brand italic text-lg font-bold text-primary leading-none">
               book(ish)
             </span>
-            <span className="text-outline-variant">·</span>
+            <span className="text-outline-variant" aria-hidden="true">
+              ·
+            </span>
             <span>For people who love their bookshelves</span>
+            <span className="text-outline-variant" aria-hidden="true">
+              ·
+            </span>
+            <Link
+              to="/developers"
+              className="hover:text-on-surface underline-offset-4 hover:underline transition-colors"
+            >
+              Getting Started with the API
+            </Link>
+            <span className="text-outline-variant" aria-hidden="true">
+              ·
+            </span>
+            <a
+              href="/llms.txt"
+              className="hover:text-on-surface underline-offset-4 hover:underline transition-colors"
+            >
+              llms.txt
+            </a>
           </div>
           <span className="font-mono tabular-nums">
             © {new Date().getFullYear()} book(ish)

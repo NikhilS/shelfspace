@@ -9,13 +9,14 @@ import {
   SseConcurrencyTracker,
 } from './middleware/securityGateway';
 import {safeIdSchema} from '../schemas/common';
+import {createPublicApiRouter} from './routes/publicApiRouter';
 
 export interface LoadedBackendModules {
   trpcMiddleware: express.RequestHandler;
   TokenVerifier: typeof import('./auth').TokenVerifier;
   AllowlistService: typeof import('./auth').AllowlistService;
   LibraryService: typeof import('./services/library').LibraryService;
-  enrichmentJobCoordinator: typeof import('./services/enrichmentJobCoordinator').enrichmentJobCoordinator;
+  enrichmentJobCoordinator?: typeof import('./services/enrichmentJobCoordinator').enrichmentJobCoordinator;
 }
 
 export interface CreateApiAppOptions {
@@ -26,6 +27,8 @@ export interface CreateApiAppOptions {
   trpcMaxRequestsPerMinute?: number;
   sseMaxRequestsPerMinute?: number;
   sseHeartbeatIntervalMs?: number;
+  oauthTokenMaxRequestsPerMinute?: number;
+  publicStagingMaxRequestsPerMinute?: number;
 }
 
 export interface DiagnosticBootLogEntry {
@@ -98,7 +101,6 @@ export function getDefaultBackendModules(): Promise<LoadedBackendModules> {
         {getAdminApp, firebaseConfig},
         {TokenVerifier, AllowlistService},
         {LibraryService},
-        {enrichmentJobCoordinator},
       ] = await Promise.all([
         import('@trpc/server/adapters/express'),
         import('./trpc/routers/_app'),
@@ -106,7 +108,6 @@ export function getDefaultBackendModules(): Promise<LoadedBackendModules> {
         import('./services/firebaseAdmin'),
         import('./auth'),
         import('./services/library'),
-        import('./services/enrichmentJobCoordinator'),
       ]);
 
       try {
@@ -144,7 +145,6 @@ export function getDefaultBackendModules(): Promise<LoadedBackendModules> {
         TokenVerifier,
         AllowlistService,
         LibraryService,
-        enrichmentJobCoordinator,
       };
     })();
   }
@@ -190,19 +190,22 @@ export function createApiApp(
   });
 
   // Clean up any legacy Workbox/dev-sw endpoints
-  app.get(['/dev-sw.js', '/registerSW.js', '/workbox-*.js'], (req, res) => {
-    console.log(
-      `[server] Serving self-destroying Service Worker cleanup script for ${req.originalUrl}`,
-    );
-    res
-      .status(200)
-      .set({
-        'Content-Type': 'application/javascript; charset=utf-8',
-        'Cache-Control':
-          'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
-      })
-      .send(SELF_DESTROYING_SW);
-  });
+  app.get(
+    ['/dev-sw.js', '/registerSW.js', /^\/workbox-.*\.js$/],
+    (req, res) => {
+      console.log(
+        `[server] Serving self-destroying Service Worker cleanup script for ${req.originalUrl}`,
+      );
+      res
+        .status(200)
+        .set({
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control':
+            'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
+        })
+        .send(SELF_DESTROYING_SW);
+    },
+  );
 
   app.use(
     compression({
@@ -357,12 +360,12 @@ export function createApiApp(
   // Server-Sent Events (SSE) live stream for background bulk enrichment jobs
   app.get('/api/enrichment/stream', sseRateLimiter, (req, res, next) => {
     void (async () => {
-      const {
-        TokenVerifier,
-        AllowlistService,
-        LibraryService,
-        enrichmentJobCoordinator,
-      } = await getBackendModules();
+      const loadedModules = await getBackendModules();
+      const {TokenVerifier, AllowlistService, LibraryService} = loadedModules;
+      const enrichmentJobCoordinator =
+        loadedModules.enrichmentJobCoordinator ??
+        (await import('./services/enrichmentJobCoordinator'))
+          .enrichmentJobCoordinator;
 
       const rawLibraryId =
         typeof req.query.libraryId === 'string'
@@ -506,8 +509,17 @@ export function createApiApp(
     })().catch(next);
   });
 
-  // Dedicated API 404 handler
-  app.use('/api/*', (req, res) => {
+  // Mount OAuth 2.0 discovery, token/revocation endpoints, OpenAPI 3.1.0 spec, and Public Staging REST v1
+  app.use(
+    createPublicApiRouter({
+      oauthTokenMaxRequestsPerMinute: options.oauthTokenMaxRequestsPerMinute,
+      publicStagingMaxRequestsPerMinute:
+        options.publicStagingMaxRequestsPerMinute,
+    }),
+  );
+
+  // Dedicated API 404 handler (Express 5 prefix mount catches all unmatched /api/* routes)
+  app.use('/api', (req, res) => {
     console.warn(`[API 404] ${req.method} ${req.originalUrl}`);
     res.status(404).json({
       error: `Not Found: ${req.method} ${req.originalUrl}`,

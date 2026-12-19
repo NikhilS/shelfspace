@@ -5,7 +5,7 @@ import {
   clearCachedIdToken,
   initAuthTokenCacheListener,
   markLiveAuthResolved,
-  primeCachedIdToken,
+  primeIdTokenFromUser,
   readAuthShellSnapshot,
   writeAuthShellSnapshot,
 } from '../lib/authTokenCache';
@@ -176,10 +176,7 @@ export function initAuthListener(): () => void {
 
             if (typeof currentUser.getIdToken === 'function') {
               try {
-                const initialToken = await currentUser.getIdToken(false);
-                if (initialToken) {
-                  primeCachedIdToken(initialToken, currentUser.uid);
-                }
+                await primeIdTokenFromUser(currentUser);
               } catch (tokenErr) {
                 if (
                   typeof navigator === 'undefined' ||

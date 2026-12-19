@@ -17,9 +17,32 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@1,600;1,700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
-      rel="stylesheet"
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
     />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,700&text=book(ish)&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+        rel="stylesheet"
+      />
+      <link
+        href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,700&text=book(ish)&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
     <title>book(ish) — Shelves &amp; Reading Life</title>
     <style>
       body {
@@ -105,30 +128,20 @@
         window.__BOOKISH_BOOT_START__ = Date.now();
         window.__BOOKISH_BOOTED__ = false;
 
-        // 1. Preserve native window.fetch so non-Gemini requests (/trpc, /api, Firebase)
-        // never hang waiting on the AI Studio iframe bootstrap MessageChannel
         try {
           if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
             var nativeFetch = window.fetch.bind(window);
             window.__nativeFetch = nativeFetch;
             var origDefineProperty = Object.defineProperty;
             Object.defineProperty = function (obj, prop, descriptor) {
-              if (
-                obj === window &&
-                prop === 'fetch' &&
-                descriptor &&
-                typeof descriptor.get === 'function'
-              ) {
+              if (obj === window && prop === 'fetch' && descriptor && typeof descriptor.get === 'function') {
                 var iframeFetchGetter = descriptor.get;
                 return origDefineProperty.call(Object, obj, prop, {
                   configurable: true,
                   enumerable: true,
                   get: function () {
                     return function (resource, options) {
-                      var url =
-                        typeof resource === 'string'
-                          ? resource
-                          : (resource && resource.url) || '';
+                      var url = typeof resource === 'string' ? resource : (resource && resource.url) || '';
                       if (url.indexOf('generativelanguage.googleapis.com') === -1) {
                         return nativeFetch(resource, options);
                       }
@@ -142,7 +155,6 @@
           }
         } catch (e) {}
 
-        // Helper to report client boot/runtime errors to the server terminal logs
         function reportClientLog(level, message, stack, meta) {
           try {
             var fn = window.__nativeFetch || window.fetch;
@@ -190,18 +202,10 @@
                 return navigator.serviceWorker
                   .getRegistrations()
                   .then(function (regs) {
-                    return Promise.all(
-                      regs.map(function (r) {
-                        return r.unregister().catch(function () {});
-                      })
-                    );
+                    return Promise.all(regs.map(function (r) { return r.unregister().catch(function () {}); }));
                   })
                   .catch(function () {});
               };
-              // If an outdated Service Worker is actively controlling this tab (even with other tabs open,
-              // where reg.unregister() alone waits until all tabs close!), registering/updating /sw.js on dev
-              // installs SELF_DESTROYING_SW with skipWaiting() + clients.claim() + self.registration.unregister()
-              // to evict the old controller immediately before falling back to unregisterAll().
               if (
                 navigator.serviceWorker.controller &&
                 window.location &&
@@ -212,9 +216,7 @@
                     .register('/sw.js', {scope: '/'})
                     .then(function (reg) {
                       return reg.update().then(function () {
-                        return new Promise(function (resolve) {
-                          setTimeout(resolve, 350);
-                        });
+                        return new Promise(function (resolve) { setTimeout(resolve, 350); });
                       });
                     })
                     .catch(function () {})
@@ -226,35 +228,23 @@
             }
             if ('caches' in window) {
               tasks.push(
-                caches
-                  .keys()
-                  .then(function (keys) {
-                    return Promise.all(
-                      keys.map(function (k) {
-                        return caches.delete(k);
-                      })
-                    );
-                  })
-                  .catch(function () {})
+                caches.keys().then(function (keys) {
+                  return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+                }).catch(function () {})
               );
             }
           } catch (e) {}
           return Promise.race([
             Promise.all(tasks),
-            new Promise(function (resolve) {
-              setTimeout(resolve, 1500);
-            }),
+            new Promise(function (resolve) { setTimeout(resolve, 1500); }),
           ]);
         }
 
-        // Proactively clear any lingering Service Workers & CacheStorage on the dev preview origin
-        // or inside cross-site preview iframes (where Partitioned CHIPS cookies cannot be read by SW fetch).
         try {
           if (
             typeof window !== 'undefined' &&
             window.location &&
-            (window.location.hostname.indexOf('ais-dev-') === 0 ||
-              window.self !== window.top)
+            (window.location.hostname.indexOf('ais-dev-') === 0 || window.self !== window.top)
           ) {
             clearServiceWorkersAndCaches();
           }
@@ -263,33 +253,17 @@
         function readLastRecoveryTimestamp() {
           var maxTs = 0;
           try {
-            var params = new URLSearchParams(window.location.search);
-            var cbVal = parseInt(params.get('_cb') || '0', 10);
-            if (cbVal > maxTs) {
-              maxTs = cbVal;
-            }
+            var cbVal = parseInt(new URLSearchParams(window.location.search).get('_cb') || '0', 10);
+            if (cbVal > maxTs) maxTs = cbVal;
           } catch (e) {}
           try {
-            var rawSession = sessionStorage.getItem(RECOVERY_TS_KEY);
-            var sessionTs = rawSession ? parseInt(rawSession, 10) : 0;
-            if (sessionTs > maxTs) {
-              maxTs = sessionTs;
-            }
-          } catch (e) {
-            // sessionStorage may throw SecurityError in cross-site mobile iframes
-          }
+            var sessionTs = parseInt(sessionStorage.getItem(RECOVERY_TS_KEY) || '0', 10);
+            if (sessionTs > maxTs) maxTs = sessionTs;
+          } catch (e) {}
           try {
-            if (
-              typeof window.name === 'string' &&
-              window.name.indexOf(WINDOW_NAME_PREFIX) === 0
-            ) {
-              var nameTs = parseInt(
-                window.name.slice(WINDOW_NAME_PREFIX.length),
-                10
-              );
-              if (nameTs > maxTs) {
-                maxTs = nameTs;
-              }
+            if (typeof window.name === 'string' && window.name.indexOf(WINDOW_NAME_PREFIX) === 0) {
+              var nameTs = parseInt(window.name.slice(WINDOW_NAME_PREFIX.length), 10);
+              if (nameTs > maxTs) maxTs = nameTs;
             }
           } catch (e) {}
           return maxTs;
@@ -299,14 +273,9 @@
           try {
             sessionStorage.setItem(RECOVERY_TS_KEY, String(ts));
             sessionStorage.removeItem('__bookish_stale_asset_reload');
-          } catch (e) {
-            // Ignore SecurityError in cross-site mobile iframes
-          }
+          } catch (e) {}
           try {
-            if (
-              !window.name ||
-              window.name.indexOf(WINDOW_NAME_PREFIX) === 0
-            ) {
+            if (!window.name || window.name.indexOf(WINDOW_NAME_PREFIX) === 0) {
               window.name = WINDOW_NAME_PREFIX + String(ts);
             }
           } catch (e) {}
@@ -318,17 +287,12 @@
             sessionStorage.removeItem('__bookish_stale_asset_reload');
           } catch (e) {}
           try {
-            if (
-              typeof window.name === 'string' &&
-              window.name.indexOf(WINDOW_NAME_PREFIX) === 0
-            ) {
+            if (typeof window.name === 'string' && window.name.indexOf(WINDOW_NAME_PREFIX) === 0) {
               window.name = '';
             }
           } catch (e) {}
         }
 
-        // Helper to clear all Service Workers & caches and reload with a cache-busting URL
-        // (Server responds to ?_cb= with Clear-Site-Data: "cache" to flush HTTP disk cache too)
         window.__bookishHardResetAndReload = function () {
           clearRecoveryTimestamps();
           clearServiceWorkersAndCaches().finally(function () {
@@ -336,99 +300,23 @@
           });
         };
 
-        function canAutoRecoverNow() {
-          if (isRecovering || window.__BOOKISH_BOOTED__) {
-            return false;
-          }
-          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-            return false;
-          }
-          var lastTs = readLastRecoveryTimestamp();
-          if (lastTs && Date.now() - lastTs < RECOVERY_COOLDOWN_MS) {
-            return false;
-          }
-          writeRecoveryTimestamp(Date.now());
-          return true;
-        }
-
         function attemptBootAutoRecovery(reason, detailUrl) {
-          if (!canAutoRecoverNow()) {
-            return false;
-          }
+          if (isRecovering || window.__BOOKISH_BOOTED__) return false;
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+          var lastTs = readLastRecoveryTimestamp();
+          if (lastTs && Date.now() - lastTs < RECOVERY_COOLDOWN_MS) return false;
+          writeRecoveryTimestamp(Date.now());
           isRecovering = true;
           var subtitleEl = document.getElementById('boot-subtitle');
-          if (subtitleEl) {
-            subtitleEl.textContent = 'Refreshing Archive…';
-          }
-          console.warn('[boot] Auto-recovering from stale bundle/SW:', reason, detailUrl || '');
+          if (subtitleEl) subtitleEl.textContent = 'Refreshing Archive…';
           reportClientLog('warn', 'Auto-recovering boot: ' + reason, undefined, {
             detailUrl: detailUrl || undefined,
-            swControlled: Boolean(
-              navigator.serviceWorker && navigator.serviceWorker.controller
-            ),
+            swControlled: Boolean(navigator.serviceWorker && navigator.serviceWorker.controller),
           });
           clearServiceWorkersAndCaches().finally(function () {
             window.location.replace(buildCacheBustedUrl());
           });
           return true;
-        }
-
-        function collectFailedPerformanceResources() {
-          var bad = [];
-          try {
-            if (typeof performance !== 'undefined' && performance.getEntriesByType) {
-              var entries = performance.getEntriesByType('resource') || [];
-              for (var i = 0; i < entries.length; i++) {
-                var e = entries[i];
-                var status = typeof e.responseStatus === 'number' ? e.responseStatus : -1;
-                if (
-                  status >= 400 ||
-                  (status === 0 &&
-                    e.transferSize === 0 &&
-                    e.decodedBodySize === 0 &&
-                    String(e.name || '').indexOf(window.location.origin) === 0)
-                ) {
-                  bad.push(String(e.name).replace(window.location.origin, '') + ':' + status);
-                  if (bad.length >= 6) {
-                    break;
-                  }
-                }
-              }
-            }
-          } catch (e) {}
-          return bad;
-        }
-
-        function probeResourceDiagnostic(resourceUrl) {
-          var swCtrl =
-            navigator.serviceWorker && navigator.serviceWorker.controller;
-          var baseDiag = {
-            swControlled: Boolean(swCtrl),
-            swUrl: swCtrl ? swCtrl.scriptURL : undefined,
-            inIframe: window.self !== window.top,
-            failedSubResources: collectFailedPerformanceResources(),
-          };
-          var fn = window.__nativeFetch || window.fetch;
-          if (typeof fn !== 'function') {
-            return Promise.resolve(baseDiag);
-          }
-          var sep = resourceUrl.indexOf('?') === -1 ? '?' : '&';
-          return fn(resourceUrl + sep + '_diag=' + Date.now(), {
-            cache: 'no-store',
-            credentials: 'same-origin',
-          })
-            .then(function (res) {
-              baseDiag.status = res.status;
-              baseDiag.contentType = res.headers.get('content-type') || '';
-              baseDiag.redirected = Boolean(res.redirected);
-              return baseDiag;
-            })
-            .catch(function (err) {
-              baseDiag.fetchError = String(
-                (err && err.message) || err || 'unknown'
-              );
-              return baseDiag;
-            });
         }
 
         function isStaleModuleRuntimeError(msg) {
@@ -442,18 +330,14 @@
           );
         }
 
-        // 2. Catch Vite chunk preload errors and auto-recover cleanly
-        window.addEventListener('vite:preloadError', function (event) {
-          if (event && typeof event.preventDefault === 'function') {
-            event.preventDefault();
-          }
-          console.warn('[boot] Vite chunk preload error detected:', event);
-          if (!attemptBootAutoRecovery('vite-preload-error', window.location.href)) {
-            reportClientLog('warn', 'Vite chunk preload error', undefined, {
-              href: window.location.href,
-            });
-          }
-        });
+        function isBenignViteWsError(msg, stack) {
+          var combined = (String(msg || '') + ' ' + String(stack || '')).toLowerCase();
+          return (
+            combined.indexOf('websocket closed without opened') !== -1 ||
+            combined.indexOf('failed to connect to websocket') !== -1 ||
+            combined.indexOf('@vite/client') !== -1
+          );
+        }
 
         function showBootFailureUI(title, detail) {
           if (window.__BOOKISH_BOOTED__ || isRecovering) return;
@@ -469,33 +353,23 @@
             errBox.style.display = 'block';
             errBox.textContent = detail;
           }
-          if (actionsEl) {
-            actionsEl.style.display = 'flex';
+          if (actionsEl) actionsEl.style.display = 'flex';
+        }
+
+        window.addEventListener('vite:preloadError', function (event) {
+          if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          if (!attemptBootAutoRecovery('vite-preload-error', window.location.href)) {
+            reportClientLog('warn', 'Vite chunk preload error', undefined, {href: window.location.href});
           }
-        }
+        });
 
-        function isBenignViteWsError(msg, stack) {
-          var combined = (String(msg || '') + ' ' + String(stack || '')).toLowerCase();
-          return (
-            combined.indexOf('websocket closed without opened') !== -1 ||
-            combined.indexOf('failed to connect to websocket') !== -1 ||
-            combined.indexOf('@vite/client') !== -1
-          );
-        }
-
-        // 3a. Capture-phase listener for <script type="module"> & <link rel="modulepreload"> 404/network errors
-        // (Element load errors do NOT bubble, so bubbling window.onerror never receives them!)
         window.addEventListener(
           'error',
           function (event) {
             var target = event && event.target;
-            if (!target || target === window) {
-              return;
-            }
+            if (!target || target === window) return;
             var tag = String(target.tagName || '').toUpperCase();
-            if (tag !== 'SCRIPT' && tag !== 'LINK') {
-              return;
-            }
+            if (tag !== 'SCRIPT' && tag !== 'LINK') return;
             var resourceUrl = String(target.src || target.href || '');
             if (
               !resourceUrl ||
@@ -506,99 +380,42 @@
               return;
             }
             var rel = String(target.rel || '').toLowerCase();
-            if (tag === 'LINK' && rel && rel !== 'modulepreload' && rel !== 'stylesheet') {
-              return;
-            }
-            if (failedResources.length < 8) {
-              failedResources.push(resourceUrl);
-            }
-            if (window.__BOOKISH_BOOTED__) {
-              return;
-            }
+            if (tag === 'LINK' && rel && rel !== 'modulepreload' && rel !== 'stylesheet') return;
+            if (failedResources.length < 8) failedResources.push(resourceUrl);
+            if (window.__BOOKISH_BOOTED__) return;
 
-            // If the Vite dev entry script (/src/main.tsx) failed on first attempt (e.g. lingering SW
-            // or transient mobile HTTP/2 stream drop), clear SW/caches and retry importing in-place once
-            // before triggering a full Clear-Site-Data navigation reload.
-            if (
-              !didInlineModuleRetry &&
-              tag === 'SCRIPT' &&
-              resourceUrl.indexOf('/src/main.tsx') !== -1
-            ) {
+            if (!didInlineModuleRetry && tag === 'SCRIPT' && resourceUrl.indexOf('/src/main.tsx') !== -1) {
               didInlineModuleRetry = true;
               var subtitleEl = document.getElementById('boot-subtitle');
-              if (subtitleEl) {
-                subtitleEl.textContent = 'Reconnecting to Archive…';
-              }
+              if (subtitleEl) subtitleEl.textContent = 'Reconnecting to Archive…';
               clearServiceWorkersAndCaches().then(function () {
-                if (window.__BOOKISH_BOOTED__) {
-                  return;
-                }
+                if (window.__BOOKISH_BOOTED__) return;
                 import('/src/main.tsx?retry=' + Date.now()).catch(function (retryErr) {
-                  if (window.__BOOKISH_BOOTED__) {
-                    return;
-                  }
-                  var retryMsg = String(
-                    (retryErr && (retryErr.message || retryErr)) || 'import retry failed'
-                  );
+                  if (window.__BOOKISH_BOOTED__) return;
+                  var retryMsg = String((retryErr && (retryErr.message || retryErr)) || 'import retry failed');
                   if (!attemptBootAutoRecovery('dev-entry-retry-failed', resourceUrl)) {
-                    probeResourceDiagnostic(resourceUrl).then(function (diag) {
-                      reportClientLog(
-                        'error',
-                        'Failed to load boot resource: ' + resourceUrl + ' (' + retryMsg + ')',
-                        retryErr && retryErr.stack ? String(retryErr.stack) : undefined,
-                        diag
-                      );
-                      showBootFailureUI(
-                        'Application failed to load scripts',
-                        'Could not load required resource:\n' +
-                          resourceUrl +
-                          '\n' +
-                          retryMsg
-                      );
-                    });
+                    reportClientLog('error', 'Failed to load boot resource: ' + resourceUrl + ' (' + retryMsg + ')');
+                    showBootFailureUI('Application failed to load scripts', 'Could not load required resource:\n' + resourceUrl + '\n' + retryMsg);
                   }
                 });
               });
               return;
             }
 
-            console.warn('[boot/resource-error] Recovering from failed ' + tag + ':', resourceUrl);
             if (!attemptBootAutoRecovery('resource-load-error', resourceUrl)) {
-              probeResourceDiagnostic(resourceUrl).then(function (diag) {
-                reportClientLog(
-                  'error',
-                  'Failed to load boot resource: ' + resourceUrl,
-                  undefined,
-                  diag
-                );
-                showBootFailureUI(
-                  'Application failed to load scripts',
-                  'Could not load required resource:\n' + resourceUrl
-                );
-              });
+              reportClientLog('error', 'Failed to load boot resource: ' + resourceUrl);
+              showBootFailureUI('Application failed to load scripts', 'Could not load required resource:\n' + resourceUrl);
             }
           },
           true
         );
 
-        // 3b. Bubbling runtime error listener (including ES Module link SyntaxErrors)
         window.addEventListener('error', function (event) {
-          if (event && event.target && event.target !== window) {
-            return;
-          }
+          if (event && event.target && event.target !== window) return;
           var msg = event.message || 'Uncaught window error';
-          var stack =
-            (event.error && event.error.stack) ||
-            (event.filename ? event.filename + ':' + event.lineno + ':' + event.colno : '');
-          if (isBenignViteWsError(msg, stack)) {
-            return;
-          }
-          if (!window.__BOOKISH_BOOTED__ && isStaleModuleRuntimeError(msg)) {
-            if (attemptBootAutoRecovery('stale-module-runtime-error', msg)) {
-              return;
-            }
-          }
-          console.error('[boot/window.onerror]', msg, stack);
+          var stack = (event.error && event.error.stack) || (event.filename ? event.filename + ':' + event.lineno + ':' + event.colno : '');
+          if (isBenignViteWsError(msg, stack)) return;
+          if (!window.__BOOKISH_BOOTED__ && isStaleModuleRuntimeError(msg) && attemptBootAutoRecovery('stale-module-runtime-error', msg)) return;
           reportClientLog('error', msg, stack);
           if (!window.__BOOKISH_BOOTED__) {
             showBootFailureUI('Application failed to finish loading', msg + (stack ? '\n' + stack : ''));
@@ -607,43 +424,19 @@
 
         window.addEventListener('unhandledrejection', function (event) {
           var reason = event.reason;
-          var msg =
-            (reason && (reason.message || String(reason))) ||
-            'Unhandled Promise Rejection';
+          var msg = (reason && (reason.message || String(reason))) || 'Unhandled Promise Rejection';
           var stack = reason && reason.stack ? String(reason.stack) : undefined;
-          if (event && typeof event.preventDefault === 'function') {
-            event.preventDefault();
-          }
-          if (isBenignViteWsError(msg, stack)) {
-            return;
-          }
-          if (!window.__BOOKISH_BOOTED__ && isStaleModuleRuntimeError(msg)) {
-            if (attemptBootAutoRecovery('stale-module-rejection', msg)) {
-              return;
-            }
-          }
-          console.warn('[boot/unhandledrejection]', msg, stack || '');
+          if (event && typeof event.preventDefault === 'function') event.preventDefault();
+          if (isBenignViteWsError(msg, stack)) return;
+          if (!window.__BOOKISH_BOOTED__ && isStaleModuleRuntimeError(msg) && attemptBootAutoRecovery('stale-module-rejection', msg)) return;
           reportClientLog('warn', 'UnhandledRejection: ' + msg, stack);
         });
 
-        // 4. Boot watchdog: auto-recover once if controlled by a stale Service Worker or failed chunk,
-        // and allow an extra grace window when initial module scripts are still actively downloading.
         function evaluateBootWatchdog(elapsedLabel) {
-          if (window.__BOOKISH_BOOTED__ || isRecovering) {
+          if (window.__BOOKISH_BOOTED__ || isRecovering) return;
+          var swControlled = Boolean(navigator.serviceWorker && navigator.serviceWorker.controller);
+          if ((swControlled || failedResources.length > 0) && attemptBootAutoRecovery('watchdog-' + elapsedLabel, failedResources[0] || window.location.pathname)) {
             return;
-          }
-          var swControlled = Boolean(
-            navigator.serviceWorker && navigator.serviceWorker.controller
-          );
-          if (swControlled || failedResources.length > 0) {
-            if (
-              attemptBootAutoRecovery(
-                'watchdog-' + elapsedLabel,
-                failedResources[0] || window.location.pathname
-              )
-            ) {
-              return;
-            }
           }
           var detail =
             'React root did not mount within ' +
@@ -654,7 +447,6 @@
             (failedResources.length > 0
               ? '\nFailed resources: ' + failedResources.join(', ')
               : ' Click Clear Cache & Reload below to fetch a fresh copy.');
-          console.warn('[boot] ' + detail);
           reportClientLog('warn', detail, undefined, {
             readyState: document.readyState,
             swControlled: swControlled,
@@ -665,13 +457,9 @@
         }
 
         setTimeout(function () {
-          if (window.__BOOKISH_BOOTED__ || isRecovering) {
-            return;
-          }
+          if (window.__BOOKISH_BOOTED__ || isRecovering) return;
           if (document.readyState === 'loading' && failedResources.length === 0) {
-            setTimeout(function () {
-              evaluateBootWatchdog('22s');
-            }, 7000);
+            setTimeout(function () { evaluateBootWatchdog('22s'); }, 7000);
             return;
           }
           evaluateBootWatchdog('15s');

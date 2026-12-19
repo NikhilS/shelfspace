@@ -5,7 +5,10 @@ const mockUseAuth = vi.fn<() => unknown>();
 const mockUseOnlineStatus = vi.fn<() => unknown>();
 const mockUploadBase64Image = vi.fn<(...args: unknown[]) => unknown>();
 const mockBatchUpsertMutate = vi.fn<(...args: unknown[]) => unknown>();
+const mockStageBooksMutate = vi.fn<(...args: unknown[]) => unknown>();
 const mockCommitBookUpsertDelta = vi.fn<(...args: unknown[]) => unknown>();
+const mockSetLibraryPendingStagedCount =
+  vi.fn<(...args: unknown[]) => unknown>();
 const mockInvalidateReadingStatusQueries =
   vi.fn<(...args: unknown[]) => unknown>();
 const mockToastSuccess = vi.fn<(...args: unknown[]) => unknown>();
@@ -35,16 +38,29 @@ vi.mock('../../lib/readingStatusCache', () => ({
     mockCommitBookUpsertDelta(...args),
   invalidateReadingStatusQueries: (...args: unknown[]) =>
     mockInvalidateReadingStatusQueries(...args),
+  setLibraryPendingStagedCountInCaches: (...args: unknown[]) =>
+    mockSetLibraryPendingStagedCount(...args),
 }));
 
 vi.mock('../../lib/trpc', () => ({
   trpc: {
-    useUtils: () => ({}),
+    useUtils: () => ({
+      staging: {
+        list: {
+          invalidate: vi.fn(),
+        },
+      },
+    }),
   },
   trpcVanilla: {
     book: {
       batchUpsert: {
         mutate: (...args: unknown[]) => mockBatchUpsertMutate(...args),
+      },
+    },
+    staging: {
+      stageBooks: {
+        mutate: (...args: unknown[]) => mockStageBooksMutate(...args),
       },
     },
   },
@@ -196,6 +212,66 @@ describe('useAddBooks', () => {
     expect(result.current.isAddingAll).toBe(false);
     expect(mockToastError).toHaveBeenCalledWith(
       'Failed to save books to library.',
+    );
+  });
+
+  it('routes destination="staging" additions to staging.stageBooks with uploaded covers, note, and pending count sync', async () => {
+    mockStageBooksMutate.mockResolvedValueOnce({
+      staged: [{id: 'st-1', title: 'Invisible Cities'}],
+      deduplicatedCount: 0,
+      pendingStagedCount: 4,
+    });
+    const onOpenStagingQueue = vi.fn();
+
+    const {result} = renderHook(() =>
+      useAddBooks('lib-1', {
+        mode: 'library',
+        destination: 'staging',
+        sourceLabel: 'Bookshop order',
+        initialStatus: 'want_to_read',
+        onOpenStagingQueue,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.addBooks([
+        {
+          title: 'Invisible Cities',
+          author: 'Italo Calvino',
+          coverUrl: 'data:image/jpeg;base64,AAAA',
+          isbn: '9780156453806',
+          publishedDate: '1972',
+        },
+      ]);
+    });
+
+    expect(mockUploadBase64Image).toHaveBeenCalledTimes(1);
+    expect(mockBatchUpsertMutate).not.toHaveBeenCalled();
+    expect(mockStageBooksMutate).toHaveBeenCalledWith({
+      libraryId: 'lib-1',
+      books: [
+        expect.objectContaining({
+          title: 'Invisible Cities',
+          author: 'Italo Calvino',
+          isbn: '9780156453806',
+          coverUrl: 'https://storage.example.com/covers/uploaded.jpg',
+          targetReadingStatus: 'want_to_read',
+        }),
+      ],
+      source: 'ui',
+      sourceLabel: 'Bookshop order',
+      autoEnrich: true,
+    });
+    expect(mockSetLibraryPendingStagedCount).toHaveBeenCalledWith(
+      expect.anything(),
+      'lib-1',
+      4,
+    );
+    expect(mockToastSuccess).toHaveBeenCalledWith(
+      'Staged "Invisible Cities" for review!',
+      expect.objectContaining({
+        action: expect.objectContaining({label: 'Review Queue'}) as unknown,
+      }),
     );
   });
 });

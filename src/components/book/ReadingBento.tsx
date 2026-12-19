@@ -318,15 +318,38 @@ export function ReadingBento({
     }
   };
 
+  const {
+    items: hybridRecommendations,
+    allItems: allHybridRecommendations,
+    activeFilter: recommendationFilter,
+    setActiveFilter: setRecommendationFilter,
+    activeMood: recommendationMood,
+    setActiveMood: setRecommendationMood,
+    isLoading: isLoadingRecommendations,
+    isRefreshing: isRefreshingRecommendations,
+    refreshRecommendations,
+    dismissRecommendation,
+    isRecommendationDismissed,
+  } = useBookRecommendations({
+    enabled: !isLibraryScoped,
+    books: scopedItems,
+    unreadLibraryBooks: eligibleUnreadLibraryBooks,
+  });
+
   const hasExternalPickControl =
     externalPick !== undefined || externalGenerateNewPick !== undefined;
   const pickScopeKey = isLibraryScoped
     ? `library-reading-${libraryId}`
     : 'personal-reading-room';
 
+  const shouldEnableInternalPick =
+    !hasExternalPickControl &&
+    (isLibraryScoped ||
+      (!isLoadingRecommendations && allHybridRecommendations.length === 0));
+
   const internalPicker = usePickOfTheDay(
     readingHistorySeed,
-    !hasExternalPickControl,
+    shouldEnableInternalPick,
     pickScopeKey,
   );
 
@@ -394,24 +417,6 @@ export function ReadingBento({
       setInternalSavingPick(false);
     }
   };
-
-  const {
-    items: hybridRecommendations,
-    allItems: allHybridRecommendations,
-    activeFilter: recommendationFilter,
-    setActiveFilter: setRecommendationFilter,
-    activeMood: recommendationMood,
-    setActiveMood: setRecommendationMood,
-    isLoading: isLoadingRecommendations,
-    isRefreshing: isRefreshingRecommendations,
-    refreshRecommendations,
-    dismissRecommendation,
-    isRecommendationDismissed,
-  } = useBookRecommendations({
-    enabled: !isLibraryScoped,
-    books: scopedItems,
-    unreadLibraryBooks: eligibleUnreadLibraryBooks,
-  });
 
   const mergedRecommendations = useMemo<BookRecommendationItem[]>(() => {
     const base = [...hybridRecommendations];

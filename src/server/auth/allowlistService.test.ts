@@ -26,12 +26,6 @@ const mockFirestore = vi.fn(() => ({
   }),
 }));
 
-vi.mock('firebase-admin', () => ({
-  default: {
-    firestore: () => mockFirestore(),
-  },
-}));
-
 vi.mock('../services/firebaseAdmin', () => ({
   getAdminDb: () => mockFirestore(),
   FieldValue: {

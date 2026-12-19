@@ -26,7 +26,7 @@ import {
   type EffectiveHeroAppearance,
   LIBRARY_HERO_STYLE_OPTIONS,
   resolveEffectiveHeroAppearance,
-} from '../../components/book/libraryHeroStyles';
+} from '../../components/book/hero-styles';
 
 export interface LibraryHeroLightboxDialogProps {
   isOpen: boolean;

@@ -1,11 +1,16 @@
-import React, {useState} from 'react';
+import React, {Suspense, lazy, useState} from 'react';
 import {Link, useLocation, Outlet} from 'react-router-dom';
 import {useAuth} from '../../stores/authStore';
 import {ConnectivityBanner} from './ConnectivityBanner';
 import {UserProfileDialog} from '../account/UserProfileDialog';
-import {ConnectedExportBooksDialog} from '../book/ExportBooksDialog';
 import {Button} from '@/components/ui/button';
 import {prepareReturnFromLibraryTransition} from '../../lib/libraryTransition';
+
+const LazyConnectedExportBooksDialog = lazy(() =>
+  import('../book/ExportBooksDialog').then(m => ({
+    default: m.ConnectedExportBooksDialog,
+  })),
+);
 
 interface AppLayoutProps {
   children?: React.ReactNode;
@@ -71,6 +76,7 @@ export function AppLayout({children}: AppLayoutProps) {
                   <img
                     src={user.photoURL}
                     alt="Profile"
+                    decoding="async"
                     className="w-full h-full object-cover rounded-full"
                     referrerPolicy="no-referrer"
                   />
@@ -103,11 +109,13 @@ export function AppLayout({children}: AppLayoutProps) {
 
       {/* Unified App-Wide Export Dialog */}
       {isExportOpen && (
-        <ConnectedExportBooksDialog
-          isOpen={isExportOpen}
-          onClose={() => setIsExportOpen(false)}
-          initialLibraryId={currentLibraryId}
-        />
+        <Suspense fallback={null}>
+          <LazyConnectedExportBooksDialog
+            isOpen={isExportOpen}
+            onClose={() => setIsExportOpen(false)}
+            initialLibraryId={currentLibraryId}
+          />
+        </Suspense>
       )}
     </div>
   );

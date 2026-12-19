@@ -37,7 +37,7 @@ The **book(ish)** monorepo follows a strict, layered folder structure with clear
         │   ├── trpc.ts               # tRPC initialization & procedure re-exports
         │   └── routers/              # 1-to-1 domain routers + _app.ts root router (`readingTracker`, `enrichment`, `metadata`, etc.)
         ├── testing/                  # Spec-compliant in-memory FakeFirestore engine (`fakeFirestore.ts`, `fakeFirestoreHelpers.ts`)
-        └── services/                 # Modular server domain service packages (`book/`, `library/`, `readingTracker/`, `enrichmentJobCoordinator/`, `catalog/`, `metadata/`, `gemini/`)
+        └── services/                 # Modular server domain service packages (`book/`, `library/`, `readingTracker/`, `enrichmentJobCoordinator/`, `catalog/`, `metadata/`, `gemini/`, `legacyQuarantine/`)
 ```
 
 ---
@@ -61,8 +61,8 @@ The **book(ish)** monorepo follows a strict, layered folder structure with clear
 ## 3. Module Resolution & Barrel Rules (No Sibling Shims)
 
 1. **Single Canonical Entry Point per Module & Provider Barrel Encapsulation:**
-   - When a domain service, math engine, or type module grows into a multi-file directory (e.g., `src/types/`, `src/lib/clustering/`, `src/lib/readingStatusCache/`, `src/server/services/book/`, `src/server/services/library/`, `src/server/services/readingTracker/`, `src/server/services/enrichmentJobCoordinator/`, `src/server/services/gemini/`, `src/server/services/catalog/`, `src/server/services/metadata/`), expose its public surface via `index.ts` inside that directory and keep individual implementation modules focused (<1,000 LOC).
-   - **Never** create a redundant 1-line sibling re-export file (such as `src/types.ts` next to `src/types/index.ts`, or `bookService.ts` next to `book/index.ts`). Every module must have exactly one import path.
+   - When a domain service, UI stage suite, math engine, or type module grows into a multi-file directory (e.g., `src/types/`, `src/components/book/hero-styles/`, `src/lib/clustering/`, `src/lib/readingStatusCache/`, `src/server/services/book/`, `src/server/services/library/`, `src/server/services/readingTracker/`, `src/server/services/enrichmentJobCoordinator/`, `src/server/services/gemini/`, `src/server/services/catalog/`, `src/server/services/metadata/`, `src/server/services/legacyQuarantine/`), expose its public surface via `index.ts` inside that directory and keep individual implementation modules focused (<1,000 LOC).
+   - **Never** create a redundant 1-line sibling re-export file (such as `src/types.ts` next to `src/types/index.ts`, `libraryHeroStyles.tsx` next to `hero-styles/index.ts`, or `bookService.ts` next to `book/index.ts`). Every module must have exactly one import path.
    - External server callers must import metadata and catalog providers through `src/server/services/metadata` or `src/server/services/catalog` (deep imports into `providers/*` outside those packages are blocked by `eslint.config.cjs`).
 2. **Typed Plugin Registries (Open-Closed Extensibility):**
    - **Metadata Enrichment**: Declared in `src/constants/enrichmentDescriptors.ts` (`ENRICHMENT_DESCRIPTORS`) and executed via `MetadataPlugin<Output>` registrations in `MetadataRegistry` (`src/server/services/metadata/`).
@@ -136,9 +136,9 @@ The repository adheres to the official [Google TypeScript Style Guide](https://g
    - Do not create `__tests__/` folders anywhere in `src/`. Keeping tests adjacent to implementation files ensures immediate visibility of test coverage and shallow relative imports.
 3. **1-to-1 Router, Service, Math Engine, Worker & Store Invariant:**
    - **Routers**: Every domain router in `src/server/trpc/routers/` (`auth.ts`, `user.ts`, `libraryApi.ts`, `bookApi.ts`, `enrichmentApi.ts`, `metadata.ts`, `gemini.ts`) must have a dedicated co-located `*.test.ts` file exercising its procedures via `createCaller`.
-   - **Backend Services & Auth**: Every core server service (`book`, `library`, `catalog`, `gemini`, `metadata`, `scheduler`, `telemetry`, `enrichmentService`, `enrichmentJobCoordinator`, `userService`, `geolocation`) and auth module (`tokenVerifier`, `allowlistService`, `waitlistService`, `permissions`, `procedures`, `context`) must maintain a co-located unit test suite.
+   - **Backend Services & Auth**: Every core server service (`book`, `library`, `catalog`, `gemini`, `metadata`, `scheduler`, `telemetry`, `legacyQuarantine`, `enrichmentService`, `enrichmentJobCoordinator`, `userService`, `geolocation`) and auth module (`tokenVerifier`, `allowlistService`, `waitlistService`, `permissions`, `procedures`, `context`) must maintain a co-located unit test suite (executed in Vitest's fast `node` project pool without `jsdom` overhead).
    - **Pure Mathematical & Spatial Engines**: All clustering, geometry, chronological, and spatial modules (`clustering.ts`, `timelineMath.ts`, `worldMapMath.ts`, `duplicateDetection.ts`, `isbn.ts`, `date.ts`) and Web Workers (`umap.worker.ts`, `duplicateDetection.worker.ts`) must have deterministic unit test suites.
-   - **Client RBAC, Gateway Helpers & Zustand Stores**: All client permission/gateway utilities (`permissions.ts`, `storage.ts`, `bookActions.ts`, `readingStatusCache/`, `clientCache.ts`) and Zustand stores (`authStore.ts`, `appStore.ts`, `uiStore.ts`, `entityCacheStore.ts`, `coverTransitionStore.ts`, `debugStore.ts`) must have co-located unit suites.
+   - **Client RBAC, Gateway Helpers & Zustand Stores**: All client permission/gateway utilities (`permissions.ts`, `storage.ts`, `bookActions.ts`, `readingStatusCache/`, `clientCache.ts`) and Zustand stores/helpers (`authStore.ts`, `appStore.ts`, `uiStore.ts`, `entityCacheStore.ts`, `entityCacheHelpers.ts`, `coverTransitionStore.ts`, `debugStore.ts`) must have co-located unit suites.
 
 ---
 

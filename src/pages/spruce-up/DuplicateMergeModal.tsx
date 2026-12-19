@@ -95,7 +95,7 @@ export function DuplicateMergeModal({
   const books = useMemo(() => group || [], [group]);
 
   useEffect(() => {
-    if (!open || books.length === 0) {
+    if (!open || books.length < 2) {
       return;
     }
 

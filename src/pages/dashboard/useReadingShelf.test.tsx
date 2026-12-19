@@ -1,11 +1,13 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {renderHook, act} from '@testing-library/react';
 import {useReadingShelf} from './useReadingShelf';
+import {useEntityCacheStore} from '../../stores/entityCacheStore';
 import type {ReadingShelfSummary} from '../../types';
 
 const mockUseAuth = vi.fn<() => unknown>();
 const mockGetShelfUseQuery = vi.fn<(...args: unknown[]) => unknown>();
 const mockGetUnreadUseQuery = vi.fn<(...args: unknown[]) => unknown>();
+const mockSetShelfData = vi.fn<(...args: unknown[]) => unknown>();
 const mockUpdateStatusMutate = vi.fn<(...args: unknown[]) => unknown>();
 const mockTrackBookMutate = vi.fn<(...args: unknown[]) => unknown>();
 const mockApplyOptimisticPatch = vi.fn<(...args: unknown[]) => unknown>();
@@ -37,7 +39,13 @@ vi.mock('../../lib/readingStatusCache', () => ({
 
 vi.mock('../../lib/trpc', () => ({
   trpc: {
-    useUtils: () => ({}),
+    useUtils: () => ({
+      readingTracker: {
+        getShelf: {
+          setData: (...args: unknown[]) => mockSetShelfData(...args),
+        },
+      },
+    }),
     readingTracker: {
       getShelf: {
         useQuery: (...args: unknown[]) => mockGetShelfUseQuery(...args),
@@ -98,6 +106,7 @@ const sampleSummary: ReadingShelfSummary = {
 describe('useReadingShelf auth gating, filtering, and optimistic updates', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useEntityCacheStore.getState().clearAllEntities();
     mockGetShelfUseQuery.mockReturnValue({
       data: undefined,
       isLoading: false,
@@ -228,5 +237,64 @@ describe('useReadingShelf auth gating, filtering, and optimistic updates', () =>
       id: 'ext-1',
       readingStatus: 'want_to_read',
     });
+  });
+
+  it('preserves a newly finished book and heals getShelf cache when an older in-flight shelf fetch resolves late', () => {
+    mockUseAuth.mockReturnValue({
+      user: {uid: 'u1', email: 'reader@example.com'},
+      isOptimisticShell: false,
+    });
+
+    // 1. Background shelf refresh begins while Dune (b-1) is still 'reading' in warm cache
+    let currentShelfQueryState = {
+      data: sampleSummary,
+      isLoading: false,
+      isFetching: true,
+      dataUpdatedAt: 1000,
+      error: null,
+      refetch: vi.fn(),
+    };
+    mockGetShelfUseQuery.mockImplementation(() => currentShelfQueryState);
+
+    const {result, rerender} = renderHook(() => useReadingShelf());
+    expect(
+      result.current.allItems.find(item => item.id === 'b-1')?.readingStatus,
+    ).toBe('reading');
+
+    // 2. User marks Dune as 'finished'; server write commits while background getShelf is still in flight
+    act(() => {
+      useEntityCacheStore.getState().patchReadingState({
+        libraryId: 'lib-1',
+        bookId: 'b-1',
+        status: 'finished',
+        finishedAt: '2026-12-15T15:00:00.000Z',
+        isOptimistic: false,
+      });
+    });
+
+    // 3. The slower pre-mutation getShelf request finishes AFTER the mutation with stale 'reading' payload
+    currentShelfQueryState = {
+      data: {
+        ...sampleSummary,
+        items: sampleSummary.items.map(item => ({...item})),
+      },
+      isLoading: false,
+      isFetching: false,
+      dataUpdatedAt: Date.now() + 5000,
+      error: null,
+      refetch: vi.fn(),
+    };
+    rerender();
+
+    expect(
+      result.current.allItems.find(item => item.id === 'b-1')?.readingStatus,
+    ).toBe('finished');
+    expect(result.current.counts.reading).toBe(0);
+    expect(result.current.counts.finished).toBe(2);
+    expect(mockSetShelfData).toHaveBeenCalled();
+    const lastCall = mockSetShelfData.mock.lastCall;
+    expect(lastCall?.[0]).toEqual({shelf: 'all'});
+    const healedSummary = lastCall?.[1] as ReadingShelfSummary | undefined;
+    expect(healedSummary?.counts).toMatchObject({reading: 0, finished: 2});
   });
 });

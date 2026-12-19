@@ -24,7 +24,7 @@ import {LibraryHeroArtStage} from '../../components/book/LibraryHeroArtStage';
 import {
   LIBRARY_HERO_STYLE_OPTIONS,
   resolveEffectiveHeroAppearance,
-} from '../../components/book/libraryHeroStyles';
+} from '../../components/book/hero-styles';
 import {HeroStylePickerDialog} from './HeroStylePickerDialog';
 import {LibraryHeroLightboxDialog} from './LibraryHeroLightboxDialog';
 

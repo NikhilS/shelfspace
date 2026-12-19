@@ -1,0 +1,389 @@
+import {TRPCError} from '@trpc/server';
+import {
+  approveOauthAuthorizationInputSchema,
+  createOauthClientInputSchema,
+  getOauthAuthorizeContextInputSchema,
+  OAUTH_SCOPE_REGISTRY,
+  parseOauthScopeString,
+  type ApproveOauthAuthorizationInput,
+  type CreateOauthClientInput,
+  type GetOauthAuthorizeContextInput,
+  type OauthClientSummary,
+  type OauthScopeDescriptor,
+  type StoredOauthAuthCodeDoc,
+  type StoredOauthClientDoc,
+} from '../../../schemas/oauth';
+import {assertSafeDocId} from '../book/bookWriteIds';
+import {getAdminDb} from '../firebaseAdmin';
+import type {AuthUser} from '../../auth/types';
+import {
+  oauthAuthCodeDocConverter,
+  oauthClientDocConverter,
+  oauthTokenDocConverter,
+} from './oauthConverters';
+import {
+  generateOauthClientId,
+  generateOauthClientSecret,
+  generateOpaqueToken,
+} from './oauthCrypto';
+import {AUTH_CODE_TTL_MS} from './oauthTokenOperations';
+
+const FIRESTORE_BATCH_CHUNK_SIZE = 400;
+
+export interface CreateOauthClientResult {
+  client: OauthClientSummary;
+  clientSecret: string;
+}
+
+export interface RotateOauthClientSecretResult {
+  client: OauthClientSummary;
+  clientSecret: string;
+}
+
+export interface OauthAuthorizeContextResult {
+  client: {
+    id: string;
+    name: string;
+    description?: string;
+    ownerEmail: string;
+  };
+  requestedScopes: OauthScopeDescriptor[];
+  redirectUri: string;
+  state?: string;
+}
+
+export interface ApproveOauthAuthorizationResult {
+  redirectTo: string;
+}
+
+async function countActiveTokensByClient(
+  db: FirebaseFirestore.Firestore,
+  nowMs: number,
+): Promise<Map<string, number>> {
+  const snap = await db.collection('oauthTokens').get();
+  const counts = new Map<string, number>();
+  for (const doc of snap.docs) {
+    const token = oauthTokenDocConverter.fromFirestore(doc.id, doc.data());
+    if (!token.revokedAt && !token.consumedAt && token.expiresAtMs > nowMs) {
+      counts.set(token.clientId, (counts.get(token.clientId) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+export async function createOauthClient(
+  adminUser: AuthUser,
+  rawInput: CreateOauthClientInput,
+): Promise<CreateOauthClientResult> {
+  const input = createOauthClientInputSchema.parse(rawInput);
+  const db = getAdminDb();
+  const nowIso = new Date().toISOString();
+  const clientId = generateOauthClientId();
+  const {rawSecret, secretPrefix, salt, secretHash} =
+    await generateOauthClientSecret();
+
+  const uniqueGrants = Array.from(new Set(input.grantTypes));
+  const uniqueRedirects = uniqueGrants.includes('authorization_code')
+    ? Array.from(new Set(input.redirectUris))
+    : [];
+
+  const ownerName = adminUser.displayName || adminUser.name;
+  const clientDoc: StoredOauthClientDoc = {
+    id: clientId,
+    name: input.name,
+    ...(input.description ? {description: input.description} : {}),
+    ownerUid: adminUser.uid,
+    ownerEmail: adminUser.email.trim().toLowerCase(),
+    ...(ownerName ? {ownerName} : {}),
+    clientSecretHash: secretHash,
+    clientSecretSalt: salt,
+    secretPrefix,
+    grantTypes: uniqueGrants,
+    redirectUris: uniqueRedirects,
+    scopes: ['staging:write'],
+    status: 'active',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  await db
+    .collection('oauthClients')
+    .doc(clientId)
+    .set(oauthClientDocConverter.toFirestoreWrite(clientId, clientDoc));
+
+  return {
+    client: oauthClientDocConverter.toPublicSummary(clientDoc, 0),
+    clientSecret: rawSecret,
+  };
+}
+
+export async function listOauthClients(): Promise<{
+  clients: OauthClientSummary[];
+}> {
+  const db = getAdminDb();
+  const nowMs = Date.now();
+  const [clientsSnap, activeCounts] = await Promise.all([
+    db.collection('oauthClients').get(),
+    countActiveTokensByClient(db, nowMs),
+  ]);
+
+  const clients: OauthClientSummary[] = [];
+  for (const doc of clientsSnap.docs) {
+    const parsed = oauthClientDocConverter.fromFirestore(doc.id, doc.data());
+    clients.push(
+      oauthClientDocConverter.toPublicSummary(
+        parsed,
+        activeCounts.get(parsed.id) ?? 0,
+      ),
+    );
+  }
+
+  clients.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return {clients};
+}
+
+export async function rotateOauthClientSecret(
+  rawClientId: string,
+): Promise<RotateOauthClientSecretResult> {
+  const clientId = assertSafeDocId(rawClientId, 'clientId');
+  const db = getAdminDb();
+  const ref = db.collection('oauthClients').doc(clientId);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    throw new TRPCError({
+      code: 'NOT_FOUND',
+      message: 'OAuth client not found.',
+    });
+  }
+
+  const existing = oauthClientDocConverter.fromFirestore(
+    snap.id,
+    snap.data() || {},
+  );
+  const {rawSecret, secretPrefix, salt, secretHash} =
+    await generateOauthClientSecret();
+  const nowIso = new Date().toISOString();
+
+  await ref.update(
+    oauthClientDocConverter.toUpdatePayload(clientId, {
+      clientSecretHash: secretHash,
+      clientSecretSalt: salt,
+      secretPrefix,
+      status: 'active',
+      updatedAt: nowIso,
+    }),
+  );
+
+  const updated: StoredOauthClientDoc = {
+    ...existing,
+    clientSecretHash: secretHash,
+    clientSecretSalt: salt,
+    secretPrefix,
+    status: 'active',
+    updatedAt: nowIso,
+  };
+
+  const activeCounts = await countActiveTokensByClient(db, Date.now());
+  return {
+    client: oauthClientDocConverter.toPublicSummary(
+      updated,
+      activeCounts.get(clientId) ?? 0,
+    ),
+    clientSecret: rawSecret,
+  };
+}
+
+export async function revokeOauthClientTokens(
+  rawClientId: string,
+): Promise<{revokedCount: number}> {
+  const clientId = assertSafeDocId(rawClientId, 'clientId');
+  const db = getAdminDb();
+  const clientSnap = await db.collection('oauthClients').doc(clientId).get();
+  if (!clientSnap.exists) {
+    throw new TRPCError({
+      code: 'NOT_FOUND',
+      message: 'OAuth client not found.',
+    });
+  }
+
+  const tokensSnap = await db
+    .collection('oauthTokens')
+    .where('clientId', '==', clientId)
+    .get();
+  const nowIso = new Date().toISOString();
+  const refsToRevoke: FirebaseFirestore.DocumentReference[] = [];
+
+  for (const doc of tokensSnap.docs) {
+    const token = oauthTokenDocConverter.fromFirestore(doc.id, doc.data());
+    if (!token.revokedAt) {
+      refsToRevoke.push(doc.ref);
+    }
+  }
+
+  for (let i = 0; i < refsToRevoke.length; i += FIRESTORE_BATCH_CHUNK_SIZE) {
+    const batch = db.batch();
+    const slice = refsToRevoke.slice(i, i + FIRESTORE_BATCH_CHUNK_SIZE);
+    for (const ref of slice) {
+      batch.update(
+        ref,
+        oauthTokenDocConverter.toUpdatePayload(ref.id, {revokedAt: nowIso}),
+      );
+    }
+    await batch.commit();
+  }
+
+  return {revokedCount: refsToRevoke.length};
+}
+
+export async function deleteOauthClient(
+  rawClientId: string,
+): Promise<{deleted: true}> {
+  const clientId = assertSafeDocId(rawClientId, 'clientId');
+  const db = getAdminDb();
+  const clientRef = db.collection('oauthClients').doc(clientId);
+  const clientSnap = await clientRef.get();
+  if (!clientSnap.exists) {
+    throw new TRPCError({
+      code: 'NOT_FOUND',
+      message: 'OAuth client not found.',
+    });
+  }
+
+  const [tokensSnap, codesSnap] = await Promise.all([
+    db.collection('oauthTokens').where('clientId', '==', clientId).get(),
+    db.collection('oauthAuthCodes').where('clientId', '==', clientId).get(),
+  ]);
+
+  const refsToDelete: FirebaseFirestore.DocumentReference[] = [
+    ...tokensSnap.docs.map(d => d.ref),
+    ...codesSnap.docs.map(d => d.ref),
+    clientRef,
+  ];
+
+  for (let i = 0; i < refsToDelete.length; i += FIRESTORE_BATCH_CHUNK_SIZE) {
+    const batch = db.batch();
+    const slice = refsToDelete.slice(i, i + FIRESTORE_BATCH_CHUNK_SIZE);
+    for (const ref of slice) {
+      batch.delete(ref);
+    }
+    await batch.commit();
+  }
+
+  return {deleted: true};
+}
+
+export async function getOauthAuthorizeContext(
+  rawInput: GetOauthAuthorizeContextInput,
+): Promise<OauthAuthorizeContextResult> {
+  const input = getOauthAuthorizeContextInputSchema.parse(rawInput);
+  const db = getAdminDb();
+  const snap = await db.collection('oauthClients').doc(input.clientId).get();
+  if (!snap.exists) {
+    throw new TRPCError({
+      code: 'NOT_FOUND',
+      message: 'OAuth application is not registered.',
+    });
+  }
+
+  const client = oauthClientDocConverter.fromFirestore(
+    snap.id,
+    snap.data() || {},
+  );
+  if (client.status !== 'active') {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: 'This OAuth application has been revoked.',
+    });
+  }
+  if (!client.grantTypes.includes('authorization_code')) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message:
+        'This OAuth application does not have Authorization Code flow enabled.',
+    });
+  }
+  if (!client.redirectUris.includes(input.redirectUri)) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message:
+        'The requested redirect_uri does not match any registered Redirect URI for this application.',
+    });
+  }
+
+  let parsedScopes;
+  try {
+    parsedScopes = parseOauthScopeString(input.scope);
+  } catch (err) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message:
+        err instanceof Error
+          ? err.message
+          : 'Unsupported OAuth scope requested.',
+    });
+  }
+
+  for (const s of parsedScopes) {
+    if (!client.scopes.includes(s)) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: `Scope '${s}' is not permitted for this OAuth application.`,
+      });
+    }
+  }
+
+  return {
+    client: {
+      id: client.id,
+      name: client.name,
+      ...(client.description ? {description: client.description} : {}),
+      ownerEmail: client.ownerEmail,
+    },
+    requestedScopes: parsedScopes.map(s => OAUTH_SCOPE_REGISTRY[s]),
+    redirectUri: input.redirectUri,
+    ...(input.state ? {state: input.state} : {}),
+  };
+}
+
+export async function approveOauthAuthorization(
+  adminUser: AuthUser,
+  rawInput: ApproveOauthAuthorizationInput,
+  nowMs = Date.now(),
+): Promise<ApproveOauthAuthorizationResult> {
+  const input = approveOauthAuthorizationInputSchema.parse(rawInput);
+  const context = await getOauthAuthorizeContext(input);
+  const db = getAdminDb();
+  const nowIso = new Date(nowMs).toISOString();
+  const {rawToken: rawCode, tokenHash: codeHash} =
+    generateOpaqueToken('bk_code');
+
+  const userName = adminUser.displayName || adminUser.name;
+  const authCodeDoc: StoredOauthAuthCodeDoc = {
+    id: codeHash,
+    clientId: context.client.id,
+    userId: adminUser.uid,
+    userEmail: adminUser.email.trim().toLowerCase(),
+    ...(userName ? {userName} : {}),
+    redirectUri: context.redirectUri,
+    scopes: context.requestedScopes.map(s => s.scope),
+    codeChallenge: input.codeChallenge,
+    codeChallengeMethod: 'S256',
+    expiresAtMs: nowMs + AUTH_CODE_TTL_MS,
+    createdAt: nowIso,
+  };
+
+  await db
+    .collection('oauthAuthCodes')
+    .doc(codeHash)
+    .set(oauthAuthCodeDocConverter.toFirestoreWrite(codeHash, authCodeDoc));
+
+  const callbackUrl = new URL(context.redirectUri);
+  callbackUrl.searchParams.set('code', rawCode);
+  if (input.state) {
+    callbackUrl.searchParams.set('state', input.state);
+  }
+
+  return {
+    redirectTo: callbackUrl.toString(),
+  };
+}

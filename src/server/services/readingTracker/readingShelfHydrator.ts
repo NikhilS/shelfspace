@@ -84,7 +84,7 @@ export async function getPersonalReadingShelf(
 
   const [{libraries}, readingStatesMap] = await Promise.all([
     options?.requestLoaders
-      ? options.requestLoaders.getUserLibraries(userId, userEmail, false)
+      ? options.requestLoaders.getUserLibraries(userId, userEmail)
       : LibraryService.getUserLibraries(
           userId,
           userEmail,
@@ -359,7 +359,7 @@ export async function getUnreadLibraryBooks(
   );
 
   const {libraries} = options?.requestLoaders
-    ? await options.requestLoaders.getUserLibraries(userId, userEmail, false)
+    ? await options.requestLoaders.getUserLibraries(userId, userEmail)
     : await LibraryService.getUserLibraries(
         userId,
         userEmail,

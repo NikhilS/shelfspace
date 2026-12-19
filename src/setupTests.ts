@@ -1,18 +1,14 @@
-import {vi, beforeAll, afterEach, afterAll} from 'vitest';
-import '@testing-library/jest-dom';
-import {server} from './mocks/server';
+import {vi, afterEach} from 'vitest';
+import '@testing-library/jest-dom/vitest';
 
 const isBrowserLikeEnv =
   typeof window !== 'undefined' && typeof document !== 'undefined';
 
 if (isBrowserLikeEnv) {
-  beforeAll(() => server.listen({onUnhandledRequest: 'bypass'}));
   afterEach(() => {
     document.body.removeAttribute('data-scroll-locked');
     document.body.style.pointerEvents = 'auto';
-    server.resetHandlers();
   });
-  afterAll(() => server.close());
 
   window.scrollTo = vi.fn();
   window.HTMLElement.prototype.scrollIntoView = vi.fn();

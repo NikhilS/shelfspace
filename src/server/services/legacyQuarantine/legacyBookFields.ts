@@ -1,7 +1,6 @@
-import {FieldValue} from 'firebase-admin/firestore';
 import type {BookDetailsPayload} from '../../../types';
 
-const DEPRECATED_ROOT_BOOK_KEYS = new Set([
+export const DEPRECATED_ROOT_BOOK_KEYS = new Set([
   'genres',
   'genre',
   'categories',
@@ -47,7 +46,7 @@ const DEPRECATED_ROOT_BOOK_KEYS = new Set([
   'ratingsCount',
 ]);
 
-const NON_NULLABLE_OPTIONAL_BOOK_KEYS = new Set([
+export const NON_NULLABLE_OPTIONAL_BOOK_KEYS = new Set([
   'isbn',
   'cleanIsbn',
   'dedupeKey',
@@ -73,7 +72,7 @@ const NON_NULLABLE_OPTIONAL_BOOK_KEYS = new Set([
   'updatedAt',
 ]);
 
-const DEPRECATED_BOOK_DETAILS_KEYS = new Set([
+export const DEPRECATED_BOOK_DETAILS_KEYS = new Set([
   'description',
   'summary',
   'id',
@@ -164,10 +163,14 @@ function normalizeLegacyGeoAdminLevel(
   return undefined;
 }
 
-function normalizeLegacyTemporalField(rawTemporal: unknown): {
+export interface NormalizedLegacyFieldResult {
   value: unknown;
   mutated: boolean;
-} {
+}
+
+export function normalizeLegacyTemporalField(
+  rawTemporal: unknown,
+): NormalizedLegacyFieldResult {
   if (
     rawTemporal === null ||
     rawTemporal === undefined ||
@@ -252,10 +255,9 @@ function normalizeLegacyTemporalField(rawTemporal: unknown): {
   return {value: out, mutated};
 }
 
-function normalizeLegacyGeoField(rawGeo: unknown): {
-  value: unknown;
-  mutated: boolean;
-} {
+export function normalizeLegacyGeoField(
+  rawGeo: unknown,
+): NormalizedLegacyFieldResult {
   if (
     rawGeo === null ||
     rawGeo === undefined ||
@@ -449,10 +451,9 @@ function normalizeEnrichmentStatusValue(val: unknown): string | undefined {
   return val;
 }
 
-function normalizeLegacyEnrichmentStatusField(rawStatus: unknown): {
-  value: unknown;
-  mutated: boolean;
-} {
+export function normalizeLegacyEnrichmentStatusField(
+  rawStatus: unknown,
+): NormalizedLegacyFieldResult {
   if (
     rawStatus === null ||
     rawStatus === undefined ||
@@ -537,10 +538,9 @@ function normalizeLegacyEnrichmentStatusField(rawStatus: unknown): {
   return {value: out, mutated};
 }
 
-function normalizeLegacyClusterCoordinates(rawCoords: unknown): {
-  value: unknown;
-  mutated: boolean;
-} {
+export function normalizeLegacyClusterCoordinates(
+  rawCoords: unknown,
+): NormalizedLegacyFieldResult {
   if (
     rawCoords === null ||
     rawCoords === undefined ||
@@ -593,9 +593,9 @@ function normalizeLegacyClusterCoordinates(rawCoords: unknown): {
 }
 
 /**
+ * Quarantined Compatibility Helper:
  * Extracts heavy prose or vector fields (`synopsis`, `authorBio`, `embedding`, `clusterCoordinates`)
- * embedded on a pre-partition `/books/{bookId}` document so `getBook` can return them immediately
- * and the background self-healer can persist them into `/bookDetails/{bookId}`.
+ * embedded on a pre-partition `/books/{bookId}` document so `getBook` and the Admin sweep can rescue them.
  */
 export function extractRescuedLegacyBookDetails(
   raw: Record<string, unknown>,
@@ -640,266 +640,4 @@ export function extractRescuedLegacyBookDetails(
     }
   }
   return rescued;
-}
-
-export interface BookSelfHealPlan {
-  bookPatch: Record<string, unknown>;
-  rescuedHeavy?: BookDetailsPayload;
-}
-
-export function normalizeLegacyBookReadCandidate(
-  candidate: Record<string, unknown>,
-  raw: Record<string, unknown>,
-): BookSelfHealPlan | null {
-  const bookPatch: Record<string, unknown> = {};
-  let hasChanges = false;
-
-  const rescuedHeavy = extractRescuedLegacyBookDetails(raw);
-  const hasRescuedHeavy = Object.keys(rescuedHeavy).length > 0;
-
-  if (Array.isArray(raw.genres)) {
-    const cleanGenres = raw.genres
-      .filter((g): g is string => typeof g === 'string' && g.trim().length > 0)
-      .map(g => g.trim().slice(0, 200));
-    if (
-      (typeof candidate.primaryGenre !== 'string' ||
-        candidate.primaryGenre.trim().length === 0) &&
-      cleanGenres.length > 0
-    ) {
-      candidate.primaryGenre = cleanGenres[0];
-      candidate.primaryGenreLower = cleanGenres[0].toLowerCase();
-      bookPatch.primaryGenre = candidate.primaryGenre;
-      bookPatch.primaryGenreLower = candidate.primaryGenreLower;
-    }
-    if (
-      (!Array.isArray(candidate.subgenres) ||
-        candidate.subgenres.length === 0) &&
-      cleanGenres.length > 1
-    ) {
-      candidate.subgenres = cleanGenres.slice(1, 51);
-      bookPatch.subgenres = candidate.subgenres;
-    }
-  } else if (
-    (typeof candidate.primaryGenre !== 'string' ||
-      candidate.primaryGenre.trim().length === 0) &&
-    typeof raw.genre === 'string' &&
-    raw.genre.trim().length > 0
-  ) {
-    candidate.primaryGenre = raw.genre.trim().slice(0, 200);
-    candidate.primaryGenreLower = (
-      candidate.primaryGenre as string
-    ).toLowerCase();
-    bookPatch.primaryGenre = candidate.primaryGenre;
-    bookPatch.primaryGenreLower = candidate.primaryGenreLower;
-  }
-
-  if (
-    (typeof candidate.series !== 'string' ||
-      candidate.series.trim().length === 0) &&
-    typeof raw.seriesName === 'string' &&
-    raw.seriesName.trim().length > 0
-  ) {
-    candidate.series = raw.seriesName.trim().slice(0, 300);
-    bookPatch.series = candidate.series;
-  }
-
-  for (const deprecatedKey of DEPRECATED_ROOT_BOOK_KEYS) {
-    if (Object.prototype.hasOwnProperty.call(raw, deprecatedKey)) {
-      delete candidate[deprecatedKey];
-      bookPatch[deprecatedKey] = FieldValue.delete();
-      hasChanges = true;
-    }
-  }
-
-  for (const nonNullKey of NON_NULLABLE_OPTIONAL_BOOK_KEYS) {
-    if (candidate[nonNullKey] === null) {
-      delete candidate[nonNullKey];
-      bookPatch[nonNullKey] = FieldValue.delete();
-      hasChanges = true;
-    }
-  }
-
-  if (candidate.pageCount !== undefined) {
-    const rawNum =
-      typeof candidate.pageCount === 'number'
-        ? candidate.pageCount
-        : typeof candidate.pageCount === 'string' &&
-            candidate.pageCount.trim().length > 0
-          ? Number(candidate.pageCount)
-          : NaN;
-    if (Number.isFinite(rawNum) && rawNum >= 1 && rawNum <= 50000) {
-      const rounded = Math.round(rawNum);
-      if (rounded !== candidate.pageCount) {
-        candidate.pageCount = rounded;
-        bookPatch.pageCount = rounded;
-        hasChanges = true;
-      }
-    } else {
-      delete candidate.pageCount;
-      bookPatch.pageCount = FieldValue.delete();
-      hasChanges = true;
-    }
-  }
-
-  if (
-    candidate.spineImageUrl !== undefined &&
-    (typeof candidate.spineImageUrl !== 'string' ||
-      candidate.spineImageUrl.trim().length === 0)
-  ) {
-    delete candidate.spineImageUrl;
-    bookPatch.spineImageUrl = FieldValue.delete();
-    hasChanges = true;
-  }
-
-  if (candidate.temporalMetadata !== undefined) {
-    const normalizedTemporal = normalizeLegacyTemporalField(
-      candidate.temporalMetadata,
-    );
-    if (normalizedTemporal.mutated) {
-      candidate.temporalMetadata = normalizedTemporal.value;
-      bookPatch.temporalMetadata = normalizedTemporal.value;
-      hasChanges = true;
-    }
-  }
-
-  if (candidate.geoMetadata !== undefined) {
-    const normalizedGeo = normalizeLegacyGeoField(candidate.geoMetadata);
-    if (normalizedGeo.mutated) {
-      candidate.geoMetadata = normalizedGeo.value;
-      bookPatch.geoMetadata = normalizedGeo.value;
-      hasChanges = true;
-    }
-  }
-
-  if (candidate.enrichmentStatus !== undefined) {
-    const normalizedStatus = normalizeLegacyEnrichmentStatusField(
-      candidate.enrichmentStatus,
-    );
-    if (normalizedStatus.mutated) {
-      candidate.enrichmentStatus = normalizedStatus.value;
-      bookPatch.enrichmentStatus = normalizedStatus.value;
-      hasChanges = true;
-    }
-  }
-
-  if (
-    (candidate.bookDetailsMetadata &&
-      typeof candidate.bookDetailsMetadata === 'object' &&
-      !Array.isArray(candidate.bookDetailsMetadata)) ||
-    hasRescuedHeavy
-  ) {
-    const rawMeta =
-      candidate.bookDetailsMetadata &&
-      typeof candidate.bookDetailsMetadata === 'object' &&
-      !Array.isArray(candidate.bookDetailsMetadata)
-        ? {...(candidate.bookDetailsMetadata as Record<string, unknown>)}
-        : {};
-    let metaMutated = false;
-
-    if (Object.prototype.hasOwnProperty.call(rawMeta, 'hasDescription')) {
-      if (
-        rawMeta.hasSynopsis === undefined &&
-        typeof rawMeta.hasDescription === 'boolean'
-      ) {
-        rawMeta.hasSynopsis = rawMeta.hasDescription;
-      }
-      delete rawMeta.hasDescription;
-      metaMutated = true;
-    }
-    if (Object.prototype.hasOwnProperty.call(rawMeta, 'updatedAt')) {
-      delete rawMeta.updatedAt;
-      metaMutated = true;
-    }
-    for (const flagKey of [
-      'hasSynopsis',
-      'hasAuthorBio',
-      'hasEmbedding',
-      'hasClusterCoordinates',
-    ] as const) {
-      if (rawMeta[flagKey] === null) {
-        delete rawMeta[flagKey];
-        metaMutated = true;
-      }
-    }
-
-    if (rescuedHeavy.synopsis && rawMeta.hasSynopsis !== true) {
-      rawMeta.hasSynopsis = true;
-      metaMutated = true;
-    }
-    if (rescuedHeavy.authorBio && rawMeta.hasAuthorBio !== true) {
-      rawMeta.hasAuthorBio = true;
-      metaMutated = true;
-    }
-    if (rescuedHeavy.embedding && rawMeta.hasEmbedding !== true) {
-      rawMeta.hasEmbedding = true;
-      metaMutated = true;
-    }
-    if (
-      rescuedHeavy.clusterCoordinates &&
-      rawMeta.hasClusterCoordinates !== true
-    ) {
-      rawMeta.hasClusterCoordinates = true;
-      metaMutated = true;
-    }
-
-    if (metaMutated) {
-      candidate.bookDetailsMetadata = rawMeta;
-      bookPatch.bookDetailsMetadata = rawMeta;
-      hasChanges = true;
-    }
-  }
-
-  if (!hasChanges && !hasRescuedHeavy) {
-    return null;
-  }
-
-  return {
-    bookPatch,
-    ...(hasRescuedHeavy ? {rescuedHeavy} : {}),
-  };
-}
-
-export function normalizeLegacyBookDetailsReadCandidate(
-  candidate: Record<string, unknown>,
-  raw: Record<string, unknown>,
-): Record<string, unknown> | null {
-  const detailsPatch: Record<string, unknown> = {};
-  let hasChanges = false;
-
-  const fallbackSynopsis =
-    typeof raw.description === 'string' && raw.description.trim().length > 0
-      ? raw.description
-      : typeof raw.summary === 'string' && raw.summary.trim().length > 0
-        ? raw.summary
-        : undefined;
-
-  if (
-    (candidate.synopsis === undefined || candidate.synopsis === null) &&
-    fallbackSynopsis
-  ) {
-    candidate.synopsis = fallbackSynopsis.slice(0, 50000);
-    detailsPatch.synopsis = candidate.synopsis;
-    hasChanges = true;
-  }
-
-  for (const deprecatedKey of DEPRECATED_BOOK_DETAILS_KEYS) {
-    if (Object.prototype.hasOwnProperty.call(raw, deprecatedKey)) {
-      delete candidate[deprecatedKey];
-      detailsPatch[deprecatedKey] = FieldValue.delete();
-      hasChanges = true;
-    }
-  }
-
-  if (candidate.clusterCoordinates !== undefined) {
-    const normalizedCoords = normalizeLegacyClusterCoordinates(
-      candidate.clusterCoordinates,
-    );
-    if (normalizedCoords.mutated) {
-      candidate.clusterCoordinates = normalizedCoords.value;
-      detailsPatch.clusterCoordinates = normalizedCoords.value;
-      hasChanges = true;
-    }
-  }
-
-  return hasChanges ? detailsPatch : null;
 }

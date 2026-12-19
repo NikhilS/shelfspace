@@ -1,5 +1,9 @@
 import {useState} from 'react';
-import {BookDetails, type TrackedShelfStatus} from '../../types';
+import {
+  BookDetails,
+  type StageBookInputItem,
+  type TrackedShelfStatus,
+} from '../../types';
 import {toast} from 'sonner';
 import {triggerHaptics, normalizeBookDetails} from '../../lib/utils';
 import {uploadBase64Image} from '../../lib/storage';
@@ -7,6 +11,7 @@ import {trpc, trpcVanilla} from '../../lib/trpc';
 import {
   commitBookUpsertDelta,
   invalidateReadingStatusQueries,
+  setLibraryPendingStagedCountInCaches,
 } from '../../lib/readingStatusCache';
 import {useAuth} from '../../stores/authStore';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
@@ -45,9 +50,14 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
+export type AddBookDestination = 'shelf' | 'staging';
+
 export interface UseAddBooksOptions {
   mode?: 'library' | 'reading';
   initialStatus?: TrackedShelfStatus | 'unset';
+  destination?: AddBookDestination;
+  sourceLabel?: string;
+  onOpenStagingQueue?: () => void;
 }
 
 export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
@@ -60,6 +70,8 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
     options?.mode === 'reading' ||
     !libraryId ||
     libraryId.startsWith('virtual_');
+  const isStagingDestination =
+    !isReadingMode && options?.destination === 'staging';
   const effectiveLibraryId =
     libraryId || (user?.uid ? `virtual_${user.uid}` : undefined);
 
@@ -208,6 +220,72 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
         },
       );
 
+      if (isStagingDestination) {
+        const cleanNote = options?.sourceLabel?.trim() || undefined;
+        const stageItems: StageBookInputItem[] = preparedOperations.map(op => ({
+          title: op.data.title,
+          author: op.data.author,
+          ...(op.data.isbn ? {isbn: op.data.isbn} : {}),
+          ...(op.data.coverUrl ? {coverUrl: op.data.coverUrl} : {}),
+          ...(op.data.coverUrlRaw ? {coverUrlRaw: op.data.coverUrlRaw} : {}),
+          ...(op.data.spineImageUrl
+            ? {spineImageUrl: op.data.spineImageUrl}
+            : {}),
+          ...(op.data.pageCount !== undefined
+            ? {pageCount: op.data.pageCount}
+            : {}),
+          ...(op.data.publishedDate
+            ? {publishedDate: op.data.publishedDate}
+            : {}),
+          ...(op.data.primaryGenre ? {primaryGenre: op.data.primaryGenre} : {}),
+          ...(op.data.subgenres.length > 0
+            ? {subgenres: op.data.subgenres}
+            : {}),
+          ...(op.data.isCustomPrimary ? {isCustomPrimary: true} : {}),
+          ...(op.data.series ? {series: op.data.series} : {}),
+          ...(op.data.synopsis ? {synopsis: op.data.synopsis} : {}),
+          ...(op.data.authorBio ? {authorBio: op.data.authorBio} : {}),
+          format: op.data.format,
+          ...(op.data.readingStatus
+            ? {targetReadingStatus: op.data.readingStatus}
+            : {}),
+          ...(op.data.fieldSources ? {fieldSources: op.data.fieldSources} : {}),
+        }));
+
+        const stageRes = await trpcVanilla.staging.stageBooks.mutate({
+          libraryId: effectiveLibraryId,
+          books: stageItems,
+          source: 'ui',
+          ...(cleanNote ? {sourceLabel: cleanNote} : {}),
+          autoEnrich: true,
+        });
+
+        setLibraryPendingStagedCountInCaches(
+          utils,
+          effectiveLibraryId,
+          stageRes.pendingStagedCount,
+        );
+        void utils.staging?.list?.invalidate?.({libraryId: effectiveLibraryId});
+
+        triggerHaptics(20);
+        const toastMsg =
+          validBooksToAdd.length === 1
+            ? `Staged "${validBooksToAdd[0].title}" for review!`
+            : `Staged ${validBooksToAdd.length} books for review!`;
+        if (options?.onOpenStagingQueue) {
+          toast.success(toastMsg, {
+            action: {
+              label: 'Review Queue',
+              onClick: options.onOpenStagingQueue,
+            },
+          });
+        } else {
+          toast.success(toastMsg);
+        }
+
+        return validBooksToAdd;
+      }
+
       // Single-pass server ingestion + server-side catalog & metadata hydration
       await trpcVanilla.book.batchUpsert.mutate({
         libraryId: effectiveLibraryId,
@@ -274,7 +352,9 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
       toast.error(
         isReadingMode
           ? 'Failed to save books to reading list.'
-          : 'Failed to save books to library.',
+          : isStagingDestination
+            ? 'Failed to stage books for review.'
+            : 'Failed to save books to library.',
       );
       throw err;
     } finally {

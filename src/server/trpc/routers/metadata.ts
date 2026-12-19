@@ -1,7 +1,16 @@
 import {z} from 'zod';
 import {router, protectedProcedure, adminProcedure} from '../trpc';
-import {catalogOrchestrator} from '../../services/catalog';
 import {serverTelemetryBuffer} from '../../services/telemetry/serverTelemetryBuffer';
+
+type CatalogModule = typeof import('../../services/catalog');
+let catalogModulePromise: Promise<CatalogModule> | null = null;
+
+function loadCatalogModule(): Promise<CatalogModule> {
+  if (!catalogModulePromise) {
+    catalogModulePromise = import('../../services/catalog');
+  }
+  return catalogModulePromise;
+}
 
 export const metadataRouter = router({
   /**
@@ -15,6 +24,7 @@ export const metadataRouter = router({
       }),
     )
     .mutation(async ({input}) => {
+      const {catalogOrchestrator} = await loadCatalogModule();
       return catalogOrchestrator.searchByIsbn(input.isbn, {
         priority: input.priority ?? 'INTERACTIVE',
         verifyCovers: true,
@@ -34,6 +44,7 @@ export const metadataRouter = router({
       }),
     )
     .mutation(async ({input}) => {
+      const {catalogOrchestrator} = await loadCatalogModule();
       const result = await catalogOrchestrator.searchByQuery(
         {
           title: input.title,
@@ -60,6 +71,7 @@ export const metadataRouter = router({
       }),
     )
     .mutation(async ({input}) => {
+      const {catalogOrchestrator} = await loadCatalogModule();
       const result = await catalogOrchestrator.searchByQuery(
         {
           rawQuery: input.query,
@@ -86,6 +98,7 @@ export const metadataRouter = router({
       }),
     )
     .mutation(async ({input}) => {
+      const {catalogOrchestrator} = await loadCatalogModule();
       return catalogOrchestrator.fetchCoverCandidates(
         {
           isbn: input.isbn,
@@ -102,7 +115,8 @@ export const metadataRouter = router({
   /**
    * Live capacity and quota status across all catalog providers (Admin-only).
    */
-  providerCapacities: adminProcedure.query(() => {
+  providerCapacities: adminProcedure.query(async () => {
+    const {catalogOrchestrator} = await loadCatalogModule();
     return catalogOrchestrator.inspectAllCapacities('INTERACTIVE');
   }),
 

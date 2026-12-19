@@ -34,10 +34,6 @@ import {
 } from './components/layout/SuspenseFallbackRouter';
 import {useDebug} from './stores/debugStore';
 import {Button} from './components/ui/button';
-import {WaitlistScreen} from './components/account/WaitlistScreen';
-
-import {Dashboard} from './pages/Dashboard';
-import {Login} from './pages/Login';
 import {
   VISUALIZER_DESCRIPTORS,
   type VisualizerId,
@@ -46,8 +42,8 @@ import {
 // Initialize Auth
 initAuthListener();
 
-function lazyWithRetry<Component extends React.ComponentType>(
-  factory: () => Promise<{default: Component}>,
+function lazyWithRetry<Props extends object>(
+  factory: () => Promise<{default: React.ComponentType<Props>}>,
 ) {
   return lazy(async () => {
     try {
@@ -61,6 +57,17 @@ function lazyWithRetry<Component extends React.ComponentType>(
   });
 }
 
+const Dashboard = lazyWithRetry(() =>
+  import('./pages/Dashboard').then(m => ({default: m.Dashboard})),
+);
+const Login = lazyWithRetry(() =>
+  import('./pages/Login').then(m => ({default: m.Login})),
+);
+const WaitlistScreen = lazyWithRetry(() =>
+  import('./components/account/WaitlistScreen').then(m => ({
+    default: m.WaitlistScreen,
+  })),
+);
 const LibraryView = lazyWithRetry(() =>
   import('./pages/LibraryView').then(m => ({default: m.LibraryView})),
 );
@@ -73,8 +80,21 @@ const AddBookView = lazyWithRetry(() =>
 const SpruceUpView = lazyWithRetry(() =>
   import('./pages/SpruceUpView').then(m => ({default: m.SpruceUpView})),
 );
+const StagingView = lazyWithRetry(() =>
+  import('./pages/StagingView').then(m => ({default: m.StagingView})),
+);
 const AdminDashboard = lazyWithRetry(() =>
   import('./pages/AdminDashboard').then(m => ({default: m.AdminDashboard})),
+);
+const OauthAuthorizeView = lazyWithRetry(() =>
+  import('./pages/OauthAuthorizeView').then(m => ({
+    default: m.OauthAuthorizeView,
+  })),
+);
+const ApiGettingStartedView = lazyWithRetry(() =>
+  import('./pages/ApiGettingStartedView').then(m => ({
+    default: m.ApiGettingStartedView,
+  })),
 );
 const LazyDiagnosticsRuntime = lazyWithRetry(() =>
   import('./debug/DiagnosticsRuntime').then(m => ({
@@ -167,6 +187,28 @@ function AnimatedRoutes() {
         />
 
         <Route
+          path="/developers"
+          element={
+            <Suspense fallback={<LoadingScreen />}>
+              <PageWrapper>
+                <ApiGettingStartedView />
+              </PageWrapper>
+            </Suspense>
+          }
+        />
+
+        <Route
+          path="/oauth/authorize"
+          element={
+            <Suspense fallback={<LoadingScreen />}>
+              <PageWrapper>
+                <OauthAuthorizeView />
+              </PageWrapper>
+            </Suspense>
+          }
+        />
+
+        <Route
           element={
             <PrivateRoute>
               <AppLayout>
@@ -210,6 +252,15 @@ function AnimatedRoutes() {
             element={
               <RequireLibraryPermission requires="editor" requireAdmin>
                 <SpruceUpView />
+              </RequireLibraryPermission>
+            }
+          />
+
+          <Route
+            path="/library/:id/staging"
+            element={
+              <RequireLibraryPermission requires="editor">
+                <StagingView />
               </RequireLibraryPermission>
             }
           />
@@ -269,6 +320,8 @@ function AnimatedRoutes() {
 }
 
 function AuthGuard({children}: {children: React.ReactNode}) {
+  const location = useLocation();
+  const isPublicDocsRoute = location.pathname.startsWith('/developers');
   const {
     user,
     isAuthReady,
@@ -280,6 +333,7 @@ function AuthGuard({children}: {children: React.ReactNode}) {
     useAppPermissions();
 
   if (
+    !isPublicDocsRoute &&
     isAuthReady &&
     user &&
     !isOptimisticShell &&
@@ -287,15 +341,17 @@ function AuthGuard({children}: {children: React.ReactNode}) {
     !isAppAllowed
   ) {
     return (
-      <WaitlistScreen
-        user={{
-          email: user.email || '',
-          displayName: user.displayName,
-          photoURL: user.photoURL,
-        }}
-        onRefetchPermissions={refetchPermissions}
-        onSignOut={logOut}
-      />
+      <Suspense fallback={<LoadingScreen />}>
+        <WaitlistScreen
+          user={{
+            email: user.email || '',
+            displayName: user.displayName,
+            photoURL: user.photoURL,
+          }}
+          onRefetchPermissions={refetchPermissions}
+          onSignOut={logOut}
+        />
+      </Suspense>
     );
   }
 
@@ -430,16 +486,16 @@ export function App() {
       <QueryClientProvider client={queryClient}>
         <ErrorBoundary>
           <ThemeProvider>
-            <AuthGuard>
-              <MotionConfig reducedMotion="user">
-                <LayoutGroup id="archival-cover-transitions">
-                  <BrowserRouter>
+            <BrowserRouter>
+              <AuthGuard>
+                <MotionConfig reducedMotion="user">
+                  <LayoutGroup id="archival-cover-transitions">
                     <AnimatedRoutes />
                     <AdminDiagnosticsGate />
-                  </BrowserRouter>
-                </LayoutGroup>
-              </MotionConfig>
-            </AuthGuard>
+                  </LayoutGroup>
+                </MotionConfig>
+              </AuthGuard>
+            </BrowserRouter>
             <Toaster position="bottom-right" />
           </ThemeProvider>
         </ErrorBoundary>

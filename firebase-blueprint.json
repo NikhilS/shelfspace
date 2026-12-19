@@ -79,6 +79,7 @@
         },
         "isVirtual": {"type": "boolean"},
         "bookCount": {"type": "number"},
+        "pendingStagedCount": {"type": "number"},
         "createdAt": {"type": "string", "format": "date-time"},
         "updatedAt": {"type": "string", "format": "date-time"}
       },
@@ -428,6 +429,215 @@
         "updatedAt": {"type": "string", "format": "date-time"}
       },
       "required": ["email", "role", "hasAiPlan"]
+    },
+    "StagedBook": {
+      "title": "StagedBook",
+      "description": "A draft or suggested book staged in a library queue awaiting curator review, approval, or rejection.",
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "title": {"type": "string", "maxLength": 500},
+        "author": {"type": "string", "maxLength": 500},
+        "isbn": {"type": "string", "maxLength": 64},
+        "cleanIsbn": {"type": "string", "maxLength": 64},
+        "dedupeKey": {"type": "string", "maxLength": 1000},
+        "coverUrl": {"type": "string"},
+        "coverUrlRaw": {"type": "string"},
+        "spineImageUrl": {"type": "string"},
+        "pageCount": {"type": "number"},
+        "publishedDate": {"type": "string", "maxLength": 100},
+        "primaryGenre": {"type": "string", "maxLength": 200},
+        "subgenres": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "isCustomPrimary": {"type": "boolean"},
+        "series": {"type": "string", "maxLength": 300},
+        "format": {"type": "string", "enum": ["physical", "digital"]},
+        "synopsis": {"type": "string", "maxLength": 50000},
+        "authorBio": {"type": "string", "maxLength": 50000},
+        "targetReadingStatus": {
+          "type": "string",
+          "enum": ["unset", "want_to_read", "reading", "finished", "abandoned"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "source": {"type": "string", "enum": ["ui", "api"]},
+        "sourceLabel": {"type": "string", "maxLength": 300},
+        "sourceExternalId": {"type": "string", "maxLength": 256},
+        "enrichmentStatus": {
+          "type": "string",
+          "enum": ["enriched", "partial", "minimal"]
+        },
+        "duplicateMatch": {
+          "type": "object",
+          "properties": {
+            "matchedEntityType": {
+              "type": "string",
+              "enum": ["live_book", "staged_book"]
+            },
+            "matchedBookId": {"type": "string"},
+            "matchedTitle": {"type": "string"},
+            "matchedAuthor": {"type": "string"},
+            "matchedCoverUrl": {"type": "string"},
+            "matchedPublishedDate": {"type": "string"},
+            "matchedFormat": {"type": "string", "enum": ["physical", "digital"]},
+            "matchReason": {
+              "type": "string",
+              "enum": ["isbn", "title_author", "fuzzy_title"]
+            }
+          },
+          "required": [
+            "matchedEntityType",
+            "matchedBookId",
+            "matchedTitle",
+            "matchedAuthor",
+            "matchReason"
+          ]
+        },
+        "stagedByUid": {"type": "string"},
+        "stagedByName": {"type": "string", "maxLength": 200},
+        "resolvedByUid": {"type": "string"},
+        "resolvedAt": {"type": "string", "format": "date-time"},
+        "promotedBookId": {"type": "string"},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "updatedAt": {"type": "string", "format": "date-time"}
+      },
+      "required": [
+        "id",
+        "title",
+        "author",
+        "status",
+        "source",
+        "enrichmentStatus",
+        "stagedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OauthClient": {
+      "title": "OauthClient",
+      "description": "Registered OAuth 2.0 client application managed by platform administrators (stores scrypt secret hash only).",
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "maxLength": 128},
+        "name": {"type": "string", "maxLength": 120},
+        "description": {"type": "string", "maxLength": 500},
+        "ownerUid": {"type": "string", "maxLength": 128},
+        "ownerEmail": {"type": "string", "format": "email"},
+        "ownerName": {"type": "string", "maxLength": 200},
+        "clientSecretHash": {"type": "string", "maxLength": 128},
+        "clientSecretSalt": {"type": "string", "maxLength": 64},
+        "secretPrefix": {"type": "string", "maxLength": 24},
+        "grantTypes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["authorization_code", "client_credentials"]
+          }
+        },
+        "redirectUris": {
+          "type": "array",
+          "items": {"type": "string", "maxLength": 2048}
+        },
+        "scopes": {
+          "type": "array",
+          "items": {"type": "string", "enum": ["staging:write"]}
+        },
+        "status": {"type": "string", "enum": ["active", "revoked"]},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "updatedAt": {"type": "string", "format": "date-time"},
+        "lastUsedAt": {"type": "string", "format": "date-time"}
+      },
+      "required": [
+        "id",
+        "name",
+        "ownerUid",
+        "ownerEmail",
+        "clientSecretHash",
+        "clientSecretSalt",
+        "secretPrefix",
+        "grantTypes",
+        "redirectUris",
+        "scopes",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OauthAuthCode": {
+      "title": "OauthAuthCode",
+      "description": "Single-use 5-minute OAuth 2.0 authorization code keyed by SHA-256 digest and bound to PKCE S256.",
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "maxLength": 64},
+        "clientId": {"type": "string", "maxLength": 128},
+        "userId": {"type": "string", "maxLength": 128},
+        "userEmail": {"type": "string", "format": "email"},
+        "userName": {"type": "string", "maxLength": 200},
+        "redirectUri": {"type": "string", "maxLength": 2048},
+        "scopes": {
+          "type": "array",
+          "items": {"type": "string", "enum": ["staging:write"]}
+        },
+        "codeChallenge": {"type": "string", "maxLength": 128},
+        "codeChallengeMethod": {"type": "string", "enum": ["S256"]},
+        "expiresAtMs": {"type": "number"},
+        "consumedAt": {"type": "string", "format": "date-time"},
+        "createdAt": {"type": "string", "format": "date-time"}
+      },
+      "required": [
+        "id",
+        "clientId",
+        "userId",
+        "userEmail",
+        "redirectUri",
+        "scopes",
+        "codeChallenge",
+        "codeChallengeMethod",
+        "expiresAtMs",
+        "createdAt"
+      ]
+    },
+    "OauthToken": {
+      "title": "OauthToken",
+      "description": "OAuth 2.0 access or refresh token record keyed by SHA-256 digest.",
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "maxLength": 64},
+        "tokenType": {"type": "string", "enum": ["access", "refresh"]},
+        "grantId": {"type": "string", "maxLength": 128},
+        "grantType": {
+          "type": "string",
+          "enum": ["authorization_code", "client_credentials"]
+        },
+        "clientId": {"type": "string", "maxLength": 128},
+        "userId": {"type": "string", "maxLength": 128},
+        "userEmail": {"type": "string", "format": "email"},
+        "userName": {"type": "string", "maxLength": 200},
+        "scopes": {
+          "type": "array",
+          "items": {"type": "string", "enum": ["staging:write"]}
+        },
+        "expiresAtMs": {"type": "number"},
+        "consumedAt": {"type": "string", "format": "date-time"},
+        "revokedAt": {"type": "string", "format": "date-time"},
+        "createdAt": {"type": "string", "format": "date-time"}
+      },
+      "required": [
+        "id",
+        "tokenType",
+        "grantId",
+        "grantType",
+        "clientId",
+        "userId",
+        "userEmail",
+        "scopes",
+        "expiresAtMs",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -463,6 +673,10 @@
       "schema": {"$ref": "#/entities/BookDetails"},
       "description": "Heavy data for books within a library."
     },
+    "/libraries/{libraryId}/stagedBooks/{stagedBookId}": {
+      "schema": {"$ref": "#/entities/StagedBook"},
+      "description": "Draft and suggested books staged for curator review within a library."
+    },
     "/libraries/{libraryId}/books/{bookId}/reviews/{reviewId}": {
       "schema": {"$ref": "#/entities/Review"},
       "description": "Reviews for a book."
@@ -478,6 +692,18 @@
     "/appSettings/allowlist/users/{email}": {
       "schema": {"$ref": "#/entities/AllowlistUser"},
       "description": "Allowlisted users and their AI Plan status."
+    },
+    "/oauthClients/{clientId}": {
+      "schema": {"$ref": "#/entities/OauthClient"},
+      "description": "Registered OAuth 2.0 client applications."
+    },
+    "/oauthAuthCodes/{codeHash}": {
+      "schema": {"$ref": "#/entities/OauthAuthCode"},
+      "description": "Hashed single-use OAuth 2.0 authorization codes."
+    },
+    "/oauthTokens/{tokenHash}": {
+      "schema": {"$ref": "#/entities/OauthToken"},
+      "description": "Hashed OAuth 2.0 access and refresh tokens."
     }
   }
 }

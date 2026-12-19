@@ -1,7 +1,11 @@
 import {useEntityCacheStore} from '../../stores/entityCacheStore';
 import type {ReadingShelfSummary} from '../../types';
 import {commitReadingStatusDeltaInternal} from './deltaCommitters';
-import {normalizeReadingStatus, patchBookInListCache} from './snapshotHelpers';
+import {
+  cancelSlotIfWarm,
+  normalizeReadingStatus,
+  patchBookInListCache,
+} from './snapshotHelpers';
 import type {
   OptimisticBookEditParams,
   OptimisticReadingStatusParams,
@@ -120,6 +124,7 @@ export function applyOptimisticBookEditPatch(
     );
   }
 
+  cancelSlotIfWarm(utils.book?.get, {libraryId, bookId});
   utils.book?.get?.setData?.({libraryId, bookId}, (old: unknown) => {
     if (!old || typeof old !== 'object') {
       return old;
@@ -130,6 +135,7 @@ export function applyOptimisticBookEditPatch(
     };
   });
 
+  cancelSlotIfWarm(utils.book?.list, {libraryId});
   utils.book?.list?.setData?.({libraryId}, (old: unknown) =>
     patchBookInListCache(old, bookId, existing => ({
       ...existing,
@@ -153,6 +159,7 @@ export function applyOptimisticBookEditPatch(
     })),
   );
 
+  cancelSlotIfWarm(utils.readingTracker?.getShelf, {shelf: 'all'});
   utils.readingTracker?.getShelf?.setData?.({shelf: 'all'}, (old: unknown) => {
     if (!old || typeof old !== 'object') {
       return old;

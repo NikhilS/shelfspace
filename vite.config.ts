@@ -1,10 +1,64 @@
-/// <reference types="vitest" />
+/// <reference types="vitest/config" />
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig, loadEnv, type Plugin} from 'vite';
+
+function resolveVendorChunkGroup(id: string): string | null {
+  if (!id.includes('node_modules')) {
+    return null;
+  }
+  if (
+    id.includes('/react/') ||
+    id.includes('/react-dom/') ||
+    id.includes('/react-router') ||
+    id.includes('/scheduler/')
+  ) {
+    return 'vendor-react';
+  }
+  if (id.includes('firebase')) {
+    return 'vendor-firebase';
+  }
+  if (id.includes('@tanstack') || id.includes('@trpc')) {
+    return 'vendor-data';
+  }
+  if (
+    id.includes('lucide-react') ||
+    id.includes('motion') ||
+    id.includes('@radix-ui') ||
+    id.includes('sonner')
+  ) {
+    return 'vendor-ui';
+  }
+  if (id.includes('@vis.gl') || id.includes('@googlemaps')) {
+    return 'vendor-maps';
+  }
+  if (id.includes('zxing') || id.includes('barcode-detector')) {
+    return 'vendor-zxing';
+  }
+  if (id.includes('react-virtuoso')) {
+    return 'vendor-virtuoso';
+  }
+  if (
+    id.includes('react-hook-form') ||
+    id.includes('@hookform/resolvers') ||
+    id.includes('papaparse')
+  ) {
+    return 'vendor-forms';
+  }
+  if (
+    id.includes('react-markdown') ||
+    id.includes('remark-') ||
+    id.includes('micromark') ||
+    id.includes('mdast-') ||
+    id.includes('/unified/')
+  ) {
+    return 'vendor-markdown';
+  }
+  return null;
+}
 
 function stampServiceWorkerBuildVersion(): Plugin {
   return {
@@ -71,9 +125,41 @@ export default defineConfig(({mode}) => {
       stampServiceWorkerBuildVersion(),
     ],
     test: {
-      environment: 'jsdom',
-      setupFiles: ['./src/setupTests.ts'],
-      globals: true,
+      sharedViteServer: true,
+      projects: [
+        {
+          extends: true,
+          test: {
+            name: 'node',
+            environment: 'node',
+            globals: true,
+            include: [
+              'src/server/**/*.test.ts',
+              'src/schemas/**/*.test.ts',
+              'src/constants/**/*.test.ts',
+              'src/workers/**/*.test.ts',
+            ],
+          },
+        },
+        {
+          extends: true,
+          test: {
+            name: 'browser',
+            environment: 'jsdom',
+            setupFiles: ['./src/setupTests.ts'],
+            globals: true,
+            include: ['src/**/*.test.{ts,tsx}'],
+            exclude: [
+              'node_modules/**',
+              'dist/**',
+              'src/server/**/*.test.ts',
+              'src/schemas/**/*.test.ts',
+              'src/constants/**/*.test.ts',
+              'src/workers/**/*.test.ts',
+            ],
+          },
+        },
+      ],
     },
     define: {
       'import.meta.env.VITE_BOOKS_API_KEY': JSON.stringify(
@@ -93,7 +179,7 @@ export default defineConfig(({mode}) => {
     },
     optimizeDeps: {
       entries: ['index.html', 'src/main.tsx'],
-      exclude: ['msw', 'msw/node', 'firebase-admin'],
+      exclude: ['firebase-admin'],
       include: [
         'react',
         'react-dom',
@@ -103,8 +189,6 @@ export default defineConfig(({mode}) => {
         'react-router-dom',
         '@tanstack/react-query',
         '@tanstack/react-query-devtools',
-        '@tanstack/react-query-persist-client',
-        '@tanstack/query-async-storage-persister',
         '@trpc/client',
         '@trpc/react-query',
         '@trpc/server/observable',
@@ -125,7 +209,6 @@ export default defineConfig(({mode}) => {
         '@radix-ui/react-dialog',
         '@radix-ui/react-select',
         'react-virtuoso',
-        'idb-keyval',
         'react-markdown',
         '@vis.gl/react-google-maps',
         'react-zxing',
@@ -141,44 +224,16 @@ export default defineConfig(({mode}) => {
     },
     build: {
       chunkSizeWarningLimit: 2500,
-      rollupOptions: {
+      rolldownOptions: {
         output: {
-          manualChunks(id) {
-            if (!id.includes('node_modules')) {
-              return undefined;
-            }
-            if (
-              id.includes('/react/') ||
-              id.includes('/react-dom/') ||
-              id.includes('/react-router') ||
-              id.includes('/scheduler/')
-            ) {
-              return 'vendor-react';
-            }
-            if (id.includes('firebase')) {
-              return 'vendor-firebase';
-            }
-            if (id.includes('@tanstack') || id.includes('@trpc')) {
-              return 'vendor-data';
-            }
-            if (
-              id.includes('lucide-react') ||
-              id.includes('motion') ||
-              id.includes('@radix-ui') ||
-              id.includes('sonner')
-            ) {
-              return 'vendor-ui';
-            }
-            if (id.includes('@vis.gl') || id.includes('@googlemaps')) {
-              return 'vendor-maps';
-            }
-            if (id.includes('zxing')) {
-              return 'vendor-zxing';
-            }
-            if (id.includes('swiper')) {
-              return 'vendor-swiper';
-            }
-            return undefined;
+          codeSplitting: {
+            groups: [
+              {
+                name(id) {
+                  return resolveVendorChunkGroup(id);
+                },
+              },
+            ],
           },
         },
       },

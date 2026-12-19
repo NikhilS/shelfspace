@@ -8,6 +8,11 @@ import {BrowserRouter} from 'react-router-dom';
 
 const mockExtractBooksFromImage = vi.fn();
 const mockBatchUpsertMutate = vi.fn().mockResolvedValue({success: true});
+const mockStageBooksMutate = vi.fn().mockResolvedValue({
+  staged: [{id: 'st-1', title: 'Book One'}],
+  deduplicatedCount: 0,
+  pendingStagedCount: 1,
+});
 const mockSearchUnifiedQuery = vi.fn().mockResolvedValue({
   libraryMatches: [
     {
@@ -42,6 +47,9 @@ vi.mock('../lib/trpc', () => ({
       library: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
+      },
+      staging: {
+        list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
       readingTracker: {
         getShelf: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
@@ -108,6 +116,11 @@ vi.mock('../lib/trpc', () => ({
       },
       batchUpsert: {
         mutate: (...args: unknown[]): unknown => mockBatchUpsertMutate(...args),
+      },
+    },
+    staging: {
+      stageBooks: {
+        mutate: (...args: unknown[]): unknown => mockStageBooksMutate(...args),
       },
     },
     readingTracker: {
@@ -386,6 +399,63 @@ describe('AddBookView', () => {
                 ownershipStatus: 'unowned',
                 readingStatus: 'reading',
               }) as unknown,
+            }),
+          ],
+        }),
+      );
+    });
+  });
+
+  it('supports switching destination to Stage for Review in Library Mode and sends manual entry to staging.stageBooks', async () => {
+    const queryClient = new QueryClient();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <AddBookView />
+        </BrowserRouter>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('add-book-dest-staging'));
+    expect(
+      screen.getByRole('heading', {name: 'Stage Books for Review'}),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId('add-book-staging-note'), {
+      target: {value: 'Spring reading order'},
+    });
+
+    // Switch to manual entry tab
+    fireEvent.click(screen.getByTestId('method-selector-trigger'));
+    fireEvent.click(screen.getByTestId('method-option-manual'));
+
+    fireEvent.change(screen.getByLabelText(/Title \*/i), {
+      target: {value: 'Invisible Cities'},
+    });
+    fireEvent.change(screen.getByLabelText(/Author \*/i), {
+      target: {value: 'Italo Calvino'},
+    });
+
+    const submitBtn = await screen.findByRole('button', {
+      name: /Stage Book for Review/i,
+    });
+    await waitFor(() => {
+      expect(submitBtn).not.toBeDisabled();
+    });
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(mockStageBooksMutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          libraryId: 'lib123',
+          source: 'ui',
+          sourceLabel: 'Spring reading order',
+          autoEnrich: true,
+          books: [
+            expect.objectContaining({
+              title: 'Invisible Cities',
+              author: 'Italo Calvino',
             }),
           ],
         }),

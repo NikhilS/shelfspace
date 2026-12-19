@@ -59,6 +59,16 @@ function createMockCacheUtils(initialState?: {
       : undefined,
   };
 
+  const cancels = {
+    bookGet: vi.fn().mockResolvedValue(undefined),
+    bookList: vi.fn().mockResolvedValue(undefined),
+    reviews: vi.fn().mockResolvedValue(undefined),
+    shelf: vi.fn().mockResolvedValue(undefined),
+    unread: vi.fn().mockResolvedValue(undefined),
+    libraryGet: vi.fn().mockResolvedValue(undefined),
+    libraryList: vi.fn().mockResolvedValue(undefined),
+  };
+
   const invalidations = {
     bookGet: vi.fn().mockResolvedValue(undefined),
     bookList: vi.fn().mockResolvedValue(undefined),
@@ -79,6 +89,7 @@ function createMockCacheUtils(initialState?: {
                   Book | undefined)
               : (updater as Book | undefined);
         },
+        cancel: cancels.bookGet,
         invalidate: invalidations.bookGet,
       },
       list: {
@@ -90,6 +101,7 @@ function createMockCacheUtils(initialState?: {
                   {books: Book[]; totalCount?: number} | undefined)
               : (updater as {books: Book[]; totalCount?: number} | undefined);
         },
+        cancel: cancels.bookList,
         invalidate: invalidations.bookList,
       },
       listReviews: {
@@ -101,6 +113,7 @@ function createMockCacheUtils(initialState?: {
                   typeof store.reviews | undefined)
               : (updater as typeof store.reviews | undefined);
         },
+        cancel: cancels.reviews,
       },
     },
     readingTracker: {
@@ -113,6 +126,7 @@ function createMockCacheUtils(initialState?: {
                   ReadingShelfSummary | undefined)
               : (updater as ReadingShelfSummary | undefined);
         },
+        cancel: cancels.shelf,
         invalidate: invalidations.shelf,
       },
       getUnreadLibraryBooks: {
@@ -124,6 +138,7 @@ function createMockCacheUtils(initialState?: {
                   UnreadLibraryBookItem[] | undefined)
               : (updater as UnreadLibraryBookItem[] | undefined);
         },
+        cancel: cancels.unread,
         invalidate: invalidations.unread,
       },
     },
@@ -137,17 +152,19 @@ function createMockCacheUtils(initialState?: {
                   Library | undefined)
               : (updater as Library | undefined);
         },
+        cancel: cancels.libraryGet,
         invalidate: invalidations.libraryGet,
       },
       list: {
         getData: () => (store.libraryGet ? [store.libraryGet] : []),
         setData: () => {},
+        cancel: cancels.libraryList,
         invalidate: invalidations.libraryList,
       },
     },
   };
 
-  return {store, utils, invalidations};
+  return {store, utils, cancels, invalidations};
 }
 
 describe('readingStatusCache', () => {
@@ -623,5 +640,100 @@ describe('readingStatusCache', () => {
       libraryId: 'lib-1',
     });
     expect(invalidations.libraryList).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels in-flight warm shelf and book queries synchronously before patching so stale refetches cannot revert status', () => {
+    const readingItem: TrackedBookItem = {
+      id: 'book-home',
+      libraryId: 'lib-1',
+      libraryName: 'Home Study',
+      isVirtual: false,
+      ownershipStatus: 'owned',
+      title: 'The Dispossessed',
+      author: 'Ursula K. Le Guin',
+      format: 'physical',
+      addedAt: '2026-01-01T00:00:00.000Z',
+      readingStatus: 'reading',
+    };
+    const stalePreMutationShelf: ReadingShelfSummary = {
+      items: [readingItem],
+      counts: recalculateShelfCounts([readingItem]),
+    };
+
+    const {store, utils, cancels} = createMockCacheUtils({
+      bookGet: readingItem,
+      bookList: {books: [readingItem]},
+      shelfAll: stalePreMutationShelf,
+      unread: [],
+    });
+
+    let shelfFetchCancelled = false;
+    cancels.shelf.mockImplementation(() => {
+      shelfFetchCancelled = true;
+      return Promise.resolve();
+    });
+
+    applyOptimisticReadingStatusPatch(utils, {
+      libraryId: 'lib-1',
+      bookId: 'book-home',
+      status: 'finished',
+      bookHint: readingItem,
+    });
+
+    expect(cancels.shelf).toHaveBeenCalledWith({shelf: 'all'});
+    expect(cancels.unread).toHaveBeenCalledWith(undefined);
+    expect(cancels.bookGet).toHaveBeenCalledWith({
+      libraryId: 'lib-1',
+      bookId: 'book-home',
+    });
+    expect(cancels.bookList).toHaveBeenCalledWith({libraryId: 'lib-1'});
+
+    commitReadingStatusDelta(utils, {
+      libraryId: 'lib-1',
+      bookId: 'book-home',
+      status: 'finished',
+      finishedAt: '2026-12-15T15:00:00.000Z',
+      bookHint: readingItem,
+    });
+
+    // Simulate the slower in-flight background getShelf batch completing after toast:
+    // TanStack Query skips setData when query.cancel() aborted the retryer.
+    if (!shelfFetchCancelled) {
+      store.shelfAll = stalePreMutationShelf;
+    }
+
+    expect(shelfFetchCancelled).toBe(true);
+    expect(store.shelfAll?.items[0]?.readingStatus).toBe('finished');
+    expect(store.shelfAll?.counts.reading).toBe(0);
+    expect(store.shelfAll?.counts.finished).toBe(1);
+  });
+
+  it('does not abort cold queries with undefined cache data during partial reading-status patches', () => {
+    const {utils, cancels} = createMockCacheUtils();
+
+    applyOptimisticReadingStatusPatch(utils, {
+      libraryId: 'lib-1',
+      bookId: 'book-cold',
+      status: 'finished',
+    });
+
+    expect(cancels.shelf).not.toHaveBeenCalled();
+    expect(cancels.unread).not.toHaveBeenCalled();
+    expect(cancels.bookGet).not.toHaveBeenCalled();
+    expect(cancels.bookList).not.toHaveBeenCalled();
+
+    // Full book upsert writes a standalone record to book.get and must force-cancel book.get
+    commitBookUpsertDelta(utils, {
+      libraryId: 'lib-1',
+      book: {
+        id: 'book-cold',
+        title: 'Always Coming Home',
+        author: 'Ursula K. Le Guin',
+      },
+    });
+    expect(cancels.bookGet).toHaveBeenCalledWith({
+      libraryId: 'lib-1',
+      bookId: 'book-cold',
+    });
   });
 });

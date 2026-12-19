@@ -31,6 +31,7 @@ interface ManualEntryTabProps {
   allowDuplicates: boolean;
   addBooks: (books: BookDetails[]) => Promise<BookDetails[] | void | undefined>;
   mode?: 'library' | 'reading';
+  destination?: 'shelf' | 'staging';
 }
 
 const manualEntrySchema = z.object({
@@ -53,6 +54,7 @@ export function ManualEntryTab({
   allowDuplicates,
   addBooks,
   mode = 'library',
+  destination = 'shelf',
 }: ManualEntryTabProps) {
   const isOnline = useOnlineStatus();
   const [coverUrl, setCoverUrl] = useState<string>('');
@@ -112,7 +114,11 @@ export function ManualEntryTab({
       isCustomPrimary: genreData.isCustomPrimary || false,
     });
 
-    if (!allowDuplicates && isDuplicateBook(newBook, existingBooks)) {
+    if (
+      destination !== 'staging' &&
+      !allowDuplicates &&
+      isDuplicateBook(newBook, existingBooks)
+    ) {
       triggerHaptics([50, 100, 50]);
       toast.info(`Skipped duplicate: ${newBook.title}`);
       return;
@@ -343,12 +349,16 @@ export function ManualEntryTab({
             />
           ) : null}
           {isAdding
-            ? 'Adding Book...'
+            ? destination === 'staging'
+              ? 'Staging Book...'
+              : 'Adding Book...'
             : !isOnline
               ? 'Add Book (Offline - Connect to Save)'
               : mode === 'reading'
                 ? 'Add to Reading List'
-                : 'Add Book to Library'}
+                : destination === 'staging'
+                  ? 'Stage Book for Review'
+                  : 'Add Book to Library'}
         </Button>
       </form>
     </div>

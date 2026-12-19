@@ -9,8 +9,12 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
+import {Input} from '@/components/ui/input';
 import {BookSearch} from '../import/BookSearch';
-import {useAddBooks} from '../../pages/add-book/useAddBooks';
+import {
+  useAddBooks,
+  type AddBookDestination,
+} from '../../pages/add-book/useAddBooks';
 import {useExistingBooks} from '../../pages/add-book/useExistingBooks';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {trpc, trpcVanilla} from '../../lib/trpc';
@@ -66,11 +70,15 @@ export function QuickAddBookDialog({
   const [targetStatus, setTargetStatus] = useState<
     TrackedShelfStatus | 'unset'
   >(() => (isReadingMode ? initialStatus : 'unset'));
+  const [destination, setDestination] = useState<AddBookDestination>('shelf');
+  const [sourceLabel, setSourceLabel] = useState('');
 
-  // Sync status when dialog re-opens with a different shelf context
+  // Sync status and destination when dialog re-opens with a different shelf context
   useEffect(() => {
     if (isOpen) {
       setTargetStatus(isReadingMode ? initialStatus : 'unset');
+      setDestination('shelf');
+      setSourceLabel('');
     }
   }, [isOpen, isReadingMode, initialStatus]);
 
@@ -78,6 +86,13 @@ export function QuickAddBookDialog({
   const {addBooks} = useAddBooks(libraryId, {
     mode: resolvedMode,
     initialStatus: targetStatus,
+    destination: isReadingMode ? 'shelf' : destination,
+    sourceLabel,
+    onOpenStagingQueue: libraryId
+      ? () => {
+          void navigate(`/library/${encodeURIComponent(libraryId)}/staging`);
+        }
+      : undefined,
   });
 
   const handleAdd = async (book: BookDetails) => {
@@ -88,7 +103,7 @@ export function QuickAddBookDialog({
 
     const bookToAdd = normalizeBookDetails(book);
 
-    if (isDuplicateBook(bookToAdd, existingBooks)) {
+    if (destination === 'shelf' && isDuplicateBook(bookToAdd, existingBooks)) {
       toast.info(`"${bookToAdd.title}" is already in your collection.`);
     }
 
@@ -162,7 +177,17 @@ export function QuickAddBookDialog({
         targetStatus === 'unset' ? 'want_to_read' : targetStatus;
       void navigate(`/reading/add?status=${encodeURIComponent(statusParam)}`);
     } else if (libraryId) {
-      void navigate(`/library/${encodeURIComponent(libraryId)}/add`);
+      if (destination === 'staging') {
+        const params = new URLSearchParams({destination: 'staging'});
+        if (sourceLabel.trim()) {
+          params.set('note', sourceLabel.trim());
+        }
+        void navigate(
+          `/library/${encodeURIComponent(libraryId)}/add?${params.toString()}`,
+        );
+      } else {
+        void navigate(`/library/${encodeURIComponent(libraryId)}/add`);
+      }
     }
   };
 
@@ -211,6 +236,63 @@ export function QuickAddBookDialog({
               ? 'Search across your libraries and global catalogs to add a book in one click, or open Advanced for ISBN barcode scanning, CSV import, and manual entry.'
               : 'Search by title, author, or ISBN to add a book in one click, or open Advanced for ISBN barcode scanning, shelf camera capture, CSV import, and manual entry.'}
           </DialogDescription>
+
+          {!isReadingMode && (
+            <div className="pt-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className="text-xs font-sans font-semibold text-on-surface-variant">
+                  Destination:
+                </span>
+                <div
+                  className="flex items-center gap-1 p-1 bg-surface-container rounded-lg"
+                  role="radiogroup"
+                  aria-label="Destination for added book"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={destination === 'shelf'}
+                    onClick={() => setDestination('shelf')}
+                    data-testid="quick-add-dest-shelf"
+                    className={`px-2.5 py-1 rounded-md text-xs font-sans font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                      destination === 'shelf'
+                        ? 'bg-surface text-primary font-semibold shadow-2xs'
+                        : 'text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    Live Shelf
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={destination === 'staging'}
+                    onClick={() => setDestination('staging')}
+                    data-testid="quick-add-dest-staging"
+                    className={`px-2.5 py-1 rounded-md text-xs font-sans font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                      destination === 'staging'
+                        ? 'bg-surface text-primary font-semibold shadow-2xs'
+                        : 'text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    Stage for Review
+                  </button>
+                </div>
+              </div>
+
+              {destination === 'staging' && (
+                <div className="flex-1 sm:max-w-[240px]">
+                  <Input
+                    value={sourceLabel}
+                    onChange={e => setSourceLabel(e.target.value)}
+                    placeholder="Optional note (e.g., Gift idea)"
+                    aria-label="Staging note"
+                    data-testid="quick-add-staging-note"
+                    className="h-8 text-xs"
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           {isReadingMode && (
             <div className="pt-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">

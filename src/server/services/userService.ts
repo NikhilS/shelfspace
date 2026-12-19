@@ -11,18 +11,12 @@ import {
   type UserProfile,
 } from '../../schemas/libraryApi';
 import {normalizeFirestoreTimestamp} from './book/bookPartitioner';
-import {canRunBackgroundSelfHeal} from './book/bookLegacySelfHealer';
-
-const DEPRECATED_USER_PROFILE_KEYS = [
-  'id',
-  'role',
-  'isAdmin',
-  'lastLoginAt',
-] as const;
+import {
+  scheduleUserProfileSelfHeal,
+  stripDeprecatedUserProfileFields,
+} from './legacyQuarantine';
 
 const MAX_DISMISSED_RECOMMENDATIONS = 120;
-
-const inFlightUserHeals = new Set<string>();
 
 export interface StoredUserProfileWritePayload {
   uid?: string;
@@ -143,13 +137,7 @@ export const userProfileConverter = {
       delete candidate.updatedAt;
     }
 
-    const deletePatch: Record<string, unknown> = {};
-    for (const depKey of DEPRECATED_USER_PROFILE_KEYS) {
-      if (Object.prototype.hasOwnProperty.call(raw, depKey)) {
-        delete candidate[depKey];
-        deletePatch[depKey] = FieldValue.delete();
-      }
-    }
+    const deletePatch = stripDeprecatedUserProfileFields(candidate, raw);
 
     for (const key of Object.keys(candidate)) {
       if (candidate[key] === undefined) {
@@ -167,30 +155,7 @@ export const userProfileConverter = {
       },
     );
 
-    if (
-      Object.keys(deletePatch).length > 0 &&
-      canRunBackgroundSelfHeal() &&
-      !inFlightUserHeals.has(uid)
-    ) {
-      inFlightUserHeals.add(uid);
-      validateFirestoreWritePayload(
-        storedUserProfileDocSchema.partial(),
-        deletePatch,
-        {
-          entity: 'StoredUserProfileDoc',
-          documentPath: `/users/${uid}`,
-          operation: 'update',
-        },
-      );
-      void getAdminDb()
-        .collection('users')
-        .doc(uid)
-        .update(deletePatch)
-        .catch(() => {})
-        .finally(() => {
-          inFlightUserHeals.delete(uid);
-        });
-    }
+    scheduleUserProfileSelfHeal(uid, deletePatch);
 
     return parsedProfile;
   },

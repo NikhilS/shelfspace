@@ -1,13 +1,22 @@
 import {z} from 'zod';
 import {router, protectedProcedure} from '../trpc';
 import {ReadingTrackerService} from '../../services/readingTracker';
-import {RecommendationService} from '../../services/recommendations';
 import {safeIdSchema, safeImageUrlSchema} from '../../../schemas/common';
 import {safeBookOrStateIdSchema} from '../../../schemas/readingState';
 import {
   dismissRecommendationInputSchema,
   getRecommendationsInputSchema,
 } from '../../../schemas/recommendation';
+
+type RecommendationsModule = typeof import('../../services/recommendations');
+let recommendationsModulePromise: Promise<RecommendationsModule> | null = null;
+
+function loadRecommendationsModule(): Promise<RecommendationsModule> {
+  if (!recommendationsModulePromise) {
+    recommendationsModulePromise = import('../../services/recommendations');
+  }
+  return recommendationsModulePromise;
+}
 
 export const readingTrackerRouter = router({
   getShelf: protectedProcedure
@@ -68,6 +77,7 @@ export const readingTrackerRouter = router({
   getRecommendations: protectedProcedure
     .input(getRecommendationsInputSchema)
     .query(async ({ctx, input}) => {
+      const {RecommendationService} = await loadRecommendationsModule();
       return await RecommendationService.getRecommendationsForUser(
         ctx.user.uid,
         ctx.user.email,
@@ -85,6 +95,7 @@ export const readingTrackerRouter = router({
   dismissRecommendation: protectedProcedure
     .input(dismissRecommendationInputSchema)
     .mutation(async ({ctx, input}) => {
+      const {RecommendationService} = await loadRecommendationsModule();
       return await RecommendationService.dismissRecommendationForUser(
         ctx.user.uid,
         input,

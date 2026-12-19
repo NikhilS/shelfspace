@@ -155,10 +155,13 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Never intercept API, tRPC, SW scripts, AI Studio auth-bridge paths, Vite dev/?import endpoints, or cache-busted reloads
+  // Never intercept API, tRPC, plain-Markdown agent docs, SW scripts, AI Studio auth-bridge paths, Vite dev/?import endpoints, or cache-busted reloads
+  const requestedFormat = (url.searchParams.get('format') || '').toLowerCase();
   if (
     url.pathname === '/sw.js' ||
+    url.pathname === '/llms.txt' ||
     url.pathname === '/firebase-applet-config.json' ||
+    url.pathname.startsWith('/.well-known/') ||
     url.pathname.startsWith('/trpc') ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/src/') ||
@@ -168,6 +171,8 @@ self.addEventListener('fetch', event => {
     url.pathname.startsWith('/__aistudio') ||
     url.pathname.startsWith('/__cookie_check') ||
     url.pathname.startsWith('/_aistudio-iframe') ||
+    requestedFormat === 'md' ||
+    requestedFormat === 'markdown' ||
     url.searchParams.has('import') ||
     url.searchParams.has('__aistudio_auth_token') ||
     url.searchParams.has('_cb')

@@ -23,22 +23,23 @@ import {
   uploadImage,
 } from './librarySpruceService';
 import {
+  deriveBookAccentHex,
+  parseRasterDimensions,
+  upgradeCatalogCoverUrl,
+  verifyHighQualityCoverUrl,
+} from './heroCoverVerifier';
+import {
   curateLibraryHero,
   evolveLibraryHeroOnBooksAdded,
   healLibraryHeroOnBooksRemoved,
   scheduleLibraryHeroEvolution,
-  verifyHighQualityCoverUrl,
-  parseRasterDimensions,
-  deriveBookAccentHex,
-  upgradeCatalogCoverUrl,
 } from './libraryHeroCurator';
 export type {LibraryApiRecord};
+export type {CoverQualityVerifier, RasterDimensions} from './heroCoverVerifier';
 export type {
-  CoverQualityVerifier,
   CurateLibraryHeroOptions,
   CurateLibraryHeroResult,
   EvolveLibraryHeroOptions,
-  RasterDimensions,
 } from './libraryHeroCurator';
 
 export class LibraryService {

@@ -4,7 +4,7 @@ import {
   firebaseConfig,
   formatFirestoreAdminError,
 } from '../firebaseAdmin';
-import admin from 'firebase-admin';
+import {getStorage} from 'firebase-admin/storage';
 import crypto from 'crypto';
 import {FieldValue} from 'firebase-admin/firestore';
 import {TRPCError} from '@trpc/server';
@@ -858,7 +858,7 @@ export async function uploadImage(
       (firebaseConfig?.projectId
         ? `${firebaseConfig.projectId}.firebasestorage.app`
         : undefined);
-    const bucket = admin.storage(app).bucket(bucketName);
+    const bucket = getStorage(app).bucket(bucketName);
     const file = bucket.file(path);
     const downloadToken = crypto.randomUUID();
 

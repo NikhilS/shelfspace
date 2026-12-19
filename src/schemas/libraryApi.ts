@@ -86,6 +86,7 @@ export const storedLibraryDocSchema = z
     heroImageUrl: safeImageUrlSchema.nullable().optional(),
     heroConfig: libraryHeroConfigSchema.nullable().optional(),
     bookCount: z.number().int().min(0).optional(),
+    pendingStagedCount: z.number().int().min(0).optional(),
     isVirtual: z.boolean().optional(),
     createdAt: z.string().max(100).optional(),
     updatedAt: z.string().max(100).optional(),

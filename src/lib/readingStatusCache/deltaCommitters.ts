@@ -10,6 +10,7 @@ import type {
 } from '../../types';
 import {
   adjustLibraryBookCountInCaches,
+  cancelSlotIfWarm,
   normalizeReadingStatus,
   patchBookInListCache,
   recalculateShelfCounts,
@@ -102,9 +103,31 @@ export function commitReadingStatusDeltaInternal(
         finishedAt,
         isbn: resolvedBook?.isbn ?? bookSnapshot?.isbn,
         cleanIsbn: resolvedBook?.cleanIsbn ?? bookSnapshot?.cleanIsbn,
+        bookHint:
+          resolvedBook && resolvedBook.title
+            ? {
+                title: resolvedBook.title,
+                author: resolvedBook.author || 'Unknown Author',
+                libraryName: resolvedBook.libraryName,
+                coverUrl: resolvedBook.coverUrl,
+                coverUrlRaw: resolvedBook.coverUrlRaw,
+                isbn: resolvedBook.isbn,
+                publishedDate: resolvedBook.publishedDate,
+                primaryGenre: resolvedBook.primaryGenre,
+                subgenres: resolvedBook.subgenres,
+                series: resolvedBook.series,
+                synopsis: resolvedBook.synopsis,
+                format: resolvedBook.format,
+                ownershipStatus: resolvedBook.ownershipStatus,
+                addedAt: resolvedBook.addedAt,
+              }
+            : undefined,
         isOptimistic: Boolean(options?.isOptimistic),
       });
 
+  // Cancel warm in-flight queries synchronously before applying setData so slower
+  // stale background refetches (e.g. startup IDB revalidation) cannot clobber the patch.
+  cancelSlotIfWarm(utils.book?.get, {libraryId, bookId});
   // 1. Patch `book.get`
   utils.book?.get?.setData?.({libraryId, bookId}, (old: unknown) => {
     if (!old || typeof old !== 'object') {
@@ -124,6 +147,7 @@ export function commitReadingStatusDeltaInternal(
   });
 
   // 2. Patch `book.list`
+  cancelSlotIfWarm(utils.book?.list, {libraryId});
   utils.book?.list?.setData?.({libraryId}, (old: unknown) =>
     patchBookInListCache(old, bookId, existing => {
       const next: Book = {
@@ -141,6 +165,7 @@ export function commitReadingStatusDeltaInternal(
   );
 
   // 3. Patch `readingTracker.getShelf({ shelf: 'all' })`
+  cancelSlotIfWarm(utils.readingTracker?.getShelf, {shelf: 'all'});
   utils.readingTracker?.getShelf?.setData?.({shelf: 'all'}, (old: unknown) => {
     if (!old || typeof old !== 'object') {
       return old;
@@ -234,6 +259,7 @@ export function commitReadingStatusDeltaInternal(
     normalizedStatus === 'finished' ||
     normalizedStatus === 'abandoned'
   ) {
+    cancelSlotIfWarm(utils.readingTracker?.getUnreadLibraryBooks, undefined);
     utils.readingTracker?.getUnreadLibraryBooks?.setData?.(
       undefined,
       (old: unknown) => {
@@ -294,6 +320,7 @@ export function commitReadingStatusDeltaInternal(
       readingStatus: unreadStatus,
     };
 
+    cancelSlotIfWarm(utils.readingTracker?.getUnreadLibraryBooks, undefined);
     utils.readingTracker?.getUnreadLibraryBooks?.setData?.(
       undefined,
       (old: unknown) => {
@@ -365,6 +392,7 @@ export function commitBookUpsertDelta(
   });
 
   // 1. Upsert `book.get`
+  cancelSlotIfWarm(utils.book?.get, {libraryId, bookId}, {force: true});
   utils.book?.get?.setData?.({libraryId, bookId}, (old: unknown) => {
     if (!old || typeof old !== 'object') {
       return normalizedBook;
@@ -377,6 +405,7 @@ export function commitBookUpsertDelta(
 
   // 2. Upsert `book.list` (for real libraries)
   if (!libraryId.startsWith('virtual_')) {
+    cancelSlotIfWarm(utils.book?.list, {libraryId});
     utils.book?.list?.setData?.({libraryId}, (old: unknown) => {
       if (!old) {
         return old;
@@ -436,6 +465,7 @@ export function commitBookUpsertDelta(
       {isOptimistic: false},
     );
   } else {
+    cancelSlotIfWarm(utils.readingTracker?.getShelf, {shelf: 'all'});
     utils.readingTracker?.getShelf?.setData?.(
       {shelf: 'all'},
       (old: unknown) => {
@@ -517,6 +547,7 @@ export function commitBookDeleteDelta(
   if (!alreadyRemovedOptimistically) {
     removeBookFromReadingCaches(utils, {libraryId, bookId});
   }
+  cancelSlotIfWarm(utils.book?.get, {libraryId, bookId}, {force: true});
   utils.book?.get?.setData?.({libraryId, bookId}, undefined);
   if (bookCountDelta !== 0) {
     useEntityCacheStore
@@ -542,6 +573,7 @@ export function commitBookReviewDelta(
 
   useEntityCacheStore.getState().upsertBookReview(libraryId, bookId, review);
 
+  cancelSlotIfWarm(utils.book?.listReviews, {libraryId, bookId});
   utils.book?.listReviews?.setData?.({libraryId, bookId}, (old: unknown) => {
     const existingList: Array<{
       id: string;
@@ -587,6 +619,7 @@ export function commitBookReviewDelta(
     };
   });
 
+  cancelSlotIfWarm(utils.book?.get, {libraryId, bookId});
   utils.book?.get?.setData?.({libraryId, bookId}, (old: unknown) => {
     if (!old || typeof old !== 'object') {
       return old;
@@ -597,6 +630,7 @@ export function commitBookReviewDelta(
     };
   });
 
+  cancelSlotIfWarm(utils.book?.list, {libraryId});
   utils.book?.list?.setData?.({libraryId}, (old: unknown) =>
     patchBookInListCache(old, bookId, existing => ({
       ...existing,
@@ -604,6 +638,7 @@ export function commitBookReviewDelta(
     })),
   );
 
+  cancelSlotIfWarm(utils.readingTracker?.getShelf, {shelf: 'all'});
   utils.readingTracker?.getShelf?.setData?.({shelf: 'all'}, (old: unknown) => {
     if (!old || typeof old !== 'object') {
       return old;
@@ -654,10 +689,13 @@ export function removeBookFromReadingCaches(
     .getState()
     .removeBooks(libraryId, [bookId]);
 
+  cancelSlotIfWarm(utils.book?.get, {libraryId, bookId}, {force: true});
+  cancelSlotIfWarm(utils.book?.list, {libraryId});
   utils.book?.list?.setData?.({libraryId}, (old: unknown) =>
     patchBookInListCache(old, bookId, () => null),
   );
 
+  cancelSlotIfWarm(utils.readingTracker?.getShelf, {shelf: 'all'});
   utils.readingTracker?.getShelf?.setData?.({shelf: 'all'}, (old: unknown) => {
     if (!old || typeof old !== 'object') {
       return old;
@@ -679,6 +717,7 @@ export function removeBookFromReadingCaches(
     } satisfies ReadingShelfSummary;
   });
 
+  cancelSlotIfWarm(utils.readingTracker?.getUnreadLibraryBooks, undefined);
   utils.readingTracker?.getUnreadLibraryBooks?.setData?.(
     undefined,
     (old: unknown) => {

@@ -12,7 +12,7 @@ interface RateLimitBucket {
 }
 
 const SENSITIVE_QUERY_PARAM_REGEX =
-  /([?&](?:token|key|api_key|access_token|secret|authorization)=)([^&#\s]*)/gi;
+  /([?&](?:token|key|api_key|access_token|refresh_token|client_secret|code|code_verifier|secret|authorization)=)([^&#\s]*)/gi;
 
 function stripControlCharacters(str: string, replacement = ''): string {
   let out = '';

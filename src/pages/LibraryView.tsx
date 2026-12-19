@@ -1,9 +1,10 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {useParams, useNavigate, useSearchParams, Link} from 'react-router-dom';
 import {
   LayoutDashboard,
   BookOpen,
   Wand2,
+  Inbox,
   Plus,
   RefreshCw,
   ArrowLeft,
@@ -13,9 +14,7 @@ import {
   FallenBookendIllustration,
 } from '@/components/ui/empty-state-illustrations';
 import {useAuth} from '../stores/authStore';
-import {useEntityCacheStore} from '../stores/entityCacheStore';
 import {auth} from '../firebase';
-import {uploadBase64Image} from '../lib/storage';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {toast} from 'sonner';
 import {toTitleCase, formatCompactNumber} from '../lib/utils';
@@ -23,7 +22,6 @@ import {motion} from 'motion/react';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {preloadRouteChunk} from '../lib/routePreload';
-import type {LibraryHeroConfig, LibraryHeroStyle} from '../types';
 
 // Hooks
 import {useLibraryData} from '../hooks/useLibraryData';
@@ -41,6 +39,7 @@ import {LibraryCollection} from './library/LibraryCollection';
 import {LibrarySettingsModals} from './library/LibrarySettingsModals';
 import {BulkActionsBar} from './library/BulkActionsBar';
 import {ActiveLibraryEnrichmentBanner} from './library/ActiveLibraryEnrichmentBanner';
+import {useLibraryHeroController} from './library/useLibraryHeroController';
 import {QuickAddBookDialog} from '../components/book/QuickAddBookDialog';
 import {ErrorBoundary} from '../components/layout/ErrorBoundary';
 import {
@@ -279,275 +278,16 @@ export function LibraryView() {
   const isOwner = access.isOwner;
   const canEdit = access.canEdit;
 
-  const [isRefreshingHero, setIsRefreshingHero] = useState(false);
-  const autoCuratedLibrariesRef = useRef<Set<string>>(new Set());
-  const generateLibraryHeroImageMutation =
-    trpc.gemini.generateLibraryHeroImage.useMutation();
-
-  const commitLibraryHeroPatch = useCallback(
-    (patch: {
-      heroConfig?: LibraryHeroConfig | null;
-      heroImageUrl?: string | null;
-    }) => {
-      if (!id || !library) {
-        return;
-      }
-      const nextLibrary = {
-        ...library,
-        ...(patch.heroConfig !== undefined
-          ? {heroConfig: patch.heroConfig}
-          : {}),
-        ...(patch.heroImageUrl !== undefined
-          ? {heroImageUrl: patch.heroImageUrl ?? undefined}
-          : {}),
-      };
-      useEntityCacheStore.getState().upsertLibrary(nextLibrary);
-      utils.library.get.setData({libraryId: id}, prev =>
-        prev
-          ? {
-              ...prev,
-              ...(patch.heroConfig !== undefined
-                ? {heroConfig: patch.heroConfig}
-                : {}),
-              ...(patch.heroImageUrl !== undefined
-                ? {heroImageUrl: patch.heroImageUrl ?? undefined}
-                : {}),
-            }
-          : prev,
-      );
-      void utils.library.list?.invalidate?.();
-    },
-    [id, library, utils.library.get, utils.library.list],
-  );
-
-  const sampledThemes = React.useMemo(() => {
-    const genreCounts = new Map<string, number>();
-    for (const book of books) {
-      const g = book.primaryGenre?.trim();
-      if (g) {
-        genreCounts.set(g, (genreCounts.get(g) ?? 0) + 1);
-      }
-    }
-    return Array.from(genreCounts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([genre]) => genre);
-  }, [books]);
-
-  const generateAndPersistAiHero = useCallback(
-    async (styleOverride?: LibraryHeroStyle) => {
-      if (!id || !library || !hasAiPlan || !isOnline) {
-        return;
-      }
-      setIsRefreshingHero(true);
-      const toastId = toast.loading('Painting library sanctuary...');
-      try {
-        const url = await generateLibraryHeroImageMutation.mutateAsync({
-          libraryName: library.name,
-          ...(sampledThemes.length > 0 ? {sampledThemes} : {}),
-        });
-        if (url) {
-          const storagePath = `libraries/${id}/hero.png`;
-          const storageUrl = await uploadBase64Image(url, storagePath);
-          const nextConfig: LibraryHeroConfig = {
-            style: styleOverride ?? 'ai_illustration',
-            items: library.heroConfig?.items ?? [],
-            ...(library.heroConfig?.totalClusters !== undefined
-              ? {totalClusters: library.heroConfig.totalClusters}
-              : {}),
-            seed: library.heroConfig?.seed ?? 1,
-            updatedAt: new Date().toISOString(),
-          };
-          await trpcVanilla.library.update.mutate({
-            libraryId: id,
-            heroImageUrl: storageUrl,
-            heroConfig: nextConfig,
-          });
-          commitLibraryHeroPatch({
-            heroImageUrl: storageUrl,
-            heroConfig: nextConfig,
-          });
-          toast.success('Library sanctuary updated!', {id: toastId});
-        } else {
-          toast.error('Failed to generate a new hero illustration.', {
-            id: toastId,
-          });
-        }
-      } catch (error) {
-        console.error('Error refreshing hero image:', error);
-        const errMsg = error instanceof Error ? error.message : String(error);
-        const isKeyErr =
-          errMsg.includes('GEMINI_API_KEY') ||
-          errMsg.includes('key not valid') ||
-          errMsg.includes('API_KEY_INVALID') ||
-          errMsg.includes('INVALID_ARGUMENT') ||
-          errMsg.includes('API key') ||
-          errMsg.includes('Secrets');
-
-        if (isKeyErr) {
-          toast.error(
-            'Gemini API Key is invalid or pending. Please configure a valid key in Settings > Secrets.',
-            {id: toastId, duration: 6000},
-          );
-        } else {
-          toast.error(`Failed to generate hero illustration: ${errMsg}`, {
-            id: toastId,
-          });
-        }
-      } finally {
-        setIsRefreshingHero(false);
-      }
-    },
-    [
-      id,
+  const {isRefreshingHero, handleSelectHeroStyle, handleReshuffleHero} =
+    useLibraryHeroController({
+      libraryId: id,
       library,
+      books,
+      isBooksLoading,
+      canEdit,
       hasAiPlan,
       isOnline,
-      sampledThemes,
-      generateLibraryHeroImageMutation,
-      commitLibraryHeroPatch,
-    ],
-  );
-
-  const handleSelectHeroStyle = useCallback(
-    async (style: LibraryHeroStyle) => {
-      if (!id || !library || !canEdit || !isOnline || isRefreshingHero) {
-        return;
-      }
-
-      if (style === 'ai_illustration' && !library.heroImageUrl) {
-        await generateAndPersistAiHero('ai_illustration');
-        return;
-      }
-
-      const previousHeroConfig = library.heroConfig ?? null;
-      commitLibraryHeroPatch({
-        heroConfig: {
-          ...(previousHeroConfig ?? {
-            items: [],
-            seed: 1,
-          }),
-          style,
-        },
-      });
-
-      setIsRefreshingHero(true);
-      try {
-        const res = await trpcVanilla.library.curateHero.mutate({
-          libraryId: id,
-          style,
-          reshuffle: false,
-        });
-        if (res?.heroConfig) {
-          commitLibraryHeroPatch({heroConfig: res.heroConfig});
-        }
-      } catch (err) {
-        console.error('Failed to update hero style:', err);
-        commitLibraryHeroPatch({heroConfig: previousHeroConfig});
-        toast.error('Unable to update hero art style');
-      } finally {
-        setIsRefreshingHero(false);
-      }
-    },
-    [
-      id,
-      library,
-      canEdit,
-      isOnline,
-      isRefreshingHero,
-      commitLibraryHeroPatch,
-      generateAndPersistAiHero,
-    ],
-  );
-
-  const handleReshuffleHero = useCallback(async () => {
-    if (!id || !library || !canEdit || !isOnline || isRefreshingHero) {
-      return;
-    }
-
-    const currentStyle: LibraryHeroStyle =
-      library.heroConfig?.style ??
-      (library.heroImageUrl && books.every(b => !b.coverUrl)
-        ? 'ai_illustration'
-        : 'vitsoe_rail');
-
-    if (currentStyle === 'ai_illustration') {
-      await generateAndPersistAiHero('ai_illustration');
-      return;
-    }
-
-    setIsRefreshingHero(true);
-    try {
-      const res = await trpcVanilla.library.curateHero.mutate({
-        libraryId: id,
-        style: currentStyle,
-        reshuffle: true,
-      });
-      if (res?.heroConfig) {
-        commitLibraryHeroPatch({heroConfig: res.heroConfig});
-        toast.success(
-          currentStyle === 'archival_illustration'
-            ? 'Switched to next illustration scene'
-            : 'Shuffled hero showcase',
-        );
-      }
-    } catch (err) {
-      console.error('Failed to reshuffle hero showcase:', err);
-      toast.error('Unable to reshuffle hero books');
-    } finally {
-      setIsRefreshingHero(false);
-    }
-  }, [
-    id,
-    library,
-    books,
-    canEdit,
-    isOnline,
-    isRefreshingHero,
-    commitLibraryHeroPatch,
-    generateAndPersistAiHero,
-  ]);
-
-  // Lazy one-time background curation for existing libraries that have covers but no persisted heroConfig yet
-  useEffect(() => {
-    if (
-      !id ||
-      !library ||
-      !canEdit ||
-      !isOnline ||
-      isBooksLoading ||
-      library.heroConfig ||
-      autoCuratedLibrariesRef.current.has(id)
-    ) {
-      return;
-    }
-    const hasAnyCover = books.some(b => Boolean(b.coverUrl));
-    if (!hasAnyCover) {
-      return;
-    }
-    autoCuratedLibrariesRef.current.add(id);
-    void trpcVanilla.library.curateHero
-      .mutate({
-        libraryId: id,
-        reshuffle: false,
-      })
-      .then(res => {
-        if (res?.heroConfig) {
-          commitLibraryHeroPatch({heroConfig: res.heroConfig});
-        }
-      })
-      .catch(() => {
-        // Silent background curation fallback
-      });
-  }, [
-    id,
-    library,
-    canEdit,
-    isOnline,
-    isBooksLoading,
-    books,
-    commitLibraryHeroPatch,
-  ]);
+    });
 
   const isEnteringLibrary = useCoverTransitionStore(state => {
     const active = state.activeLibraryTransition;
@@ -773,6 +513,42 @@ export function LibraryView() {
                         )}
                   </Badge>
                 </Button>
+
+                {canEdit &&
+                  (isOnline ? (
+                    <Link
+                      to={`/library/${id}/staging`}
+                      onMouseEnter={() => preloadRouteChunk('staging')}
+                      onFocus={() => preloadRouteChunk('staging')}
+                      onTouchStart={() => preloadRouteChunk('staging')}
+                      data-testid="library-staging-nav-link"
+                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 h-8 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface/50 transition-all whitespace-nowrap shrink-0"
+                      title="Staging Queue"
+                    >
+                      <Inbox className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline">Staging</span>
+                      {(library.pendingStagedCount ?? 0) > 0 && (
+                        <Badge
+                          variant="outline"
+                          size="sm"
+                          data-testid="library-staging-count-badge"
+                          className="ml-0.5 px-1.5 py-0 font-mono tabular-nums text-[10px] font-semibold bg-tertiary/15 text-tertiary border-tertiary/30 rounded-sm"
+                        >
+                          {formatCompactNumber(library.pendingStagedCount ?? 0)}
+                        </Badge>
+                      )}
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 h-8 rounded-md text-on-surface-variant/50 opacity-50 cursor-not-allowed whitespace-nowrap shrink-0"
+                      title="Unavailable while offline"
+                    >
+                      <Inbox className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline">Staging</span>
+                    </button>
+                  ))}
 
                 {isAdmin &&
                   canEdit &&

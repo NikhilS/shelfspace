@@ -12,9 +12,11 @@ export type {
 
 export {
   buildBookSnapshotHint,
+  cancelSlotIfWarm,
   normalizeReadingStatus,
   patchBookInListCache,
   recalculateShelfCounts,
+  setLibraryPendingStagedCountInCaches,
 } from './snapshotHelpers';
 
 export {

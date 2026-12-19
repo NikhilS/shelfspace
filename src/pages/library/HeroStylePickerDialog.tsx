@@ -8,7 +8,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import type {LibraryHeroStyle} from '../../types';
-import {LIBRARY_HERO_STYLE_OPTIONS} from '../../components/book/libraryHeroStyles';
+import {LIBRARY_HERO_STYLE_OPTIONS} from '../../components/book/hero-styles';
 
 export interface HeroStylePickerDialogProps {
   isOpen: boolean;

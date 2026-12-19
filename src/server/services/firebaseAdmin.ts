@@ -1,5 +1,12 @@
 /* firebaseAdmin.ts */
-import admin, {type ServiceAccount} from 'firebase-admin';
+import {
+  cert,
+  getApp,
+  getApps,
+  initializeApp,
+  type App,
+  type ServiceAccount,
+} from 'firebase-admin/app';
 import {
   getFirestore,
   FieldValue,
@@ -41,13 +48,13 @@ function loadFirebaseAppletConfig(): FirebaseAppletConfig | null {
 export const firebaseConfig: FirebaseAppletConfig | null =
   loadFirebaseAppletConfig();
 
-let adminApp: admin.app.App | null = null;
+let adminApp: App | null = null;
 let adminDb: Firestore | null = null;
 
-export function getAdminApp(): admin.app.App {
+export function getAdminApp(): App {
   if (!adminApp) {
-    if (admin.apps.length > 0 && admin.apps[0]) {
-      adminApp = admin.apps[0];
+    if (getApps().length > 0) {
+      adminApp = getApp();
     } else {
       const rawServiceAccount =
         process.env.FIREBASE_SERVICE_ACCOUNT_KEY?.trim();
@@ -60,8 +67,8 @@ export function getAdminApp(): admin.app.App {
             !Array.isArray(parsedSa)
           ) {
             const serviceAccount = parsedSa as RawServiceAccountJson;
-            adminApp = admin.initializeApp({
-              credential: admin.credential.cert(serviceAccount),
+            adminApp = initializeApp({
+              credential: cert(serviceAccount),
               projectId:
                 firebaseConfig?.projectId ||
                 serviceAccount.project_id ||
@@ -79,12 +86,12 @@ export function getAdminApp(): admin.app.App {
 
       if (!adminApp) {
         if (firebaseConfig?.projectId) {
-          adminApp = admin.initializeApp({
+          adminApp = initializeApp({
             projectId: firebaseConfig.projectId,
             storageBucket: firebaseConfig.storageBucket,
           });
         } else {
-          adminApp = admin.initializeApp();
+          adminApp = initializeApp();
         }
       }
     }

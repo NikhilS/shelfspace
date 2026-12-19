@@ -29,8 +29,12 @@ import {
   buildValidStoredEnrichmentJobFixture,
   buildValidStoredGeolocationFixture,
   buildValidStoredLibraryFixture,
+  buildValidStoredOauthAuthCodeFixture,
+  buildValidStoredOauthClientFixture,
+  buildValidStoredOauthTokenFixture,
   buildValidStoredReadingStateFixture,
   buildValidStoredReviewFixture,
+  buildValidStoredStagedBookFixture,
   buildValidStoredUserProfileFixture,
   buildValidStoredWaitlistFixture,
   type StoredCollectionName,
@@ -49,6 +53,12 @@ import {enrichmentJobConverter} from '../server/services/enrichmentJobCoordinato
 import {geolocationCacheConverter} from '../server/services/geolocation';
 import {libraryDocConverter} from '../server/services/library/libraryCrudService';
 import {allowedDuplicateConverter} from '../server/services/library/librarySpruceService';
+import {stagedBookDocConverter} from '../server/services/staging';
+import {
+  oauthAuthCodeDocConverter,
+  oauthClientDocConverter,
+  oauthTokenDocConverter,
+} from '../server/services/oauth';
 import {userProfileConverter} from '../server/services/userService';
 
 interface SimulatedFirestoreDocSnapshot {
@@ -234,6 +244,40 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
         ),
     },
     {
+      collection: 'stagedBooks',
+      firestorePathPattern: '/libraries/{libraryId}/stagedBooks/{stagedBookId}',
+      snapshots: [
+        {
+          id: 'staged-1',
+          documentPath: '/libraries/lib-1/stagedBooks/staged-1',
+          data: () => ({
+            ...buildValidStoredStagedBookFixture({id: 'staged-1'}),
+            createdAt: fakeTimestamp,
+            updatedAt: fakeTimestamp,
+          }),
+        },
+      ],
+      parseWithConverter: snap =>
+        stagedBookDocConverter.fromFirestore(
+          snap.id,
+          snap.data(),
+          snap.documentPath,
+        ),
+      createWritePayload: () =>
+        stagedBookDocConverter.toFirestoreWrite(
+          'staged-1',
+          {
+            ...buildValidStoredStagedBookFixture({
+              id: 'staged-1',
+              createdAt: fixedIso,
+              updatedAt: fixedIso,
+            }),
+          },
+          'create',
+          '/libraries/lib-1/stagedBooks/staged-1',
+        ),
+    },
+    {
       collection: 'reviews',
       firestorePathPattern:
         '/libraries/{libraryId}/books/{bookId}/reviews/{userId}',
@@ -410,6 +454,98 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
           updatedAt: fixedIso,
         }),
     },
+    {
+      collection: 'oauthClients',
+      firestorePathPattern: '/oauthClients/{clientId}',
+      snapshots: [
+        {
+          id: 'bk_client_fixture1',
+          documentPath: '/oauthClients/bk_client_fixture1',
+          data: () => ({
+            ...buildValidStoredOauthClientFixture({id: 'bk_client_fixture1'}),
+            createdAt: fakeTimestamp,
+            updatedAt: fakeTimestamp,
+          }),
+        },
+      ],
+      parseWithConverter: snap =>
+        oauthClientDocConverter.fromFirestore(
+          snap.id,
+          snap.data(),
+          snap.documentPath,
+        ),
+      createWritePayload: () =>
+        oauthClientDocConverter.toFirestoreWrite(
+          'bk_client_fixture1',
+          buildValidStoredOauthClientFixture({
+            id: 'bk_client_fixture1',
+            createdAt: fixedIso,
+            updatedAt: fixedIso,
+          }),
+          'create',
+          '/oauthClients/bk_client_fixture1',
+        ),
+    },
+    {
+      collection: 'oauthAuthCodes',
+      firestorePathPattern: '/oauthAuthCodes/{codeHash}',
+      snapshots: [
+        {
+          id: 'c'.repeat(64),
+          documentPath: `/oauthAuthCodes/${'c'.repeat(64)}`,
+          data: () => ({
+            ...buildValidStoredOauthAuthCodeFixture({id: 'c'.repeat(64)}),
+            createdAt: fakeTimestamp,
+          }),
+        },
+      ],
+      parseWithConverter: snap =>
+        oauthAuthCodeDocConverter.fromFirestore(
+          snap.id,
+          snap.data(),
+          snap.documentPath,
+        ),
+      createWritePayload: () =>
+        oauthAuthCodeDocConverter.toFirestoreWrite(
+          'c'.repeat(64),
+          buildValidStoredOauthAuthCodeFixture({
+            id: 'c'.repeat(64),
+            createdAt: fixedIso,
+          }),
+          'create',
+          `/oauthAuthCodes/${'c'.repeat(64)}`,
+        ),
+    },
+    {
+      collection: 'oauthTokens',
+      firestorePathPattern: '/oauthTokens/{tokenHash}',
+      snapshots: [
+        {
+          id: 'd'.repeat(64),
+          documentPath: `/oauthTokens/${'d'.repeat(64)}`,
+          data: () => ({
+            ...buildValidStoredOauthTokenFixture({id: 'd'.repeat(64)}),
+            createdAt: fakeTimestamp,
+          }),
+        },
+      ],
+      parseWithConverter: snap =>
+        oauthTokenDocConverter.fromFirestore(
+          snap.id,
+          snap.data(),
+          snap.documentPath,
+        ),
+      createWritePayload: () =>
+        oauthTokenDocConverter.toFirestoreWrite(
+          'd'.repeat(64),
+          buildValidStoredOauthTokenFixture({
+            id: 'd'.repeat(64),
+            createdAt: fixedIso,
+          }),
+          'create',
+          `/oauthTokens/${'d'.repeat(64)}`,
+        ),
+    },
   ];
 
   it('covers 100% of registered collections in STORED_DOCUMENT_SCHEMAS', () => {
@@ -417,7 +553,7 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
     const specCollections = collectionSpecs.map(s => s.collection).sort();
 
     expect(specCollections).toEqual(registeredCollections);
-    expect(registeredCollections.length).toBe(12);
+    expect(registeredCollections.length).toBe(16);
   });
 
   it('iterates through every Firestore collection snapshot and verifies converter output matches its strict Zod schema', () => {

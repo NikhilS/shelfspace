@@ -7,6 +7,8 @@ import {libraryApiRouter} from './libraryApi';
 import {bookApiRouter} from './bookApi';
 import {enrichmentApiRouter} from './enrichmentApi';
 import {readingTrackerRouter} from './readingTracker';
+import {stagingApiRouter} from './stagingApi';
+import {oauthApiRouter} from './oauthApi';
 
 export const appRouter = router({
   gemini: geminiRouter,
@@ -17,6 +19,8 @@ export const appRouter = router({
   book: bookApiRouter,
   enrichment: enrichmentApiRouter,
   readingTracker: readingTrackerRouter,
+  staging: stagingApiRouter,
+  oauth: oauthApiRouter,
 });
 
 export type AppRouter = typeof appRouter;

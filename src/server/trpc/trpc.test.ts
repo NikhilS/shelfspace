@@ -13,17 +13,11 @@ import {TRPCError} from '@trpc/server';
 const mockVerifyIdToken = vi.fn();
 const mockGetAllowlistDoc = vi.fn();
 
-vi.mock('firebase-admin', () => {
-  return {
-    default: {
-      apps: [{}],
-      initializeApp: vi.fn(),
-      auth: () => ({
-        verifyIdToken: mockVerifyIdToken,
-      }),
-    },
-  };
-});
+vi.mock('firebase-admin/auth', () => ({
+  getAuth: () => ({
+    verifyIdToken: mockVerifyIdToken,
+  }),
+}));
 
 vi.mock('../services/firebaseAdmin', () => {
   return {

@@ -180,7 +180,14 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
   const isShared = !isOwner && !isGlobalAdmin;
 
   return (
-    <div className="h-full" data-card-index={index}>
+    <div
+      className={
+        index >= 3
+          ? 'h-full [content-visibility:auto] [contain-intrinsic-size:auto_340px]'
+          : 'h-full'
+      }
+      data-card-index={index}
+    >
       <Link
         to={targetPath}
         className="block h-full group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-xl"
