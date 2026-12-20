@@ -9,12 +9,7 @@ import React, {
 import {motion} from 'motion/react';
 import {useAuth} from '../stores/authStore';
 import {useAppStore} from '../stores/appStore';
-import {
-  Navigate,
-  useLocation,
-  useNavigate,
-  useSearchParams,
-} from 'react-router-dom';
+import {Navigate, useNavigate, useSearchParams} from 'react-router-dom';
 import {Plus, RefreshCw, Search, LayoutDashboard, BookOpen} from 'lucide-react';
 import {trpc} from '../lib/trpc';
 import {PullToSyncContainer} from '../components/layout/PullToSyncContainer';
@@ -84,7 +79,6 @@ const LazyReadingListsDialog = lazy(() =>
 export function Dashboard() {
   const {user} = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const utils = trpc.useUtils();
   const {isAdmin} = useAppPermissions();
@@ -217,24 +211,6 @@ export function Dashboard() {
     nextParams.delete('shelf');
     setSearchParams(nextParams, {replace: true});
   }, [shelfParam, searchParams, setSearchParams, openAllBooksOnShelf]);
-
-  useEffect(() => {
-    if (location.hash !== '#libraries') {
-      return undefined;
-    }
-    if (filters.currentTab !== 'overview') {
-      filters.setCurrentTab('overview');
-    }
-    const frameId = window.requestAnimationFrame(() => {
-      const heading = document.getElementById('libraries-section-heading');
-      if (heading && typeof heading.scrollIntoView === 'function') {
-        heading.scrollIntoView({behavior: 'smooth', block: 'start'});
-      }
-    });
-    return () => {
-      window.cancelAnimationFrame(frameId);
-    };
-  }, [location.hash, filters]);
 
   const handlePullSync = useCallback(async () => {
     await Promise.all([

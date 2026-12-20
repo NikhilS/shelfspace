@@ -2,7 +2,6 @@ import React, {Suspense, lazy, useState} from 'react';
 import {Link, useLocation, Outlet} from 'react-router-dom';
 import {useAuth} from '../../stores/authStore';
 import {ConnectivityBanner} from './ConnectivityBanner';
-import {MobileBottomNav} from './MobileBottomNav';
 import {UserProfileDialog} from '../account/UserProfileDialog';
 import {Button} from '@/components/ui/button';
 import {prepareReturnFromLibraryTransition} from '../../lib/libraryTransition';
@@ -93,12 +92,9 @@ export function AppLayout({children}: AppLayoutProps) {
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 min-w-0 flex flex-col min-h-screen relative w-full max-sm:pb-[calc(56px+env(safe-area-inset-bottom,0px))]">
+      <main className="flex-1 min-w-0 flex flex-col min-h-screen relative w-full pb-[env(safe-area-inset-bottom,0px)]">
         {children || <Outlet />}
       </main>
-
-      {/* Mobile Thumb-Zone Bottom Bar (<= 15% aggregate sticky surface) */}
-      <MobileBottomNav currentLibraryId={currentLibraryId} />
 
       {/* User Profile Dialog */}
       <UserProfileDialog
