@@ -52,7 +52,16 @@ npm run test:emulator
 
 # 5. Chromium + WebKit Playwright & @axe-core/playwright E2E suite against production build
 npm run build && npm run test:e2e
+
+# 6. Zero-dependency secret & client-bundle leak scan
+npm run security:scan && npm run security:scan:dist
 ```
+
+### Secret & Credential Hygiene
+- **Never commit** `.env*` (other than `.env.example`), `.antigravity/`, `.aistudio/`, private keys (`*.pem`, `*.key`), or service-account JSON credentials.
+- **Server-only keys** (`GEMINI_API_KEY`, `BOOKS_API_KEY`, `HARDCOVER_API_KEY`, `PRH_API_KEY`, `GOOGLE_MAPS_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_KEY`) must never be prefixed with `VITE_` or referenced in browser code or `vite.config.ts` `define` (enforced by ESLint, unit tests, and `npm run security:scan:dist`).
+- **Pre-commit hook:** Run `npm run hooks:install` once in any git checkout (also runs automatically on `npm install`) to activate `.githooks/pre-commit`, which runs both `scripts/secret-scan.mjs --staged` and `gitleaks protect --staged --redact --config .gitleaks.toml`.
+- **Client-public keys** (e.g. Firebase Web `apiKey` in `firebase-applet-config.json`) must remain restricted in Google Cloud Console by HTTP referrer and API scope.
 
 ---
 

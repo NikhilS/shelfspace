@@ -18,6 +18,11 @@
     "fix": "gts fix",
     "deps:check": "npm outdated",
     "deps:audit": "npm audit --omit=dev",
+    "security:scan": "node scripts/secret-scan.mjs",
+    "security:scan:staged": "node scripts/secret-scan.mjs --staged",
+    "security:scan:dist": "node scripts/secret-scan.mjs --check-dist",
+    "hooks:install": "node scripts/install-git-hooks.mjs",
+    "prepare": "node scripts/install-git-hooks.mjs --silent-if-no-git",
     "posttest": "npm run lint"
   },
   "dependencies": {

@@ -1,0 +1,71 @@
+title = "book(ish) / shelfspace Gitleaks secret detection rules"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "bookish-oauth-access-token"
+description = "book(ish) Public API OAuth 2.0 access token"
+regex = '''\bbk_at_[A-Za-z0-9_-]{20,}\b'''
+keywords = ["bk_at_"]
+
+[[rules]]
+id = "bookish-oauth-refresh-token"
+description = "book(ish) Public API OAuth 2.0 refresh token"
+regex = '''\bbk_rt_[A-Za-z0-9_-]{20,}\b'''
+keywords = ["bk_rt_"]
+
+[[rules]]
+id = "bookish-server-env-quoted-secret"
+description = "Hardcoded quoted book(ish) server-only API key or Firebase Admin credential"
+regex = '''(?i)\b(?:GEMINI_API_KEY|BOOKS_API_KEY|HARDCOVER_API_KEY|PRH_API_KEY|GOOGLE_MAPS_API_KEY|FIREBASE_SERVICE_ACCOUNT_KEY)\s*[:=]\s*['"](?:Bearer\s+)?([A-Za-z0-9_+/{}.-]{16,})['"]'''
+secretGroup = 1
+keywords = [
+  "GEMINI_API_KEY",
+  "BOOKS_API_KEY",
+  "HARDCOVER_API_KEY",
+  "PRH_API_KEY",
+  "GOOGLE_MAPS_API_KEY",
+  "FIREBASE_SERVICE_ACCOUNT_KEY",
+]
+
+[[rules]]
+id = "bookish-server-env-dotenv-secret"
+description = "Hardcoded dotenv/shell book(ish) server-only API key assignment"
+regex = '''(?m)^\s*(?:export\s+)?(?:GEMINI_API_KEY|BOOKS_API_KEY|HARDCOVER_API_KEY|PRH_API_KEY|GOOGLE_MAPS_API_KEY|FIREBASE_SERVICE_ACCOUNT_KEY)\s*=\s*['"]?(?:Bearer\s+)?([A-Za-z0-9_+/{}.-]{16,})['"]?\s*$'''
+secretGroup = 1
+keywords = [
+  "GEMINI_API_KEY",
+  "BOOKS_API_KEY",
+  "HARDCOVER_API_KEY",
+  "PRH_API_KEY",
+  "GOOGLE_MAPS_API_KEY",
+  "FIREBASE_SERVICE_ACCOUNT_KEY",
+]
+
+[allowlist]
+description = "Known non-secret Firebase web config, templates, lockfiles, and synthetic test/doc placeholders"
+paths = [
+  '''^firebase-applet-config\.json$''',
+  '''^\.env\.example$''',
+  '''^package-lock\.json$''',
+  '''^bun\.lock$''',
+]
+regexes = [
+  '''MY_GEMINI_API_KEY''',
+  '''MY_APP_URL''',
+  '''mock-gemini-key''',
+  '''test-gemini-key''',
+  '''test-gemini-decision-key''',
+  '''mock-google-key''',
+  '''hc-secret-token''',
+  '''prh-test-key''',
+  '''eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9\.(?:fake|secret)''',
+  '''<YOUR_CLIENT_SECRET>''',
+  '''lib_live_YOUR_API_KEY''',
+  '''not-json-super-secret-value''',
+  '''PRIVATE_[A-Z0-9_]+_DO_NOT_LEAK''',
+  '''private-(?:server-maps|gemini)-secret''',
+  '''bk_at_example_[A-Za-z0-9_-]+''',
+  '''bk_rt_example_[A-Za-z0-9_-]+''',
+]

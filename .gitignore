@@ -6,5 +6,26 @@ playwright-report/
 test-results/
 .DS_Store
 *.log
+
+# Environment files (keep only template)
 .env*
 !.env.example
+
+# Local AI Studio / Antigravity agent artifacts & transcripts (may contain env output)
+.antigravity/
+.aistudio/
+
+# Private keys, certificates, and cloud/service-account credentials
+*.pem
+*.key
+*.p12
+*.pfx
+*service-account*.json
+*serviceAccount*.json
+*-firebase-adminsdk-*.json
+google-services-credentials*.json
+credentials*.json
+client_secret*.json
+.secrets/
+*.secret
+*.secrets

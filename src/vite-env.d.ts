@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  readonly VITE_BOOKS_API_KEY?: string;
+  readonly VITE_USE_FIREBASE_EMULATOR?: string;
   readonly VITE_E2E_BYPASS?: string;
 }
 

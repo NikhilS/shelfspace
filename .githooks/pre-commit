@@ -1,0 +1,15 @@
+#!/usr/bin/env sh
+set -eu
+
+# Ensure Homebrew & local Node bins are discoverable from GUI git clients as well as shells
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+# 1. Always run zero-dependency built-in secret & forbidden-file scanner on staged blobs
+node scripts/secret-scan.mjs --staged
+
+# 2. If gitleaks is installed locally, run its full 150+ vendor detector suite too
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --redact --config .gitleaks.toml
+else
+  echo "[pre-commit] Tip: install gitleaks (brew install gitleaks) for additional vendor secret rules."
+fi

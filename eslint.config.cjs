@@ -157,6 +157,33 @@ module.exports = [
     },
   },
   {
+    // Server-Secret Boundary: browser code must never reference server-only API keys or credentials
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
+    ignores: ['src/server/**', '**/*.test.ts', '**/*.test.tsx'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        ...[
+          'GEMINI_API_KEY',
+          'VITE_GEMINI_API_KEY',
+          'BOOKS_API_KEY',
+          'VITE_BOOKS_API_KEY',
+          'HARDCOVER_API_KEY',
+          'VITE_HARDCOVER_API_KEY',
+          'PRH_API_KEY',
+          'VITE_PRH_API_KEY',
+          'GOOGLE_MAPS_API_KEY',
+          'FIREBASE_SERVICE_ACCOUNT_KEY',
+          'VITE_FIREBASE_SERVICE_ACCOUNT_KEY',
+        ].map(property => ({
+          object: 'env',
+          property,
+          message: `Secret Boundary Violation: ${property} is server-only and must never be referenced from client code.`,
+        })),
+      ],
+    },
+  },
+  {
     // Feature-Debug Isolation: diagnostics are captured exclusively at the 4 architectural choke points
     files: [
       'src/pages/**/*.ts',
@@ -254,6 +281,15 @@ module.exports = [
     files: ['vite.config.ts', 'playwright.config.ts'],
     rules: {
       'no-restricted-syntax': 'off',
+    },
+  },
+  {
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        console: 'readonly',
+        process: 'readonly',
+      },
     },
   },
   {

@@ -5,4 +5,6 @@ module.exports = [
   'node_modules/',
   'playwright-report/',
   'test-results/',
+  '.antigravity/',
+  '.aistudio/',
 ];

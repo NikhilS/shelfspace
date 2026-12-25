@@ -104,9 +104,7 @@ export class GoogleBooksProvider implements CatalogSourceProvider {
 
   private buildUrl(queryParam: string): string {
     const apiKey =
-      (typeof process !== 'undefined' &&
-        (process.env?.BOOKS_API_KEY || process.env?.VITE_BOOKS_API_KEY)) ||
-      '';
+      (typeof process !== 'undefined' && process.env?.BOOKS_API_KEY) || '';
     const baseUrl = `https://www.googleapis.com/books/v1/volumes?q=${queryParam}`;
     return apiKey ? `${baseUrl}&key=${apiKey}` : baseUrl;
   }
