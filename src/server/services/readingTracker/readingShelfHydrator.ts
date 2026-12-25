@@ -2,6 +2,7 @@ import {getAdminDb} from '../firebaseAdmin';
 import {LibraryService} from '../library';
 import {getVirtualLibraryId} from '../library/libraryShareService';
 import {
+  BOOK_LIST_PROJECTION_FIELDS,
   BookPartitioner,
   bookDocConverter,
   fetchUserReadingStatesMap,
@@ -9,6 +10,7 @@ import {
   normalizeFirestoreTimestamp,
   parseBookOrStateIdentifier,
   resolveReadingStateFromMap,
+  stripInlineDataSpineFromBook,
 } from '../book';
 import {safeIdSchema} from '../../../schemas/common';
 import type {RequestScopedLoaders} from '../../auth/types';
@@ -198,7 +200,11 @@ export async function getPersonalReadingShelf(
       slices.push(targetEntries.slice(i, i + LIVE_BOOK_HYDRATION_CHUNK_SIZE));
     }
     const snapBatches = await Promise.all(
-      slices.map(slice => db.getAll(...slice.map(([, entry]) => entry.ref))),
+      slices.map(slice =>
+        db.getAll(...slice.map(([, entry]) => entry.ref), {
+          fieldMask: [...BOOK_LIST_PROJECTION_FIELDS],
+        }),
+      ),
     );
     for (let batchIdx = 0; batchIdx < slices.length; batchIdx++) {
       const slice = slices[batchIdx];
@@ -213,10 +219,13 @@ export async function getPersonalReadingShelf(
           docSnap.id || target.bookId,
           docSnap.data() || {},
           `/libraries/${target.libraryId}/books/${target.bookId}`,
+          {isPartialProjection: true, allowFastReadPath: true},
         );
-        const merged = BookPartitioner.mergeBookAndDetails(
-          docSnap.id || target.bookId,
-          parsed,
+        const merged = stripInlineDataSpineFromBook(
+          BookPartitioner.mergeBookAndDetails(
+            docSnap.id || target.bookId,
+            parsed,
+          ),
         );
         liveBooksMap.set(compositeKey, merged);
       }
@@ -417,7 +426,8 @@ export async function getUnreadLibraryBooks(
     }
     let query: FirebaseFirestore.Query = pager.booksCol
       .orderBy('addedAt', 'desc')
-      .limit(pageSize);
+      .limit(pageSize)
+      .select(...BOOK_LIST_PROJECTION_FIELDS);
     if (pager.lastDocSnap) {
       query = query.startAfter(pager.lastDocSnap);
     }
@@ -448,7 +458,7 @@ export async function getUnreadLibraryBooks(
   const [, readingStatesMap] = await Promise.all([
     Promise.all(pagers.map(pager => fetchNextPage(pager))),
     options?.requestLoaders
-      ? options.requestLoaders.getUserReadingStatesMap(userId)
+      ? options.requestLoaders.getUserReadingStatesOverlayMap(userId)
       : fetchUserReadingStatesProjection(db, userId),
   ]);
 
@@ -482,11 +492,14 @@ export async function getUnreadLibraryBooks(
           docSnap.id,
           docSnap.data() || {},
           `/libraries/${pager.libId}/books/${docSnap.id}`,
+          {isPartialProjection: true, allowFastReadPath: true},
         );
         if (rawData.ownershipStatus === 'unowned') {
           continue;
         }
-        const merged = BookPartitioner.mergeBookAndDetails(docSnap.id, rawData);
+        const merged = stripInlineDataSpineFromBook(
+          BookPartitioner.mergeBookAndDetails(docSnap.id, rawData),
+        );
         const state = resolveReadingStateFromMap(readingStatesMap, {
           libraryId: pager.libId,
           bookId: merged.id,

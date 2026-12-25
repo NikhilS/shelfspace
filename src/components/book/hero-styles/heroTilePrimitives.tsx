@@ -1,5 +1,6 @@
-import React from 'react';
+import React, {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
+import {buildResponsiveCoverUrl} from '../../../lib/coverProxy';
 import type {HeroShowcaseItem} from '../../../types';
 
 export type HeroStageVariant = 'card' | 'header' | 'lightbox';
@@ -124,12 +125,12 @@ export function deriveSpineWidthTier(
 
   if (variant === 'card') {
     const cardWidths = [
-      'w-[13px] sm:w-[15px]',
-      'w-[16px] sm:w-[19px]',
-      'w-[20px] sm:w-[23px]',
-      'w-[24px] sm:w-[27px]',
+      'w-[22px] sm:w-[26px]',
+      'w-[26px] sm:w-[30px]',
+      'w-[30px] sm:w-[35px]',
+      'w-[34px] sm:w-[40px]',
     ] as const;
-    return {widthClass: cardWidths[bucket], showTailLabel: bucket >= 2};
+    return {widthClass: cardWidths[bucket], showTailLabel: bucket >= 1};
   }
 
   if (variant === 'lightbox') {
@@ -163,12 +164,26 @@ export function CoverTile({
   imageClassName = 'w-full h-full object-cover',
 }: CoverTileProps) {
   const caption = item.author ? `${item.title} — ${item.author}` : item.title;
+  const [useRawFallback, setUseRawFallback] = useState(false);
+
+  useEffect(() => {
+    setUseRawFallback(false);
+  }, [item.coverUrl]);
+
+  const targetWidth = variant === 'card' ? 160 : 320;
+  const proxiedSrc = buildResponsiveCoverUrl(item.coverUrl, targetWidth);
+  const isProxied = Boolean(
+    !useRawFallback && proxiedSrc && proxiedSrc !== item.coverUrl,
+  );
+  const activeSrc = isProxied && proxiedSrc ? proxiedSrc : item.coverUrl;
 
   const handleLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
+    const minWidth = targetWidth === 160 ? 80 : 100;
+    const minHeight = targetWidth === 160 ? 100 : 140;
     if (
       img.naturalWidth > 0 &&
-      (img.naturalWidth < 100 || img.naturalHeight < 140)
+      (img.naturalWidth < minWidth || img.naturalHeight < minHeight)
     ) {
       onCoverBroken(item.coverUrl);
     }
@@ -181,13 +196,19 @@ export function CoverTile({
   const inner = (
     <>
       <img
-        src={item.coverUrl}
+        src={activeSrc}
         alt={item.title}
         loading={shouldLoadEager ? 'eager' : 'lazy'}
         fetchPriority={variant === 'header' && index === 0 ? 'high' : undefined}
         decoding="async"
         referrerPolicy="no-referrer"
-        onError={() => onCoverBroken(item.coverUrl)}
+        onError={() => {
+          if (isProxied) {
+            setUseRawFallback(true);
+            return;
+          }
+          onCoverBroken(item.coverUrl);
+        }}
         onLoad={handleLoad}
         className={imageClassName}
       />

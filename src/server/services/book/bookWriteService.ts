@@ -19,7 +19,10 @@ import type {
   UserReadingStateBookSnapshot,
 } from '../../../types';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
-import {deleteOwnedCoverBlobs} from '../library/coverStorageCleanup';
+import {
+  deleteOwnedCoverBlobs,
+  uploadSpineDataUriToStorage,
+} from '../library/coverStorageCleanup';
 import {scheduleLibraryHeroEvolution} from '../library/libraryHeroCurator';
 import {LibraryMetadataCache} from '../library/libraryMetadataCache';
 import {batchUpsert} from './bookBatchUpsert';
@@ -101,8 +104,21 @@ export async function createBook(
   const bookRef = booksCollection.doc(bookId);
   const detailRef = libraryRef.collection('bookDetails').doc(bookId);
 
+  const normalizedInput =
+    typeof input.spineImageUrl === 'string' &&
+    input.spineImageUrl.trim().startsWith('data:image/')
+      ? {
+          ...input,
+          spineImageUrl: await uploadSpineDataUriToStorage(
+            libraryId,
+            bookId,
+            input.spineImageUrl,
+          ),
+        }
+      : input;
+
   const {cleanCore, cleanHeavy} = BookPartitioner.partitionCreatePayload(
-    input,
+    normalizedInput,
     bookId,
     userId,
     FieldValue.serverTimestamp(),
@@ -264,8 +280,21 @@ export async function updateBook(
     );
   }
 
+  const normalizedUpdates =
+    typeof updates.spineImageUrl === 'string' &&
+    updates.spineImageUrl.trim().startsWith('data:image/')
+      ? {
+          ...updates,
+          spineImageUrl: await uploadSpineDataUriToStorage(
+            libraryId,
+            bookId,
+            updates.spineImageUrl,
+          ),
+        }
+      : updates;
+
   const {coreUpdates, heavyUpdates} = BookPartitioner.partitionUpdatePayload(
-    updates,
+    normalizedUpdates,
     FieldValue.serverTimestamp(),
     {callerUserId: userId, existingBook: parsedExisting},
   );

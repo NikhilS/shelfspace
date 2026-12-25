@@ -256,6 +256,7 @@ export function useReadSwipeSession(
         .mutate({
           libraryId,
           bookIds: missingDetailIds,
+          fields: ['synopsis'],
         })
         .then(res => {
           const detailsMap = res?.details;

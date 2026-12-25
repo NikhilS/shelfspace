@@ -18,6 +18,10 @@ import {
 } from './logging/logger';
 import {z} from 'zod';
 import {safeIdSchema} from '../schemas/common';
+import {
+  createMediaCoverRouter,
+  type MediaCoverFetchFn,
+} from './routes/mediaCoverRouter';
 import {createPublicApiRouter} from './routes/publicApiRouter';
 import {handleShareTargetFallback} from './routes/shareTargetFallback';
 import {
@@ -36,6 +40,7 @@ export interface LoadedBackendModules {
   AllowlistService: typeof import('./auth').AllowlistService;
   LibraryService: typeof import('./services/library').LibraryService;
   enrichmentJobCoordinator?: typeof import('./services/enrichmentJobCoordinator').enrichmentJobCoordinator;
+  generateBookInsightsStream?: typeof import('./services/gemini/generativeEnrichment').generateBookInsightsStream;
 }
 
 export interface CreateApiAppOptions {
@@ -52,6 +57,8 @@ export interface CreateApiAppOptions {
   sseHeartbeatIntervalMs?: number;
   oauthTokenMaxRequestsPerMinute?: number;
   publicStagingMaxRequestsPerMinute?: number;
+  mediaCoverMaxRequestsPerMinute?: number;
+  mediaCoverFetchImage?: MediaCoverFetchFn;
 }
 
 export interface DiagnosticBootLogEntry {
@@ -277,6 +284,8 @@ export function createApiApp(
       filter: (req, res) => {
         if (
           req.path.startsWith('/api/enrichment/stream') ||
+          req.path.startsWith('/api/ai/book-insights/stream') ||
+          req.path.startsWith('/api/media/cover') ||
           String(req.headers['trpc-accept'] || '').includes('jsonl')
         ) {
           return false;
@@ -380,7 +389,8 @@ export function createApiApp(
       const safeUrl = redactUrlForLog(rawUrl);
       const status = res.statusCode;
       const isApiOrTrpc =
-        rawUrl.startsWith('/trpc') || rawUrl.startsWith('/api/');
+        (rawUrl.startsWith('/trpc') || rawUrl.startsWith('/api/')) &&
+        !rawUrl.startsWith('/api/media/cover');
       const isDocNavigation =
         req.method === 'GET' &&
         !rawUrl.startsWith('/src/') &&
@@ -719,6 +729,172 @@ export function createApiApp(
     })().catch(next);
   });
 
+  const bookInsightsStreamBodySchema = z.object({
+    title: z.string().trim().min(1).max(500),
+    author: z.string().trim().max(500).default('Unknown Author'),
+    type: z.enum(['summary', 'catchup', 'similar', 'authorBio', 'synopsis']),
+  });
+
+  // Authenticated AI-plan-gated Server-Sent Events (SSE) stream for live book insights tokens
+  app.post('/api/ai/book-insights/stream', sseRateLimiter, (req, res, next) => {
+    if (lifecycle.isDraining()) {
+      res.status(503).json({
+        error: 'Service Unavailable: Server is draining for shutdown',
+      });
+      return;
+    }
+
+    void (async () => {
+      const parsedBody = bookInsightsStreamBodySchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        res.status(400).json({error: 'Invalid book insights stream payload'});
+        return;
+      }
+
+      const loadedModules = await getBackendModules();
+      const {TokenVerifier, AllowlistService} = loadedModules;
+      const token =
+        TokenVerifier.extractTokenFromHeader(req.headers.authorization) || '';
+
+      let user: Awaited<ReturnType<typeof TokenVerifier.verify>>;
+      try {
+        user = await TokenVerifier.verify(token);
+      } catch (verifyErr) {
+        if (verifyErr instanceof AuthServiceUnavailableError) {
+          res.status(503).json({
+            error:
+              'Service Unavailable: Authentication verification unavailable',
+          });
+          return;
+        }
+        throw verifyErr;
+      }
+      if (!user) {
+        res.status(401).json({error: 'Unauthorized'});
+        return;
+      }
+
+      const uidQuota = await sseUidRateLimiter.consume(user.uid, res);
+      if (!uidQuota.allowed) {
+        res.status(429).json({
+          error: 'Too Many Requests: Rate limit exceeded',
+          retryAfterSeconds: uidQuota.retryAfterSeconds,
+        });
+        return;
+      }
+
+      let perms: {
+        isAppAllowed: boolean;
+        isAdmin: boolean;
+        hasAiPlan?: boolean;
+      };
+      try {
+        perms = await AllowlistService.getPermissions(user.email);
+      } catch (permErr) {
+        console.error(
+          '[AI-SSE] Allowlist lookup temporarily unavailable:',
+          permErr,
+        );
+        res.status(503).json({
+          error: 'Service Unavailable: Allowlist verification unavailable',
+        });
+        return;
+      }
+      if (!perms.isAppAllowed || (!perms.hasAiPlan && !perms.isAdmin)) {
+        res.status(403).json({
+          error: 'Forbidden: Active AI plan required for streaming insights',
+        });
+        return;
+      }
+
+      const releaseSseSlot = sseConcurrencyTracker.tryAcquire(user.uid);
+      if (!releaseSseSlot) {
+        res.status(429).json({
+          error: 'Too many concurrent AI stream connections',
+        });
+        return;
+      }
+
+      const abortController = new AbortController();
+      let closed = Boolean(
+        res.writableEnded || res.destroyed || req.socket?.destroyed,
+      );
+      let cleanedUp = false;
+
+      const cleanup = () => {
+        if (cleanedUp) {
+          return;
+        }
+        cleanedUp = true;
+        closed = true;
+        if (!abortController.signal.aborted) {
+          abortController.abort();
+        }
+        releaseSseSlot();
+      };
+
+      // On POST endpoints, express.json() has already consumed `req`, so `req`
+      // emits `close` immediately on EOF in Node 22+. Watch `res` close instead.
+      res.once('close', () => {
+        if (!res.writableEnded) {
+          cleanup();
+        }
+      });
+
+      if (closed) {
+        cleanup();
+        return;
+      }
+
+      res.status(200).set({
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      res.flushHeaders?.();
+
+      const writeEvent = (eventType: string, payload: unknown) => {
+        if (closed || res.writableEnded) {
+          return;
+        }
+        res.write(`event: ${eventType}\ndata: ${JSON.stringify(payload)}\n\n`);
+      };
+
+      try {
+        const streamInsightsFn =
+          loadedModules.generateBookInsightsStream ??
+          (await import('./services/gemini/generativeEnrichment'))
+            .generateBookInsightsStream;
+
+        await streamInsightsFn(
+          parsedBody.data.title,
+          parsedBody.data.author,
+          parsedBody.data.type,
+          chunkText => {
+            writeEvent('chunk', {text: chunkText});
+          },
+          abortController.signal,
+        );
+
+        writeEvent('done', {ok: true});
+      } catch (streamErr) {
+        if (!closed && !res.writableEnded) {
+          const errMsg =
+            streamErr instanceof Error
+              ? streamErr.message
+              : 'Failed to stream book insights';
+          writeEvent('error', {error: errMsg});
+        }
+      } finally {
+        cleanup();
+        if (!res.writableEnded) {
+          res.end();
+        }
+      }
+    })().catch(next);
+  });
+
   const workerTaskBodySchema = z.object({
     libraryId: safeIdSchema,
     jobId: safeIdSchema,
@@ -786,6 +962,15 @@ export function createApiApp(
   app.post('/share-target', (req, res, next) => {
     void handleShareTargetFallback(req, res).catch(next);
   });
+
+  // Mount same-origin SSRF-safe book cover resizing proxy (`GET /api/media/cover`)
+  app.use(
+    createMediaCoverRouter({
+      maxRequestsPerMinute: options.mediaCoverMaxRequestsPerMinute,
+      rateLimitStore: sharedRateLimitStore,
+      fetchImage: options.mediaCoverFetchImage,
+    }),
+  );
 
   // Mount OAuth 2.0 discovery, token/revocation endpoints, OpenAPI 3.1.0 spec, and Public Staging REST v1
   app.use(

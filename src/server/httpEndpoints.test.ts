@@ -497,4 +497,137 @@ describe('Express HTTP & SSE API endpoints', () => {
       }
     }
   });
+
+  it('enforces auth & AI plan gating on POST /api/ai/book-insights/stream and emits unbuffered SSE chunk/done frames', async () => {
+    const streamFn = vi.fn(
+      async (
+        _title: string,
+        _author: string,
+        _type: string,
+        onChunk: (text: string) => void,
+      ) => {
+        onChunk('First literary insight. ');
+        onChunk('Second literary insight.');
+        return 'First literary insight. Second literary insight.';
+      },
+    );
+
+    const mockModules: LoadedBackendModules = {
+      trpcMiddleware: (_req, res) => {
+        res.status(200).json({});
+      },
+      TokenVerifier: {
+        extractTokenFromHeader: (header?: string) =>
+          header?.startsWith('Bearer ') ? header.slice(7) : null,
+        verify: vi.fn(async (token: string) => {
+          if (token === 'ai-user-token') {
+            return {uid: 'u-ai', email: 'ai@example.com', name: 'AI Reader'};
+          }
+          if (token === 'basic-user-token') {
+            return {
+              uid: 'u-basic',
+              email: 'basic@example.com',
+              name: 'Basic Reader',
+            };
+          }
+          return null;
+        }),
+      } as unknown as LoadedBackendModules['TokenVerifier'],
+      AllowlistService: {
+        getPermissions: vi.fn(async (email: string) => ({
+          isAppAllowed: true,
+          isAdmin: false,
+          hasAiPlan: email === 'ai@example.com',
+        })),
+      } as unknown as LoadedBackendModules['AllowlistService'],
+      LibraryService: {} as LoadedBackendModules['LibraryService'],
+      generateBookInsightsStream: streamFn,
+    };
+
+    const app = createApiApp({
+      isProd: true,
+      loadBackendModules: async () => mockModules,
+    });
+    running = await startTestServer(app);
+
+    // 1. Unauthenticated -> 401
+    const unauth = await fetch(
+      `${running.baseUrl}/api/ai/book-insights/stream`,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          title: 'Dune',
+          author: 'Frank Herbert',
+          type: 'catchup',
+        }),
+      },
+    );
+    expect(unauth.status).toBe(401);
+
+    // 2. Missing AI plan -> 403
+    const noPlan = await fetch(
+      `${running.baseUrl}/api/ai/book-insights/stream`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer basic-user-token',
+        },
+        body: JSON.stringify({
+          title: 'Dune',
+          author: 'Frank Herbert',
+          type: 'catchup',
+        }),
+      },
+    );
+    expect(noPlan.status).toBe(403);
+
+    // 3. Invalid payload -> 400
+    const badBody = await fetch(
+      `${running.baseUrl}/api/ai/book-insights/stream`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ai-user-token',
+        },
+        body: JSON.stringify({title: '', type: 'unknown'}),
+      },
+    );
+    expect(badBody.status).toBe(400);
+
+    // 4. Authorized AI-plan user -> 200 SSE stream with uncompressed chunks + done
+    const streamRes = await fetch(
+      `${running.baseUrl}/api/ai/book-insights/stream`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+          'Accept-Encoding': 'gzip',
+          Authorization: 'Bearer ai-user-token',
+        },
+        body: JSON.stringify({
+          title: 'Dune',
+          author: 'Frank Herbert',
+          type: 'catchup',
+        }),
+      },
+    );
+    expect(streamRes.status).toBe(200);
+    expect(streamRes.headers.get('content-type')).toContain(
+      'text/event-stream',
+    );
+    expect(streamRes.headers.get('content-encoding')).toBeNull();
+    const text = await streamRes.text();
+    expect(text).toContain(
+      'event: chunk\ndata: {"text":"First literary insight. "}',
+    );
+    expect(text).toContain(
+      'event: chunk\ndata: {"text":"Second literary insight."}',
+    );
+    expect(text).toContain('event: done\ndata: {"ok":true}');
+    expect(streamFn).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,8 +1,64 @@
 {
   "indexes": [
     {
+      "collectionGroup": "libraries",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "ownerId", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "libraries",
+      "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
+      "fields": [
+        {"fieldPath": "collaboratorEmails", "arrayConfig": "CONTAINS"}
+      ]
+    },
+    {
       "collectionGroup": "books",
       "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
+      "fields": [
+        {"fieldPath": "addedAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "books",
+      "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
+      "fields": [
+        {"fieldPath": "updatedAt", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "books",
+      "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
+      "fields": [
+        {"fieldPath": "cleanIsbn", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "books",
+      "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
+      "fields": [
+        {"fieldPath": "dedupeKey", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "books",
+      "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
+      "fields": [
+        {"fieldPath": "searchTokens", "arrayConfig": "CONTAINS"}
+      ]
+    },
+    {
+      "collectionGroup": "books",
+      "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
       "fields": [
         {"fieldPath": "primaryGenreLower", "order": "ASCENDING"},
         {"fieldPath": "addedAt", "order": "DESCENDING"}
@@ -11,6 +67,7 @@
     {
       "collectionGroup": "books",
       "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
       "fields": [
         {"fieldPath": "missingFlags", "arrayConfig": "CONTAINS"},
         {"fieldPath": "addedAt", "order": "DESCENDING"}
@@ -19,10 +76,26 @@
     {
       "collectionGroup": "books",
       "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
       "fields": [
         {"fieldPath": "primaryGenreLower", "order": "ASCENDING"},
         {"fieldPath": "missingFlags", "arrayConfig": "CONTAINS"},
         {"fieldPath": "addedAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "stagedBooks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "stagedBooks",
+      "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
+      "fields": [
+        {"fieldPath": "sourceExternalId", "order": "ASCENDING"}
       ]
     },
     {
@@ -36,6 +109,7 @@
     {
       "collectionGroup": "stagedBooks",
       "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
       "fields": [
         {"fieldPath": "status", "order": "ASCENDING"},
         {"fieldPath": "cleanIsbn", "order": "ASCENDING"}
@@ -44,9 +118,73 @@
     {
       "collectionGroup": "stagedBooks",
       "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
       "fields": [
         {"fieldPath": "status", "order": "ASCENDING"},
         {"fieldPath": "dedupeKey", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "readingStates",
+      "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
+      "fields": [
+        {"fieldPath": "updatedAt", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "readingStates",
+      "queryScope": "COLLECTION_GROUP",
+      "density": "SPARSE_ANY",
+      "fields": [
+        {"fieldPath": "libraryId", "order": "ASCENDING"},
+        {"fieldPath": "bookId", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "tombstones",
+      "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
+      "fields": [
+        {"fieldPath": "deletedAtMs", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "jobs",
+      "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
+      "fields": [
+        {"fieldPath": "startedAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "reviews",
+      "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
+      "fields": [
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "oauthClients",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "ownerUid", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "oauthTokens",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "clientId", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "oauthTokens",
+      "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
+      "fields": [
+        {"fieldPath": "grantId", "order": "ASCENDING"}
       ]
     },
     {
@@ -59,45 +197,14 @@
       ]
     },
     {
-      "collectionGroup": "readingStates",
-      "queryScope": "COLLECTION_GROUP",
+      "collectionGroup": "oauthAuthCodes",
+      "queryScope": "COLLECTION",
       "fields": [
-        {"fieldPath": "libraryId", "order": "ASCENDING"},
-        {"fieldPath": "bookId", "order": "ASCENDING"}
+        {"fieldPath": "clientId", "order": "ASCENDING"}
       ]
     }
   ],
   "fieldOverrides": [
-    {
-      "collectionGroup": "bookDetails",
-      "fieldPath": "embedding",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "bookDetails",
-      "fieldPath": "synopsis",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "bookDetails",
-      "fieldPath": "authorBio",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "bookDetails",
-      "fieldPath": "clusterCoordinates",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "books",
-      "fieldPath": "coverCandidates",
-      "indexes": []
-    },
-    {
-      "collectionGroup": "jobs",
-      "fieldPath": "perBookStates",
-      "indexes": []
-    },
     {
       "collectionGroup": "oauthTokens",
       "fieldPath": "expiresAt",

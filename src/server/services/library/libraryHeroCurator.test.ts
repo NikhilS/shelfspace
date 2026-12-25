@@ -12,9 +12,18 @@ import {
 import {
   curateLibraryHero,
   evolveLibraryHeroOnBooksAdded,
+  generateAndSaveAiHero,
   healLibraryHeroOnBooksRemoved,
 } from './libraryHeroCurator';
 import {LibraryMetadataCache} from './libraryMetadataCache';
+
+const mockGenerateLibraryHeroImage = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<string | null>>(),
+);
+vi.mock('../gemini', () => ({
+  generateLibraryHeroImage: (...args: unknown[]) =>
+    mockGenerateLibraryHeroImage(...args),
+}));
 
 let activeFakeDb = createFakeFirestore().db;
 
@@ -644,6 +653,83 @@ describe('libraryHeroCurator', () => {
       expect(evolveRes.updated).toBe(false);
       expect(evolveRes.heroConfig?.style).toBe('archival_illustration');
       expect(evolveRes.heroConfig?.seed).toBe(42);
+    });
+
+    it('switches between cover styles with 0 external cover probes and reuses previously verified URLs on reshuffle', async () => {
+      await seedLibraryWithClusteredBooks();
+
+      const firstVerifier = vi.fn(
+        async (url: string) => !url.includes('broken-404'),
+      );
+      const initial = await curateLibraryHero('lib-1', {
+        style: 'vitsoe_rail',
+        seed: 7,
+        coverVerifier: firstVerifier,
+      });
+      expect(initial.heroConfig?.items.length).toBe(5);
+      expect(firstVerifier).toHaveBeenCalled();
+
+      // Style switch to swiss_grid (same pool budget) must perform ZERO cover probes
+      const switchVerifier = vi.fn(async () => true);
+      const switched = await curateLibraryHero('lib-1', {
+        style: 'swiss_grid',
+        coverVerifier: switchVerifier,
+      });
+      expect(switched.heroConfig?.style).toBe('swiss_grid');
+      expect(switched.heroConfig?.items.length).toBe(5);
+      expect(switchVerifier).not.toHaveBeenCalled();
+
+      // Reshuffling skips re-probing already-verified URLs from existingConfig.items
+      const reshuffleVerifier = vi.fn(
+        async (url: string) => !url.includes('broken-404'),
+      );
+      const reshuffled = await curateLibraryHero('lib-1', {
+        style: 'swiss_grid',
+        reshuffle: true,
+        seed: 99,
+        coverVerifier: reshuffleVerifier,
+      });
+      expect(reshuffled.heroConfig?.items.length).toBe(5);
+      const probedUrls = reshuffleVerifier.mock.calls.map(c => c[0]);
+      for (const existingItem of switched.heroConfig?.items ?? []) {
+        expect(probedUrls).not.toContain(existingItem.coverUrl);
+      }
+    });
+
+    it('generateAndSaveAiHero collapses generation, Storage persistence, and Firestore update into 1 server hop', async () => {
+      const libRef = activeFakeDb.collection('libraries').doc('lib-ai-hero');
+      await libRef.set({
+        name: 'Sunlit Reading Room',
+        ownerId: 'user-1',
+        ownerName: 'Ada',
+        bookCount: 12,
+      });
+
+      mockGenerateLibraryHeroImage.mockResolvedValueOnce(
+        'https://firebasestorage.googleapis.com/v0/b/bookish/o/libraries%2Flib-ai-hero%2Fhero.png?alt=media&token=tok1',
+      );
+
+      const result = await generateAndSaveAiHero(
+        'user-1',
+        'ada@example.com',
+        'lib-ai-hero',
+        {sampledThemes: ['Architecture', 'History']},
+      );
+
+      expect(mockGenerateLibraryHeroImage).toHaveBeenCalledWith(
+        'Sunlit Reading Room',
+        ['Architecture', 'History'],
+      );
+      expect(result.heroImageUrl).toContain(
+        'libraries%2Flib-ai-hero%2Fhero.png',
+      );
+      expect(result.heroConfig.style).toBe('ai_illustration');
+
+      const savedSnap = await libRef.get();
+      expect(savedSnap.data()?.heroImageUrl).toBe(result.heroImageUrl);
+      expect(
+        (savedSnap.data()?.heroConfig as {style?: string} | undefined)?.style,
+      ).toBe('ai_illustration');
     });
   });
 });

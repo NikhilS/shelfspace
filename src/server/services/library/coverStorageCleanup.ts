@@ -1,8 +1,13 @@
+import crypto from 'crypto';
 import {getStorage} from 'firebase-admin/storage';
+import sharp from 'sharp';
 import {firebaseConfig, getAdminApp} from '../firebaseAdmin';
 
 const SAFE_LIBRARY_STORAGE_PATH_REGEX =
   /^libraries\/([a-zA-Z0-9_-]{1,128})\/[a-zA-Z0-9_./-]{1,200}$/;
+const SPINE_DATA_URI_REGEX =
+  /^data:(image\/(?:webp|png|jpeg|jpg));base64,([A-Za-z0-9+/=\s]+)$/i;
+const MAX_SPINE_IMAGE_BYTES = 5 * 1024 * 1024;
 
 function resolveActiveBucketName(): string | undefined {
   const projectId =
@@ -178,5 +183,129 @@ export async function deleteAllLibraryStorageBlobs(
     }
   } catch {
     // Best-effort cleanup; ignore missing bucket or offline test environments
+  }
+}
+
+export interface UploadSpineStorageBucketLike {
+  name: string;
+  file: (path: string) => {
+    save: (
+      data: Buffer,
+      options: {
+        resumable: boolean;
+        metadata: {
+          contentType: string;
+          contentDisposition: string;
+          cacheControl: string;
+          metadata: {
+            firebaseStorageDownloadTokens: string;
+          };
+        };
+      },
+    ) => Promise<unknown>;
+  };
+}
+
+/**
+ * Offloads an inline `data:image/*;base64,...` spine crop into Firebase Storage at
+ * `libraries/${libraryId}/spines/${bookId}.webp` with 1-year immutable caching and
+ * returns its public tokenized download URL.
+ *
+ * Passes non-data URLs through untouched and degrades gracefully to returning the
+ * original `spineImageUrl` when Storage is unconfigured or unreachable so writes
+ * never block on Storage outages or local unit-test environments.
+ */
+export async function uploadSpineDataUriToStorage(
+  libraryId: string,
+  bookId: string,
+  spineImageUrl: string,
+  options?: {
+    bucket?: UploadSpineStorageBucketLike;
+  },
+): Promise<string> {
+  if (
+    typeof spineImageUrl !== 'string' ||
+    !libraryId ||
+    !bookId ||
+    libraryId.startsWith('virtual_')
+  ) {
+    return spineImageUrl;
+  }
+
+  const trimmed = spineImageUrl.trim();
+  if (!trimmed.startsWith('data:image/')) {
+    return spineImageUrl;
+  }
+
+  const match = SPINE_DATA_URI_REGEX.exec(trimmed);
+  if (!match) {
+    return spineImageUrl;
+  }
+
+  const declaredMime = match[1].toLowerCase();
+  const base64Payload = match[2].replace(/\s+/g, '');
+  const rawBuffer = Buffer.from(base64Payload, 'base64');
+  if (
+    rawBuffer.byteLength === 0 ||
+    rawBuffer.byteLength > MAX_SPINE_IMAGE_BYTES
+  ) {
+    return spineImageUrl;
+  }
+
+  let uploadBuffer = rawBuffer;
+  let contentType = declaredMime === 'image/jpg' ? 'image/jpeg' : declaredMime;
+  let ext =
+    contentType === 'image/webp'
+      ? 'webp'
+      : contentType === 'image/png'
+        ? 'png'
+        : 'jpg';
+
+  try {
+    uploadBuffer = await sharp(rawBuffer, {
+      limitInputPixels: 20_000_000,
+      animated: false,
+    })
+      .rotate()
+      .resize({
+        width: 240,
+        height: 1200,
+        fit: 'inside',
+        withoutEnlargement: true,
+      })
+      .webp({quality: 82})
+      .toBuffer();
+    contentType = 'image/webp';
+    ext = 'webp';
+  } catch {
+    // Keep original valid bytes when synthetic test payloads or edge encoders cannot transcode
+  }
+
+  const objectPath = `libraries/${libraryId}/spines/${bookId}.${ext}`;
+  try {
+    const bucket =
+      options?.bucket ??
+      getStorage(getAdminApp()).bucket(resolveActiveBucketName());
+    if (!bucket || typeof bucket.file !== 'function' || !bucket.name) {
+      return spineImageUrl;
+    }
+    const downloadToken = crypto.randomUUID();
+    await bucket.file(objectPath).save(uploadBuffer, {
+      resumable: false,
+      metadata: {
+        contentType,
+        contentDisposition: 'inline',
+        cacheControl: 'public, max-age=31536000, immutable',
+        metadata: {
+          firebaseStorageDownloadTokens: downloadToken,
+        },
+      },
+    });
+    return `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(
+      bucket.name,
+    )}/o/${encodeURIComponent(objectPath)}?alt=media&token=${downloadToken}`;
+  } catch {
+    // Graceful fallback in unconfigured, emulator-without-storage, or unit-test environments
+    return spineImageUrl;
   }
 }

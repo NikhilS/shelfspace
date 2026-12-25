@@ -19,6 +19,13 @@ import {
 import {fetchBookEmbeddingsMap} from './embeddingScorer';
 import {scoreUnreadShelfCandidates} from './shelfScorer';
 import {
+  buildRecommendationCacheKey,
+  computeRecommendationFingerprint,
+  getCachedRecommendationsForUser,
+  invalidateCachedRecommendationsForUser,
+  setCachedRecommendationsForUser,
+} from './recommendationCache';
+import {
   buildReaderTasteProfile,
   computeDismissedRecommendationKey,
   normalizeRecommendationIsbn,
@@ -59,6 +66,7 @@ export async function dismissRecommendationForUser(
     ...(cleanIsbn.length >= 10 ? {isbn: cleanIsbn} : {}),
     dismissedAt: new Date().toISOString(),
   });
+  await invalidateCachedRecommendationsForUser(userId);
 
   return dismissRecommendationOutputSchema.parse({
     success: true,
@@ -105,6 +113,29 @@ export async function getRecommendationsForUser(
     dismissedEntries,
   });
 
+  const anchorFingerprint = computeRecommendationFingerprint(
+    profile.positiveAnchors
+      .slice(0, 12)
+      .map(a => `${a.bookKey ?? a.title}:${a.rating ?? 0}`),
+  );
+  const cacheKey = buildRecommendationCacheKey({
+    filter,
+    mood,
+    limit,
+    includeAi,
+    shelfCount: shelfSummary.items.length,
+    unreadCount: unreadBooks.length,
+    dismissedCount: dismissedEntries.length,
+    anchorFingerprint,
+  });
+
+  if (refreshSeed === 0) {
+    const cached = await getCachedRecommendationsForUser(userId, cacheKey);
+    if (cached) {
+      return cached;
+    }
+  }
+
   const shouldRunShelf =
     filter === 'all' ||
     filter === 'from_shelves' ||
@@ -115,45 +146,44 @@ export async function getRecommendationsForUser(
     filter === 'series_and_authors';
   const shouldRunAi = includeAi && (filter === 'all' || filter === 'discover');
 
-  let embeddingsByBookKey: Map<string, number[]> | undefined;
-  if (
-    shouldRunShelf &&
-    unreadBooks.length > 0 &&
-    profile.positiveAnchors.length > 0
-  ) {
-    const embeddingTargets: Array<{libraryId: string; bookId: string}> = [];
-    for (const anchor of profile.positiveAnchors.slice(
-      0,
-      MAX_ANCHOR_EMBEDDING_TARGETS,
-    )) {
-      if (anchor.bookKey) {
-        const [libraryId, bookId] = anchor.bookKey.split('::');
-        if (libraryId && bookId) {
-          embeddingTargets.push({libraryId, bookId});
+  const computeShelfCandidates = async () => {
+    if (!shouldRunShelf) {
+      return [];
+    }
+    let embeddingsByBookKey: Map<string, number[]> | undefined;
+    if (unreadBooks.length > 0 && profile.positiveAnchors.length > 0) {
+      const embeddingTargets: Array<{libraryId: string; bookId: string}> = [];
+      for (const anchor of profile.positiveAnchors.slice(
+        0,
+        MAX_ANCHOR_EMBEDDING_TARGETS,
+      )) {
+        if (anchor.bookKey) {
+          const [libraryId, bookId] = anchor.bookKey.split('::');
+          if (libraryId && bookId) {
+            embeddingTargets.push({libraryId, bookId});
+          }
         }
       }
+      for (const unread of unreadBooks.slice(0, MAX_UNREAD_EMBEDDING_TARGETS)) {
+        embeddingTargets.push({libraryId: unread.libraryId, bookId: unread.id});
+      }
+      if (embeddingTargets.length > 0) {
+        embeddingsByBookKey = await fetchBookEmbeddingsMap(embeddingTargets);
+      }
     }
-    for (const unread of unreadBooks.slice(0, MAX_UNREAD_EMBEDDING_TARGETS)) {
-      embeddingTargets.push({libraryId: unread.libraryId, bookId: unread.id});
-    }
-    if (embeddingTargets.length > 0) {
-      embeddingsByBookKey = await fetchBookEmbeddingsMap(embeddingTargets);
-    }
-  }
+    return scoreUnreadShelfCandidates(
+      unreadBooks,
+      shelfSummary.items,
+      profile,
+      refreshSeed,
+      {mood, embeddingsByBookKey},
+    );
+  };
 
+  // Run embedding fetch + shelf scoring IN PARALLEL with catalog graph and AI curator discovery
   const [rawShelfCandidates, rawGraphCandidates, aiCandidates] =
     await Promise.all([
-      shouldRunShelf
-        ? Promise.resolve(
-            scoreUnreadShelfCandidates(
-              unreadBooks,
-              shelfSummary.items,
-              profile,
-              refreshSeed,
-              {mood, embeddingsByBookKey},
-            ),
-          )
-        : Promise.resolve([]),
+      computeShelfCandidates(),
       shouldRunGraph
         ? discoverCatalogGraphCandidates(profile, refreshSeed, mood)
         : Promise.resolve([]),
@@ -196,7 +226,7 @@ export async function getRecommendationsForUser(
     limit,
   );
 
-  return getRecommendationsOutputSchema.parse({
+  const output = getRecommendationsOutputSchema.parse({
     items: merged,
     tasteSummary: {
       topGenres: profile.topGenres,
@@ -209,6 +239,12 @@ export async function getRecommendationsForUser(
       unreadShelfCount: shelfCandidates.length,
     },
   });
+
+  if (refreshSeed === 0) {
+    await setCachedRecommendationsForUser(userId, cacheKey, output);
+  }
+
+  return output;
 }
 
 export const RecommendationService = {

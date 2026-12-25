@@ -646,5 +646,51 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         fake.inspectDoc('libraries/lib1/tombstones/old_book'),
       ).toBeUndefined();
     });
+
+    it('uses db.recursiveDelete(libRef) when available on deleteLibrary and caches virtual_<uid> in LibraryMetadataCache', async () => {
+      // 1. virtual_<uid> caches in LibraryMetadataCache so second verification performs 0 Firestore reads
+      LibraryMetadataCache.setEnabledForTests(true);
+      LibraryMetadataCache.clear();
+      try {
+        await LibraryService.verifyLibraryAccess(
+          'u_cached',
+          'cached@example.com',
+          'virtual_u_cached',
+          'owner',
+        );
+        const readSpy = vi.spyOn(fake, 'readDocSnapshot');
+        const secondCheck = await LibraryService.verifyLibraryAccess(
+          'u_cached',
+          'cached@example.com',
+          'virtual_u_cached',
+          'owner',
+        );
+        expect(secondCheck).toBe(true);
+        expect(readSpy).not.toHaveBeenCalled();
+      } finally {
+        LibraryMetadataCache.setEnabledForTests(null);
+      }
+
+      // 2. deleteLibrary delegates directly to db.recursiveDelete(libRef) when present
+      fake.seedDoc('libraries/lib_recursive', {
+        name: 'Recursive Shelf',
+        ownerId: 'u1',
+      });
+      const recursiveDeleteSpy = vi.fn(async () => undefined);
+      (
+        adminModule.getAdminDb() as unknown as {
+          recursiveDelete?: (ref: unknown) => Promise<void>;
+        }
+      ).recursiveDelete = recursiveDeleteSpy;
+
+      const delRes = await LibraryService.deleteLibrary(
+        'u1',
+        'owner@example.com',
+        'lib_recursive',
+        {skipAccessCheck: true},
+      );
+      expect(delRes.success).toBe(true);
+      expect(recursiveDeleteSpy).toHaveBeenCalledTimes(1);
+    });
   });
 });

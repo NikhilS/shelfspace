@@ -192,6 +192,27 @@ export function mergeBookPreservingHeavyDetails<
   ) {
     merged.clusterCoordinates = existing.clusterCoordinates;
   }
+  if (
+    incoming.readingStatus === undefined &&
+    existing.readingStatus !== undefined
+  ) {
+    merged.readingStatus = existing.readingStatus;
+  }
+  if (incoming.userRating === undefined && existing.userRating !== undefined) {
+    merged.userRating = existing.userRating;
+  }
+  if (
+    incoming.readStatusReviewedAt === undefined &&
+    existing.readStatusReviewedAt !== undefined
+  ) {
+    merged.readStatusReviewedAt = existing.readStatusReviewedAt;
+  }
+  if (incoming.startedAt === undefined && existing.startedAt !== undefined) {
+    merged.startedAt = existing.startedAt;
+  }
+  if (incoming.finishedAt === undefined && existing.finishedAt !== undefined) {
+    merged.finishedAt = existing.finishedAt;
+  }
   return merged;
 }
 

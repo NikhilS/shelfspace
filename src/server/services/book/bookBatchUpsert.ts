@@ -11,11 +11,18 @@ import {
 import {storedLibraryDocSchema} from '../../../schemas/libraryApi';
 import type {Book, ReadingStatusValue} from '../../../types';
 import {getAdminDb} from '../firebaseAdmin';
-import {deleteOwnedCoverBlobs} from '../library/coverStorageCleanup';
+import {
+  deleteOwnedCoverBlobs,
+  uploadSpineDataUriToStorage,
+} from '../library/coverStorageCleanup';
 import {scheduleLibraryHeroEvolution} from '../library/libraryHeroCurator';
 import {LibraryMetadataCache} from '../library/libraryMetadataCache';
 import {mergeOnCreateUpdateMaps, metadataRegistry} from '../metadata';
-import {BookPartitioner, bookDetailsDocConverter} from './bookPartitioner';
+import {
+  BookPartitioner,
+  bookDetailsDocConverter,
+  bookDocConverter,
+} from './bookPartitioner';
 import {
   bookTombstoneConverter,
   clearBookTombstoneInBatch,
@@ -306,17 +313,57 @@ export async function batchUpsert(
   }
 
   if (input.operations && input.operations.length > 0) {
-    for (const op of input.operations) {
+    const resolvedOps = input.operations.map(op => {
       const rawBookId = op.bookId || op.data?.id;
       const bookId = rawBookId
         ? assertSafeDocId(rawBookId, 'bookId')
         : libraryRef.collection('books').doc().id;
+      return {op, bookId};
+    });
 
+    const spineUploadCandidates = resolvedOps.filter(
+      entry =>
+        entry.op.type !== 'delete' &&
+        typeof entry.op.data?.spineImageUrl === 'string' &&
+        entry.op.data.spineImageUrl.trim().startsWith('data:image/'),
+    );
+    const uploadedSpinesByBookId = new Map<string, string>();
+    const SPINE_UPLOAD_CONCURRENCY = 6;
+    for (
+      let i = 0;
+      i < spineUploadCandidates.length;
+      i += SPINE_UPLOAD_CONCURRENCY
+    ) {
+      const chunk = spineUploadCandidates.slice(
+        i,
+        i + SPINE_UPLOAD_CONCURRENCY,
+      );
+      await Promise.all(
+        chunk.map(async entry => {
+          const rawSpine = entry.op.data?.spineImageUrl;
+          if (typeof rawSpine !== 'string') {
+            return;
+          }
+          const uploadedUrl = await uploadSpineDataUriToStorage(
+            libraryId,
+            entry.bookId,
+            rawSpine,
+          );
+          uploadedSpinesByBookId.set(entry.bookId, uploadedUrl);
+        }),
+      );
+    }
+
+    for (const {op, bookId} of resolvedOps) {
       if (op.type === 'delete') {
         ops.push({type: 'delete', bookId});
       } else if (op.type === 'create' || (op.type === 'set' && !op.merge)) {
         const isVirtualLib = libraryId.startsWith('virtual_');
-        const rawData = (op.data || {}) as Record<string, unknown>;
+        const uploadedSpine = uploadedSpinesByBookId.get(bookId);
+        const rawData: Record<string, unknown> = {
+          ...((op.data || {}) as Record<string, unknown>),
+          ...(uploadedSpine ? {spineImageUrl: uploadedSpine} : {}),
+        };
         const readingStatus =
           (typeof rawData.readingStatus === 'string'
             ? (rawData.readingStatus as ReadingStatusValue)
@@ -342,7 +389,11 @@ export async function batchUpsert(
           merge: op.merge,
         });
       } else {
-        const rawData = (op.data || {}) as Record<string, unknown>;
+        const uploadedSpine = uploadedSpinesByBookId.get(bookId);
+        const rawData: Record<string, unknown> = {
+          ...((op.data || {}) as Record<string, unknown>),
+          ...(uploadedSpine ? {spineImageUrl: uploadedSpine} : {}),
+        };
         const readingStatus =
           typeof rawData.readingStatus === 'string'
             ? (rawData.readingStatus as ReadingStatusValue)
@@ -366,18 +417,59 @@ export async function batchUpsert(
       }
     }
   } else if (input.books && input.books.length > 0) {
-    for (const b of input.books) {
+    const resolvedBooks = input.books.map(b => {
       const rawBookId = b.id || b.bookId;
       const bookId = rawBookId
         ? assertSafeDocId(rawBookId, 'bookId')
         : libraryRef.collection('books').doc().id;
+      return {book: b, bookId};
+    });
+
+    const spineUploadCandidates = resolvedBooks.filter(
+      entry =>
+        (entry.book.action || entry.book.operation) !== 'delete' &&
+        typeof entry.book.spineImageUrl === 'string' &&
+        entry.book.spineImageUrl.trim().startsWith('data:image/'),
+    );
+    const uploadedSpinesByBookId = new Map<string, string>();
+    const SPINE_UPLOAD_CONCURRENCY = 6;
+    for (
+      let i = 0;
+      i < spineUploadCandidates.length;
+      i += SPINE_UPLOAD_CONCURRENCY
+    ) {
+      const chunk = spineUploadCandidates.slice(
+        i,
+        i + SPINE_UPLOAD_CONCURRENCY,
+      );
+      await Promise.all(
+        chunk.map(async entry => {
+          const rawSpine = entry.book.spineImageUrl;
+          if (typeof rawSpine !== 'string') {
+            return;
+          }
+          const uploadedUrl = await uploadSpineDataUriToStorage(
+            libraryId,
+            entry.bookId,
+            rawSpine,
+          );
+          uploadedSpinesByBookId.set(entry.bookId, uploadedUrl);
+        }),
+      );
+    }
+
+    for (const {book: b, bookId} of resolvedBooks) {
       const action = b.action || b.operation || (b.id ? 'upsert' : 'create');
       const readingStatus = b.readingStatus;
+      const uploadedSpine = uploadedSpinesByBookId.get(bookId);
+      const effectiveBook = uploadedSpine
+        ? {...b, spineImageUrl: uploadedSpine}
+        : b;
 
       if (action === 'delete') {
         ops.push({type: 'delete', bookId});
       } else if (action === 'update') {
-        const raw: Record<string, unknown> = {...b};
+        const raw: Record<string, unknown> = {...effectiveBook};
         delete raw.action;
         delete raw.operation;
         delete raw.id;
@@ -397,12 +489,12 @@ export async function batchUpsert(
           ...(readingStatus ? {readingStatus} : {}),
         });
       } else {
-        const raw: Record<string, unknown> = {...b};
+        const raw: Record<string, unknown> = {...effectiveBook};
         delete raw.action;
         delete raw.operation;
         delete raw.bookId;
         const {cleanCore, cleanHeavy} = BookPartitioner.partitionCreatePayload(
-          b,
+          effectiveBook,
           bookId,
           userId,
           FieldValue.serverTimestamp(),
@@ -544,6 +636,7 @@ export async function batchUpsert(
             .collection('books')
             .doc(delId)
             .collection('reviews')
+            .select()
             .get();
           reviewsSnap.forEach(reviewDoc => {
             reviewRefsToDelete.push(reviewDoc.ref);
@@ -570,19 +663,52 @@ export async function batchUpsert(
     : [];
   const existingBookDataByBookId = new Map<string, Record<string, unknown>>();
   if (statusUpdateOpsNeedingBookData.length > 0) {
-    await Promise.all(
-      statusUpdateOpsNeedingBookData.map(async op => {
-        const existingData = await fetchExistingBookDataForSnapshot(
-          db,
-          libraryId,
-          op.bookId,
-          userId,
-        );
-        if (existingData) {
-          existingBookDataByBookId.set(op.bookId, existingData);
-        }
-      }),
+    const uniqueSnapshotIds = Array.from(
+      new Set(statusUpdateOpsNeedingBookData.map(op => op.bookId)),
     );
+    const directIds = uniqueSnapshotIds.filter(id => !id.startsWith('ext:'));
+    const fallbackIds: string[] = uniqueSnapshotIds.filter(id =>
+      id.startsWith('ext:'),
+    );
+
+    const SNAPSHOT_CHUNK = 250;
+    for (let i = 0; i < directIds.length; i += SNAPSHOT_CHUNK) {
+      const sliceIds = directIds.slice(i, i + SNAPSHOT_CHUNK);
+      const refs = sliceIds.map(id => libraryRef.collection('books').doc(id));
+      const snaps = await db.getAll(...refs);
+      for (let idx = 0; idx < snaps.length; idx++) {
+        const snap = snaps[idx];
+        const targetId = sliceIds[idx];
+        if (snap?.exists) {
+          existingBookDataByBookId.set(
+            targetId,
+            bookDocConverter.fromFirestore(
+              targetId,
+              snap.data() || {},
+              `/libraries/${libraryId}/books/${targetId}`,
+            ),
+          );
+        } else {
+          fallbackIds.push(targetId);
+        }
+      }
+    }
+
+    if (fallbackIds.length > 0) {
+      await Promise.all(
+        fallbackIds.map(async targetId => {
+          const existingData = await fetchExistingBookDataForSnapshot(
+            db,
+            libraryId,
+            targetId,
+            userId,
+          );
+          if (existingData) {
+            existingBookDataByBookId.set(targetId, existingData);
+          }
+        }),
+      );
+    }
   }
 
   // Pre-fetch existence for `set` (both merge and overwrite) ops so `added`/`updated`

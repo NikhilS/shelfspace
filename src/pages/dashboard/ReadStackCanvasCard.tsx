@@ -20,6 +20,7 @@ import {BedsideStackIllustration} from '@/components/ui/empty-state-illustration
 import {ArchivalCoverImage} from '../../components/book/ArchivalCoverImage';
 import {SharedCoverFrame} from '../../components/book/SharedCoverFrame';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
+import {buildResponsiveCoverUrl} from '../../lib/coverProxy';
 import {navigateWithCoverTransition} from '../../lib/bookCoverTransition';
 import {resolveEffectiveTheme} from '../../lib/themeSync';
 import {useAppStore} from '../../stores/appStore';
@@ -155,6 +156,7 @@ export function ReadStackCanvasCard({
         return;
       }
 
+      const proxiedUrl = buildResponsiveCoverUrl(url, 320) || url;
       const img = new Image();
       img.crossOrigin = 'anonymous';
       img.referrerPolicy = 'no-referrer';
@@ -181,7 +183,7 @@ export function ReadStackCanvasCard({
         };
         fallbackImg.src = url;
       };
-      img.src = url;
+      img.src = proxiedUrl;
     });
     return () => {
       isMounted = false;

@@ -111,7 +111,7 @@ describe('createDiagnosticsTrpcLink cross-cutting link suite', () => {
       type: 'trpc:span',
       path: 'book.list',
       opType: 'query',
-      lane: 'fast',
+      lane: 'bulk',
       status: 'ok',
     });
     expect(events[1]).toMatchObject({

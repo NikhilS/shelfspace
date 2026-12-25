@@ -659,6 +659,20 @@ export async function fetchUserReadingStatesMap(
   return map;
 }
 
+export const READING_STATE_OVERLAY_FIELDS = [
+  'userId',
+  'keyType',
+  'cleanIsbn',
+  'bookId',
+  'libraryId',
+  'status',
+  'rating',
+  'startedAt',
+  'finishedAt',
+  'readStatusReviewedAt',
+  'updatedAt',
+] as const;
+
 /**
  * Loads lightweight reading-state overlay fields via Firestore `.select(...)` projection,
  * omitting `bookSnapshot` and `reviewText` wire bytes on catalog list/sync paths.
@@ -674,19 +688,41 @@ export async function fetchUserReadingStatesProjection(
   }
 
   const projectedQuery = readingStatesCol.select(
-    'userId',
-    'keyType',
-    'cleanIsbn',
-    'bookId',
-    'libraryId',
-    'status',
-    'rating',
-    'startedAt',
-    'finishedAt',
-    'readStatusReviewedAt',
-    'updatedAt',
+    ...READING_STATE_OVERLAY_FIELDS,
   );
   const snap = await projectedQuery.get();
+  for (const doc of snap.docs) {
+    const normalized = normalizeReadingStateDoc(
+      doc.id,
+      doc.data() || {},
+      userId,
+    );
+    map.set(doc.id, normalized);
+  }
+
+  return map;
+}
+
+/**
+ * Loads ONLY reading-state documents modified after `cutoffValue` via an indexed
+ * `updatedAt > cutoffValue` query + `.select(...)` projection, avoiding full-collection
+ * reading-state scans on steady-state incremental `book.syncChanges` polls.
+ */
+export async function fetchUserReadingStatesDelta(
+  db: FirebaseFirestore.Firestore,
+  userId: string,
+  cutoffValue: unknown,
+): Promise<Map<string, Partial<UserReadingState>>> {
+  const map = new Map<string, Partial<UserReadingState>>();
+  const readingStatesCol = getReadingStatesCollection(db, userId);
+  if (!readingStatesCol) {
+    return map;
+  }
+
+  const deltaQuery = readingStatesCol
+    .where('updatedAt', '>', cutoffValue)
+    .select(...READING_STATE_OVERLAY_FIELDS);
+  const snap = await deltaQuery.get();
   for (const doc of snap.docs) {
     const normalized = normalizeReadingStateDoc(
       doc.id,
@@ -760,6 +796,16 @@ export async function loadUserReadingStatesMap(
   userId: string,
 ): Promise<Map<string, Partial<UserReadingState>>> {
   return fetchUserReadingStatesMap(getAdminDb(), userId);
+}
+
+/**
+ * Convenience wrapper that loads a user's lightweight reading-state overlay Map
+ * (omitting `bookSnapshot` and `reviewText`) from the canonical Admin DB.
+ */
+export async function loadUserReadingStatesProjection(
+  userId: string,
+): Promise<Map<string, Partial<UserReadingState>>> {
+  return fetchUserReadingStatesProjection(getAdminDb(), userId);
 }
 
 /**

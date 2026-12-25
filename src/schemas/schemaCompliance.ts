@@ -15,6 +15,10 @@ import {
 } from './book';
 import {validateFirestoreReadPayload} from './common';
 import {
+  storedConstellationTopologyDocSchema,
+  type StoredConstellationTopologyDoc,
+} from './constellation';
+import {
   storedGeolocationCacheDocSchema,
   type StoredGeolocationCacheDoc,
 } from './geolocation';
@@ -28,6 +32,14 @@ import {
   type StoredLibraryDoc,
   type StoredUserProfileDoc,
 } from './libraryApi';
+import {
+  storedPickOfTheDayCacheDocSchema,
+  type StoredPickOfTheDayCacheDoc,
+} from './pickOfTheDay';
+import {
+  storedRecommendationsCacheDocSchema,
+  type StoredRecommendationsCacheDoc,
+} from './recommendation';
 import {
   storedUserReadingStateDocSchema,
   type StoredUserReadingStateDoc,
@@ -69,6 +81,9 @@ export const STORED_DOCUMENT_SCHEMAS = {
   oauthClients: storedOauthClientDocSchema,
   oauthAuthCodes: storedOauthAuthCodeDocSchema,
   oauthTokens: storedOauthTokenDocSchema,
+  constellationTopology: storedConstellationTopologyDocSchema,
+  recommendationsCache: storedRecommendationsCacheDocSchema,
+  pickOfTheDayCache: storedPickOfTheDayCacheDocSchema,
 } as const;
 
 export type StoredCollectionName = keyof typeof STORED_DOCUMENT_SCHEMAS;
@@ -477,4 +492,120 @@ export function buildValidStoredOauthTokenFixture(
     documentPath: `oauthTokens/${candidate.id}`,
     operation: 'read',
   });
+}
+
+/**
+ * Builds a schema-validated `StoredConstellationTopologyDoc` fixture for tests.
+ */
+export function buildValidStoredConstellationTopologyFixture(
+  overrides: Partial<StoredConstellationTopologyDoc> = {},
+): StoredConstellationTopologyDoc {
+  const candidate: StoredConstellationTopologyDoc = {
+    version: 1,
+    scope: 'library',
+    libraryId: 'lib-1',
+    bookCount: 3,
+    embeddedBookIdsHash: 'v1_3_abc123_def456',
+    clusters: [
+      {
+        id: 0,
+        name: 'Galactic Empires',
+        thesis: 'Interstellar politics and desert ecology.',
+      },
+    ],
+    points: [
+      {
+        bookId: 'book-1',
+        libraryId: 'lib-1',
+        x: -12.5,
+        y: 8.25,
+        clusterId: 0,
+        neighbors: [{bookId: 'book-2', clusterId: 0, similarity: 0.91}],
+      },
+    ],
+    bridges: [],
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+  return validateFirestoreReadPayload(
+    storedConstellationTopologyDocSchema,
+    candidate,
+    {
+      entity: 'StoredConstellationTopologyDoc',
+      documentPath: 'libraries/lib-1/computed/constellation',
+      operation: 'read',
+    },
+  );
+}
+
+/**
+ * Builds a schema-validated `StoredRecommendationsCacheDoc` fixture for tests.
+ */
+export function buildValidStoredRecommendationsCacheFixture(
+  overrides: Partial<StoredRecommendationsCacheDoc> = {},
+): StoredRecommendationsCacheDoc {
+  const candidate: StoredRecommendationsCacheDoc = {
+    cacheKey: 'all|balanced|12|1|fp_abc',
+    expiresAtMs: 1767229200000,
+    payload: {
+      items: [
+        {
+          id: 'rec-1',
+          title: 'Hyperion',
+          author: 'Dan Simmons',
+          source: 'ai_curator',
+          reason: 'Shared mythic space-opera ambition.',
+          matchTag: 'Because you loved Dune',
+        },
+      ],
+      tasteSummary: {
+        topGenres: ['Science Fiction'],
+        topAuthors: ['Frank Herbert'],
+        activeSeries: ['Dune Chronicles'],
+        finishedCount: 5,
+        unreadShelfCount: 12,
+      },
+    },
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+  return validateFirestoreReadPayload(
+    storedRecommendationsCacheDocSchema,
+    candidate,
+    {
+      entity: 'StoredRecommendationsCacheDoc',
+      documentPath: 'users/user-1/computed/recommendations',
+      operation: 'read',
+    },
+  );
+}
+
+/**
+ * Builds a schema-validated `StoredPickOfTheDayCacheDoc` fixture for tests.
+ */
+export function buildValidStoredPickOfTheDayCacheFixture(
+  overrides: Partial<StoredPickOfTheDayCacheDoc> = {},
+): StoredPickOfTheDayCacheDoc {
+  const candidate: StoredPickOfTheDayCacheDoc = {
+    dateKey: '2026-12-25',
+    booksFingerprint: 'pod_10_abc123',
+    picks: [
+      {
+        title: 'Piranesi',
+        author: 'Susanna Clarke',
+        reason: 'Labyrinthine wonder echoing your literary fantasy shelf.',
+      },
+    ],
+    updatedAt: '2026-12-25T00:00:00.000Z',
+    ...overrides,
+  };
+  return validateFirestoreReadPayload(
+    storedPickOfTheDayCacheDocSchema,
+    candidate,
+    {
+      entity: 'StoredPickOfTheDayCacheDoc',
+      documentPath: 'users/user-1/computed/pickOfTheDay',
+      operation: 'read',
+    },
+  );
 }

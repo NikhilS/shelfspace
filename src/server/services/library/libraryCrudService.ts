@@ -481,7 +481,7 @@ export async function getLibrary(
     userId,
     fetchedRef,
   );
-  if (fetchedFromFirestore && !libraryId.startsWith('virtual_')) {
+  if (fetchedFromFirestore) {
     LibraryMetadataCache.set(libraryId, storedLib);
   }
   const ownerId = storedLib.ownerId || userId;
@@ -784,6 +784,14 @@ export async function deleteLibrary(
   try {
     const db = getAdminDb();
     const libRef = db.collection('libraries').doc(libraryId);
+
+    if (typeof db.recursiveDelete === 'function') {
+      await db.recursiveDelete(libRef);
+      LibraryMetadataCache.invalidate(libraryId);
+      await deleteAllLibraryStorageBlobs(libraryId);
+      return {success: true};
+    }
+
     const detailsCol = libRef.collection('bookDetails');
 
     const [
@@ -793,6 +801,7 @@ export async function deleteLibrary(
       jobsSnap,
       tombstonesSnap,
       stagedSnap,
+      computedSnap,
     ] = await Promise.all([
       libRef.collection('books').select().get(),
       libRef.collection('allowedDuplicates').select().get(),
@@ -800,6 +809,7 @@ export async function deleteLibrary(
       libRef.collection('jobs').select().get(),
       libRef.collection('tombstones').select().get(),
       libRef.collection('stagedBooks').select().get(),
+      libRef.collection('computed').select().get(),
     ]);
 
     // Pre-fetch reviews subcollections in bounded concurrency chunks of 25
@@ -888,6 +898,12 @@ export async function deleteLibrary(
 
     for (const stagedDoc of stagedSnap.docs) {
       batch.delete(stagedDoc.ref);
+      count++;
+      await commitIfFull();
+    }
+
+    for (const computedDoc of computedSnap.docs) {
+      batch.delete(computedDoc.ref);
       count++;
       await commitIfFull();
     }

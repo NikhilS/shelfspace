@@ -57,6 +57,7 @@ describe('ReadingTrackerService', () => {
   const mockWhere = vi.fn();
   const mockOrderBy = vi.fn();
   const mockLimit = vi.fn();
+  const mockSelect = vi.fn();
   const mockDocGet = vi.fn();
   const mockDocSet = vi.fn();
   const mockGetAll = vi.fn();
@@ -69,6 +70,7 @@ describe('ReadingTrackerService', () => {
       where: mockWhere,
       orderBy: mockOrderBy,
       limit: mockLimit,
+      select: mockSelect,
       get: mockCollectionGet,
       doc: vi.fn((docId: string) => ({
         id: docId,
@@ -79,6 +81,7 @@ describe('ReadingTrackerService', () => {
     mockWhere.mockReturnValue(queryChain);
     mockOrderBy.mockReturnValue(queryChain);
     mockLimit.mockReturnValue(queryChain);
+    mockSelect.mockReturnValue(queryChain);
 
     vi.mocked(getAdminDb).mockReturnValue({
       getAll: mockGetAll,

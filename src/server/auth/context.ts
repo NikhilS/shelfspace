@@ -20,6 +20,10 @@ function createRequestScopedLoaders(
     string,
     ReturnType<RequestScopedLoaders['getUserReadingStatesMap']>
   >();
+  const readingStateOverlaysByUid = new Map<
+    string,
+    ReturnType<RequestScopedLoaders['getUserReadingStatesOverlayMap']>
+  >();
 
   return {
     getUserLibraries(userId, userEmail, isAdmin = callerIsAdmin) {
@@ -49,6 +53,23 @@ function createRequestScopedLoaders(
         ({loadUserReadingStatesMap}) => loadUserReadingStatesMap(userId),
       );
       readingStatesByUid.set(userId, promise);
+      return promise;
+    },
+
+    getUserReadingStatesOverlayMap(userId) {
+      const existingFull = readingStatesByUid.get(userId);
+      if (existingFull) {
+        return existingFull;
+      }
+      const existingOverlay = readingStateOverlaysByUid.get(userId);
+      if (existingOverlay) {
+        return existingOverlay;
+      }
+      const promise = import('../services/book').then(
+        ({loadUserReadingStatesProjection}) =>
+          loadUserReadingStatesProjection(userId),
+      );
+      readingStateOverlaysByUid.set(userId, promise);
       return promise;
     },
   };

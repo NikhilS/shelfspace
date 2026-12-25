@@ -1,4 +1,5 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
+import {createFakeFirestore} from '../../testing/fakeFirestore';
 import {
   RecommendationService,
   parseSeriesVolume,
@@ -6,6 +7,11 @@ import {
   scoreUnreadShelfCandidates,
   mergeAndFilterRecommendations,
 } from './recommendationService';
+import {
+  clearRecommendationCacheForTests,
+  setRecommendationCacheEnabledForTests,
+} from './recommendationCache';
+import {fetchBookEmbeddingsMap} from './embeddingScorer';
 import {catalogOrchestrator} from '../catalog';
 import {ReadingTrackerService} from '../readingTracker';
 import {UserService} from '../userService';
@@ -14,6 +20,12 @@ import type {
   ReadingShelfSummary,
   UnreadLibraryBookItem,
 } from '../readingTracker';
+
+let activeFake = createFakeFirestore();
+
+vi.mock('../firebaseAdmin', () => ({
+  getAdminDb: () => activeFake.db,
+}));
 
 vi.mock('../catalog', () => ({
   catalogOrchestrator: {
@@ -146,6 +158,8 @@ const sampleUnreadBooks: UnreadLibraryBookItem[] = [
 
 describe('RecommendationService', () => {
   beforeEach(() => {
+    activeFake = createFakeFirestore();
+    clearRecommendationCacheForTests();
     vi.clearAllMocks();
     vi.mocked(UserService.getDismissedRecommendations).mockResolvedValue([]);
     vi.mocked(UserService.addDismissedRecommendation).mockResolvedValue([]);
@@ -529,5 +543,103 @@ describe('RecommendationService', () => {
         i => i.id,
       ),
     ).toEqual(['graph-1', 'shelf-1']);
+  });
+
+  it('runs embedding fetches concurrently, serves 15-min cache hits on refreshSeed 0, bypasses on refreshSeed > 0, and invalidates on dismissal', async () => {
+    setRecommendationCacheEnabledForTests(true);
+    clearRecommendationCacheForTests();
+    try {
+      vi.mocked(
+        ReadingTrackerService.getPersonalReadingShelf,
+      ).mockResolvedValue(sampleShelfSummary);
+      vi.mocked(ReadingTrackerService.getUnreadLibraryBooks).mockResolvedValue(
+        sampleUnreadBooks,
+      );
+      vi.mocked(catalogOrchestrator.searchByQuery).mockResolvedValue({
+        books: [],
+        skippedProviders: [],
+        respondedProviders: [],
+      });
+      vi.mocked(catalogOrchestrator.searchByTitleAndAuthor).mockResolvedValue(
+        null,
+      );
+      vi.mocked(
+        geminiRecommendations.generateStructuredTasteRecommendations,
+      ).mockResolvedValue([]);
+
+      // First call populates L1 + Firestore cache and calls fetchBookEmbeddingsMap concurrently with discovery
+      const first = await RecommendationService.getRecommendationsForUser(
+        'u-cache',
+        'reader@example.com',
+        {
+          filter: 'all',
+          mood: 'balanced',
+          limit: 10,
+          includeAi: true,
+          refreshSeed: 0,
+        },
+      );
+      expect(first.items.length).toBeGreaterThan(0);
+      expect(fetchBookEmbeddingsMap).toHaveBeenCalledTimes(1);
+      expect(
+        geminiRecommendations.generateStructuredTasteRecommendations,
+      ).toHaveBeenCalledTimes(1);
+      expect(
+        activeFake.fake.inspectDoc('users/u-cache/computed/recommendations'),
+      ).toBeDefined();
+
+      // Clear L1 cache to verify Firestore L2 cache hit works with 0 new AI/embedding calls
+      clearRecommendationCacheForTests();
+      const second = await RecommendationService.getRecommendationsForUser(
+        'u-cache',
+        'reader@example.com',
+        {
+          filter: 'all',
+          mood: 'balanced',
+          limit: 10,
+          includeAi: true,
+          refreshSeed: 0,
+        },
+      );
+      expect(second.items).toEqual(first.items);
+      expect(fetchBookEmbeddingsMap).toHaveBeenCalledTimes(1);
+      expect(
+        geminiRecommendations.generateStructuredTasteRecommendations,
+      ).toHaveBeenCalledTimes(1);
+
+      // Explicit refreshSeed > 0 bypasses cache
+      await RecommendationService.getRecommendationsForUser(
+        'u-cache',
+        'reader@example.com',
+        {
+          filter: 'all',
+          mood: 'balanced',
+          limit: 10,
+          includeAi: true,
+          refreshSeed: 2,
+        },
+      );
+      expect(fetchBookEmbeddingsMap).toHaveBeenCalledTimes(2);
+
+      // Dismissing a recommendation invalidates the cached payload
+      await RecommendationService.dismissRecommendationForUser('u-cache', {
+        title: 'Dune Messiah',
+        author: 'Frank Herbert',
+      });
+      await RecommendationService.getRecommendationsForUser(
+        'u-cache',
+        'reader@example.com',
+        {
+          filter: 'all',
+          mood: 'balanced',
+          limit: 10,
+          includeAi: true,
+          refreshSeed: 0,
+        },
+      );
+      expect(fetchBookEmbeddingsMap).toHaveBeenCalledTimes(3);
+    } finally {
+      setRecommendationCacheEnabledForTests(null);
+    }
   });
 });

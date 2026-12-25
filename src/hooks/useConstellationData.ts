@@ -16,6 +16,7 @@ import {
   useBulkEnrichment,
 } from './useBulkEnrichment';
 import {Book, BookDetails, BookDetailsMetadata} from '../types';
+import {computeConstellationBookIdsHash} from '../schemas/constellation';
 import {
   assembleScatterPoints,
   buildFallbackClusterTheme,
@@ -95,6 +96,26 @@ export function useConstellationData(libraryId: string | undefined) {
   const [reclusterTrigger, setReclusterTrigger] = useState(0);
   const [drainQueue, setDrainQueue] = useState<string[]>([]);
   const activeWorkerRef = useRef<Worker | null>(null);
+  const utils = trpc.useUtils();
+  const utilsRef = useRef(utils);
+  utilsRef.current = utils;
+
+  const topologyQueryInput = useMemo(
+    () => (libraryId ? {libraryId} : {}),
+    [libraryId],
+  );
+  const topologyQuery = trpc.book.getConstellationTopology.useQuery(
+    topologyQueryInput,
+    {
+      enabled: Boolean(libraryId || isReadingMode),
+      staleTime: 1000 * 60 * 10,
+      retry: false,
+    },
+  );
+  const cachedTopology = topologyQuery.data;
+  const isTopologyLoading = Boolean(
+    (libraryId || isReadingMode) && topologyQuery.isLoading,
+  );
 
   const generateClusterThemesMutation =
     trpc.gemini.generateClusterThemes.useMutation();
@@ -244,7 +265,7 @@ export function useConstellationData(libraryId: string | undefined) {
         return;
       }
 
-      if (isBooksLoading) {
+      if (isBooksLoading || (reclusterTrigger === 0 && isTopologyLoading)) {
         setLoading(true);
         setProgress('Loading books...');
         return;
@@ -258,6 +279,152 @@ export function useConstellationData(libraryId: string | undefined) {
         );
         setLoading(false);
         return;
+      }
+
+      // Fast path: hydrate instantaneously from precomputed 1-doc constellation topology
+      // cache (~20-80 KB, IDB-backed for offline viewing) with 0 `getBookDetailsChunk` RPCs.
+      if (
+        reclusterTrigger === 0 &&
+        cachedTopology &&
+        Array.isArray(cachedTopology.points) &&
+        cachedTopology.points.length >= 3
+      ) {
+        const readingModeFilterMatches =
+          !isReadingMode ||
+          cachedTopology.includeWantToRead === undefined ||
+          cachedTopology.includeWantToRead === includeWantToRead;
+
+        if (readingModeFilterMatches) {
+          const booksById = new Map<string, Book>();
+          for (const book of libraryBooks) {
+            booksById.set(book.id, book);
+          }
+
+          const clusterNameById: Record<number, string> = {};
+          const clusterThesisById: Record<number, string> = {};
+          for (const c of cachedTopology.clusters) {
+            clusterNameById[c.id] = c.name;
+            clusterThesisById[c.id] = c.thesis;
+          }
+
+          const matchedEntries = cachedTopology.points.flatMap(
+            (pt, originalIdx) => {
+              const matchedBook = booksById.get(pt.bookId);
+              if (!matchedBook) {
+                return [];
+              }
+              return [{pt, originalIdx, book: matchedBook}];
+            },
+          );
+
+          const matchedPointIds = new Set(
+            matchedEntries.map(entry => entry.pt.bookId),
+          );
+          const knownEmbeddedUncovered = libraryBooks.some(
+            b =>
+              b.bookDetailsMetadata?.hasEmbedding === true &&
+              !matchedPointIds.has(b.id),
+          );
+          const isOffline =
+            typeof navigator !== 'undefined' && navigator.onLine === false;
+
+          if (
+            matchedEntries.length >= 3 &&
+            (isOffline || !knownEmbeddedUncovered)
+          ) {
+            const indexRemap = new Map<number, number>();
+            matchedEntries.forEach((entry, newIdx) => {
+              indexRemap.set(entry.originalIdx, newIdx);
+            });
+
+            const hydratedPoints: ScatterPoint[] = matchedEntries.map(
+              ({pt, book}) => {
+                const targetLibId =
+                  pt.libraryId || book.libraryId || libraryId || '';
+                const hydratedBook: BookDoc = {
+                  ...book,
+                  id: book.id,
+                  libraryId: targetLibId || book.libraryId,
+                  clusterCoordinates: {
+                    x: pt.x,
+                    y: pt.y,
+                    clusterId: pt.clusterId,
+                    clusterName: clusterNameById[pt.clusterId],
+                    clusterThesis: clusterThesisById[pt.clusterId],
+                  },
+                };
+                const neighbors: ConstellationNeighbor[] = pt.neighbors
+                  .map((n): ConstellationNeighbor | null => {
+                    const neighborBook = booksById.get(n.bookId);
+                    if (!neighborBook) {
+                      return null;
+                    }
+                    return {
+                      bookId: neighborBook.id,
+                      title: neighborBook.title,
+                      author: neighborBook.author || 'Unknown Author',
+                      clusterId: n.clusterId,
+                      similarity: n.similarity,
+                      coverUrl: neighborBook.coverUrl,
+                    };
+                  })
+                  .filter((n): n is ConstellationNeighbor => n !== null);
+
+                return {
+                  id: book.id,
+                  x: pt.x,
+                  y: pt.y,
+                  book: hydratedBook,
+                  clusterId: pt.clusterId,
+                  ...(pt.secondaryClusterId !== undefined
+                    ? {secondaryClusterId: pt.secondaryClusterId}
+                    : {}),
+                  ...(pt.secondaryWeight !== undefined
+                    ? {secondaryWeight: pt.secondaryWeight}
+                    : {}),
+                  neighbors,
+                };
+              },
+            );
+
+            const hydratedBridges: CrossClusterBridge[] = [];
+            for (const bridge of cachedTopology.bridges) {
+              const mappedSource = indexRemap.get(bridge.sourceIndex);
+              const mappedTarget = indexRemap.get(bridge.targetIndex);
+              if (mappedSource !== undefined && mappedTarget !== undefined) {
+                hydratedBridges.push({
+                  sourceIndex: mappedSource,
+                  targetIndex: mappedTarget,
+                  sourceClusterId: bridge.sourceClusterId,
+                  targetClusterId: bridge.targetClusterId,
+                  similarity: bridge.similarity,
+                });
+              }
+            }
+
+            if (isMounted) {
+              const pointCoordsById = new Map(
+                hydratedPoints.map(p => [p.id, p.book.clusterCoordinates]),
+              );
+              setHydratedBooks(
+                libraryBooks.map(b => ({
+                  ...b,
+                  id: b.id,
+                  libraryId: b.libraryId || libraryId,
+                  ...(pointCoordsById.get(b.id)
+                    ? {clusterCoordinates: pointCoordsById.get(b.id)}
+                    : {}),
+                })),
+              );
+              setClusterNames(clusterNameById);
+              setClusterTheses(clusterThesisById);
+              setCrossClusterBridges(hydratedBridges);
+              setPlotData(hydratedPoints);
+              setLoading(false);
+            }
+            return;
+          }
+        }
       }
 
       try {
@@ -290,12 +457,20 @@ export function useConstellationData(libraryId: string | undefined) {
         }
 
         let completedCount = 0;
+        const isExplicitRecluster = reclusterTrigger > 0;
+        const detailFields: Array<
+          'embedding' | 'clusterCoordinates' | 'synopsis'
+        > =
+          isExplicitRecluster && canRunAiEnrichment
+            ? ['embedding', 'clusterCoordinates', 'synopsis']
+            : ['embedding', 'clusterCoordinates'];
 
         await Promise.all(
           chunks.map(async ({targetLibId, items: chunk}) => {
             const res = await trpcVanilla.book.getBookDetailsChunk.mutate({
               libraryId: targetLibId,
               bookIds: chunk.map(b => b.id),
+              fields: detailFields,
             });
 
             if (res?.details) {
@@ -530,8 +705,8 @@ export function useConstellationData(libraryId: string | undefined) {
         });
 
         // Explicit user action (`reclusterTrigger > 0`, e.g. Refresh Map or post-enrichment completion)
-        // synthesizes AI themes and persists `clusterCoordinates`; initial mount stays 100% read-only.
-        const isExplicitRecluster = reclusterTrigger > 0;
+        // synthesizes AI themes and persists precomputed topology + `bookDetails.clusterCoordinates`
+        // (without touching `books.updatedAt`); initial mount stays 100% read-only.
         const resolvedNames: Record<number, string> = {};
         const resolvedTheses: Record<number, string> = {};
 
@@ -574,9 +749,16 @@ export function useConstellationData(libraryId: string | undefined) {
           }
         }
 
-        if (isExplicitRecluster && canEdit && libraryId && !isReadingMode) {
+        const canPersistTopology =
+          isExplicitRecluster &&
+          ((Boolean(libraryId) && canEdit && !isReadingMode) || isReadingMode);
+
+        if (
+          canPersistTopology &&
+          trpcVanilla.book?.saveConstellationTopology?.mutate
+        ) {
           try {
-            const validOps = newPlotData
+            const validPoints = newPlotData
               .filter(
                 p =>
                   Boolean(p.book?.id) &&
@@ -584,45 +766,55 @@ export function useConstellationData(libraryId: string | undefined) {
                   Number.isFinite(p.y),
               )
               .map(p => ({
-                type: 'update' as const,
                 bookId: p.book.id,
-                data: {
-                  bookDetailsMetadata: {
-                    ...(typeof p.book.bookDetailsMetadata?.hasSynopsis ===
-                    'boolean'
-                      ? {hasSynopsis: p.book.bookDetailsMetadata.hasSynopsis}
-                      : {}),
-                    ...(typeof p.book.bookDetailsMetadata?.hasAuthorBio ===
-                    'boolean'
-                      ? {hasAuthorBio: p.book.bookDetailsMetadata.hasAuthorBio}
-                      : {}),
-                    hasEmbedding: true,
-                    hasClusterCoordinates: true,
-                  },
-                  clusterCoordinates: {
-                    x: p.x,
-                    y: p.y,
-                    clusterId: p.clusterId,
-                    clusterName: resolvedNames[p.clusterId]
-                      ? String(resolvedNames[p.clusterId]).slice(0, 200)
-                      : undefined,
-                    clusterThesis: resolvedTheses[p.clusterId]
-                      ? String(resolvedTheses[p.clusterId]).slice(0, 600)
-                      : undefined,
-                  },
-                },
+                ...(p.book.libraryId ? {libraryId: p.book.libraryId} : {}),
+                x: p.x,
+                y: p.y,
+                clusterId: p.clusterId,
+                ...(p.secondaryClusterId !== undefined
+                  ? {secondaryClusterId: p.secondaryClusterId}
+                  : {}),
+                ...(p.secondaryWeight !== undefined
+                  ? {secondaryWeight: p.secondaryWeight}
+                  : {}),
+                neighbors: p.neighbors.slice(0, 6).map(n => ({
+                  bookId: n.bookId,
+                  clusterId: n.clusterId,
+                  similarity: n.similarity,
+                })),
               }));
 
-            const persistChunkSize = 400;
-            for (let i = 0; i < validOps.length; i += persistChunkSize) {
-              await trpcVanilla.book.batchUpsert.mutate({
-                libraryId,
-                operations: validOps.slice(i, i + persistChunkSize),
+            const clusterMetaList = Object.entries(resolvedNames).map(
+              ([cidStr, name]) => {
+                const cid = Number(cidStr);
+                return {
+                  id: cid,
+                  name: String(name).slice(0, 200),
+                  thesis: String(resolvedTheses[cid] || '').slice(0, 600),
+                };
+              },
+            );
+
+            const savedTopology =
+              await trpcVanilla.book.saveConstellationTopology.mutate({
+                ...(libraryId && !isReadingMode ? {libraryId} : {}),
+                ...(isReadingMode ? {includeWantToRead} : {}),
+                bookCount: libraryBooks.length,
+                embeddedBookIdsHash: computeConstellationBookIdsHash(
+                  embeddedBooks.map(b => b.id),
+                ),
+                clusters: clusterMetaList,
+                points: validPoints,
+                bridges: newBridges.slice(0, 100),
+                syncBookDetails: Boolean(libraryId && !isReadingMode),
               });
-            }
+            utilsRef.current.book?.getConstellationTopology?.setData?.(
+              topologyQueryInput,
+              savedTopology,
+            );
           } catch (persistErr) {
             console.warn(
-              'Could not persist constellation coordinates to server:',
+              'Could not persist constellation topology to server:',
               persistErr,
             );
           }
@@ -658,7 +850,11 @@ export function useConstellationData(libraryId: string | undefined) {
   }, [
     libraryId,
     isReadingMode,
+    includeWantToRead,
     isBooksLoading,
+    isTopologyLoading,
+    cachedTopology,
+    topologyQueryInput,
     libraryBooks,
     reclusterTrigger,
     canEdit,

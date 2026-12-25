@@ -9,15 +9,18 @@ import type {
   StoredBookDetailsDoc,
 } from '../../../types';
 import {
+  BOOK_LIST_PROJECTION_FIELDS,
   BookPartitioner,
   bookDocConverter,
   bookDetailsDocConverter,
   computePrimaryGenreLower,
+  stripInlineDataSpineFromBook,
 } from './bookPartitioner';
 import {extractRescuedLegacyBookDetails} from '../legacyQuarantine';
 import {
   computeReadingStateKey,
   fetchUserReadingStateForBook,
+  fetchUserReadingStatesDelta,
   fetchUserReadingStatesProjection,
   getReadingStatesCollection,
   normalizeReadingStateDoc,
@@ -28,6 +31,16 @@ import {
 import {queryDeletedBookIdsSince} from './bookTombstoneLedger';
 import {validateFirestoreWritePayload} from '../../../schemas/common';
 import {storedLibraryDocSchema} from '../../../schemas/libraryApi';
+
+export const BOOK_DETAIL_LIGHT_FIELD_MASK = [
+  'synopsis',
+  'authorBio',
+  'clusterCoordinates',
+  'updatedAt',
+] as const;
+
+export type BookDetailsChunkField =
+  'synopsis' | 'authorBio' | 'embedding' | 'clusterCoordinates';
 
 /**
  * Retrieves a single book by ID, merging partitioned heavy metadata
@@ -66,16 +79,18 @@ export async function getBook(
         bookId: cleanBookId,
       });
       const predictedStateRef = readingStatesCol.doc(predictedStateKey);
-      const [bSnap, dSnap, sSnap] = await db.getAll(
-        bookRef,
-        detailRef,
-        predictedStateRef,
-      );
+      const [[bSnap, sSnap], [dSnap]] = await Promise.all([
+        db.getAll(bookRef, predictedStateRef),
+        db.getAll(detailRef, {fieldMask: [...BOOK_DETAIL_LIGHT_FIELD_MASK]}),
+      ]);
       bookSnap = bSnap;
       detailSnap = dSnap;
       prefetchedStateSnap = sSnap;
     } else {
-      const [bSnap, dSnap] = await db.getAll(bookRef, detailRef);
+      const [[bSnap], [dSnap]] = await Promise.all([
+        db.getAll(bookRef),
+        db.getAll(detailRef, {fieldMask: [...BOOK_DETAIL_LIGHT_FIELD_MASK]}),
+      ]);
       bookSnap = bSnap;
       detailSnap = dSnap;
     }
@@ -89,7 +104,11 @@ export async function getBook(
     const matchedDoc = isbnQuerySnap.docs[0];
     if (matchedDoc?.exists) {
       bookSnap = matchedDoc;
-      detailSnap = await detailsCol.doc(matchedDoc.id).get();
+      const [maskedDetailSnap] = await db.getAll(
+        detailsCol.doc(matchedDoc.id),
+        {fieldMask: [...BOOK_DETAIL_LIGHT_FIELD_MASK]},
+      );
+      detailSnap = maskedDetailSnap;
     }
   }
 
@@ -371,23 +390,30 @@ export async function syncChanges(
         )
       : cutoffValue;
 
-  const changedBooksQuery = hasCompositeCursor
-    ? booksCol
-        .where('updatedAt', '>=', cursorTimestampValue)
-        .orderBy('updatedAt', 'asc')
-        .orderBy(documentIdField, 'asc')
-        .startAfter(cursorTimestampValue, trimmedCursorDocId)
-        .limit(SYNC_PAGE_LIMIT + 1)
-    : booksCol
-        .where('updatedAt', '>', cutoffValue)
-        .orderBy('updatedAt', 'asc')
-        .orderBy(documentIdField, 'asc')
-        .limit(SYNC_PAGE_LIMIT + 1);
+  const changedBooksQuery = (
+    hasCompositeCursor
+      ? booksCol
+          .where('updatedAt', '>=', cursorTimestampValue)
+          .orderBy('updatedAt', 'asc')
+          .orderBy(documentIdField, 'asc')
+          .startAfter(cursorTimestampValue, trimmedCursorDocId)
+          .limit(SYNC_PAGE_LIMIT + 1)
+      : booksCol
+          .where('updatedAt', '>', cutoffValue)
+          .orderBy('updatedAt', 'asc')
+          .orderBy(documentIdField, 'asc')
+          .limit(SYNC_PAGE_LIMIT + 1)
+  ).select(...BOOK_LIST_PROJECTION_FIELDS);
+
+  const readingStatesPromise =
+    effectiveSinceMs > 0
+      ? fetchUserReadingStatesDelta(db, userId, cutoffValue)
+      : fetchUserReadingStatesProjection(db, userId);
 
   const [changedSnap, readingStatesMap, firestoreTombstoneIds] =
     await Promise.all([
       changedBooksQuery.get(),
-      fetchUserReadingStatesProjection(db, userId),
+      readingStatesPromise,
       queryDeletedBookIdsSince(libraryRef, libraryId, effectiveSinceMs),
     ]);
 
@@ -419,8 +445,11 @@ export async function syncChanges(
       doc.id,
       raw,
       `/libraries/${libraryId}/books/${doc.id}`,
+      {isPartialProjection: true, allowFastReadPath: true},
     );
-    const merged = BookPartitioner.mergeBookAndDetails(doc.id, data);
+    const merged = stripInlineDataSpineFromBook(
+      BookPartitioner.mergeBookAndDetails(doc.id, data),
+    );
     const state = resolveReadingStateFromMap(readingStatesMap, {
       libraryId,
       bookId: merged.id,
@@ -604,23 +633,42 @@ export async function listBooks(
   const fetchLimit = hasStatusFilter
     ? Math.min(2000, limitCount * 3)
     : limitCount + 1;
-  query = query.limit(fetchLimit);
+  query = query.limit(fetchLimit).select(...BOOK_LIST_PROJECTION_FIELDS);
+
+  const prefetchedBookCount =
+    typeof options?.prefetchedLibraryData?.bookCount === 'number'
+      ? options.prefetchedLibraryData.bookCount
+      : undefined;
+  const canDeferCountCheck =
+    !hasAnyFilter &&
+    !options?.cursor &&
+    prefetchedBookCount !== undefined &&
+    prefetchedBookCount <= limitCount;
 
   const countAggregatePromise =
-    !hasAnyFilter && !options?.cursor
+    !hasAnyFilter && !options?.cursor && !canDeferCountCheck
       ? booksCollection
           .count()
           .get()
           .then(res => res.data().count)
       : Promise.resolve(undefined);
 
-  const [snapshot, aggregatedCount, readingStatesMap] = await Promise.all([
-    query.get(),
-    countAggregatePromise,
-    fetchUserReadingStatesProjection(db, userId),
-  ]);
+  const [snapshot, initialAggregatedCount, readingStatesMap] =
+    await Promise.all([
+      query.get(),
+      countAggregatePromise,
+      fetchUserReadingStatesProjection(db, userId),
+    ]);
 
   let rawDocs = snapshot.docs;
+  let aggregatedCount = initialAggregatedCount;
+
+  if (
+    canDeferCountCheck &&
+    (rawDocs.length > limitCount || rawDocs.length !== prefetchedBookCount)
+  ) {
+    aggregatedCount = (await booksCollection.count().get()).data().count;
+  }
 
   if (
     !hasAnyFilter &&
@@ -630,7 +678,9 @@ export async function listBooks(
     aggregatedCount > rawDocs.length &&
     aggregatedCount <= limitCount
   ) {
-    const fallbackSnap = await booksCollection.get();
+    const fallbackSnap = await booksCollection
+      .select(...BOOK_LIST_PROJECTION_FIELDS)
+      .get();
     if (fallbackSnap.docs.length > rawDocs.length) {
       rawDocs = fallbackSnap.docs;
     }
@@ -642,8 +692,11 @@ export async function listBooks(
       doc.id,
       raw,
       `/libraries/${libraryId}/books/${doc.id}`,
+      {isPartialProjection: true, allowFastReadPath: true},
     );
-    const merged = BookPartitioner.mergeBookAndDetails(doc.id, data);
+    const merged = stripInlineDataSpineFromBook(
+      BookPartitioner.mergeBookAndDetails(doc.id, data),
+    );
     const state = resolveReadingStateFromMap(readingStatesMap, {
       libraryId,
       bookId: merged.id,
@@ -722,7 +775,10 @@ export async function getBookDetailsChunk(
   userEmail: string | undefined,
   libraryId: string,
   bookIds: string[],
-  options?: {skipAccessCheck?: boolean},
+  options?: {
+    skipAccessCheck?: boolean;
+    fields?: readonly BookDetailsChunkField[];
+  },
 ): Promise<{details: Record<string, BookDetailsPayload>}> {
   if (!options?.skipAccessCheck) {
     await LibraryService.verifyLibraryAccess(
@@ -744,7 +800,13 @@ export async function getBookDetailsChunk(
     .collection('bookDetails');
 
   const docRefs = bookIds.map(id => detailsCollection.doc(id));
-  const snaps = await db.getAll(...docRefs);
+  const fieldMask =
+    options?.fields && options.fields.length > 0
+      ? Array.from(new Set([...options.fields, 'updatedAt']))
+      : undefined;
+  const snaps = fieldMask
+    ? await db.getAll(...docRefs, {fieldMask})
+    : await db.getAll(...docRefs);
 
   const details: Record<string, BookDetailsPayload> = {};
   snaps.forEach(snap => {

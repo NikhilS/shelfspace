@@ -168,7 +168,7 @@ describe('LibraryHeroArtStage', () => {
     expect(lightboxContainer.querySelectorAll('a').length).toBe(0);
   });
 
-  it('renders cover_mosaic with dense 27-card / 42-header quilted cover walls and interactive lightbox links', async () => {
+  it('renders cover_mosaic with 9-card / 42-header quilted cover walls and interactive lightbox links', async () => {
     const onBookNavigate = vi.fn();
     const lib: Library = {
       id: 'lib-mosaic',
@@ -191,7 +191,7 @@ describe('LibraryHeroArtStage', () => {
     );
     const cardStage = await screen.findByTestId('hero-style-cover_mosaic-card');
     expect(cardStage).toBeInTheDocument();
-    expect(cardStage.querySelectorAll('img').length).toBe(27);
+    expect(cardStage.querySelectorAll('img').length).toBe(9);
     expect(
       cardStage.querySelectorAll('[data-mosaic-size="featured"]').length,
     ).toBe(1);

@@ -24,6 +24,12 @@ const mockUseLibraryData = vi.hoisted(() =>
 const mockGenerateClusterThemesMutateAsync = vi.hoisted(() =>
   vi.fn<(...args: unknown[]) => Promise<Record<string, unknown>>>(),
 );
+const mockUseGetConstellationTopologyQuery = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => {data: unknown; isLoading: boolean}>(() => ({
+    data: null,
+    isLoading: false,
+  })),
+);
 
 vi.mock('../hooks/useLibraryData', () => ({
   useLibraryData: (...args: unknown[]) => mockUseLibraryData(...args),
@@ -35,6 +41,11 @@ vi.mock('../lib/trpc', () => ({
       book: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
+        getConstellationTopology: {
+          invalidate: vi.fn(),
+          setData: vi.fn(),
+          getData: vi.fn(),
+        },
       },
       readingTracker: {
         getShelf: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
@@ -45,6 +56,12 @@ vi.mock('../lib/trpc', () => ({
         },
       },
     }),
+    book: {
+      getConstellationTopology: {
+        useQuery: (...args: unknown[]) =>
+          mockUseGetConstellationTopologyQuery(...args),
+      },
+    },
     auth: {
       getPermissions: {
         useQuery: () => ({
@@ -82,6 +99,9 @@ vi.mock('../lib/trpc', () => ({
       getBookDetailsChunk: {
         mutate: vi.fn().mockResolvedValue({details: {}}),
       },
+      saveConstellationTopology: {
+        mutate: vi.fn().mockResolvedValue(null),
+      },
       batchUpsert: {
         mutate: vi.fn().mockResolvedValue({}),
       },
@@ -112,6 +132,10 @@ describe('ConstellationMap & Celestial Math Engine', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockGenerateClusterThemesMutateAsync.mockResolvedValue({});
+    mockUseGetConstellationTopologyQuery.mockReturnValue({
+      data: null,
+      isLoading: false,
+    });
     mockUseLibraryData.mockReturnValue({
       books: [],
       isBooksLoading: true,
@@ -431,5 +455,118 @@ describe('ConstellationMap & Celestial Math Engine', () => {
     expect(trpcVanilla.enrichment.startJob.mutate).not.toHaveBeenCalled();
     expect(mockGenerateClusterThemesMutateAsync).not.toHaveBeenCalled();
     expect(trpcVanilla.book.batchUpsert.mutate).not.toHaveBeenCalled();
+  });
+
+  it('hydrates instantaneously from precomputed getConstellationTopology cache with zero getBookDetailsChunk calls', async () => {
+    const {trpcVanilla} = await import('../lib/trpc');
+    const {computeConstellationBookIdsHash} =
+      await import('../schemas/constellation');
+
+    mockUseLibraryData.mockReturnValue({
+      library: {
+        id: 'lib-cached',
+        name: 'Precomputed Atlas',
+        ownerId: 'u1',
+        callerRole: 'owner',
+      },
+      books: [
+        {
+          id: 'c1',
+          libraryId: 'lib-cached',
+          title: 'Dune',
+          author: 'Frank Herbert',
+          bookDetailsMetadata: {
+            hasEmbedding: true,
+            hasClusterCoordinates: true,
+          },
+        },
+        {
+          id: 'c2',
+          libraryId: 'lib-cached',
+          title: 'Hyperion',
+          author: 'Dan Simmons',
+          bookDetailsMetadata: {
+            hasEmbedding: true,
+            hasClusterCoordinates: true,
+          },
+        },
+        {
+          id: 'c3',
+          libraryId: 'lib-cached',
+          title: 'Solaris',
+          author: 'Stanislaw Lem',
+          bookDetailsMetadata: {
+            hasEmbedding: true,
+            hasClusterCoordinates: true,
+          },
+        },
+      ],
+      isBooksLoading: false,
+    });
+
+    mockUseGetConstellationTopologyQuery.mockReturnValue({
+      data: {
+        version: 1,
+        scope: 'library',
+        libraryId: 'lib-cached',
+        bookCount: 3,
+        embeddedBookIdsHash: computeConstellationBookIdsHash([
+          'c1',
+          'c2',
+          'c3',
+        ]),
+        clusters: [
+          {
+            id: 0,
+            name: 'Precomputed Galaxies',
+            thesis: 'Cached topology rendered with zero worker compute.',
+          },
+        ],
+        points: [
+          {
+            bookId: 'c1',
+            x: -20,
+            y: 10,
+            clusterId: 0,
+            neighbors: [{bookId: 'c2', clusterId: 0, similarity: 0.92}],
+          },
+          {
+            bookId: 'c2',
+            x: 20,
+            y: -10,
+            clusterId: 0,
+            neighbors: [{bookId: 'c1', clusterId: 0, similarity: 0.92}],
+          },
+          {
+            bookId: 'c3',
+            x: 5,
+            y: 25,
+            clusterId: 0,
+            neighbors: [{bookId: 'c1', clusterId: 0, similarity: 0.88}],
+          },
+        ],
+        bridges: [],
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      isLoading: false,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/library/lib-cached/constellations']}>
+        <Routes>
+          <Route
+            path="/library/:id/constellations"
+            element={<ConstellationMap />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByText('Precomputed Galaxies').length,
+      ).toBeGreaterThan(0);
+    });
+    expect(trpcVanilla.book.getBookDetailsChunk.mutate).not.toHaveBeenCalled();
   });
 });

@@ -4,6 +4,7 @@ import {
   customFetch,
   getAuthHeaders,
   hasAuthorizationHeader,
+  isBulkCompressedProcedure,
   isIdempotentHttpMethod,
   isPublicTrpcProcedure,
   isSlowLaneProcedure,
@@ -51,22 +52,42 @@ describe('trpc transport & auth header helpers', () => {
     window.__nativeFetch = originalNativeFetch;
   });
 
-  it('classifies Fast Lane vs Slow Lane procedures accurately', () => {
+  it('classifies Fast Metadata, Bulk Compressed, and Slow Streaming lane procedures accurately', () => {
     expect(isSlowLaneProcedure('auth.getPermissions')).toBe(false);
+    expect(isBulkCompressedProcedure('auth.getPermissions')).toBe(false);
     expect(isSlowLaneProcedure('library.list')).toBe(false);
-    expect(isSlowLaneProcedure('book.list')).toBe(false);
+    expect(isBulkCompressedProcedure('library.list')).toBe(false);
     expect(isSlowLaneProcedure('book.updateStatus')).toBe(false);
+    expect(isBulkCompressedProcedure('book.updateStatus')).toBe(false);
+    expect(isSlowLaneProcedure('readingTracker.trackBook')).toBe(false);
+
+    // Bulk Compressed Lane (gzip/Brotli httpLink, isolated from jsonl streaming)
+    expect(isBulkCompressedProcedure('book.list')).toBe(true);
+    expect(isBulkCompressedProcedure('book.syncChanges')).toBe(true);
+    expect(isBulkCompressedProcedure('book.getConstellationTopology')).toBe(
+      true,
+    );
+    expect(isBulkCompressedProcedure('readingTracker.getShelf')).toBe(true);
+    expect(
+      isBulkCompressedProcedure('readingTracker.getUnreadLibraryBooks'),
+    ).toBe(true);
+    expect(isSlowLaneProcedure('book.list')).toBe(false);
     expect(isSlowLaneProcedure('readingTracker.getShelf')).toBe(false);
     expect(isSlowLaneProcedure('readingTracker.getUnreadLibraryBooks')).toBe(
       false,
     );
-    expect(isSlowLaneProcedure('readingTracker.trackBook')).toBe(false);
 
+    // Slow AI / Catalog / Enrichment Streaming Lane
     expect(isSlowLaneProcedure('gemini.getPickOfTheDay')).toBe(true);
     expect(isSlowLaneProcedure('metadata.searchCatalog')).toBe(true);
     expect(isSlowLaneProcedure('enrichment.startJob')).toBe(true);
     expect(isSlowLaneProcedure('readingTracker.getRecommendations')).toBe(true);
     expect(isSlowLaneProcedure('readingTracker.searchUnified')).toBe(true);
+    expect(isSlowLaneProcedure('book.getBookDetailsChunk')).toBe(true);
+    expect(isSlowLaneProcedure('book.batchUpsert')).toBe(true);
+    expect(isSlowLaneProcedure('book.saveConstellationTopology')).toBe(true);
+    expect(isSlowLaneProcedure('library.curateHero')).toBe(true);
+    expect(isSlowLaneProcedure('library.generateAndSaveAiHero')).toBe(true);
   });
 
   it('returns cached JWT header synchronously without invoking async getIdToken when primed', async () => {

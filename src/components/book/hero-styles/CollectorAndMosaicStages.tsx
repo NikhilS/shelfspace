@@ -1,4 +1,5 @@
 import {useCallback, useState} from 'react';
+import {buildResponsiveCoverUrl} from '../../../lib/coverProxy';
 import {hashClientSeed} from './heroAppearance';
 import {
   CoverTile,
@@ -28,6 +29,20 @@ export function CollectorSpinesStage({
   const [brokenSpineUrls, setBrokenSpineUrls] = useState<Set<string>>(
     () => new Set(),
   );
+  const [rawFallbackUrls, setRawFallbackUrls] = useState<Set<string>>(
+    () => new Set(),
+  );
+
+  const markRawFallback = useCallback((rawUrl: string) => {
+    setRawFallbackUrls(prev => {
+      if (prev.has(rawUrl)) {
+        return prev;
+      }
+      const next = new Set(prev);
+      next.add(rawUrl);
+      return next;
+    });
+  }, []);
 
   const handleSpineCropBroken = useCallback((spineUrl: string) => {
     setBrokenSpineUrls(prev => {
@@ -40,7 +55,7 @@ export function CollectorSpinesStage({
     });
   }, []);
 
-  const maxItems = variant === 'card' ? 28 : 36;
+  const maxItems = variant === 'card' ? 12 : 36;
   const shown = items.slice(0, maxItems);
   const isEagerCard = collectionIndex === 0;
 
@@ -106,7 +121,7 @@ export function CollectorSpinesStage({
 
             const responsiveHideClass =
               variant === 'card'
-                ? idx >= 20
+                ? idx >= 10
                   ? 'hidden sm:flex'
                   : 'flex'
                 : idx >= 30
@@ -119,6 +134,31 @@ export function CollectorSpinesStage({
 
             const shouldLoadSpineEager =
               variant !== 'card' ? idx < 6 : isEagerCard && idx < 4;
+
+            const rawSpineUrl = item.spineImageUrl;
+            const proxiedSpineUrl = rawSpineUrl
+              ? buildResponsiveCoverUrl(rawSpineUrl, 160)
+              : undefined;
+            const useProxiedSpine = Boolean(
+              rawSpineUrl &&
+              proxiedSpineUrl &&
+              proxiedSpineUrl !== rawSpineUrl &&
+              !rawFallbackUrls.has(rawSpineUrl),
+            );
+            const activeSpineSrc = useProxiedSpine
+              ? proxiedSpineUrl
+              : rawSpineUrl;
+
+            const proxiedCoverUrl = buildResponsiveCoverUrl(item.coverUrl, 160);
+            const useProxiedCover = Boolean(
+              proxiedCoverUrl &&
+              proxiedCoverUrl !== item.coverUrl &&
+              !rawFallbackUrls.has(item.coverUrl),
+            );
+            const activeCoverSrc =
+              useProxiedCover && proxiedCoverUrl
+                ? proxiedCoverUrl
+                : item.coverUrl;
 
             return (
               <div
@@ -137,15 +177,19 @@ export function CollectorSpinesStage({
 
                 {hasRealSpine ? (
                   <img
-                    src={item.spineImageUrl}
+                    src={activeSpineSrc}
                     alt={item.title}
                     loading={shouldLoadSpineEager ? 'eager' : 'lazy'}
                     decoding="async"
                     referrerPolicy="no-referrer"
                     onError={() => {
-                      if (item.spineImageUrl) {
-                        handleSpineCropBroken(item.spineImageUrl);
-                        if (item.coverUrl === item.spineImageUrl) {
+                      if (rawSpineUrl) {
+                        if (useProxiedSpine) {
+                          markRawFallback(rawSpineUrl);
+                          return;
+                        }
+                        handleSpineCropBroken(rawSpineUrl);
+                        if (item.coverUrl === rawSpineUrl) {
                           onCoverBroken(item.coverUrl);
                         }
                       }
@@ -156,12 +200,18 @@ export function CollectorSpinesStage({
                   <>
                     {/* Wrapped Real Edition Cover Left-Hinge Texture */}
                     <img
-                      src={item.coverUrl}
+                      src={activeCoverSrc}
                       alt={item.title}
                       loading={shouldLoadSpineEager ? 'eager' : 'lazy'}
                       decoding="async"
                       referrerPolicy="no-referrer"
-                      onError={() => onCoverBroken(item.coverUrl)}
+                      onError={() => {
+                        if (useProxiedCover) {
+                          markRawFallback(item.coverUrl);
+                          return;
+                        }
+                        onCoverBroken(item.coverUrl);
+                      }}
                       className="pointer-events-none absolute inset-0 w-full h-full object-cover object-left scale-x-[2.5] blur-[0.6px] opacity-80 select-none"
                     />
 
@@ -258,14 +308,15 @@ export function CoverMosaicStage({
   onCoverBroken,
   onBookNavigate,
 }: HeroStyleStageProps) {
-  const maxItems = variant === 'card' ? 27 : 42;
+  const maxItems = variant === 'card' ? 9 : 42;
   const shown = items.slice(0, maxItems);
-  const isDensePool = shown.length >= 16;
+  const isDensePool = variant !== 'card' && shown.length >= 16;
 
   // Deterministic editorial focal anchors (`2×2` preserves exact 2:3 cover aspect ratio)
+  // On `card`, 1 featured `2×2` + 8 standard `1×1` = 12 grid cells (exact 6×2 desktop / 4×3 mobile).
   const featuredIndices = new Set<number>();
   if (variant === 'card') {
-    if (shown.length >= 16) {
+    if (shown.length >= 9) {
       featuredIndices.add(2);
     }
   } else if (shown.length >= 24) {
@@ -278,11 +329,9 @@ export function CoverMosaicStage({
   }
 
   const gridColumnClass = isDensePool
-    ? variant === 'card'
-      ? 'grid-cols-6 sm:grid-cols-8 gap-1 p-1.5'
-      : variant === 'lightbox'
-        ? 'grid-cols-6 sm:grid-cols-9 md:grid-cols-12 gap-1.5 sm:gap-2 p-2.5 sm:p-4'
-        : 'grid-cols-6 sm:grid-cols-9 md:grid-cols-11 lg:grid-cols-14 gap-1 sm:gap-1.5 px-1 sm:px-2 pt-1'
+    ? variant === 'lightbox'
+      ? 'grid-cols-6 sm:grid-cols-9 md:grid-cols-12 gap-1.5 sm:gap-2 p-2.5 sm:p-4'
+      : 'grid-cols-6 sm:grid-cols-9 md:grid-cols-11 lg:grid-cols-14 gap-1 sm:gap-1.5 px-1 sm:px-2 pt-1'
     : variant === 'card'
       ? 'grid-cols-4 sm:grid-cols-6 gap-1.5 p-2'
       : variant === 'lightbox'

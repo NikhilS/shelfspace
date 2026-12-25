@@ -28,6 +28,26 @@ const SLOW_LANE_PROCEDURES = new Set<string>([
   'readingTracker.searchUnified',
   'staging.stageBooks',
   'staging.approve',
+  'book.getBookDetailsChunk',
+  'book.batchUpsert',
+  'book.saveConstellationTopology',
+  'book.saveClusterCoordinates',
+  'library.curateHero',
+  'library.generateAndSaveAiHero',
+  'library.resetMetadata',
+]);
+
+/**
+ * Large catalog & topology reads that MUST stay on gzip/Brotli-compressed JSON
+ * (`httpLink`) rather than `httpBatchStreamLink` (`trpc-accept: jsonl`, which
+ * bypasses Express `compression()`), while remaining isolated from Fast Metadata batches.
+ */
+const BULK_COMPRESSED_PROCEDURES = new Set<string>([
+  'book.list',
+  'book.syncChanges',
+  'book.getConstellationTopology',
+  'readingTracker.getShelf',
+  'readingTracker.getUnreadLibraryBooks',
 ]);
 
 const PROTECTED_TRPC_NAMESPACES = new Set<string>([
@@ -89,6 +109,15 @@ export function isSlowLaneProcedure(path: string): boolean {
 }
 
 /**
+ * Identifies large catalog/topology read procedures routed through the dedicated
+ * Bulk Compressed lane (`httpLink`) so payloads receive full Brotli/gzip compression
+ * without head-of-line blocking small Fast Metadata batches.
+ */
+export function isBulkCompressedProcedure(path: string): boolean {
+  return BULK_COMPRESSED_PROCEDURES.has(path);
+}
+
+/**
  * Zero-overhead cross-cutting tRPC link. Short-circuits immediately when Debug Mode
  * is inactive (`activeSink === null`), and emits procedure spans when active.
  */
@@ -102,8 +131,13 @@ export function createDiagnosticsTrpcLink(
       }
 
       const startPerfMs = performance.now();
-      const lane: 'fast' | 'slow' | 'vanilla' =
-        forcedLane ?? (isSlowLaneProcedure(op.path) ? 'slow' : 'fast');
+      const lane: 'fast' | 'bulk' | 'slow' | 'vanilla' =
+        forcedLane ??
+        (isSlowLaneProcedure(op.path)
+          ? 'slow'
+          : isBulkCompressedProcedure(op.path)
+            ? 'bulk'
+            : 'fast');
       const opType: 'query' | 'mutation' | 'subscription' =
         op.type === 'mutation' || op.type === 'subscription'
           ? op.type
@@ -582,18 +616,26 @@ export function createTrpcClientLinks(
         fetch: fetchImpl,
       }),
       false: splitLink({
-        condition: op => isSlowLaneProcedure(op.path),
-        true: httpBatchStreamLink({
+        condition: op => isBulkCompressedProcedure(op.path),
+        true: httpLink({
           url,
           headers,
           fetch: fetchImpl,
-          maxURLLength,
         }),
-        false: httpBatchLink({
-          url,
-          headers,
-          fetch: fetchImpl,
-          maxURLLength,
+        false: splitLink({
+          condition: op => isSlowLaneProcedure(op.path),
+          true: httpBatchStreamLink({
+            url,
+            headers,
+            fetch: fetchImpl,
+            maxURLLength,
+          }),
+          false: httpBatchLink({
+            url,
+            headers,
+            fetch: fetchImpl,
+            maxURLLength,
+          }),
         }),
       }),
     }),

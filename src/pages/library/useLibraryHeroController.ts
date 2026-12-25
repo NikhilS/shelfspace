@@ -1,6 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {toast} from 'sonner';
-import {uploadBase64Image} from '../../lib/storage';
 import {trpc, trpcVanilla} from '../../lib/trpc';
 import {useEntityCacheStore} from '../../stores/entityCacheStore';
 import type {
@@ -43,8 +42,6 @@ export function useLibraryHeroController({
   const utils = trpc.useUtils();
   const [isRefreshingHero, setIsRefreshingHero] = useState(false);
   const autoCuratedLibrariesRef = useRef<Set<string>>(new Set());
-  const generateLibraryHeroImageMutation =
-    trpc.gemini.generateLibraryHeroImage.useMutation();
 
   const commitLibraryHeroPatch = useCallback(
     (patch: {
@@ -104,30 +101,15 @@ export function useLibraryHeroController({
       setIsRefreshingHero(true);
       const toastId = toast.loading('Painting library sanctuary...');
       try {
-        const url = await generateLibraryHeroImageMutation.mutateAsync({
-          libraryName: library.name,
+        const result = await trpcVanilla.library.generateAndSaveAiHero.mutate({
+          libraryId,
           ...(sampledThemes.length > 0 ? {sampledThemes} : {}),
+          style: styleOverride ?? 'ai_illustration',
         });
-        if (url) {
-          const storagePath = `libraries/${libraryId}/hero.png`;
-          const storageUrl = await uploadBase64Image(url, storagePath);
-          const nextConfig: LibraryHeroConfig = {
-            style: styleOverride ?? 'ai_illustration',
-            items: library.heroConfig?.items ?? [],
-            ...(library.heroConfig?.totalClusters !== undefined
-              ? {totalClusters: library.heroConfig.totalClusters}
-              : {}),
-            seed: library.heroConfig?.seed ?? 1,
-            updatedAt: new Date().toISOString(),
-          };
-          await trpcVanilla.library.update.mutate({
-            libraryId,
-            heroImageUrl: storageUrl,
-            heroConfig: nextConfig,
-          });
+        if (result?.heroImageUrl) {
           commitLibraryHeroPatch({
-            heroImageUrl: storageUrl,
-            heroConfig: nextConfig,
+            heroImageUrl: result.heroImageUrl,
+            heroConfig: result.heroConfig,
           });
           toast.success('Library sanctuary updated!', {id: toastId});
         } else {
@@ -166,7 +148,6 @@ export function useLibraryHeroController({
       hasAiPlan,
       isOnline,
       sampledThemes,
-      generateLibraryHeroImageMutation,
       commitLibraryHeroPatch,
     ],
   );

@@ -105,3 +105,20 @@ export const getRecommendationsOutputSchema = z.object({
 export type GetRecommendationsOutput = z.infer<
   typeof getRecommendationsOutputSchema
 >;
+
+/**
+ * Stored Firestore document schema for `/users/{userId}/computed/recommendations`.
+ * Caches computed taste recommendations for 15 minutes keyed by filter, mood, and shelf fingerprint.
+ */
+export const storedRecommendationsCacheDocSchema = z
+  .object({
+    cacheKey: z.string().min(1).max(256),
+    expiresAtMs: z.number().int().nonnegative(),
+    payload: getRecommendationsOutputSchema,
+    updatedAt: z.string().max(100),
+  })
+  .strict();
+
+export type StoredRecommendationsCacheDoc = z.infer<
+  typeof storedRecommendationsCacheDocSchema
+>;

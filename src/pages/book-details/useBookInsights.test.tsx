@@ -3,6 +3,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {Book} from '../../types';
 
 const mockUseAppPermissions = vi.fn<() => unknown>();
+const mockGetAuthHeaders = vi.fn<() => Promise<Record<string, string>>>();
 const mockGenerateInsightsMutateAsync =
   vi.fn<(...args: unknown[]) => unknown>();
 const mockEnrichmentTriggerMutate = vi.fn<(...args: unknown[]) => unknown>();
@@ -36,6 +37,7 @@ vi.mock('../../lib/readingStatusCache', () => ({
 }));
 
 vi.mock('../../lib/trpc', () => ({
+  getAuthHeaders: () => mockGetAuthHeaders(),
   trpc: {
     useUtils: () => ({
       book: {
@@ -84,8 +86,11 @@ describe('useBookInsights', () => {
     },
   };
 
+  const originalFetch = globalThis.fetch;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGetAuthHeaders.mockResolvedValue({});
     mockUseAppPermissions.mockReturnValue({hasAiPlan: true});
     mockGenerateInsightsMutateAsync.mockResolvedValue(
       'Previously on Arrakis...',
@@ -99,6 +104,7 @@ describe('useBookInsights', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    globalThis.fetch = originalFetch;
   });
 
   it('generates catchup insight and resets activeInsight on error', async () => {
@@ -220,5 +226,69 @@ describe('useBookInsights', () => {
       await pendingPromise;
     });
     expect(result.current.isEnrichingSynopsis).toBe(false);
+  });
+
+  it('streams progressive SSE chunks from /api/ai/book-insights/stream without invoking the tRPC fallback', async () => {
+    mockGetAuthHeaders.mockResolvedValue({Authorization: 'Bearer test-jwt'});
+    const encoder = new TextEncoder();
+    const sseStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            'event: chunk\ndata: {"text":"The House holds infinite "}\n\n',
+          ),
+        );
+        controller.enqueue(
+          encoder.encode(
+            'event: chunk\ndata: {"text":"statues and tides."}\n\nevent: done\ndata: {"ok":true}\n\n',
+          ),
+        );
+        controller.close();
+      },
+    });
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(sseStream, {
+          status: 200,
+          headers: {'Content-Type': 'text/event-stream; charset=utf-8'},
+        }),
+    );
+
+    const {result} = renderHook(() => useBookInsights('lib-1', baseBook, true));
+    await act(async () => {
+      await result.current.handleGenerateInsight('catchup');
+    });
+
+    expect(result.current.activeInsight).toBe('catchup');
+    expect(result.current.insightContent).toBe(
+      'The House holds infinite statues and tides.',
+    );
+    expect(result.current.isGeneratingInsight).toBe(false);
+    expect(mockGenerateInsightsMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('falls back cleanly to trpc.gemini.generateBookInsights when SSE endpoint returns non-OK', async () => {
+    mockGetAuthHeaders.mockResolvedValue({Authorization: 'Bearer test-jwt'});
+    globalThis.fetch = vi.fn(
+      async () => new Response('Unavailable', {status: 503}),
+    );
+    mockGenerateInsightsMutateAsync.mockResolvedValueOnce(
+      'Fallback literary recommendations.',
+    );
+
+    const {result} = renderHook(() => useBookInsights('lib-1', baseBook, true));
+    await act(async () => {
+      await result.current.handleGenerateInsight('similar');
+    });
+
+    expect(mockGenerateInsightsMutateAsync).toHaveBeenCalledWith({
+      title: 'Dune',
+      author: 'Frank Herbert',
+      type: 'similar',
+    });
+    expect(result.current.insightContent).toBe(
+      'Fallback literary recommendations.',
+    );
+    expect(result.current.isGeneratingInsight).toBe(false);
   });
 });

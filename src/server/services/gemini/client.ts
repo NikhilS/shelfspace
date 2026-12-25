@@ -183,6 +183,21 @@ export class GeminiStructuredProvider {
     }
     return this.scheduler.schedule(() => ai.models.generateContent(options));
   }
+
+  async generateContentStream(
+    options: Parameters<GoogleGenAI['models']['generateContentStream']>[0],
+    scheduleOptions?: ScheduleTaskOptions,
+  ) {
+    const ai = getGeminiClient();
+    if (scheduleOptions && Object.keys(scheduleOptions).length > 0) {
+      return this.scheduler.schedule(scheduleOptions, () =>
+        ai.models.generateContentStream(options),
+      );
+    }
+    return this.scheduler.schedule({priority: 'INTERACTIVE'}, () =>
+      ai.models.generateContentStream(options),
+    );
+  }
 }
 
 /**
@@ -287,6 +302,19 @@ export async function generateContentWithLimiter(
   scheduleOptions?: ScheduleTaskOptions,
 ) {
   return geminiStructuredProvider.generateContent(options, scheduleOptions);
+}
+
+/**
+ * Centrally rate-limited streaming wrapper for `generateContentStream`.
+ */
+export async function generateContentStreamWithLimiter(
+  options: Parameters<GoogleGenAI['models']['generateContentStream']>[0],
+  scheduleOptions?: ScheduleTaskOptions,
+) {
+  return geminiStructuredProvider.generateContentStream(
+    options,
+    scheduleOptions,
+  );
 }
 
 /**

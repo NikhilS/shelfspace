@@ -83,6 +83,18 @@ describe('idbQueryShardPersister', () => {
         {input: {filter: 'all'}, type: 'query'},
       ]),
     ).toBe('editorial-daily');
+    expect(
+      resolveQueryShardKey([
+        ['book', 'getConstellationTopology'],
+        {input: {libraryId: 'lib-42'}, type: 'query'},
+      ]),
+    ).toBe('constellation:lib-42');
+    expect(
+      resolveQueryShardKey([
+        ['book', 'getConstellationTopology'],
+        {input: {}, type: 'query'},
+      ]),
+    ).toBe('constellation:reading');
   });
 
   it('computes route-aware priority shards for instant <50ms initial hydration', () => {
@@ -104,6 +116,12 @@ describe('idbQueryShardPersister', () => {
       'staging:lib-1',
       'library:lib-1',
     ]);
+    expect(
+      resolvePriorityShardsForPathname('/library/lib-1/constellations'),
+    ).toEqual(['core-shell', 'constellation:lib-1', 'library:lib-1']);
+    expect(resolvePriorityShardsForPathname('/reading/constellations')).toEqual(
+      ['core-shell', 'reading-room', 'constellation:reading'],
+    );
   });
 
   it('strips float embeddings without mutating source book objects or JSON stringifying', () => {

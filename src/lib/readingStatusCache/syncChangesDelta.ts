@@ -389,7 +389,9 @@ export function applySyncChangesDeltaDetailed(
       if (
         patched.readingStatus !== existing.readingStatus ||
         patched.userRating !== existing.userRating ||
-        patched.readStatusReviewedAt !== existing.readStatusReviewedAt
+        patched.readStatusReviewedAt !== existing.readStatusReviewedAt ||
+        patched.startedAt !== existing.startedAt ||
+        patched.finishedAt !== existing.finishedAt
       ) {
         readingOverlayPatches.push(patched);
       }

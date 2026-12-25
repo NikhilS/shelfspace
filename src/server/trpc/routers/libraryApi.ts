@@ -1,9 +1,16 @@
 import {z} from 'zod';
-import {router, protectedProcedure, libraryProcedure} from '../trpc';
+import {
+  router,
+  protectedProcedure,
+  aiProtectedProcedure,
+  libraryProcedure,
+} from '../trpc';
+import {PermissionService} from '../../auth/permissions';
 import {LibraryService} from '../../services/library';
 import {
   libraryCurateHeroSchema,
   libraryHeroConfigSchema,
+  libraryHeroStyleEnum,
   libraryListSchema,
   libraryResetMetadataSchema,
   libraryUploadImageSchema,
@@ -103,6 +110,32 @@ export const libraryApiRouter = router({
         style: input.style,
         reshuffle: input.reshuffle,
       });
+    }),
+
+  generateAndSaveAiHero: aiProtectedProcedure
+    .input(
+      z.object({
+        libraryId: safeIdSchema,
+        sampledThemes: z.array(z.string().trim().max(120)).max(8).optional(),
+        style: libraryHeroStyleEnum.optional(),
+      }),
+    )
+    .mutation(async ({ctx, input}) => {
+      await PermissionService.verifyLibraryAccess(
+        ctx.user,
+        input.libraryId,
+        'editor',
+        {allowAdminOverride: ctx.allowAdminOverride},
+      );
+      return await LibraryService.generateAndSaveAiHero(
+        ctx.user.uid,
+        ctx.user.email,
+        input.libraryId,
+        {
+          sampledThemes: input.sampledThemes,
+          style: input.style,
+        },
+      );
     }),
 
   upsertCollaborator: libraryProcedure('owner')

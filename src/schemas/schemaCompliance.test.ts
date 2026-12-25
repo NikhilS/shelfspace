@@ -23,13 +23,16 @@ import {
   buildValidStoredBookDetailsFixture,
   buildValidStoredBookFixture,
   buildValidStoredBookTombstoneFixture,
+  buildValidStoredConstellationTopologyFixture,
   buildValidStoredEnrichmentJobFixture,
   buildValidStoredGeolocationFixture,
   buildValidStoredLibraryFixture,
   buildValidStoredOauthAuthCodeFixture,
   buildValidStoredOauthClientFixture,
   buildValidStoredOauthTokenFixture,
+  buildValidStoredPickOfTheDayCacheFixture,
   buildValidStoredReadingStateFixture,
+  buildValidStoredRecommendationsCacheFixture,
   buildValidStoredReviewFixture,
   buildValidStoredStagedBookFixture,
   buildValidStoredUserProfileFixture,
@@ -73,6 +76,9 @@ describe('Schema Compliance & Strict Converter Enforcement', () => {
       oauthClients: buildValidStoredOauthClientFixture(),
       oauthAuthCodes: buildValidStoredOauthAuthCodeFixture(),
       oauthTokens: buildValidStoredOauthTokenFixture(),
+      constellationTopology: buildValidStoredConstellationTopologyFixture(),
+      recommendationsCache: buildValidStoredRecommendationsCacheFixture(),
+      pickOfTheDayCache: buildValidStoredPickOfTheDayCacheFixture(),
     };
 
     for (const [collectionName, schema] of Object.entries(

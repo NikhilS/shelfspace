@@ -1,4 +1,9 @@
 import {useState, useEffect, useCallback} from 'react';
+import {
+  buildResponsiveCoverSrcSet,
+  buildResponsiveCoverUrl,
+  getCoverVariantSizing,
+} from '../../lib/coverProxy';
 import {MonographCoverFallback} from './MonographCoverFallback';
 
 export interface ArchivalCoverImageProps {
@@ -31,10 +36,12 @@ export function ArchivalCoverImage({
   showSpineHighlight = true,
 }: ArchivalCoverImageProps) {
   const [hasError, setHasError] = useState(false);
+  const [useRawFallback, setUseRawFallback] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
     setHasError(false);
+    setUseRawFallback(false);
     setIsLoaded(false);
   }, [src]);
 
@@ -43,6 +50,25 @@ export function ArchivalCoverImage({
       setIsLoaded(true);
     }
   }, []);
+
+  const sizing = getCoverVariantSizing(variant);
+  const trimmedSrc = src?.trim() || undefined;
+  const proxiedSrc = trimmedSrc
+    ? buildResponsiveCoverUrl(trimmedSrc, sizing.defaultWidth)
+    : undefined;
+  const isProxied = Boolean(
+    !useRawFallback && proxiedSrc && proxiedSrc !== trimmedSrc,
+  );
+  const activeSrc = isProxied ? proxiedSrc : trimmedSrc;
+  const activeSrcSet = isProxied
+    ? buildResponsiveCoverSrcSet(trimmedSrc, sizing.widths)
+    : undefined;
+  const effectiveFetchPriority =
+    fetchPriority === 'high' || fetchPriority === 'low'
+      ? fetchPriority
+      : undefined;
+  const effectiveLoading =
+    effectiveFetchPriority === 'high' ? 'eager' : loading;
 
   const fallbackVariant = variant === 'detail' ? 'card' : variant;
 
@@ -57,18 +83,26 @@ export function ArchivalCoverImage({
         />
       )}
 
-      {src && !hasError ? (
+      {activeSrc && !hasError ? (
         <img
           ref={handleImgRef}
-          src={src}
+          src={activeSrc}
+          srcSet={activeSrcSet}
+          sizes={activeSrcSet ? sizing.sizes : undefined}
           alt={alt}
           draggable={draggable}
-          loading={loading}
-          fetchPriority={fetchPriority}
+          loading={effectiveLoading}
+          fetchPriority={effectiveFetchPriority}
           decoding="async"
           referrerPolicy="no-referrer"
           onLoad={() => setIsLoaded(true)}
-          onError={() => setHasError(true)}
+          onError={() => {
+            if (isProxied) {
+              setUseRawFallback(true);
+              return;
+            }
+            setHasError(true);
+          }}
           className={`w-full h-full object-cover transition-[opacity,transform] duration-200 ease-out ${
             isLoaded ? 'opacity-100 scale-100' : 'opacity-95 scale-[0.995]'
           } ${imgClassName}`}

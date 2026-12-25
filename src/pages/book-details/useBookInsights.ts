@@ -1,7 +1,7 @@
-import {useState, useCallback, useRef} from 'react';
+import {useState, useCallback, useEffect, useRef} from 'react';
 import {Book, BookDetailsPayload} from '../../types';
 import {toast} from 'sonner';
-import {trpc, trpcVanilla} from '../../lib/trpc';
+import {getAuthHeaders, trpc, trpcVanilla} from '../../lib/trpc';
 import {commitBookUpsertDelta} from '../../lib/readingStatusCache';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
 
@@ -48,8 +48,16 @@ export function useBookInsights(
   const utils = trpc.useUtils();
   const utilsRef = useRef(utils);
   utilsRef.current = utils;
+  const insightAbortRef = useRef<AbortController | null>(null);
   const generateBookInsightsMutation =
     trpc.gemini.generateBookInsights.useMutation();
+
+  useEffect(() => {
+    return () => {
+      insightAbortRef.current?.abort();
+      insightAbortRef.current = null;
+    };
+  }, []);
 
   const invalidateBookQueries = useCallback(
     async (bookId: string) => {
@@ -260,6 +268,10 @@ export function useBookInsights(
       }
       const targetBookId = book.id;
 
+      insightAbortRef.current?.abort();
+      const abortController = new AbortController();
+      insightAbortRef.current = abortController;
+
       setInsightsByBookId(prev => ({
         ...prev,
         [targetBookId]: {
@@ -269,21 +281,162 @@ export function useBookInsights(
         },
       }));
 
-      try {
-        const content = await generateBookInsightsMutation.mutateAsync({
-          title: book.title,
-          author: book.author,
-          type,
+      let emittedAnyChunk = false;
+
+      const tryStreamInsights = async (): Promise<string | null> => {
+        if (
+          typeof getAuthHeaders !== 'function' ||
+          typeof fetch !== 'function'
+        ) {
+          return null;
+        }
+        const authHeaders = await getAuthHeaders();
+        if (!authHeaders?.Authorization) {
+          return null;
+        }
+        const res = await fetch('/api/ai/book-insights/stream', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'text/event-stream',
+            Authorization: authHeaders.Authorization,
+          },
+          body: JSON.stringify({
+            title: book.title,
+            author: book.author || 'Unknown Author',
+            type,
+          }),
+          signal: abortController.signal,
         });
+
+        const contentType = (
+          res.headers?.get?.('content-type') || ''
+        ).toLowerCase();
+        if (
+          !res.ok ||
+          !res.body ||
+          !contentType.includes('text/event-stream')
+        ) {
+          return null;
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let accumulated = '';
+        let streamError: string | null = null;
+
+        const processFrame = (rawFrame: string) => {
+          const lines = rawFrame.split('\n');
+          let eventName = 'message';
+          const dataLines: string[] = [];
+          for (const rawLine of lines) {
+            const line = rawLine.trimEnd();
+            if (line.startsWith('event:')) {
+              eventName = line.slice(6).trim();
+            } else if (line.startsWith('data:')) {
+              dataLines.push(line.slice(5).trim());
+            }
+          }
+          if (dataLines.length === 0) {
+            return;
+          }
+          const rawJson = dataLines.join('\n');
+          try {
+            const parsed = JSON.parse(rawJson) as {
+              text?: string;
+              error?: string;
+            };
+            if (eventName === 'chunk' && typeof parsed.text === 'string') {
+              emittedAnyChunk = true;
+              accumulated += parsed.text;
+              const nextContent = accumulated;
+              setInsightsByBookId(prev => ({
+                ...prev,
+                [targetBookId]: {
+                  activeInsight: type,
+                  insightContent: nextContent,
+                  isGenerating: true,
+                },
+              }));
+            } else if (eventName === 'error' && parsed.error) {
+              streamError = parsed.error;
+            }
+          } catch {
+            // Ignore malformed SSE comment/keepalive frames
+          }
+        };
+
+        try {
+          while (true) {
+            const {done, value} = await reader.read();
+            if (done) {
+              break;
+            }
+            buffer += decoder.decode(value, {stream: true});
+            const frames = buffer.split('\n\n');
+            buffer = frames.pop() ?? '';
+            for (const frame of frames) {
+              if (frame.trim()) {
+                processFrame(frame);
+              }
+            }
+          }
+          if (buffer.trim()) {
+            processFrame(buffer);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+
+        if (streamError) {
+          throw new Error(streamError);
+        }
+        return accumulated.length > 0 ? accumulated : null;
+      };
+
+      try {
+        let streamedContent: string | null = null;
+        try {
+          streamedContent = await tryStreamInsights();
+        } catch (streamErr) {
+          if (abortController.signal.aborted) {
+            return;
+          }
+          if (emittedAnyChunk) {
+            throw streamErr;
+          }
+          streamedContent = null;
+        }
+
+        if (abortController.signal.aborted) {
+          return;
+        }
+
+        const finalContent =
+          streamedContent ??
+          (await generateBookInsightsMutation.mutateAsync({
+            title: book.title,
+            author: book.author,
+            type,
+          }));
+
+        if (abortController.signal.aborted) {
+          return;
+        }
+
         setInsightsByBookId(prev => ({
           ...prev,
           [targetBookId]: {
             activeInsight: type,
-            insightContent: content,
+            insightContent: finalContent,
             isGenerating: false,
           },
         }));
       } catch {
+        if (abortController.signal.aborted) {
+          return;
+        }
         toast.error('Failed to generate insights. Please try again.');
         setInsightsByBookId(prev => ({
           ...prev,

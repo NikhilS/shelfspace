@@ -31,6 +31,7 @@ import {
 import {
   curateLibraryHero,
   evolveLibraryHeroOnBooksAdded,
+  generateAndSaveAiHero,
   healLibraryHeroOnBooksRemoved,
   scheduleLibraryHeroEvolution,
 } from './libraryHeroCurator';
@@ -40,6 +41,8 @@ export type {
   CurateLibraryHeroOptions,
   CurateLibraryHeroResult,
   EvolveLibraryHeroOptions,
+  GenerateAndSaveAiHeroOptions,
+  GenerateAndSaveAiHeroResult,
 } from './libraryHeroCurator';
 
 export class LibraryService {
@@ -58,6 +61,7 @@ export class LibraryService {
   static allowDuplicateGroup = allowDuplicateGroup;
   static uploadImage = uploadImage;
   static curateLibraryHero = curateLibraryHero;
+  static generateAndSaveAiHero = generateAndSaveAiHero;
   static evolveLibraryHeroOnBooksAdded = evolveLibraryHeroOnBooksAdded;
   static healLibraryHeroOnBooksRemoved = healLibraryHeroOnBooksRemoved;
   static scheduleLibraryHeroEvolution = scheduleLibraryHeroEvolution;
@@ -82,6 +86,7 @@ export {
   allowedDuplicateConverter,
   uploadImage,
   curateLibraryHero,
+  generateAndSaveAiHero,
   evolveLibraryHeroOnBooksAdded,
   healLibraryHeroOnBooksRemoved,
   scheduleLibraryHeroEvolution,

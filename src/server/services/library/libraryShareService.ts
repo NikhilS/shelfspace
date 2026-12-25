@@ -152,60 +152,78 @@ export async function resolveLibraryAccess(
     }
 
     const virtualOwnerId = cleanLibraryId.slice('virtual_'.length);
-    let virtualData: Record<string, unknown> = {
-      name: 'Personal Reading Shelf',
-      ownerId: virtualOwnerId,
-      ownerName: isSelfVirtual ? userEmail || 'Reader' : 'Reader',
-      isVirtual: true,
-      bookCount: 0,
-    };
+    let virtualData: Record<string, unknown> | undefined =
+      LibraryMetadataCache.get(cleanLibraryId);
 
-    try {
-      const db = getAdminDb();
-      const libRef = db.collection('libraries').doc(cleanLibraryId);
-      const libSnap = await libRef.get();
-      if (libSnap.exists) {
-        virtualData = parseAndSelfHealLibrarySnapshot(
-          cleanLibraryId,
-          libSnap.data() || virtualData,
-          virtualOwnerId,
-          libRef,
+    if (!virtualData) {
+      const defaultVirtualData: Record<string, unknown> = {
+        name: 'Personal Reading Shelf',
+        ownerId: virtualOwnerId,
+        ownerName: isSelfVirtual ? userEmail || 'Reader' : 'Reader',
+        isVirtual: true,
+        bookCount: 0,
+      };
+      try {
+        const db = getAdminDb();
+        const libRef = db.collection('libraries').doc(cleanLibraryId);
+        const libSnap = await libRef.get();
+        if (libSnap.exists) {
+          const parsedVirtual = parseAndSelfHealLibrarySnapshot(
+            cleanLibraryId,
+            libSnap.data() || defaultVirtualData,
+            virtualOwnerId,
+            libRef,
+          );
+          LibraryMetadataCache.set(cleanLibraryId, parsedVirtual);
+          virtualData = parsedVirtual;
+        } else if (!isSelfVirtual) {
+          throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: `Library '${cleanLibraryId}' not found`,
+          });
+        } else {
+          const nowIso = new Date().toISOString();
+          const virtualSetPayload = {
+            ...defaultVirtualData,
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          };
+          validateFirestoreWritePayload(
+            storedLibraryDocSchema,
+            virtualSetPayload,
+            {
+              entity: 'StoredLibraryDoc',
+              documentPath: `/libraries/${cleanLibraryId}`,
+              operation: 'upsert',
+            },
+          );
+          await libRef.set(virtualSetPayload, {merge: true});
+          const parsedVirtual = parseAndSelfHealLibrarySnapshot(
+            cleanLibraryId,
+            {
+              ...defaultVirtualData,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            },
+            virtualOwnerId,
+          );
+          LibraryMetadataCache.set(cleanLibraryId, parsedVirtual);
+          virtualData = parsedVirtual;
+        }
+      } catch (err: unknown) {
+        if (err instanceof TRPCError || err instanceof SchemaValidationError) {
+          throw err;
+        }
+        const errMsg = formatFirestoreAdminError(err);
+        console.error(
+          '[LibraryService] Error initializing virtual shelf:',
+          errMsg,
         );
-      } else if (!isSelfVirtual) {
         throw new TRPCError({
-          code: 'NOT_FOUND',
-          message: `Library '${cleanLibraryId}' not found`,
+          code: 'INTERNAL_SERVER_ERROR',
+          message: `Failed to initialize virtual shelf: ${errMsg}`,
         });
-      } else {
-        const virtualSetPayload = {
-          ...virtualData,
-          createdAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        };
-        validateFirestoreWritePayload(
-          storedLibraryDocSchema,
-          virtualSetPayload,
-          {
-            entity: 'StoredLibraryDoc',
-            documentPath: `/libraries/${cleanLibraryId}`,
-            operation: 'upsert',
-          },
-        );
-        await libRef.set(virtualSetPayload, {merge: true});
       }
-    } catch (err: unknown) {
-      if (err instanceof TRPCError || err instanceof SchemaValidationError) {
-        throw err;
-      }
-      const errMsg = formatFirestoreAdminError(err);
-      console.error(
-        '[LibraryService] Error initializing virtual shelf:',
-        errMsg,
-      );
-      throw new TRPCError({
-        code: 'INTERNAL_SERVER_ERROR',
-        message: `Failed to initialize virtual shelf: ${errMsg}`,
-      });
     }
 
     const resolved: ResolvedLibraryAccess = {

@@ -9,7 +9,7 @@ export type DiagnosticsEvent =
       type: 'trpc:span';
       path: string;
       opType: 'query' | 'mutation' | 'subscription';
-      lane: 'fast' | 'slow' | 'vanilla';
+      lane: 'fast' | 'bulk' | 'slow' | 'vanilla';
       startTimeMs: number;
       durationMs: number;
       status: 'ok' | 'error';

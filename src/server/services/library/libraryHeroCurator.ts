@@ -8,7 +8,10 @@ import {
   type LibraryHeroConfig,
   type LibraryHeroStyle,
 } from '../../../schemas/libraryApi';
-import {bookDocConverter} from '../book/bookPartitioner';
+import {
+  BOOK_HERO_PROJECTION_FIELDS,
+  bookDocConverter,
+} from '../book/bookPartitioner';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
 import {
   assignSemanticClusters,
@@ -38,6 +41,7 @@ import {
 } from './heroCoverVerifier';
 import {parseAndSelfHealLibrarySnapshot} from './libraryCrudService';
 import {LibraryMetadataCache} from './libraryMetadataCache';
+import {uploadImage} from './librarySpruceService';
 
 export interface CurateLibraryHeroOptions {
   style?: LibraryHeroStyle;
@@ -69,6 +73,113 @@ export type HeroEvolutionTask =
   | {kind: 'added'; libraryId: string; bookIds: string[]}
   | {kind: 'removed'; libraryId: string; bookIds: string[]}
   | {kind: 'curate'; libraryId: string};
+
+export interface GenerateAndSaveAiHeroOptions {
+  sampledThemes?: string[];
+  style?: LibraryHeroStyle;
+  prefetchedLibraryData?: Record<string, unknown>;
+}
+
+export interface GenerateAndSaveAiHeroResult {
+  heroImageUrl: string;
+  heroConfig: LibraryHeroConfig;
+}
+
+/**
+ * Collapses the 3-hop AI hero illustration waterfall (Gemini image generation ->
+ * client base64 download -> client Storage upload -> library.update) into a single
+ * server-side transaction with zero base64 client bounce.
+ */
+export async function generateAndSaveAiHero(
+  userId: string,
+  userEmail: string | undefined,
+  libraryId: string,
+  options?: GenerateAndSaveAiHeroOptions,
+): Promise<GenerateAndSaveAiHeroResult> {
+  if (libraryId.startsWith('virtual_')) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message:
+        'AI hero sanctuary painting is only supported for standard libraries.',
+    });
+  }
+
+  const db = getAdminDb();
+  const libRef = db.collection('libraries').doc(libraryId);
+
+  let rawLibData = options?.prefetchedLibraryData;
+  if (!rawLibData) {
+    const libSnap = await libRef.get();
+    if (!libSnap.exists) {
+      throw new TRPCError({
+        code: 'NOT_FOUND',
+        message: `Library '${libraryId}' not found`,
+      });
+    }
+    rawLibData = libSnap.data() ?? {};
+  }
+
+  const storedLib = parseAndSelfHealLibrarySnapshot(
+    libraryId,
+    rawLibData,
+    userId,
+    libRef,
+  );
+  const {generateLibraryHeroImage} = await import('../gemini');
+  const dataUri = await generateLibraryHeroImage(
+    storedLib.name || 'Personal Library',
+    options?.sampledThemes,
+  );
+  if (!dataUri) {
+    throw new TRPCError({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Failed to generate a new hero illustration.',
+    });
+  }
+
+  const storagePath = `libraries/${libraryId}/hero.png`;
+  const {url: storageUrl} = await uploadImage(
+    userId,
+    userEmail,
+    libraryId,
+    storagePath,
+    dataUri,
+    {skipAccessCheck: true},
+  );
+
+  const existingConfig = storedLib.heroConfig ?? null;
+  const nextConfig: LibraryHeroConfig = {
+    style: options?.style ?? 'ai_illustration',
+    items: existingConfig?.items ?? [],
+    ...(existingConfig?.totalClusters !== undefined
+      ? {totalClusters: existingConfig.totalClusters}
+      : {}),
+    seed: existingConfig?.seed ?? hashStringToSeed(libraryId),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const writePayload = {
+    heroImageUrl: storageUrl,
+    heroConfig: nextConfig,
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+  validateFirestoreWritePayload(
+    storedLibraryDocSchema.partial(),
+    writePayload,
+    {
+      entity: 'StoredLibraryDoc',
+      documentPath: `/libraries/${libraryId}`,
+      operation: 'update',
+    },
+  );
+  await libRef.update(writePayload);
+  LibraryMetadataCache.invalidate(libraryId);
+
+  return {
+    heroImageUrl: storageUrl,
+    heroConfig: nextConfig,
+  };
+}
 
 /**
  * Curates a semantically diverse, high-quality cover showcase for a library hero banner.
@@ -166,7 +277,84 @@ export async function curateLibraryHero(
       };
     }
 
-    const booksSnap = await libRef.collection('books').get();
+    // Zero-probe style-switch fast path: when switching between cover-based styles
+    // without reshuffling and existing curated items already satisfy the target count
+    // (or the previous style already curated an equal-or-larger target pool), swap
+    // the style cleanly in 1 write with 0 outbound cover probes.
+    const existingStyleTargetCount = existingConfig
+      ? getTargetHeroItemCount(existingConfig.style)
+      : 0;
+    const hasSufficientExistingPool = Boolean(
+      existingConfig &&
+      existingConfig.items.length > 0 &&
+      (existingConfig.items.length >= targetItemCount ||
+        existingStyleTargetCount >= targetItemCount ||
+        (typeof storedLib.bookCount === 'number' &&
+          existingConfig.items.length >= storedLib.bookCount)),
+    );
+    const canFastSwitchCoverStyle =
+      !options?.reshuffle &&
+      options?.seed === undefined &&
+      existingConfig !== null &&
+      existingConfig.style !== targetStyle &&
+      hasSufficientExistingPool &&
+      existingConfig.items.every(item => Boolean(item.coverUrl?.trim())) &&
+      (targetStyle !== 'collector_spines' ||
+        existingConfig.items.every(
+          item =>
+            typeof item.pageCount === 'number' ||
+            Boolean(item.spineImageUrl?.trim()),
+        ));
+
+    if (canFastSwitchCoverStyle && existingConfig) {
+      const nowIso = new Date().toISOString();
+      const heroConfig: LibraryHeroConfig = {
+        style: targetStyle,
+        items: existingConfig.items.slice(0, targetItemCount),
+        ...(existingConfig.totalClusters !== undefined
+          ? {totalClusters: existingConfig.totalClusters}
+          : {}),
+        seed,
+        updatedAt: nowIso,
+      };
+      const writePayload = {
+        heroConfig,
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      validateFirestoreWritePayload(
+        storedLibraryDocSchema.partial(),
+        writePayload,
+        {
+          entity: 'StoredLibraryDoc',
+          documentPath: `/libraries/${libraryId}`,
+          operation: 'update',
+        },
+      );
+      await libRef.update(writePayload);
+      LibraryMetadataCache.invalidate(libraryId);
+      return {
+        heroConfig,
+        heroImageUrl: storedLib.heroImageUrl ?? null,
+        sampledThemes: [],
+      };
+    }
+
+    const previouslyVerifiedUrls = new Set<string>();
+    for (const item of existingConfig?.items ?? []) {
+      const cleanCover = item.coverUrl?.trim();
+      if (cleanCover) {
+        previouslyVerifiedUrls.add(cleanCover);
+      }
+      const cleanSpine = item.spineImageUrl?.trim();
+      if (cleanSpine) {
+        previouslyVerifiedUrls.add(cleanSpine);
+      }
+    }
+
+    const booksSnap = await libRef
+      .collection('books')
+      .select(...BOOK_HERO_PROJECTION_FIELDS)
+      .get();
     const rawCandidates: CandidateBookRecord[] = [];
 
     for (const doc of booksSnap.docs) {
@@ -178,7 +366,7 @@ export async function curateLibraryHero(
         docId,
         doc.data() ?? {},
         `/libraries/${libraryId}/books/${docId}`,
-        {skipSelfHeal: true},
+        {skipSelfHeal: true, isPartialProjection: true},
       );
       const rawUrl =
         parsedBook.coverUrl?.trim() || parsedBook.coverUrlRaw?.trim() || '';
@@ -314,7 +502,8 @@ export async function curateLibraryHero(
       );
       const verdicts = await Promise.all(
         batch.map(c =>
-          c.upgradedCoverUrl.startsWith('data:image/')
+          c.upgradedCoverUrl.startsWith('data:image/') ||
+          previouslyVerifiedUrls.has(c.upgradedCoverUrl)
             ? Promise.resolve(true)
             : verifyFn(c.upgradedCoverUrl),
         ),
@@ -457,6 +646,7 @@ export async function evolveLibraryHeroOnBooksAdded(
   const booksCol = libRef.collection('books');
   const bookSnaps = await db.getAll(
     ...candidateIds.slice(0, 30).map(id => booksCol.doc(id)),
+    {fieldMask: [...BOOK_HERO_PROJECTION_FIELDS]},
   );
   const addedCandidates: CandidateBookRecord[] = [];
 
@@ -468,7 +658,7 @@ export async function evolveLibraryHeroOnBooksAdded(
       snap.id,
       snap.data() ?? {},
       `/libraries/${libraryId}/books/${snap.id}`,
-      {skipSelfHeal: true},
+      {skipSelfHeal: true, isPartialProjection: true},
     );
     const rawUrl =
       parsedBook.coverUrl?.trim() || parsedBook.coverUrlRaw?.trim() || '';
@@ -535,6 +725,7 @@ export async function evolveLibraryHeroOnBooksAdded(
   // Also fetch existing showcased book docs for genre comparison when embeddings are absent
   const existingBookSnaps = await db.getAll(
     ...currentConfig.items.map(i => booksCol.doc(i.bookId)),
+    {fieldMask: ['primaryGenreLower']},
   );
   const representedGenres = new Set<string>();
   const existingUnitEmbeddings: Array<{
@@ -551,7 +742,7 @@ export async function evolveLibraryHeroOnBooksAdded(
       snap.id,
       snap.data() ?? {},
       `/libraries/${libraryId}/books/${snap.id}`,
-      {skipSelfHeal: true},
+      {skipSelfHeal: true, isPartialProjection: true},
     );
     if (parsed.primaryGenreLower) {
       representedGenres.add(parsed.primaryGenreLower.trim());

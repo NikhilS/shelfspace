@@ -48,10 +48,8 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
     configuredStyle === 'ai_illustration'
       ? 0
       : configuredStyle === 'cover_mosaic'
-        ? 27
-        : configuredStyle === 'collector_spines'
-          ? 28
-          : 12;
+        ? 9
+        : 12;
   const persistedHeroCount = lib.heroConfig?.items?.length ?? 0;
 
   const warmFallbackBooks = useMemo<Book[] | undefined>(() => {

@@ -1,7 +1,18 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
+import {createFakeFirestore} from '../../testing/fakeFirestore';
 import {geminiRouter} from './gemini';
 import * as geminiService from '../../services/gemini';
+import {
+  clearPickOfTheDayCacheForTests,
+  setPickOfTheDayCacheEnabledForTests,
+} from '../../services/gemini/pickOfTheDayCache';
 import type {SecurityContext} from '../../auth/types';
+
+let activeFake = createFakeFirestore();
+
+vi.mock('../../services/firebaseAdmin', () => ({
+  getAdminDb: () => activeFake.db,
+}));
 
 vi.mock('../../services/gemini', () => ({
   extractBooksFromImage: vi.fn(),
@@ -31,6 +42,8 @@ const unauthCtx: SecurityContext = {
 
 describe('geminiRouter tRPC procedures & security boundaries', () => {
   beforeEach(() => {
+    activeFake = createFakeFirestore();
+    clearPickOfTheDayCacheForTests();
     vi.clearAllMocks();
   });
 
@@ -169,5 +182,45 @@ describe('geminiRouter tRPC procedures & security boundaries', () => {
         type: 'summary',
       }),
     ).toBe('Detailed literary summary.');
+  });
+
+  it('caches getPickOfTheDay per user, UTC day, and book fingerprint across repeated calls', async () => {
+    setPickOfTheDayCacheEnabledForTests(true);
+    clearPickOfTheDayCacheForTests();
+    try {
+      const caller = geminiRouter.createCaller(authCtx);
+      vi.mocked(geminiService.getPickOfTheDay)
+        .mockResolvedValueOnce([
+          {title: 'Piranesi', author: 'Susanna Clarke', reason: 'Labyrinthine'},
+        ])
+        .mockResolvedValueOnce([
+          {title: 'Dune', author: 'Frank Herbert', reason: 'Desert epic'},
+        ]);
+
+      const first = await caller.getPickOfTheDay({
+        books: [{title: 'Piranesi', author: 'Susanna Clarke'}],
+      });
+      expect(
+        activeFake.fake.inspectDoc('users/user-1/computed/pickOfTheDay'),
+      ).toBeDefined();
+
+      // Clear L1 cache so second call verifies Firestore L2 daily cache hit
+      clearPickOfTheDayCacheForTests();
+      const second = await caller.getPickOfTheDay({
+        books: [{title: 'Piranesi', author: 'Susanna Clarke'}],
+      });
+
+      expect(first).toEqual(second);
+      expect(geminiService.getPickOfTheDay).toHaveBeenCalledTimes(1);
+
+      // Different unread pool misses daily cache and invokes Gemini once more
+      const third = await caller.getPickOfTheDay({
+        books: [{title: 'Dune', author: 'Frank Herbert'}],
+      });
+      expect(third?.[0]?.title).toBe('Dune');
+      expect(geminiService.getPickOfTheDay).toHaveBeenCalledTimes(2);
+    } finally {
+      setPickOfTheDayCacheEnabledForTests(null);
+    }
   });
 });

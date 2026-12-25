@@ -119,11 +119,11 @@ export function LibraryHeroArtStage({
   const maxVisible =
     configuredStyle === 'cover_mosaic'
       ? variant === 'card'
-        ? 27
+        ? 9
         : 42
       : configuredStyle === 'collector_spines'
         ? variant === 'card'
-          ? 28
+          ? 12
           : 36
         : variant === 'card'
           ? 12

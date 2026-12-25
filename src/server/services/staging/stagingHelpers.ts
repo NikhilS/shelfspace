@@ -11,7 +11,7 @@ import type {
   StoredStagedBookDoc,
 } from '../../../schemas/staging';
 import type {Book} from '../../../types';
-import {bookDocConverter} from '../book';
+import {BOOK_DUPLICATE_PROJECTION_FIELDS, bookDocConverter} from '../book';
 import {assertSafeDocId} from '../book/bookWriteIds';
 import {LibraryMetadataCache} from '../library/libraryMetadataCache';
 import {
@@ -175,14 +175,24 @@ export async function loadTargetedLiveBookCandidates(
     Array.from(cleanIsbns),
     FIRESTORE_IN_QUERY_LIMIT,
   )) {
-    queryPromises.push(booksCol.where('cleanIsbn', 'in', isbnChunk).get());
+    queryPromises.push(
+      booksCol
+        .where('cleanIsbn', 'in', isbnChunk)
+        .select(...BOOK_DUPLICATE_PROJECTION_FIELDS)
+        .get(),
+    );
   }
 
   for (const keyChunk of chunkArray(
     Array.from(dedupeKeys),
     FIRESTORE_IN_QUERY_LIMIT,
   )) {
-    queryPromises.push(booksCol.where('dedupeKey', 'in', keyChunk).get());
+    queryPromises.push(
+      booksCol
+        .where('dedupeKey', 'in', keyChunk)
+        .select(...BOOK_DUPLICATE_PROJECTION_FIELDS)
+        .get(),
+    );
   }
 
   for (const tokenChunk of chunkArray(
@@ -193,6 +203,7 @@ export async function loadTargetedLiveBookCandidates(
       booksCol
         .where('searchTokens', 'array-contains-any', tokenChunk)
         .limit(FUZZY_LIVE_BOOK_RESULT_LIMIT)
+        .select(...BOOK_DUPLICATE_PROJECTION_FIELDS)
         .get(),
     );
   }
@@ -216,6 +227,7 @@ export async function loadTargetedLiveBookCandidates(
         docSnap.id,
         raw,
         `/libraries/${libraryId}/books/${docSnap.id}`,
+        {isPartialProjection: true, skipSelfHeal: true},
       );
       candidates.push(
         buildDuplicateComparisonCandidateFromLiveBook(parsedBook),

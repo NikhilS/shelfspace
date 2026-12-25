@@ -33,6 +33,9 @@ export interface RequestScopedLoaders {
   getUserReadingStatesMap: (
     userId: string,
   ) => Promise<Map<string, Partial<UserReadingState>>>;
+  getUserReadingStatesOverlayMap: (
+    userId: string,
+  ) => Promise<Map<string, Partial<UserReadingState>>>;
 }
 
 export interface SecurityContext {

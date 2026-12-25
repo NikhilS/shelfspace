@@ -26,13 +26,16 @@ import {
   buildValidStoredBookDetailsFixture,
   buildValidStoredBookFixture,
   buildValidStoredBookTombstoneFixture,
+  buildValidStoredConstellationTopologyFixture,
   buildValidStoredEnrichmentJobFixture,
   buildValidStoredGeolocationFixture,
   buildValidStoredLibraryFixture,
   buildValidStoredOauthAuthCodeFixture,
   buildValidStoredOauthClientFixture,
   buildValidStoredOauthTokenFixture,
+  buildValidStoredPickOfTheDayCacheFixture,
   buildValidStoredReadingStateFixture,
+  buildValidStoredRecommendationsCacheFixture,
   buildValidStoredReviewFixture,
   buildValidStoredStagedBookFixture,
   buildValidStoredUserProfileFixture,
@@ -48,11 +51,14 @@ import {
 } from '../server/services/book/bookPartitioner';
 import {reviewDocConverter} from '../server/services/book/bookReviewService';
 import {bookTombstoneConverter} from '../server/services/book/bookTombstoneLedger';
+import {constellationTopologyConverter} from '../server/services/book/constellationTopologyService';
 import {readingStateConverter} from '../server/services/book/readingStateLedger';
 import {enrichmentJobConverter} from '../server/services/enrichmentJobCoordinator';
+import {pickOfTheDayCacheConverter} from '../server/services/gemini/pickOfTheDayCache';
 import {geolocationCacheConverter} from '../server/services/geolocation';
 import {libraryDocConverter} from '../server/services/library/libraryCrudService';
 import {allowedDuplicateConverter} from '../server/services/library/librarySpruceService';
+import {recommendationCacheConverter} from '../server/services/recommendations/recommendationCache';
 import {stagedBookDocConverter} from '../server/services/staging';
 import {
   oauthAuthCodeDocConverter,
@@ -546,6 +552,72 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
           `/oauthTokens/${'d'.repeat(64)}`,
         ),
     },
+    {
+      collection: 'constellationTopology',
+      firestorePathPattern: '/libraries/{libraryId}/computed/constellation',
+      snapshots: [
+        {
+          id: 'constellation',
+          documentPath: '/libraries/lib-1/computed/constellation',
+          data: () => ({
+            ...buildValidStoredConstellationTopologyFixture(),
+            updatedAt: fakeTimestamp,
+          }),
+        },
+      ],
+      parseWithConverter: snap =>
+        constellationTopologyConverter.fromFirestore(
+          snap.data(),
+          snap.documentPath,
+        ),
+      createWritePayload: () =>
+        constellationTopologyConverter.toFirestoreWrite(
+          buildValidStoredConstellationTopologyFixture({updatedAt: fixedIso}),
+          '/libraries/lib-1/computed/constellation',
+        ),
+    },
+    {
+      collection: 'recommendationsCache',
+      firestorePathPattern: '/users/{userId}/computed/recommendations',
+      snapshots: [
+        {
+          id: 'recommendations',
+          documentPath: '/users/user-1/computed/recommendations',
+          data: () => ({
+            ...buildValidStoredRecommendationsCacheFixture(),
+            updatedAt: fakeTimestamp,
+          }),
+        },
+      ],
+      parseWithConverter: snap =>
+        recommendationCacheConverter.fromFirestore('user-1', snap.data()),
+      createWritePayload: () =>
+        recommendationCacheConverter.toFirestoreWrite(
+          'user-1',
+          buildValidStoredRecommendationsCacheFixture({updatedAt: fixedIso}),
+        ),
+    },
+    {
+      collection: 'pickOfTheDayCache',
+      firestorePathPattern: '/users/{userId}/computed/pickOfTheDay',
+      snapshots: [
+        {
+          id: 'pickOfTheDay',
+          documentPath: '/users/user-1/computed/pickOfTheDay',
+          data: () => ({
+            ...buildValidStoredPickOfTheDayCacheFixture(),
+            updatedAt: fakeTimestamp,
+          }),
+        },
+      ],
+      parseWithConverter: snap =>
+        pickOfTheDayCacheConverter.fromFirestore('user-1', snap.data()),
+      createWritePayload: () =>
+        pickOfTheDayCacheConverter.toFirestoreWrite(
+          'user-1',
+          buildValidStoredPickOfTheDayCacheFixture({updatedAt: fixedIso}),
+        ),
+    },
   ];
 
   it('covers 100% of registered collections in STORED_DOCUMENT_SCHEMAS', () => {
@@ -553,7 +625,7 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
     const specCollections = collectionSpecs.map(s => s.collection).sort();
 
     expect(specCollections).toEqual(registeredCollections);
-    expect(registeredCollections.length).toBe(16);
+    expect(registeredCollections.length).toBe(19);
   });
 
   it('iterates through every Firestore collection snapshot and verifies converter output matches its strict Zod schema', () => {
@@ -635,6 +707,7 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
     const allowedCollectionLiterals = new Set<string>([
       ...Object.keys(STORED_DOCUMENT_SCHEMAS),
       'appSettings',
+      'computed',
       'entries',
       'appSettings/allowlist/users',
       'appSettings/waitlist/entries',

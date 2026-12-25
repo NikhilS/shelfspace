@@ -138,6 +138,6 @@ describe('LibraryCard - Gallery-Proportioned Hero Stage & Warm Fallback Hydratio
     );
     expect(spineStage).toBeInTheDocument();
     const renderedSpines = spineStage.querySelectorAll('[data-spine-mode]');
-    expect(renderedSpines.length).toBe(28);
+    expect(renderedSpines.length).toBe(12);
   });
 });

@@ -99,6 +99,86 @@ export const ALLOWED_CORE_BOOK_FIELDS = new Set([
   'skippedProviders',
 ]);
 
+/**
+ * Projected Firestore field list for catalog bulk reads (`book.list`, `syncChanges`,
+ * `getUnreadLibraryBooks`, `getPersonalReadingShelf`). Strips heavy server-only/provenance
+ * fields (`searchTokens`, `fieldSources`, `sources`, `skippedProviders`, `coverCandidates`)
+ * while retaining `coverUrlRaw`, `geoMetadata`, `temporalMetadata`, and HTTPS `spineImageUrl`.
+ */
+export const BOOK_LIST_PROJECTION_FIELDS = [
+  'id',
+  'title',
+  'author',
+  'isbn',
+  'cleanIsbn',
+  'dedupeKey',
+  'coverUrl',
+  'coverUrlRaw',
+  'spineImageUrl',
+  'pageCount',
+  'publishedDate',
+  'primaryGenre',
+  'primaryGenreLower',
+  'missingFlags',
+  'subgenres',
+  'isCustomPrimary',
+  'series',
+  'format',
+  'ownershipStatus',
+  'geoMetadata',
+  'temporalMetadata',
+  'enrichmentStatus',
+  'bookDetailsMetadata',
+  'addedBy',
+  'addedAt',
+  'updatedAt',
+] as const;
+
+export const BOOK_HERO_PROJECTION_FIELDS = [
+  'id',
+  'title',
+  'author',
+  'coverUrl',
+  'coverUrlRaw',
+  'spineImageUrl',
+  'pageCount',
+  'publishedDate',
+  'primaryGenre',
+  'primaryGenreLower',
+] as const;
+
+export const BOOK_DUPLICATE_PROJECTION_FIELDS = [
+  'id',
+  'title',
+  'author',
+  'isbn',
+  'cleanIsbn',
+  'dedupeKey',
+  'coverUrl',
+  'coverUrlRaw',
+  'publishedDate',
+  'primaryGenre',
+  'series',
+  'format',
+] as const;
+
+/**
+ * Omits legacy inline base64 `data:` spine blobs from bulk catalog list payloads while
+ * preserving HTTPS Firebase Storage spine URLs (`https://...`).
+ */
+export function stripInlineDataSpineFromBook<T extends Book>(book: T): T {
+  const spine = book.spineImageUrl;
+  if (
+    typeof spine === 'string' &&
+    spine.trim().toLowerCase().startsWith('data:')
+  ) {
+    const copy = {...book};
+    delete copy.spineImageUrl;
+    return copy;
+  }
+  return book;
+}
+
 export function computePrimaryGenreLower(
   primaryGenre: unknown,
 ): string | undefined {
@@ -298,6 +378,56 @@ export const bookDetailsDocConverter = {
 export interface BookConverterReadOptions {
   skipSelfHeal?: boolean;
   isPartialProjection?: boolean;
+  /**
+   * Enables a lightweight structural fast path in production bulk list loops
+   * (with 5% strict Zod read-audit sampling). Always runs 100% strict Zod in
+   * development, tests, single-doc reads, and all writes.
+   */
+  allowFastReadPath?: boolean;
+}
+
+const FAST_READ_AUDIT_SAMPLE_INTERVAL = 20;
+let fastReadAuditCounter = 0;
+
+function shouldUseProductionFastReadPath(
+  options?: BookConverterReadOptions,
+): boolean {
+  if (
+    !options?.allowFastReadPath ||
+    process.env.NODE_ENV !== 'production' ||
+    Boolean(process.env.VITEST)
+  ) {
+    return false;
+  }
+  fastReadAuditCounter =
+    (fastReadAuditCounter + 1) % FAST_READ_AUDIT_SAMPLE_INTERVAL;
+  return fastReadAuditCounter !== 0;
+}
+
+const KNOWN_STORED_BOOK_KEYS = new Set<string>([
+  'id',
+  'addedBy',
+  'addedAt',
+  'updatedAt',
+  ...ALLOWED_CORE_BOOK_FIELDS,
+]);
+
+function fastNormalizeProjectedBookCandidate(
+  candidate: Record<string, unknown>,
+): StoredBookDoc | null {
+  for (const key of Object.keys(candidate)) {
+    if (!KNOWN_STORED_BOOK_KEYS.has(key)) {
+      return null;
+    }
+  }
+  if (
+    typeof candidate.id !== 'string' ||
+    typeof candidate.title !== 'string' ||
+    typeof candidate.author !== 'string'
+  ) {
+    return null;
+  }
+  return candidate as StoredBookDoc;
 }
 
 function isFullBookDocumentSnapshot(
@@ -470,15 +600,16 @@ export const bookDocConverter = {
         delete candidate[key];
       }
     }
-    const parsedBook = validateFirestoreReadPayload(
-      storedBookDocSchema,
-      candidate,
-      {
+    const fastParsed = shouldUseProductionFastReadPath(options)
+      ? fastNormalizeProjectedBookCandidate(candidate)
+      : null;
+    const parsedBook =
+      fastParsed ??
+      validateFirestoreReadPayload(storedBookDocSchema, candidate, {
         entity: 'StoredBookDoc',
         documentPath,
         operation: 'read',
-      },
-    );
+      });
     if (healPlan && !options?.skipSelfHeal) {
       scheduleBookSelfHeal(documentPath, healPlan);
     }

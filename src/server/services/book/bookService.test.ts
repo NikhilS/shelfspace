@@ -1,3 +1,4 @@
+import {Timestamp} from 'firebase-admin/firestore';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {TRPCError} from '@trpc/server';
 import {BookService, fetchUserExportReviewsProjection} from './index';
@@ -365,7 +366,18 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
 
       const getAllSpy = vi.spyOn(fake, 'getAll');
       const res = await BookService.getBook('user-1', 'lib-1', 'book-1');
-      expect(getAllSpy).toHaveBeenCalledTimes(1);
+      expect(getAllSpy).toHaveBeenCalledTimes(2);
+      expect(getAllSpy).toHaveBeenCalledWith(
+        expect.objectContaining({path: 'libraries/lib-1/bookDetails/book-1'}),
+        {
+          fieldMask: [
+            'synopsis',
+            'authorBio',
+            'clusterCoordinates',
+            'updatedAt',
+          ],
+        },
+      );
       expect(res.id).toBe('book-1');
       expect(res.title).toBe('Dune');
       expect(res.synopsis).toBe('Spice world');
@@ -394,8 +406,8 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
       const readDocSpy = vi.spyOn(fake, 'readDocSnapshot');
 
       const res = await BookService.getBook('user-1', 'lib-1', 'book-unread');
-      expect(getAllSpy).toHaveBeenCalledTimes(1);
-      // Exactly 3 reads (book, detail, predicted readingState) with zero duplicate primaryKey fallback read
+      expect(getAllSpy).toHaveBeenCalledTimes(2);
+      // Exactly 3 reads (book, masked detail, predicted readingState) with zero duplicate primaryKey fallback read
       expect(readDocSpy).toHaveBeenCalledTimes(3);
       expect(res.synopsis).toBe('House of statues');
       expect(res.embedding).toBeUndefined();
@@ -815,6 +827,119 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         bookId: 'book-a',
         libraryId: 'lib-1',
       });
+    });
+  });
+
+  describe('Phase 2 projections, count deferral, and incremental readingStates delta', () => {
+    it('listBooks strips heavy internal arrays and inline data: spines while preserving coverUrlRaw, HTTPS spines, and deferring count()', async () => {
+      fake.seedDoc('libraries/lib-1/books/book-proj-1', {
+        id: 'book-proj-1',
+        title: 'Dune',
+        author: 'Frank Herbert',
+        coverUrl: 'https://books.google.com/books/content?id=dune',
+        coverUrlRaw: 'https://books.google.com/books/content?id=dune&raw=1',
+        spineImageUrl: 'data:image/webp;base64,UklGRkAAAABXRUJQVlA4WAoAAAAQ',
+        searchTokens: ['dune', 'frank', 'herbert'],
+        coverCandidates: [
+          {url: 'https://covers.example.com/c1.jpg', source: 'Google Books'},
+        ],
+        sources: ['Google Books'],
+        addedAt: '2026-02-02T00:00:00.000Z',
+      });
+      fake.seedDoc('libraries/lib-1/books/book-proj-2', {
+        id: 'book-proj-2',
+        title: 'Piranesi',
+        author: 'Susanna Clarke',
+        spineImageUrl:
+          'https://firebasestorage.googleapis.com/v0/b/bookish/o/libraries%2Flib-1%2Fspines%2Fbook-proj-2.webp?alt=media&token=t1',
+        addedAt: '2026-02-01T00:00:00.000Z',
+      });
+
+      const res = await BookService.listBooks('user-1', 'lib-1', {
+        prefetchedLibraryData: {bookCount: 2},
+      });
+      expect(res.totalCount).toBe(2);
+      const dune = res.books.find(b => b.id === 'book-proj-1');
+      const piranesi = res.books.find(b => b.id === 'book-proj-2');
+
+      expect(dune?.coverUrlRaw).toBe(
+        'https://books.google.com/books/content?id=dune&raw=1',
+      );
+      expect(dune?.spineImageUrl).toBeUndefined();
+      expect(
+        (dune as Record<string, unknown> | undefined)?.searchTokens,
+      ).toBeUndefined();
+      expect(
+        (dune as Record<string, unknown> | undefined)?.coverCandidates,
+      ).toBeUndefined();
+      expect(piranesi?.spineImageUrl).toContain(
+        'firebasestorage.googleapis.com',
+      );
+    });
+
+    it('syncChanges fetches only readingStates modified after sinceUpdatedAtMs and strips inline data: spines', async () => {
+      fake.seedDoc('libraries/lib-1/books/book-delta', {
+        id: 'book-delta',
+        title: 'Solaris',
+        author: 'Stanislaw Lem',
+        spineImageUrl: 'data:image/webp;base64,UklGRkAAAABXRUJQVlA4WAoAAAAQ',
+        addedAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: Timestamp.fromMillis(Date.parse('2026-02-10T12:00:00.000Z')),
+      });
+      fake.seedDoc('users/user-1/readingStates/book:lib-1:book-old', {
+        id: 'book:lib-1:book-old',
+        userId: 'user-1',
+        keyType: 'book',
+        bookId: 'book-old',
+        libraryId: 'lib-1',
+        status: 'finished',
+        updatedAt: Timestamp.fromMillis(Date.parse('2026-01-05T00:00:00.000Z')),
+      });
+      fake.seedDoc('users/user-1/readingStates/book:lib-1:book-delta', {
+        id: 'book:lib-1:book-delta',
+        userId: 'user-1',
+        keyType: 'book',
+        bookId: 'book-delta',
+        libraryId: 'lib-1',
+        status: 'reading',
+        updatedAt: Timestamp.fromMillis(Date.parse('2026-02-10T12:00:00.000Z')),
+      });
+
+      const delta = await BookService.syncChanges('user-1', 'lib-1', {
+        sinceUpdatedAtMs: Date.parse('2026-02-01T00:00:00.000Z'),
+      });
+      expect(delta.upsertedBooks).toHaveLength(1);
+      expect(delta.upsertedBooks[0].spineImageUrl).toBeUndefined();
+      expect(Object.keys(delta.readingStates)).toEqual([
+        'book:lib-1:book-delta',
+      ]);
+      expect(delta.readingStates['book:lib-1:book-delta']?.status).toBe(
+        'reading',
+      );
+    });
+
+    it('getBookDetailsChunk passes requested fieldMask to db.getAll when fields are specified', async () => {
+      fake.seedDoc('libraries/lib-1/bookDetails/b1', {
+        synopsis: 'Desert planet.',
+        authorBio: 'American author.',
+        embedding: [0.1, 0.2, 0.3],
+      });
+      const getAllSpy = vi.spyOn(adminModule.getAdminDb(), 'getAll');
+
+      const res = await BookService.getBookDetailsChunk(
+        'user-1',
+        'user1@example.com',
+        'lib-1',
+        ['b1'],
+        {skipAccessCheck: true, fields: ['synopsis']},
+      );
+      expect(res.details.b1?.synopsis).toBe('Desert planet.');
+      expect(res.details.b1?.embedding).toBeUndefined();
+      expect(res.details.b1?.authorBio).toBeUndefined();
+      expect(getAllSpy).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({fieldMask: ['synopsis', 'updatedAt']}),
+      );
     });
   });
 });

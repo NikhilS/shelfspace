@@ -2,46 +2,53 @@ import {ThinkingLevel, Type} from '@google/genai';
 import type {SchedulePriority} from '../scheduler/providerQuotaScheduler';
 import {
   batchGeminiOperation,
+  generateContentStreamWithLimiter,
   generateContentWithLimiter,
   handleGeminiError,
   isApiKeyError,
 } from './client';
 import {gateSeriesCandidatesWithDecisions} from './decisionsEnrichment';
 
-export async function generateBookInsights(
+export type BookInsightType =
+  'summary' | 'catchup' | 'similar' | 'authorBio' | 'synopsis';
+
+function buildBookInsightsPrompt(
   title: string,
   author: string,
-  type: 'summary' | 'catchup' | 'similar' | 'authorBio' | 'synopsis',
-  signal?: AbortSignal,
-): Promise<string> {
-  let prompt = '';
+  type: BookInsightType,
+): string {
   switch (type) {
     case 'summary':
     case 'synopsis':
-      prompt = `Provide a compelling, spoiler-free literary summary of "${title}" by ${author}.
+      return `Provide a compelling, spoiler-free literary summary of "${title}" by ${author}.
 Focus on the core premise, central conflict, primary themes, setting, and narrative tone.
 Conclude with what kind of reader would find this work most rewarding. Keep it to 2-3 engaging, well-crafted paragraphs without conversational filler. Format with clean markdown (use ## for subheadings if appropriate).`;
-      break;
     case 'authorBio':
-      prompt = `Provide an authoritative biographical profile of ${author}, focusing on their literary career, artistic philosophy, major themes across their bibliography, and critical recognition or awards.
+      return `Provide an authoritative biographical profile of ${author}, focusing on their literary career, artistic philosophy, major themes across their bibliography, and critical recognition or awards.
 Highlight the context surrounding "${title}". Keep it to 1-2 focused, elegant paragraphs without introductory or conversational filler.`;
-      break;
     case 'catchup':
-      prompt = `Provide a comprehensive, spoiler-inclusive narrative refresher of "${title}" by ${author} for a reader preparing for a sequel or reread.
+      return `Provide a comprehensive, spoiler-inclusive narrative refresher of "${title}" by ${author} for a reader preparing for a sequel or reread.
 Structure chronologically into:
 - **Setup & Inciting Incident**
 - **Key Plot Developments & Character Arcs**
 - **Major Plot Twists & Revelations**
 - **Climax & Ending Resolution**
 Detail all major twists, character fates, alliances, and the exact ending accurately. Use concise markdown with bullet points for readability.`;
-      break;
     case 'similar':
-      prompt = `Recommend 3 to 5 real, published books with strong thematic, stylistic, or emotional kinship to "${title}" by ${author} (excluding other volumes in the same series).
+      return `Recommend 3 to 5 real, published books with strong thematic, stylistic, or emotional kinship to "${title}" by ${author} (excluding other volumes in the same series).
 For each recommendation, format with:
 ## [Book Title] by [Author]
 **Why It Resonates**: 2-3 sentences detailing the specific points of connection (e.g., world-building, psychological depth, narrative voice, or moral dilemmas).`;
-      break;
   }
+}
+
+export async function generateBookInsights(
+  title: string,
+  author: string,
+  type: BookInsightType,
+  signal?: AbortSignal,
+): Promise<string> {
+  const prompt = buildBookInsightsPrompt(title, author, type);
 
   let retries = 3;
   while (retries > 0) {
@@ -92,6 +99,63 @@ For each recommendation, format with:
     }
   }
   return "I'm sorry, I couldn't generate insights for this book at the moment.";
+}
+
+/**
+ * Streams literary book insights chunk-by-chunk from Gemini via `generateContentStream`,
+ * invoking `onChunk` immediately as markdown deltas arrive for <700ms TTFT.
+ */
+export async function generateBookInsightsStream(
+  title: string,
+  author: string,
+  type: BookInsightType,
+  onChunk: (delta: string) => void,
+  signal?: AbortSignal,
+): Promise<string> {
+  const prompt = buildBookInsightsPrompt(title, author, type);
+  try {
+    const stream = await generateContentStreamWithLimiter(
+      {
+        model: 'gemini-3.8-flash',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You are an insightful literary scholar, critic, and expert librarian who provides rich, factually accurate, and compelling book analyses.',
+          temperature: type === 'catchup' ? 0.3 : 0.5,
+          thinkingConfig: {
+            thinkingLevel:
+              type === 'catchup' ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
+          },
+        },
+      },
+      {priority: 'INTERACTIVE', signal},
+    );
+
+    let fullText = '';
+    for await (const chunk of stream) {
+      if (signal?.aborted) {
+        throw new Error('Aborted');
+      }
+      const delta = typeof chunk?.text === 'string' ? chunk.text : '';
+      if (delta) {
+        fullText += delta;
+        onChunk(delta);
+      }
+    }
+
+    if (!fullText) {
+      const fallback =
+        "I'm sorry, I couldn't generate insights for this book at the moment.";
+      onChunk(fallback);
+      return fallback;
+    }
+    return fullText;
+  } catch (error: unknown) {
+    if (signal?.aborted) {
+      throw new Error('Aborted');
+    }
+    handleGeminiError(error);
+  }
 }
 
 export async function getPickOfTheDay(

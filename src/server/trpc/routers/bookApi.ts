@@ -1,6 +1,7 @@
 import {z} from 'zod';
-import {router, libraryProcedure} from '../trpc';
+import {router, libraryProcedure, protectedProcedure} from '../trpc';
 import {BookService} from '../../services/book';
+import {LibraryService} from '../../services/library';
 import {
   bookCreateSchema,
   bookUpdateSchema,
@@ -10,6 +11,10 @@ import {
   bookMergeDuplicatesSchema,
 } from '../../../schemas/libraryApi';
 import {bookStatusEnum, safeBookOrStateIdSchema} from '../../../schemas/book';
+import {
+  saveClusterCoordinatesInputSchema,
+  saveConstellationTopologyInputSchema,
+} from '../../../schemas/constellation';
 import {safeIdSchema} from '../../../schemas/common';
 import {userReadingStateBookSnapshotSchema} from '../../../schemas/readingState';
 
@@ -192,6 +197,18 @@ export const bookApiRouter = router({
       z.object({
         libraryId: safeIdSchema,
         bookIds: z.array(safeIdSchema).max(250),
+        fields: z
+          .array(
+            z.enum([
+              'synopsis',
+              'authorBio',
+              'embedding',
+              'clusterCoordinates',
+            ]),
+          )
+          .min(1)
+          .max(4)
+          .optional(),
       }),
     )
     .mutation(async ({ctx, input}) => {
@@ -200,7 +217,60 @@ export const bookApiRouter = router({
         ctx.user.email,
         input.libraryId,
         input.bookIds,
-        {skipAccessCheck: true},
+        {
+          skipAccessCheck: true,
+          ...(input.fields ? {fields: input.fields} : {}),
+        },
+      );
+    }),
+
+  getConstellationTopology: protectedProcedure
+    .input(
+      z
+        .object({
+          libraryId: safeIdSchema.optional(),
+        })
+        .optional(),
+    )
+    .query(async ({ctx, input}) => {
+      const libraryId = input?.libraryId;
+      if (libraryId) {
+        await LibraryService.verifyLibraryAccess(
+          ctx.user.uid,
+          ctx.user.email,
+          libraryId,
+          'viewer',
+          {allowAdminOverride: ctx.allowAdminOverride},
+        );
+      }
+      return await BookService.getConstellationTopology(
+        ctx.user.uid,
+        libraryId ? {libraryId} : undefined,
+      );
+    }),
+
+  saveConstellationTopology: protectedProcedure
+    .input(saveConstellationTopologyInputSchema)
+    .mutation(async ({ctx, input}) => {
+      if (input.libraryId) {
+        await LibraryService.verifyLibraryAccess(
+          ctx.user.uid,
+          ctx.user.email,
+          input.libraryId,
+          'editor',
+          {allowAdminOverride: ctx.allowAdminOverride},
+        );
+      }
+      return await BookService.saveConstellationTopology(ctx.user.uid, input);
+    }),
+
+  saveClusterCoordinates: libraryProcedure('editor')
+    .input(saveClusterCoordinatesInputSchema)
+    .mutation(async ({ctx, input}) => {
+      return await BookService.saveClusterCoordinates(
+        ctx.user.uid,
+        input.libraryId,
+        input.entries,
       );
     }),
 

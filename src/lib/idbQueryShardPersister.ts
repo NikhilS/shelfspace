@@ -138,6 +138,10 @@ export function resolveQueryShardKey(
     return `library:${libraryId}`;
   }
 
+  if (procedure === 'book.getConstellationTopology') {
+    return libraryId ? `constellation:${libraryId}` : 'constellation:reading';
+  }
+
   if (procedure === 'staging.list' && libraryId) {
     return `staging:${libraryId}`;
   }
@@ -153,9 +157,28 @@ export function resolvePriorityShardsForPathname(pathname: string): string[] {
   const shards = new Set<string>(['core-shell']);
   const cleanPath = (pathname || '/').split('?')[0] || '/';
 
+  if (
+    cleanPath === '/constellations' ||
+    cleanPath.startsWith('/reading/constellations')
+  ) {
+    shards.add('reading-room');
+    shards.add('constellation:reading');
+    return Array.from(shards);
+  }
+
   if (cleanPath === '/' || cleanPath.startsWith('/reading')) {
     shards.add('reading-room');
     shards.add('editorial-daily');
+    return Array.from(shards);
+  }
+
+  const constellationMatch = /^\/library\/([^/]+)\/constellations(?:\/|$)/.exec(
+    cleanPath,
+  );
+  if (constellationMatch) {
+    const libId = decodeURIComponent(constellationMatch[1]);
+    shards.add(`constellation:${libId}`);
+    shards.add(`library:${libId}`);
     return Array.from(shards);
   }
 
