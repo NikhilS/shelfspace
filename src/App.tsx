@@ -20,7 +20,7 @@ import {useAuthStore} from './stores/authStore';
 import {useAppStore} from './stores/appStore';
 import {useAppPermissions} from './hooks/useAppPermissions';
 import {ErrorBoundary} from './components/layout/ErrorBoundary';
-import {Toaster} from 'sonner';
+import {Toaster, toast} from 'sonner';
 import {AppLayout} from './components/layout/AppLayout';
 import {
   ScrollToTop,
@@ -38,8 +38,11 @@ import {
   VISUALIZER_DESCRIPTORS,
   type VisualizerId,
 } from './constants/visualizerDescriptors';
-import {syncDocumentThemeAndMeta} from './lib/themeSync';
-import {initPwaInstallCapture} from './lib/pwaInstallManager';
+import {resolveEffectiveTheme, syncDocumentThemeAndMeta} from './lib/themeSync';
+import {
+  initPwaInstallCapture,
+  requestPersistentClientStorage,
+} from './lib/pwaInstallManager';
 
 // Initialize Auth & Early PWA Install Prompt Capture
 initAuthListener();
@@ -369,8 +372,19 @@ function AuthGuard({children}: {children: React.ReactNode}) {
     refetchPermissions,
   } = useAppPermissions();
 
+  const isOffline =
+    typeof navigator !== 'undefined' && navigator.onLine === false;
+
+  // Request persistent IndexedDB storage for signed-in users (not only standalone PWAs)
+  React.useEffect(() => {
+    if (user && !isOptimisticShell) {
+      void requestPersistentClientStorage();
+    }
+  }, [user, isOptimisticShell]);
+
   if (
     !isPublicDocsRoute &&
+    !isOffline &&
     isAuthReady &&
     user &&
     !isOptimisticShell &&
@@ -416,6 +430,7 @@ function AuthGuard({children}: {children: React.ReactNode}) {
 
   if (
     !isPublicDocsRoute &&
+    !isOffline &&
     isAuthReady &&
     user &&
     !isOptimisticShell &&
@@ -547,6 +562,85 @@ function AdminDiagnosticsGate() {
   );
 }
 
+function ThemedToaster() {
+  const {theme} = useAppStore();
+  const [effectiveTheme, setEffectiveTheme] = React.useState<'light' | 'dark'>(
+    () => resolveEffectiveTheme(theme),
+  );
+
+  React.useEffect(() => {
+    setEffectiveTheme(resolveEffectiveTheme(theme));
+    if (
+      theme !== 'system' ||
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return undefined;
+    }
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = () => {
+      setEffectiveTheme(resolveEffectiveTheme('system'));
+    };
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, [theme]);
+
+  return (
+    <Toaster
+      position="bottom-right"
+      theme={effectiveTheme}
+      toastOptions={{
+        classNames: {
+          toast:
+            '!bg-surface !text-on-surface !border !border-outline-variant/80 !shadow-elevation-2 !font-sans !rounded-xl',
+          title: '!text-on-surface !font-medium',
+          description: '!text-on-surface-variant',
+          actionButton:
+            '!bg-primary !text-on-primary !rounded-lg !font-sans !font-semibold',
+          cancelButton:
+            '!bg-surface-container !text-on-surface-variant !rounded-lg !font-sans',
+        },
+      }}
+    />
+  );
+}
+
+function PostBootStaleChunkWatcher() {
+  React.useEffect(() => {
+    if (typeof window === 'undefined') {
+      return undefined;
+    }
+    let hasShownPrompt = false;
+    const handlePreloadError = (event: Event) => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return;
+      }
+      if (typeof event.preventDefault === 'function') {
+        event.preventDefault();
+      }
+      if (hasShownPrompt) {
+        return;
+      }
+      hasShownPrompt = true;
+      toast('A newer version of book(ish) is ready', {
+        description: 'Refresh to load the updated view.',
+        duration: 15_000,
+        action: {
+          label: 'Refresh',
+          onClick: () => {
+            window.location.reload();
+          },
+        },
+      });
+    };
+    window.addEventListener('vite:preloadError', handlePreloadError);
+    return () => {
+      window.removeEventListener('vite:preloadError', handlePreloadError);
+    };
+  }, []);
+  return null;
+}
+
 export function App() {
   return (
     <trpc.Provider client={trpcClient} queryClient={queryClient}>
@@ -559,11 +653,12 @@ export function App() {
                   <LayoutGroup id="archival-cover-transitions">
                     <AnimatedRoutes />
                     <AdminDiagnosticsGate />
+                    <PostBootStaleChunkWatcher />
                   </LayoutGroup>
                 </MotionConfig>
               </AuthGuard>
             </BrowserRouter>
-            <Toaster position="bottom-right" />
+            <ThemedToaster />
           </ThemeProvider>
         </ErrorBoundary>
       </QueryClientProvider>

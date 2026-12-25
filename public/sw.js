@@ -2,9 +2,11 @@
 const CACHE_VERSION = 'v2';
 const APP_SHELL_CACHE = `bookish-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `bookish-static-${CACHE_VERSION}`;
-const FONT_CACHE = `bookish-fonts-${CACHE_VERSION}`;
-const COVER_CACHE = `bookish-covers-${CACHE_VERSION}`;
-const OPAQUE_COVER_CACHE = `bookish-covers-opaque-${CACHE_VERSION}`;
+// Pin font and cover caches independently of build digest so deploys never wipe
+// cached book covers or Google Fonts.
+const FONT_CACHE = 'bookish-fonts-v2';
+const COVER_CACHE = 'bookish-covers-v2';
+const OPAQUE_COVER_CACHE = 'bookish-covers-opaque-v2';
 
 const ACTIVE_CACHES = [
   APP_SHELL_CACHE,
@@ -18,13 +20,12 @@ const CORE_SHELL_URLS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/icon.png',
   '/icon-192.png',
-  '/icon-512.png',
-  '/icon-maskable-512.png',
 ];
 const MAX_COVER_CACHE_ENTRIES = 500;
 const MAX_OPAQUE_COVER_CACHE_ENTRIES = 25;
+const COVER_TRIM_INTERVAL = 10;
+let coverWritesSinceTrim = 0;
 const SHARE_TARGET_DB_NAME = 'bookish-share-target-v1';
 const SHARE_TARGET_STORE_NAME = 'incoming';
 const SHARE_TARGET_LATEST_KEY = 'latest';
@@ -199,9 +200,18 @@ self.addEventListener('activate', event => {
     (async () => {
       try {
         const keys = await caches.keys();
+        // Retain the most recent previous static cache for one deploy cycle so open tabs
+        // navigating to an unvisited lazy chunk don't immediately hit 404 mid-session.
+        const priorStaticCaches = keys.filter(
+          key => key.startsWith('bookish-static-') && key !== STATIC_CACHE,
+        );
+        const preservedPriorStatic =
+          priorStaticCaches.length > 0
+            ? priorStaticCaches[priorStaticCaches.length - 1]
+            : null;
         await Promise.all(
           keys.map(key => {
-            if (!ACTIVE_CACHES.includes(key)) {
+            if (!ACTIVE_CACHES.includes(key) && key !== preservedPriorStatic) {
               return caches.delete(key);
             }
             return Promise.resolve(false);
@@ -233,6 +243,9 @@ function isBypassedExternalService(url) {
 function isCoverOrExternalImage(url, request) {
   if (isBypassedExternalService(url)) {
     return false;
+  }
+  if (url.origin === self.location.origin) {
+    return url.pathname.startsWith('/api/media/cover');
   }
   if (request.destination === 'image') {
     return true;
@@ -391,7 +404,8 @@ self.addEventListener('fetch', event => {
     url.pathname === '/firebase-applet-config.json' ||
     url.pathname.startsWith('/.well-known/') ||
     url.pathname.startsWith('/trpc') ||
-    url.pathname.startsWith('/api/') ||
+    (url.pathname.startsWith('/api/') &&
+      !url.pathname.startsWith('/api/media/cover')) ||
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/node_modules/') ||
     url.pathname.startsWith('/@') ||
@@ -507,7 +521,7 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // 3. Book Covers & Images: Stale-While-Revalidate
+  // 3. Book Covers & External Images: Cache-First (immutable cover URLs)
   // Keep CORS-readable covers in COVER_CACHE (up to 500) and isolate opaque responses
   // into OPAQUE_COVER_CACHE (strictly capped at 25 to avoid Chromium ~7MB/entry quota padding).
   if (isCoverOrExternalImage(url, request)) {
@@ -520,36 +534,50 @@ self.addEventListener('fetch', event => {
         const cached =
           (await coverCache.match(request)) ||
           (await opaqueCoverCache.match(request));
-        const fetchPromise = fetch(request)
-          .then(async response => {
-            if (!response) {
-              return null;
-            }
-            if (response.type === 'opaque') {
-              await opaqueCoverCache.put(request, response.clone());
-              await coverCache.delete(request).catch(() => false);
-              await trimCache(
-                OPAQUE_COVER_CACHE,
-                MAX_OPAQUE_COVER_CACHE_ENTRIES,
-              );
-            } else if (response.ok) {
-              await coverCache.put(request, response.clone());
-              await opaqueCoverCache.delete(request).catch(() => false);
-              await trimCache(COVER_CACHE, MAX_COVER_CACHE_ENTRIES);
-            }
-            return response;
-          })
-          .catch(() => null);
-
         if (cached) {
-          if (typeof event.waitUntil === 'function') {
-            event.waitUntil(fetchPromise);
-          }
           return cached;
         }
-        const liveResponse = await fetchPromise;
-        if (liveResponse) {
-          return liveResponse;
+
+        try {
+          const response = await fetch(request);
+          if (response) {
+            if (response.type === 'opaque') {
+              const writeTask = (async () => {
+                await opaqueCoverCache.put(request, response.clone());
+                await coverCache.delete(request).catch(() => false);
+                await trimCache(
+                  OPAQUE_COVER_CACHE,
+                  MAX_OPAQUE_COVER_CACHE_ENTRIES,
+                );
+              })();
+              if (typeof event.waitUntil === 'function') {
+                event.waitUntil(writeTask);
+              } else {
+                await writeTask;
+              }
+            } else if (response.ok) {
+              coverWritesSinceTrim += 1;
+              const shouldTrim = coverWritesSinceTrim >= COVER_TRIM_INTERVAL;
+              if (shouldTrim) {
+                coverWritesSinceTrim = 0;
+              }
+              const writeTask = (async () => {
+                await coverCache.put(request, response.clone());
+                await opaqueCoverCache.delete(request).catch(() => false);
+                if (shouldTrim) {
+                  await trimCache(COVER_CACHE, MAX_COVER_CACHE_ENTRIES);
+                }
+              })();
+              if (typeof event.waitUntil === 'function') {
+                event.waitUntil(writeTask);
+              } else {
+                await writeTask;
+              }
+            }
+            return response;
+          }
+        } catch {
+          // Fall through to offline 504 below
         }
         return new Response('', {status: 504, statusText: 'Offline'});
       })(),

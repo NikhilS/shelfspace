@@ -252,7 +252,7 @@ describe('StagingView & QuickStageDialog', () => {
 
     // Filter to Recently Resolved tab
     fireEvent.click(screen.getByTestId('staging-tab-resolved'));
-    expect(screen.getByText('The Rings Of Saturn')).toBeInTheDocument();
+    expect(screen.getByText('The Rings of Saturn')).toBeInTheDocument();
     expect(screen.getByText('View on Shelf')).toBeInTheDocument();
 
     // Back to Needs Review and filter via search input

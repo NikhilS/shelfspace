@@ -11,6 +11,7 @@ import {Button} from '@/components/ui/button';
 import {TidyShelfCheckIllustration} from '@/components/ui/empty-state-illustrations';
 import {ArchivalCoverImage} from '../../components/book/ArchivalCoverImage';
 import {toTitleCase} from '../../lib/utils';
+import {prefersReducedMotion} from '../../stores/coverTransitionStore';
 import type {Book} from '../../types';
 import {getBookReadingStatusForUser} from './readSwipeMath';
 
@@ -135,8 +136,13 @@ export function DraggableSwipeCard({
   isOnline,
   onSwipeDecision,
 }: DraggableSwipeCardProps) {
+  const reducedMotion = prefersReducedMotion();
   const dragX = useMotionValue(0);
-  const cardRotate = useTransform(dragX, [-220, 0, 220], [-9, 0, 9]);
+  const cardRotate = useTransform(
+    dragX,
+    [-220, 0, 220],
+    reducedMotion ? [0, 0, 0] : [-9, 0, 9],
+  );
   const readStampOpacity = useTransform(dragX, [20, 90], [0, 1]);
   const readStampScale = useTransform(dragX, [20, 90], [0.92, 1]);
   const skipStampOpacity = useTransform(dragX, [-90, -20], [1, 0]);

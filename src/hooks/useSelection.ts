@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useCallback} from 'react';
 import {Book} from '../types';
 import {toast} from 'sonner';
 import {useUIStore} from '../stores/uiStore';
@@ -24,15 +24,21 @@ export function useSelection(
 
   const batchUpsertMutation = trpc.book.batchUpsert.useMutation();
 
-  const toggleBookSelection = (e: React.MouseEvent, bookId: string) => {
-    e.stopPropagation();
-    toggleStoreBook(bookId);
-  };
+  const toggleBookSelection = useCallback(
+    (e: React.MouseEvent, bookId: string) => {
+      e.stopPropagation();
+      toggleStoreBook(bookId);
+    },
+    [toggleStoreBook],
+  );
 
-  const toggleAllBooks = (shelfBooksList: Book[]) => {
-    const listIds = shelfBooksList.map(b => b.id);
-    toggleStoreAll(listIds);
-  };
+  const toggleAllBooks = useCallback(
+    (shelfBooksList: Book[]) => {
+      const listIds = shelfBooksList.map(b => b.id);
+      toggleStoreAll(listIds);
+    },
+    [toggleStoreAll],
+  );
 
   const pruneSelection = (activeBooks: Book[]) => {
     const activeIds = new Set(activeBooks.map(b => b.id));

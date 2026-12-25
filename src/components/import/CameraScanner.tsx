@@ -21,7 +21,10 @@ import {
   readTrackCameraCapabilities,
   type TrackCameraCapabilities,
 } from '../../lib/cameraCapabilities';
-import {consumeStagedSharedPhoto} from '../../lib/shareTargetStore';
+import {
+  consumeStagedSharedPhoto,
+  convertBlobToResizedJpegDataUrl,
+} from '../../lib/shareTargetStore';
 import {triggerHaptics} from '../../lib/utils';
 
 export interface ExtractedShelfBook {
@@ -245,12 +248,27 @@ export function CameraScanner({
     setIsExtracting(true);
     stopCamera();
     try {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const base64Image = reader.result as string;
-        await extractFromBase64(base64Image, mimeType, true);
-      };
-      reader.readAsDataURL(file);
+      let base64Image: string;
+      let effectiveMime: SupportedShelfMimeType = mimeType;
+      try {
+        base64Image = await convertBlobToResizedJpegDataUrl(file);
+        effectiveMime = 'image/jpeg';
+      } catch {
+        base64Image = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            if (typeof reader.result === 'string' && reader.result.length > 0) {
+              resolve(reader.result);
+            } else {
+              reject(new Error('Failed to read image'));
+            }
+          };
+          reader.onerror = () =>
+            reject(reader.error ?? new Error('Read error'));
+          reader.readAsDataURL(file);
+        });
+      }
+      await extractFromBase64(base64Image, effectiveMime, true);
     } catch {
       setIsExtracting(false);
       toast.error('Failed to process image file.');

@@ -436,7 +436,7 @@ export function WorldMap() {
       >
         <WorldMapCanvas
           isBooksLoading={isBooksLoading}
-          hasMapsApiKey={hasMapsApiKey}
+          hasMapsApiKey={hasMapsApiKey && isOnline}
           googleMapsKey={googleMapsKey}
           filteredPins={filteredPins}
           scaleClusters={scaleClusters}
@@ -461,7 +461,10 @@ export function WorldMap() {
           onToggleNonEarthExpanded={() =>
             setIsNonEarthExpanded(!isNonEarthExpanded)
           }
-          onClearSelection={() => setSelectedCluster(null)}
+          onClearSelection={() => {
+            setSelectedCluster(null);
+            setSelectedSinglePin(null);
+          }}
           onNavigateToBook={(bookId, bookLibId) => {
             const targetLibId = bookLibId || libraryId;
             if (targetLibId) {

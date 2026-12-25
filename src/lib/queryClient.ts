@@ -275,7 +275,7 @@ export function subscribeToQueryCacheRestore(listener: () => void): () => void {
 if (typeof window !== 'undefined' && typeof indexedDB !== 'undefined') {
   const isOffline =
     typeof navigator !== 'undefined' && navigator.onLine === false;
-  const safetyTimeoutMs = isOffline ? 600 : 150;
+  const safetyTimeoutMs = isOffline ? 3000 : 150;
   const safetyTimer = setTimeout(() => {
     markQueryCacheRestored();
   }, safetyTimeoutMs);

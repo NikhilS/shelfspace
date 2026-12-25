@@ -27,7 +27,7 @@ export function AppLayout({children}: AppLayoutProps) {
   const currentLibraryId = libraryIdMatch ? libraryIdMatch[1] : undefined;
 
   return (
-    <div className="bg-background text-on-background font-body-md text-body-md antialiased flex flex-col min-h-screen relative w-full overflow-x-hidden">
+    <div className="bg-background text-on-background font-body-md text-body-md antialiased flex flex-col min-h-screen relative w-full overflow-x-clip">
       <SkipToContentLink />
       {/* TopNavBar — Warm Archival Studio 3-Zone Contract */}
       <header className="sticky top-0 w-full z-30 bg-background/92 backdrop-blur-xl border-b border-outline-variant/60 font-body-md text-on-background transition-all pt-[env(safe-area-inset-top,0px)]">
@@ -103,7 +103,7 @@ export function AppLayout({children}: AppLayoutProps) {
       <main
         id="main-content"
         tabIndex={-1}
-        className="flex-1 min-w-0 flex flex-col min-h-screen relative w-full pb-[env(safe-area-inset-bottom,0px)] focus:outline-none"
+        className="flex-1 min-h-0 min-w-0 flex flex-col relative w-full pb-[env(safe-area-inset-bottom,0px)] focus:outline-none"
       >
         {children || <Outlet />}
       </main>

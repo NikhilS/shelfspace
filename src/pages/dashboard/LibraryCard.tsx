@@ -1,4 +1,4 @@
-import React, {useCallback, useMemo, useRef} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef} from 'react';
 import {Link, useLocation, useNavigate} from 'react-router-dom';
 import {
   Book as BookIcon,
@@ -17,7 +17,10 @@ import {
 import {useQueryClient} from '@tanstack/react-query';
 import {trpc} from '../../lib/trpc';
 import {Badge} from '@/components/ui/badge';
-import {preloadRouteChunk} from '../../lib/routePreload';
+import {
+  preloadRouteChunk,
+  shouldSkipBackgroundPreload,
+} from '../../lib/routePreload';
 import {navigateWithLibraryTransition} from '../../lib/libraryTransition';
 import {SharedLibraryBannerFrame} from '../../components/book/SharedLibraryBannerFrame';
 import {LibraryHeroArtStage} from '../../components/book/LibraryHeroArtStage';
@@ -121,18 +124,47 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
     }
   }, [lib, user, queryClient]);
 
+  const hoverPrefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
+  const clearHoverPrefetchTimer = useCallback(() => {
+    if (hoverPrefetchTimerRef.current !== null) {
+      clearTimeout(hoverPrefetchTimerRef.current);
+      hoverPrefetchTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearHoverPrefetchTimer();
+    };
+  }, [clearHoverPrefetchTimer]);
+
   const handleMouseEnter = useCallback(() => {
     preloadRouteChunk('library');
-    const isOnline =
-      typeof navigator === 'undefined' || navigator.onLine !== false;
-    const currentUtils = utilsRef.current;
-    if (isOnline && lib.id && currentUtils?.book?.list?.prefetch) {
-      void currentUtils.book.list.prefetch(
-        {libraryId: lib.id},
-        {staleTime: 1000 * 60 * 5},
-      );
+    if (shouldSkipBackgroundPreload() || !lib.id) {
+      return;
     }
-  }, [lib.id]);
+    clearHoverPrefetchTimer();
+    hoverPrefetchTimerRef.current = setTimeout(() => {
+      hoverPrefetchTimerRef.current = null;
+      const currentUtils = utilsRef.current;
+      if (
+        !shouldSkipBackgroundPreload() &&
+        currentUtils?.book?.list?.prefetch
+      ) {
+        void currentUtils.book.list.prefetch(
+          {libraryId: lib.id},
+          {staleTime: 1000 * 60 * 5},
+        );
+      }
+    }, 180);
+  }, [lib.id, clearHoverPrefetchTimer]);
+
+  const handleMouseLeave = useCallback(() => {
+    clearHoverPrefetchTimer();
+  }, [clearHoverPrefetchTimer]);
 
   const targetPath = `/library/${encodeURIComponent(lib.id)}`;
 
@@ -192,6 +224,7 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
         to={targetPath}
         className="bento-card-interactive flex flex-col h-full group cursor-pointer relative active:scale-[0.99] transition-transform duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-xl"
         onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
         onClick={handleCardClick}
       >
         {/* Generous Gallery Curatorial Hero Stage */}
@@ -201,7 +234,7 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
             data-testid={`library-card-banner-${lib.id}`}
             className="absolute inset-0 overflow-hidden rounded-t-[11px] bg-surface-container-low"
           >
-            <div className="w-full h-full transition-transform duration-300 ease-out group-hover:scale-[1.018] will-change-transform">
+            <div className="w-full h-full transition-transform duration-300 ease-out group-hover:scale-[1.018]">
               <LibraryHeroArtStage
                 variant="card"
                 library={lib}

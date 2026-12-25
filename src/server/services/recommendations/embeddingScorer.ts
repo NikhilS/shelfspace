@@ -206,9 +206,20 @@ export async function fetchBookEmbeddingsMap(
   }
 
   try {
+    const slices: Array<typeof uniqueTargets> = [];
     for (let i = 0; i < uniqueTargets.length; i += DETAILS_BATCH_CHUNK_SIZE) {
-      const slice = uniqueTargets.slice(i, i + DETAILS_BATCH_CHUNK_SIZE);
-      const snaps = await db.getAll(...slice.map(entry => entry.ref));
+      slices.push(uniqueTargets.slice(i, i + DETAILS_BATCH_CHUNK_SIZE));
+    }
+    const snapBatches = await Promise.all(
+      slices.map(slice =>
+        db.getAll(...slice.map(entry => entry.ref), {
+          fieldMask: ['embedding'],
+        }),
+      ),
+    );
+    for (let batchIdx = 0; batchIdx < slices.length; batchIdx++) {
+      const slice = slices[batchIdx];
+      const snaps = snapBatches[batchIdx];
       for (let idx = 0; idx < snaps.length; idx++) {
         const snap = snaps[idx];
         const entry = slice[idx];

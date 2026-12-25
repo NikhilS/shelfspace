@@ -29,20 +29,162 @@ export function cn(...inputs: ClassValue[]) {
   return customTwMerge(clsx(inputs));
 }
 
+const MINOR_TITLE_WORDS = new Set([
+  'a',
+  'an',
+  'and',
+  'as',
+  'at',
+  'but',
+  'by',
+  'for',
+  'from',
+  'in',
+  'into',
+  'nor',
+  'of',
+  'on',
+  'or',
+  'per',
+  'the',
+  'to',
+  'vs',
+  'via',
+  'with',
+]);
+
+function capitalizeSegmentPreservingLeadingPunctuation(
+  segment: string,
+): string {
+  const chars = Array.from(segment);
+  const firstLetterIdx = chars.findIndex(ch => /\p{L}/u.test(ch));
+  if (firstLetterIdx === -1) {
+    return segment;
+  }
+  const prefix = chars.slice(0, firstLetterIdx).join('');
+  const first = chars[firstLetterIdx].toUpperCase();
+  const rest = chars
+    .slice(firstLetterIdx + 1)
+    .join('')
+    .toLowerCase();
+  return `${prefix}${first}${rest}`;
+}
+
+function isGarbledInvertedWord(word: string): boolean {
+  const letters = Array.from(word).filter(ch => /\p{L}/u.test(ch));
+  if (letters.length < 2) {
+    return false;
+  }
+  const first = letters[0];
+  const rest = letters.slice(1);
+  // e.g. "hELLO", "wORLD" (caps-lock inverted), but NOT "iPhone" / "eBay"
+  return (
+    first === first.toLowerCase() &&
+    first !== first.toUpperCase() &&
+    rest.every(ch => ch === ch.toUpperCase() && ch !== ch.toLowerCase())
+  );
+}
+
+function isIntentionalMixedCaseWord(word: string): boolean {
+  const letters = Array.from(word).filter(ch => /\p{L}/u.test(ch));
+  if (letters.length < 2) {
+    return false;
+  }
+  const hasLower = letters.some(
+    ch => ch === ch.toLowerCase() && ch !== ch.toUpperCase(),
+  );
+  const hasUpper = letters.some(
+    ch => ch === ch.toUpperCase() && ch !== ch.toLowerCase(),
+  );
+  if (!hasLower || !hasUpper) {
+    return false;
+  }
+  if (isGarbledInvertedWord(word)) {
+    return false;
+  }
+  return true;
+}
+
+function isDottedAcronymOrInitials(word: string): boolean {
+  return /^(?:[\p{L}]\.){2,}$/u.test(word);
+}
+
 export function toTitleCase(str: string) {
   if (!str) {
     return '';
   }
-  // Match any sequence of non-whitespace characters
-  return str.replace(/\S+/g, word => {
-    const chars = Array.from(word);
-    if (chars.length === 0) {
-      return '';
+  const trimmed = str.trim();
+  if (!trimmed) {
+    return '';
+  }
+
+  const tokens = str.split(/(\s+)/);
+  const wordIndices: number[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] && !/^\s+$/.test(tokens[i])) {
+      wordIndices.push(i);
     }
-    const first = chars[0].toUpperCase();
-    const rest = chars.slice(1).join('').toLowerCase();
-    return first + rest;
-  });
+  }
+  const firstWordIdx = wordIndices[0] ?? -1;
+  const lastWordIdx = wordIndices[wordIndices.length - 1] ?? -1;
+
+  // Determine whether the entire string is uniform case (ALL CAPS or all lowercase)
+  // so we only lowercase minor words ("of", "the") when normalizing uniform-case strings
+  // and never corrupt intentional casing like "Cormac McCarthy" or "S.P.Q.R.".
+  const lettersInStr = Array.from(str).filter(ch => /\p{L}/u.test(ch));
+  const isAllLowerStr =
+    lettersInStr.length > 0 &&
+    lettersInStr.every(ch => ch === ch.toLowerCase());
+  const isAllUpperStr =
+    lettersInStr.length > 0 &&
+    lettersInStr.every(ch => ch === ch.toUpperCase());
+
+  let afterSentenceBreak = false;
+
+  return tokens
+    .map((token, idx) => {
+      if (!token || /^\s+$/.test(token)) {
+        return token;
+      }
+
+      const prevWasSentenceBreak = afterSentenceBreak;
+      afterSentenceBreak = /[:—–?!.]$/.test(token);
+
+      if (isDottedAcronymOrInitials(token)) {
+        return token.toUpperCase();
+      }
+
+      if (isIntentionalMixedCaseWord(token)) {
+        return token;
+      }
+
+      const isEdgeWord =
+        idx === firstWordIdx || idx === lastWordIdx || prevWasSentenceBreak;
+      const lowerCore = token
+        .replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '')
+        .toLowerCase();
+
+      const isAlreadyLowerToken = token === token.toLowerCase();
+      if (
+        !isEdgeWord &&
+        (isAllLowerStr || isAllUpperStr || isAlreadyLowerToken) &&
+        wordIndices.length >= 3 &&
+        MINOR_TITLE_WORDS.has(lowerCore)
+      ) {
+        return token.toLowerCase();
+      }
+
+      // Normalize hyphenated words segment-by-segment ("d-day" -> "D-Day")
+      if (token.includes('-')) {
+        return token
+          .split('-')
+          .map(part => capitalizeSegmentPreservingLeadingPunctuation(part))
+          .join('-');
+      }
+
+      return capitalizeSegmentPreservingLeadingPunctuation(token);
+    })
+    .join('');
 }
 
 export function toSentenceCase(str: string) {

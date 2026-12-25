@@ -40,6 +40,14 @@ const MONOGRAPH_PALETTES = [
   {bgTop: '#F4F6F8', bgBottom: '#E1E6EC', accent: '#1E3A8A', ink: '#1E2530'},
 ];
 
+const DARK_MONOGRAPH_PALETTES = [
+  {bgTop: '#2A241E', bgBottom: '#1F1B17', accent: '#FB923C', ink: '#F5F2EB'},
+  {bgTop: '#1E2723', bgBottom: '#161D1A', accent: '#34D399', ink: '#EEF3F0'},
+  {bgTop: '#26212C', bgBottom: '#1C1821', accent: '#C4B5FD', ink: '#F3EFF8'},
+  {bgTop: '#2C221D', bgBottom: '#211915', accent: '#FDBA74', ink: '#F7EFE8'},
+  {bgTop: '#1E252F', bgBottom: '#161C24', accent: '#93C5FD', ink: '#EDF2F7'},
+];
+
 export function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -197,6 +205,7 @@ export interface PaintReadStackCanvasParams {
   drawOrder: readonly number[];
   safeActiveIndex: number;
   imageCache: ReadonlyMap<string, HTMLImageElement | 'error'>;
+  isDark?: boolean;
   getGeometry: (
     bookIndex: number,
     width: number,
@@ -211,6 +220,8 @@ export function paintReadStackCanvas(params: PaintReadStackCanvasParams): void {
     drawOrder,
     safeActiveIndex,
     imageCache,
+    isDark = typeof document !== 'undefined' &&
+      document.documentElement.classList.contains('dark'),
     getGeometry,
   } = params;
   if (typeof canvas.getContext !== 'function') {
@@ -287,8 +298,11 @@ export function paintReadStackCanvas(params: PaintReadStackCanvasParams): void {
     ctx.rotate(angleRad);
 
     ctx.save();
-    ctx.shadowColor =
-      isTopBook || lift > 0.2
+    ctx.shadowColor = isDark
+      ? isTopBook || lift > 0.2
+        ? 'rgba(0, 0, 0, 0.58)'
+        : 'rgba(0, 0, 0, 0.42)'
+      : isTopBook || lift > 0.2
         ? 'rgba(28, 25, 23, 0.32)'
         : 'rgba(28, 25, 23, 0.20)';
     ctx.shadowBlur = 13 + lift * 12;
@@ -302,7 +316,7 @@ export function paintReadStackCanvas(params: PaintReadStackCanvasParams): void {
       bookH + pageBlockDepth * 0.6,
       6,
     );
-    ctx.fillStyle = '#E7E0D3';
+    ctx.fillStyle = isDark ? '#2B2621' : '#E7E0D3';
     ctx.fill();
     ctx.restore();
 
@@ -314,9 +328,11 @@ export function paintReadStackCanvas(params: PaintReadStackCanvasParams): void {
       bookH,
       5,
     );
-    ctx.fillStyle = '#EAE3D5';
+    ctx.fillStyle = isDark ? '#322C26' : '#EAE3D5';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(120, 113, 108, 0.35)';
+    ctx.strokeStyle = isDark
+      ? 'rgba(245, 242, 235, 0.14)'
+      : 'rgba(120, 113, 108, 0.35)';
     ctx.lineWidth = 0.8;
     ctx.stroke();
 
@@ -333,14 +349,17 @@ export function paintReadStackCanvas(params: PaintReadStackCanvasParams): void {
         // Fallback if drawImage fails
       }
     } else {
-      const palette = MONOGRAPH_PALETTES[bookIndex % MONOGRAPH_PALETTES.length];
+      const palettes = isDark ? DARK_MONOGRAPH_PALETTES : MONOGRAPH_PALETTES;
+      const palette = palettes[bookIndex % palettes.length];
       const bgGrad = ctx.createLinearGradient(-halfW, -halfH, halfW, halfH);
       bgGrad.addColorStop(0, palette.bgTop);
       bgGrad.addColorStop(1, palette.bgBottom);
       ctx.fillStyle = bgGrad;
       ctx.fillRect(-halfW, -halfH, bookW, bookH);
 
-      ctx.strokeStyle = 'rgba(120, 113, 108, 0.28)';
+      ctx.strokeStyle = isDark
+        ? 'rgba(245, 242, 235, 0.16)'
+        : 'rgba(120, 113, 108, 0.28)';
       ctx.lineWidth = 1;
       ctx.strokeRect(-halfW + 7, -halfH + 7, bookW - 14, bookH - 14);
 
@@ -348,7 +367,7 @@ export function paintReadStackCanvas(params: PaintReadStackCanvasParams): void {
       ctx.fillRect(-halfW + 12, -halfH + 13, bookW - 24, 2);
 
       ctx.fillStyle = palette.ink;
-      ctx.font = '600 11px Georgia, "Newsreader", serif';
+      ctx.font = '600 11px "Plus Jakarta Sans", "Manrope", sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       const titleLines = wrapCanvasText(
@@ -365,8 +384,10 @@ export function paintReadStackCanvas(params: PaintReadStackCanvasParams): void {
         );
       }
 
-      ctx.fillStyle = 'rgba(68, 64, 60, 0.85)';
-      ctx.font = '500 8.5px system-ui, sans-serif';
+      ctx.fillStyle = isDark
+        ? 'rgba(214, 211, 209, 0.82)'
+        : 'rgba(68, 64, 60, 0.85)';
+      ctx.font = '500 8.5px "Manrope", sans-serif';
       const authorLines = wrapCanvasText(
         ctx,
         toTitleCase(book.author || 'Unknown'),

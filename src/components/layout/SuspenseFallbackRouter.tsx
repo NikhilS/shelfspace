@@ -142,6 +142,14 @@ export function parseRouteForFallback(
       };
     }
 
+    if (subPath === 'swipe') {
+      return {
+        routeCategory: 'library',
+        libraryId,
+        viewType: 'add-book',
+      };
+    }
+
     if (subPath.startsWith('book/')) {
       return {
         routeCategory: 'library',
@@ -245,21 +253,30 @@ function extractCachedBooks(
     return entityBooks;
   }
 
-  // 2. Inspect TanStack Query cache entries
+  // 2. Inspect TanStack Query cache entries using structured array key checks (avoid JSON.stringify)
   const allQueries = qc.getQueriesData({});
   for (const [queryKey, data] of allQueries) {
-    const keyStr = JSON.stringify(queryKey);
-    if (!keyStr.includes(libraryId) || !keyStr.includes('book')) {
+    if (!Array.isArray(queryKey) || !data) {
+      continue;
+    }
+    const firstPart: unknown = queryKey[0];
+    const isBookQuery =
+      (Array.isArray(firstPart) && firstPart[0] === 'book') ||
+      firstPart === 'book';
+    if (!isBookQuery) {
+      continue;
+    }
+    const meta = queryKey[1] as {input?: {libraryId?: unknown}} | undefined;
+    if (meta?.input?.libraryId !== libraryId) {
       continue;
     }
     if (Array.isArray(data)) {
       return data as Book[];
     }
     if (
-      data &&
       typeof data === 'object' &&
       'books' in data &&
-      Array.isArray(data.books)
+      Array.isArray((data as {books?: unknown}).books)
     ) {
       return (data as {books: Book[]}).books;
     }
@@ -280,15 +297,14 @@ function checkReadingShelfCache(qc: QueryClient): boolean {
   }
   const allQueries = qc.getQueriesData({});
   for (const [queryKey, data] of allQueries) {
-    if (!data) {
+    if (!data || !Array.isArray(queryKey)) {
       continue;
     }
-    const keyStr = JSON.stringify(queryKey);
-    if (
-      keyStr.includes('readingTracker') ||
-      keyStr.includes('getShelf') ||
-      keyStr.includes('library')
-    ) {
+    const firstPart: unknown = queryKey[0];
+    const namespace: unknown = Array.isArray(firstPart)
+      ? firstPart[0]
+      : firstPart;
+    if (namespace === 'readingTracker' || namespace === 'library') {
       return true;
     }
   }
@@ -393,8 +409,8 @@ export function SuspenseFallbackRouter({
       className="flex-1 flex flex-col items-center justify-center min-h-[50vh]"
     >
       <PageLoading
-        title="Loading module..."
-        subtitle="Downloading application assets and views."
+        title="Opening your shelves…"
+        subtitle="Preparing this view for you."
       />
     </div>
   );

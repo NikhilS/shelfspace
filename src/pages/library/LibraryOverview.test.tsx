@@ -139,7 +139,7 @@ describe('LibraryOverview - Three-Tier Information Hierarchy', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      screen.getAllByText('Klara And The Sun').length,
+      screen.getAllByText('Klara and the Sun').length,
     ).toBeGreaterThanOrEqual(1);
     expect(
       screen.getByText(

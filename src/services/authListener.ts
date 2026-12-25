@@ -231,6 +231,15 @@ export function initAuthListener(): () => void {
             '[auth] Error during auth state change processing:',
             err,
           );
+          const isOffline =
+            typeof navigator !== 'undefined' && navigator.onLine === false;
+          const existingShellUser = useAuthStore.getState().user;
+          if (isOffline && existingShellUser) {
+            updateAuthState({
+              isAuthReady: true,
+            });
+            return;
+          }
           markLiveAuthResolved();
           updateAuthState({
             user: null,
@@ -244,6 +253,15 @@ export function initAuthListener(): () => void {
     err => {
       clearTimeout(fallbackTimer);
       console.warn('[auth] Firebase Auth observer error:', err);
+      const isOffline =
+        typeof navigator !== 'undefined' && navigator.onLine === false;
+      const existingShellUser = useAuthStore.getState().user;
+      if (isOffline && existingShellUser) {
+        updateAuthState({
+          isAuthReady: true,
+        });
+        return;
+      }
       markLiveAuthResolved();
       updateAuthState({
         user: null,

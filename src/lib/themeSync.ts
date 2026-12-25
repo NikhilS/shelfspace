@@ -48,5 +48,14 @@ export function syncDocumentThemeAndMeta(
     doc.head.appendChild(meta);
   }
 
+  const iosStatusBarStyle =
+    effective === 'dark' ? 'black-translucent' : 'default';
+  const iosStatusMeta = doc.querySelector(
+    'meta[name="apple-mobile-web-app-status-bar-style"]',
+  );
+  if (iosStatusMeta) {
+    iosStatusMeta.setAttribute('content', iosStatusBarStyle);
+  }
+
   return effective;
 }

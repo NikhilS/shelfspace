@@ -1,6 +1,7 @@
 import {useRef, useState, useCallback, useMemo} from 'react';
 import {ScatterPoint} from '../../hooks/useConstellationData';
 import {Point2D} from '../../lib/clustering';
+import {prefersReducedMotion} from '../../stores/coverTransitionStore';
 import {
   CameraState,
   ClusterGeometry,
@@ -288,8 +289,16 @@ export function useConstellationCamera({
   const stepCameraPhysics = useCallback((isDragging: boolean): boolean => {
     const cam = cameraRef.current;
 
-    // Apply inertial glide when pointer is released
-    if (!isDragging && (Math.abs(cam.vx) > 0.008 || Math.abs(cam.vy) > 0.008)) {
+    const reducedMotion = prefersReducedMotion();
+
+    // Apply inertial glide when pointer is released (disabled under reduced motion)
+    if (reducedMotion) {
+      cam.vx = 0;
+      cam.vy = 0;
+    } else if (
+      !isDragging &&
+      (Math.abs(cam.vx) > 0.008 || Math.abs(cam.vy) > 0.008)
+    ) {
       cam.targetX += cam.vx;
       cam.targetY += cam.vy;
       cam.x = cam.targetX;
@@ -313,11 +322,12 @@ export function useConstellationCamera({
     const dz = cam.targetZoom - cam.zoom;
 
     const isInterpolating =
-      Math.abs(dx) > 0.012 ||
-      Math.abs(dy) > 0.012 ||
-      Math.abs(dz) > 0.0012 ||
-      Math.abs(cam.vx) > 0.008 ||
-      Math.abs(cam.vy) > 0.008;
+      !reducedMotion &&
+      (Math.abs(dx) > 0.012 ||
+        Math.abs(dy) > 0.012 ||
+        Math.abs(dz) > 0.0012 ||
+        Math.abs(cam.vx) > 0.008 ||
+        Math.abs(cam.vy) > 0.008);
 
     if (isInterpolating) {
       cam.x += dx * 0.2;

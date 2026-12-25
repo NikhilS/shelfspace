@@ -66,7 +66,6 @@ export function useBookInsights(
               book: freshBook,
               bookCountDelta: 0,
             });
-            await utilsRef.current.book.get.invalidate({libraryId, bookId});
             return;
           }
         } catch {
@@ -169,29 +168,48 @@ export function useBookInsights(
 
     let totalProcessed = 0;
     try {
+      const tasks: Array<Promise<void>> = [];
       if (needsSynopsis) {
-        try {
-          const res = await trpcVanilla.enrichment.trigger.mutate({
-            libraryId,
-            enrichmentType: 'synopsis',
-            bookIds: [targetBookId],
-          });
-          totalProcessed += res?.processedCount ?? res?.results?.length ?? 0;
-        } finally {
-          setBookEnrichingFlag(targetBookId, 'synopsis', false);
-        }
+        tasks.push(
+          trpcVanilla.enrichment.trigger
+            .mutate({
+              libraryId,
+              enrichmentType: 'synopsis',
+              bookIds: [targetBookId],
+            })
+            .then(res => {
+              totalProcessed +=
+                res?.processedCount ?? res?.results?.length ?? 0;
+            })
+            .finally(() => {
+              setBookEnrichingFlag(targetBookId, 'synopsis', false);
+            }),
+        );
       }
       if (needsBio) {
-        try {
-          const res = await trpcVanilla.enrichment.trigger.mutate({
-            libraryId,
-            enrichmentType: 'authorBio',
-            bookIds: [targetBookId],
-          });
-          totalProcessed += res?.processedCount ?? res?.results?.length ?? 0;
-        } finally {
-          setBookEnrichingFlag(targetBookId, 'authorBio', false);
-        }
+        tasks.push(
+          trpcVanilla.enrichment.trigger
+            .mutate({
+              libraryId,
+              enrichmentType: 'authorBio',
+              bookIds: [targetBookId],
+            })
+            .then(res => {
+              totalProcessed +=
+                res?.processedCount ?? res?.results?.length ?? 0;
+            })
+            .finally(() => {
+              setBookEnrichingFlag(targetBookId, 'authorBio', false);
+            }),
+        );
+      }
+
+      const settled = await Promise.allSettled(tasks);
+      const firstRejected = settled.find(
+        (r): r is PromiseRejectedResult => r.status === 'rejected',
+      );
+      if (firstRejected && totalProcessed === 0) {
+        throw firstRejected.reason;
       }
 
       await invalidateBookQueries(targetBookId);

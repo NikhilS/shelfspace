@@ -217,7 +217,7 @@ export function BookDetailsView() {
         radius={2}
       />
 
-      <div className="h-[calc(100dvh-4rem)] w-full bg-surface overflow-hidden relative flex flex-col">
+      <div className="h-[calc(100dvh-52px)] sm:h-[calc(100dvh-4rem)] w-full bg-surface overflow-hidden relative flex flex-col">
         {/* Top Navigation Bar with Back to Library */}
         <div className="w-full bg-surface/90 backdrop-blur-md border-b border-surface-variant/40 z-20 shrink-0 shadow-xs">
           <div className="layout-container py-1.5 flex items-center justify-between">
@@ -274,7 +274,7 @@ export function BookDetailsView() {
               variant="outline"
               size="icon"
               onClick={() => deckRef.current?.slidePrev()}
-              className="hidden md:flex fixed left-6 top-1/2 -translate-y-1/2 z-20 min-w-[44px] min-h-[44px] w-11 h-11 rounded-lg bg-surface-container-high/90 hover:bg-surface-container-highest text-primary border border-outline-variant/30 shadow-md items-center justify-center transition-all opacity-75 hover:opacity-100"
+              className="hidden xl:flex fixed left-6 top-1/2 -translate-y-1/2 z-20 min-w-[44px] min-h-[44px] w-11 h-11 rounded-lg bg-surface-container-high/90 hover:bg-surface-container-highest text-primary border border-outline-variant/30 shadow-md items-center justify-center transition-all opacity-75 hover:opacity-100"
               title="Previous Book (Left Arrow)"
               aria-label="Previous Book"
             >
@@ -289,7 +289,7 @@ export function BookDetailsView() {
               variant="outline"
               size="icon"
               onClick={() => deckRef.current?.slideNext()}
-              className="hidden md:flex fixed right-6 top-1/2 -translate-y-1/2 z-20 min-w-[44px] min-h-[44px] w-11 h-11 rounded-lg bg-surface-container-high/90 hover:bg-surface-container-highest text-primary border border-outline-variant/30 shadow-md items-center justify-center transition-all opacity-75 hover:opacity-100"
+              className="hidden xl:flex fixed right-6 top-1/2 -translate-y-1/2 z-20 min-w-[44px] min-h-[44px] w-11 h-11 rounded-lg bg-surface-container-high/90 hover:bg-surface-container-highest text-primary border border-outline-variant/30 shadow-md items-center justify-center transition-all opacity-75 hover:opacity-100"
               title="Next Book (Right Arrow)"
               aria-label="Next Book"
             >

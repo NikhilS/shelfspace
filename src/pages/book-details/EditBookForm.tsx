@@ -351,7 +351,7 @@ export function EditBookForm({
                   Edit Book Details
                 </DialogTitle>
                 <p className="text-xs text-on-surface-variant">
-                  Update taxonomy, categories, or customize the cover image.
+                  Update genres, details, or customize the cover image.
                 </p>
               </div>
             </DialogHeader>
@@ -392,16 +392,15 @@ export function EditBookForm({
                           />
                         </div>
                       ) : isProcessingFlash ? (
-                        <div className="absolute inset-0 bg-surf-container-high/80 z-10 flex flex-col items-center justify-center p-6 text-center">
+                        <div className="absolute inset-0 bg-surface-container-high/90 backdrop-blur-xs z-10 flex flex-col items-center justify-center p-6 text-center">
                           <div className="relative w-full h-full overflow-hidden flex flex-col items-center justify-center gap-4">
-                            {/* Animated Yellow Scanner Laser Bar */}
-                            <div className="absolute top-0 left-0 right-0 h-1.5 bg-yellow-400 opacity-90 shadow-[0_0_15px_#eab308] rounded-full animate-pulse" />
-                            <Loader2 className="w-10 h-10 animate-spin text-primary" />
+                            <div className="absolute top-0 left-0 right-0 h-1 bg-tertiary/80 rounded-full motion-safe:animate-pulse" />
+                            <Loader2 className="w-8 h-8 motion-safe:animate-spin text-tertiary" />
                             <div className="space-y-1">
                               <p className="text-sm font-semibold tracking-tight text-on-surface">
-                                Curator Lens™ Active
+                                Analyzing Cover
                               </p>
-                              <p className="text-xs text-on-surface-variant italic animate-pulse">
+                              <p className="text-xs text-on-surface-variant italic">
                                 {flashLog}
                               </p>
                             </div>
@@ -427,8 +426,8 @@ export function EditBookForm({
                               No cover image URL
                             </p>
                             <p className="text-xs text-on-surface-variant mt-1">
-                              Paste an address, pick an harvested match, or take
-                              a live snap.
+                              Paste an image URL, pick a suggested match, or
+                              take a quick photo.
                             </p>
                           </div>
                         </div>

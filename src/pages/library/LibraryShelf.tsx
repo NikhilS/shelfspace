@@ -260,7 +260,7 @@ export function LibraryShelf({
             ? {initialTopMostItemIndex: returnTargetIndex}
             : {})}
           listClassName="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6 pb-24"
-          itemContent={(_index, book) => (
+          itemContent={(index, book) => (
             <BookCard
               canEdit={!!canEdit}
               book={book}
@@ -269,6 +269,8 @@ export function LibraryShelf({
               isSelectMode={isSelectMode}
               onSelectBook={canEdit ? toggleBookSelection : undefined}
               onNavigateBook={handleNavigateBook}
+              coverLoading={index < 6 ? 'eager' : 'lazy'}
+              coverFetchPriority={index < 2 ? 'high' : undefined}
             />
           )}
         />

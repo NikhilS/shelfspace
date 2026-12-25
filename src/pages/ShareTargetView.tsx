@@ -3,6 +3,7 @@ import {useNavigate, useSearchParams} from 'react-router-dom';
 import {Camera, Library as LibraryIcon, Plus, Search} from 'lucide-react';
 import {toast} from 'sonner';
 import {useAuth} from '../stores/authStore';
+import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {useLibraries} from './dashboard/useLibraries';
 import {getAccessFromLibrary} from '../lib/permissions';
 import {BookLoader} from '../components/book/BookLoader';
@@ -21,6 +22,7 @@ export function ShareTargetView() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const {user} = useAuth();
+  const isOnline = useOnlineStatus();
   const {
     libraries,
     isLoading: isLoadingLibraries,
@@ -43,7 +45,7 @@ export function ShareTargetView() {
   }, [libraries, user?.uid, user?.email]);
 
   useEffect(() => {
-    if (hasConsumedRef.current) {
+    if (!isOnline || hasConsumedRef.current) {
       return;
     }
     hasConsumedRef.current = true;
@@ -89,7 +91,7 @@ export function ShareTargetView() {
     };
 
     void resolveIncoming();
-  }, [navigate, searchParams]);
+  }, [isOnline, navigate, searchParams]);
 
   useEffect(() => {
     if (
@@ -130,6 +132,32 @@ export function ShareTargetView() {
     }
     await createLibrary(newLibraryName.trim());
   };
+
+  if (!isOnline && !pendingPhoto) {
+    return (
+      <div
+        className="layout-page-content max-w-md mx-auto py-16 text-center space-y-4"
+        data-testid="share-target-offline-saved"
+      >
+        <span className="metadata-eyebrow block">Saved for Later</span>
+        <h1 className="layout-header-title">
+          Shared Item Ready When You&apos;re Back Online
+        </h1>
+        <p className="font-sans text-sm text-on-surface-variant leading-relaxed">
+          Your shared book or photo is safely saved on this device. Reconnect
+          and return to this page to finish adding it to your shelf.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void navigate('/')}
+          className="rounded-lg font-sans font-semibold"
+        >
+          Return to Reading Room
+        </Button>
+      </div>
+    );
+  }
 
   if (isResolvingShare || (pendingPhoto && isLoadingLibraries)) {
     return (

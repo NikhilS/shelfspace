@@ -97,6 +97,7 @@ export function resolveQueryShardKey(
   if (
     procedure === 'auth.getPermissions' ||
     procedure === 'library.list' ||
+    procedure === 'library.get' ||
     procedure.startsWith('user.')
   ) {
     return 'core-shell';
@@ -133,7 +134,7 @@ export function resolveQueryShardKey(
     return `book-detail:${libraryId}:${bookId}`;
   }
 
-  if ((procedure === 'library.get' || procedure === 'book.list') && libraryId) {
+  if (procedure === 'book.list' && libraryId) {
     return `library:${libraryId}`;
   }
 
@@ -516,6 +517,65 @@ export async function inspectPersistedShardsForAudit(uid: string): Promise<{
  * Attaches two-phase priority shard restoration and dirty-shard structured-clone
  * persistence to a TanStack `QueryClient`.
  */
+const MAX_BOOK_DETAIL_SHARDS_PER_UID = 50;
+
+function readShardKeysForUid(db: IDBDatabase, uid: string): Promise<string[]> {
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction(IDB_CACHE_STORE_NAME, 'readonly');
+      const store = tx.objectStore(IDB_CACHE_STORE_NAME);
+      if (
+        store.indexNames.contains(IDB_CACHE_BY_UID_INDEX) &&
+        typeof IDBKeyRange !== 'undefined' &&
+        typeof IDBKeyRange.only === 'function'
+      ) {
+        const idxReq = store
+          .index(IDB_CACHE_BY_UID_INDEX)
+          .getAllKeys(IDBKeyRange.only(uid));
+        idxReq.onsuccess = () => {
+          const keys = Array.isArray(idxReq.result) ? idxReq.result : [];
+          resolve(keys.filter((k): k is string => typeof k === 'string'));
+        };
+        idxReq.onerror = () => resolve([]);
+        return;
+      }
+      const req = store.getAllKeys();
+      req.onsuccess = () => {
+        const prefix = `${uid}::`;
+        const keys = Array.isArray(req.result) ? req.result : [];
+        resolve(
+          keys.filter(
+            (k): k is string => typeof k === 'string' && k.startsWith(prefix),
+          ),
+        );
+      };
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+async function pruneExcessBookDetailShards(
+  db: IDBDatabase,
+  uid: string,
+): Promise<void> {
+  const allKeys = await readShardKeysForUid(db, uid);
+  const detailPrefix = `${uid}::book-detail:`;
+  const detailIds = allKeys.filter(id => id.startsWith(detailPrefix));
+  if (detailIds.length <= MAX_BOOK_DETAIL_SHARDS_PER_UID) {
+    return;
+  }
+  const detailRecords = await readShardRecordsByIds(db, detailIds);
+  detailRecords.sort((a, b) => a.updatedAtMs - b.updatedAtMs);
+  const excessCount = detailRecords.length - MAX_BOOK_DETAIL_SHARDS_PER_UID;
+  if (excessCount <= 0) {
+    return;
+  }
+  const idsToDelete = detailRecords.slice(0, excessCount).map(r => r.id);
+  await writeShardRecords(db, [], idsToDelete);
+}
+
 export function attachShardedQueryPersistence(
   queryClient: QueryClient,
   options: AttachShardedPersistenceOptions,
@@ -523,6 +583,7 @@ export function attachShardedQueryPersistence(
   const dirtyShards = new Set<string>();
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
+  let isHydratingCount = 0;
 
   const flushDirtyShards = async () => {
     flushTimer = null;
@@ -593,6 +654,9 @@ export function attachShardedQueryPersistence(
     }
 
     await writeShardRecords(db, recordsToPut, emptyIdsToDelete);
+    if (shardsToFlush.some(key => key.startsWith('book-detail:'))) {
+      void pruneExcessBookDetailShards(db, uid).catch(() => {});
+    }
     recordPendingShardFlushCount(dirtyShards.size);
     recordIdbFlushCompleted(recordsToPut.length);
     if (isDiagnosticsSinkActive()) {
@@ -620,7 +684,7 @@ export function attachShardedQueryPersistence(
   };
 
   const unsubscribeCache = queryClient.getQueryCache().subscribe(event => {
-    if (disposed || !event.query) {
+    if (disposed || isHydratingCount > 0 || !event.query) {
       return;
     }
     if (
@@ -664,19 +728,24 @@ export function attachShardedQueryPersistence(
       const priorityRecords = await readShardRecordsByIds(db, priorityIds);
       let hydratedCount = 0;
       let priorityQueryCount = 0;
-      for (const record of priorityRecords) {
-        if (
-          hydrateShardRecordIntoClient(
-            queryClient,
-            record,
-            options.buster,
-            options.maxAgeMs,
-            false,
-          )
-        ) {
-          hydratedCount += 1;
-          priorityQueryCount += record.queries.length;
+      isHydratingCount += 1;
+      try {
+        for (const record of priorityRecords) {
+          if (
+            hydrateShardRecordIntoClient(
+              queryClient,
+              record,
+              options.buster,
+              options.maxAgeMs,
+              false,
+            )
+          ) {
+            hydratedCount += 1;
+            priorityQueryCount += record.queries.length;
+          }
         }
+      } finally {
+        isHydratingCount -= 1;
       }
       const phase1DurationMs = performance.now() - phase1StartMs;
       recordIdbHydrationState({
@@ -703,57 +772,73 @@ export function attachShardedQueryPersistence(
         return;
       }
 
-      // Phase 2: Hydrate remaining shards in idle callback
+      // Phase 2: Hydrate remaining non-detail shards in idle callback without re-reading Phase 1 shards
       const prioritySet = new Set<string>(priorityIds);
+      const detailPrefix = `${uid}::book-detail:`;
       const runIdleHydration = () => {
         if (disposed) {
           return;
         }
         const phase2StartMs = performance.now();
-        void readAllShardRecordsForUid(db, uid).then(allRecords => {
-          if (disposed) {
-            return;
-          }
-          let idleShardCount = 0;
-          let idleQueryCount = 0;
-          for (const record of allRecords) {
-            if (prioritySet.has(record.id)) {
-              continue;
+        void readShardKeysForUid(db, uid)
+          .then(allKeys => {
+            if (disposed) {
+              return [];
             }
-            if (
-              hydrateShardRecordIntoClient(
-                queryClient,
-                record,
-                options.buster,
-                options.maxAgeMs,
-                true,
-              )
-            ) {
-              hydratedCount += 1;
-              idleShardCount += 1;
-              idleQueryCount += record.queries.length;
+            const remainingIds = allKeys.filter(
+              id => !prioritySet.has(id) && !id.startsWith(detailPrefix),
+            );
+            if (remainingIds.length === 0) {
+              return [];
             }
-          }
-          const phase2DurationMs = performance.now() - phase2StartMs;
-          recordIdbHydrationState({
-            uid,
-            phase: 'fully-hydrated',
-            shardCountDelta: idleShardCount,
-            queryCountDelta: idleQueryCount,
-            durationMs: phase2DurationMs,
-          });
-          if (isDiagnosticsSinkActive()) {
-            emitDiagnosticsEvent({
-              type: 'cache:shard-hydrate',
-              phase: 'idle',
+            return readShardRecordsByIds(db, remainingIds);
+          })
+          .then(remainingRecords => {
+            if (disposed) {
+              return;
+            }
+            let idleShardCount = 0;
+            let idleQueryCount = 0;
+            isHydratingCount += 1;
+            try {
+              for (const record of remainingRecords) {
+                if (
+                  hydrateShardRecordIntoClient(
+                    queryClient,
+                    record,
+                    options.buster,
+                    options.maxAgeMs,
+                    true,
+                  )
+                ) {
+                  hydratedCount += 1;
+                  idleShardCount += 1;
+                  idleQueryCount += record.queries.length;
+                }
+              }
+            } finally {
+              isHydratingCount -= 1;
+            }
+            const phase2DurationMs = performance.now() - phase2StartMs;
+            recordIdbHydrationState({
               uid,
-              shardCount: idleShardCount,
-              queryCount: idleQueryCount,
-              durationMs: Math.round(phase2DurationMs),
+              phase: 'fully-hydrated',
+              shardCountDelta: idleShardCount,
+              queryCountDelta: idleQueryCount,
+              durationMs: phase2DurationMs,
             });
-          }
-          options.onHydratedShardCount?.(hydratedCount);
-        });
+            if (isDiagnosticsSinkActive()) {
+              emitDiagnosticsEvent({
+                type: 'cache:shard-hydrate',
+                phase: 'idle',
+                uid,
+                shardCount: idleShardCount,
+                queryCount: idleQueryCount,
+                durationMs: Math.round(phase2DurationMs),
+              });
+            }
+            options.onHydratedShardCount?.(hydratedCount);
+          });
       };
 
       if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
@@ -767,12 +852,45 @@ export function attachShardedQueryPersistence(
     }
   })();
 
+  const flushImmediatelyOnHide = () => {
+    if (dirtyShards.size === 0) {
+      return;
+    }
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    void flushDirtyShards();
+  };
+
+  const handleVisibilityChange = () => {
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'hidden'
+    ) {
+      flushImmediatelyOnHide();
+    }
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', flushImmediatelyOnHide);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
+
   return () => {
     disposed = true;
     recordPendingShardFlushCount(0);
     if (flushTimer !== null) {
       clearTimeout(flushTimer);
       flushTimer = null;
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', flushImmediatelyOnHide);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     }
     unsubscribeCache();
   };

@@ -117,7 +117,11 @@
         text-transform: uppercase;
         color: var(--boot-muted);
         font-weight: 600;
-        animation: bookish-pulse 1.8s ease-in-out infinite;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .boot-subtitle {
+          animation: bookish-pulse 1.8s ease-in-out infinite;
+        }
       }
       .boot-error-box {
         display: none;
@@ -351,6 +355,10 @@
         }
 
         window.__bookishHardResetAndReload = function () {
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            window.location.reload();
+            return;
+          }
           clearRecoveryTimestamps();
           clearServiceWorkersAndCaches().finally(function () {
             window.location.replace(buildCacheBustedUrl());
@@ -534,7 +542,7 @@
       <div class="boot-shell">
         <div class="boot-card">
           <h1 class="boot-title">book(ish)</h1>
-          <div id="boot-subtitle" class="boot-subtitle">Consulting Archives…</div>
+          <div id="boot-subtitle" class="boot-subtitle">Opening your shelves…</div>
           <pre id="boot-error-box" class="boot-error-box"></pre>
           <div id="boot-actions" class="boot-actions">
             <button

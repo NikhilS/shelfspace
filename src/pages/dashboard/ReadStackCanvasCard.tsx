@@ -21,7 +21,10 @@ import {ArchivalCoverImage} from '../../components/book/ArchivalCoverImage';
 import {SharedCoverFrame} from '../../components/book/SharedCoverFrame';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {navigateWithCoverTransition} from '../../lib/bookCoverTransition';
+import {resolveEffectiveTheme} from '../../lib/themeSync';
+import {useAppStore} from '../../stores/appStore';
 import {
+  prefersReducedMotion,
   useCoverTransitionStore,
   useShelfCoverLayoutId,
 } from '../../stores/coverTransitionStore';
@@ -207,6 +210,28 @@ export function ReadStackCanvasCard({
     [getTargetPoseForBook],
   );
 
+  const theme = useAppStore(state => state.theme);
+  const [isDarkTheme, setIsDarkTheme] = useState(
+    () => resolveEffectiveTheme(theme) === 'dark',
+  );
+
+  useEffect(() => {
+    setIsDarkTheme(resolveEffectiveTheme(theme) === 'dark');
+    if (
+      theme !== 'system' ||
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return undefined;
+    }
+    const mql = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = () => {
+      setIsDarkTheme(resolveEffectiveTheme('system') === 'dark');
+    };
+    mql.addEventListener('change', handleChange);
+    return () => mql.removeEventListener('change', handleChange);
+  }, [theme]);
+
   const renderStackCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) {
@@ -218,13 +243,23 @@ export function ReadStackCanvasCard({
       drawOrder,
       safeActiveIndex,
       imageCache: imageCacheRef.current,
+      isDark: isDarkTheme,
       getGeometry: getBookGeometry,
     });
-  }, [stackBooks, drawOrder, getBookGeometry, safeActiveIndex]);
+  }, [stackBooks, drawOrder, getBookGeometry, safeActiveIndex, isDarkTheme]);
 
   const startPoseAnimationLoop = useCallback(() => {
     if (rafRef.current !== null) {
       window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+
+    if (prefersReducedMotion()) {
+      for (let i = 0; i < stackBooks.length; i++) {
+        animatedPosesRef.current[i] = getTargetPoseForBook(i);
+      }
+      renderStackCanvas();
+      return;
     }
 
     const step = () => {

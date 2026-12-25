@@ -106,7 +106,7 @@ export function AddBookView() {
     ) {
       return requestedTab;
     }
-    return 'scan';
+    return 'search';
   });
   const [targetStatus, setTargetStatus] = useState<
     TrackedShelfStatus | 'unset'

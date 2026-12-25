@@ -12,6 +12,21 @@ describe('utils', () => {
       expect(toTitleCase('HELLO WORLD')).toBe('Hello World');
       expect(toTitleCase('hELLO wORLD')).toBe('Hello World');
     });
+
+    it('preserves literary names, initials, acronyms, punctuation, and hyphens', () => {
+      expect(toTitleCase('Cormac McCarthy')).toBe('Cormac McCarthy');
+      expect(toTitleCase('J.R.R. Tolkien')).toBe('J.R.R. Tolkien');
+      expect(toTitleCase('S.P.Q.R.')).toBe('S.P.Q.R.');
+      expect(toTitleCase("Flannery O'Connor")).toBe("Flannery O'Connor");
+      expect(toTitleCase('(a novel)')).toBe('(A Novel)');
+      expect(toTitleCase('d-day')).toBe('D-Day');
+      expect(toTitleCase('THE LORD OF THE RINGS')).toBe(
+        'The Lord of the Rings',
+      );
+      expect(toTitleCase('The Lord of the Rings')).toBe(
+        'The Lord of the Rings',
+      );
+    });
   });
 
   describe('formatCompactNumber', () => {

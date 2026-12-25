@@ -466,6 +466,22 @@ export function useLibraryData(
     ],
   );
 
+  // Seed warm sync cooldown when a fresh cold book.list fetch resolves so we do not
+  // immediately fire a redundant book.syncChanges call right after an authoritative book.list.
+  const wasBooksFetchingRef = useRef(false);
+  useEffect(() => {
+    const isFetchingNow = Boolean(booksQuery.isFetching);
+    if (
+      wasBooksFetchingRef.current &&
+      !isFetchingNow &&
+      libraryId &&
+      booksQuery.data
+    ) {
+      lastWarmSyncAtByLibrary.set(libraryId, Date.now());
+    }
+    wasBooksFetchingRef.current = isFetchingNow;
+  }, [booksQuery.isFetching, booksQuery.data, libraryId]);
+
   // 2c. Incremental Warm Delta Sync (`book.syncChanges`) for Warm Cached Libraries
   useEffect(() => {
     void runIncrementalDeltaSync({bypassCooldown: false});

@@ -405,13 +405,22 @@ export class FakeTransaction {
   }
 
   async getAll(
-    ...refs: FakeDocumentReference[]
+    ...args: Array<
+      | FakeDocumentReference
+      | {fieldMask?: ReadonlyArray<string | {toString(): string}>}
+    >
   ): Promise<FakeDocumentSnapshot[]> {
     this.assertCanRead();
+    const last = args[args.length - 1];
+    const hasReadOptions =
+      Boolean(last) && typeof last === 'object' && !('path' in last);
+    const refs = (
+      hasReadOptions ? args.slice(0, -1) : args
+    ) as FakeDocumentReference[];
     for (const ref of refs) {
       this.recordReadPath(ref.path);
     }
-    return this.store.getAll(...refs);
+    return this.store.getAll(...args);
   }
 
   create(ref: FakeDocumentReference, data: Record<string, unknown>): this {
@@ -524,9 +533,19 @@ export class FakeFirestore {
   }
 
   async getAll(
-    ...refs: FakeDocumentReference[]
+    ...args: Array<
+      | FakeDocumentReference
+      | {fieldMask?: ReadonlyArray<string | {toString(): string}>}
+    >
   ): Promise<FakeDocumentSnapshot[]> {
-    return refs.map(ref => this.readDocSnapshot(ref));
+    const last = args[args.length - 1];
+    const hasReadOptions =
+      Boolean(last) && typeof last === 'object' && !('path' in last);
+    const readOptions = hasReadOptions ? last : undefined;
+    const refs = (
+      hasReadOptions ? args.slice(0, -1) : args
+    ) as FakeDocumentReference[];
+    return refs.map(ref => this.readDocSnapshot(ref, readOptions?.fieldMask));
   }
 
   async runTransaction<Result>(
@@ -558,8 +577,22 @@ export class FakeFirestore {
     );
   }
 
-  readDocSnapshot(ref: FakeDocumentReference): FakeDocumentSnapshot {
-    return new FakeDocumentSnapshot(ref, this.docs.get(ref.path));
+  readDocSnapshot(
+    ref: FakeDocumentReference,
+    fieldMask?: ReadonlyArray<string | {toString(): string}>,
+  ): FakeDocumentSnapshot {
+    const raw = this.docs.get(ref.path);
+    if (!raw || !fieldMask || fieldMask.length === 0) {
+      return new FakeDocumentSnapshot(ref, raw);
+    }
+    const projected: Record<string, unknown> = {};
+    for (const field of fieldMask) {
+      const key = typeof field === 'string' ? field : String(field);
+      if (key in raw) {
+        projected[key] = raw[key];
+      }
+    }
+    return new FakeDocumentSnapshot(ref, projected);
   }
 
   seedDoc(docPath: string, data: Record<string, unknown>): void {

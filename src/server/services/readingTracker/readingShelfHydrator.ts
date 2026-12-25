@@ -189,14 +189,20 @@ export async function getPersonalReadingShelf(
   const liveBooksMap = new Map<string, Book>();
   if (hydrationTargets.size > 0) {
     const targetEntries = Array.from(hydrationTargets.entries());
+    const slices: Array<typeof targetEntries> = [];
     for (
       let i = 0;
       i < targetEntries.length;
       i += LIVE_BOOK_HYDRATION_CHUNK_SIZE
     ) {
-      const slice = targetEntries.slice(i, i + LIVE_BOOK_HYDRATION_CHUNK_SIZE);
-      const refs = slice.map(([, entry]) => entry.ref);
-      const snaps = await db.getAll(...refs);
+      slices.push(targetEntries.slice(i, i + LIVE_BOOK_HYDRATION_CHUNK_SIZE));
+    }
+    const snapBatches = await Promise.all(
+      slices.map(slice => db.getAll(...slice.map(([, entry]) => entry.ref))),
+    );
+    for (let batchIdx = 0; batchIdx < slices.length; batchIdx++) {
+      const slice = slices[batchIdx];
+      const snaps = snapBatches[batchIdx];
       for (let idx = 0; idx < snaps.length; idx++) {
         const docSnap = snaps[idx];
         const [compositeKey, target] = slice[idx];

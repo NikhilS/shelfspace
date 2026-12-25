@@ -20,6 +20,8 @@ export interface BookCardProps {
   isSelectMode?: boolean;
   onSelect?: (e: React.MouseEvent) => void;
   onSelectBook?: (e: React.MouseEvent, bookId: string) => void;
+  coverLoading?: 'eager' | 'lazy';
+  coverFetchPriority?: 'high' | 'low' | 'auto';
 }
 
 function BookCardComponent({
@@ -31,6 +33,8 @@ function BookCardComponent({
   isSelectMode,
   onSelect,
   onSelectBook,
+  coverLoading = 'lazy',
+  coverFetchPriority,
 }: BookCardProps) {
   const pubYear =
     book.publishedDate && book.publishedDate.length >= 4
@@ -113,8 +117,10 @@ function BookCardComponent({
           author={book.author}
           publishedYear={pubYear}
           variant="card"
+          loading={coverLoading}
+          fetchPriority={coverFetchPriority}
           className="w-full h-full"
-          imgClassName="group-hover:scale-[1.02] transition-transform duration-300"
+          imgClassName="group-hover:scale-[1.02] transition-[opacity,transform] duration-300"
           fallbackClassName="absolute inset-0"
         />
       </SharedCoverFrame>
@@ -173,7 +179,9 @@ function areBookCardPropsEqual(
     prev.isSelected === next.isSelected &&
     prev.isSelectMode === next.isSelectMode &&
     prev.onSelectBook === next.onSelectBook &&
-    prev.onNavigateBook === next.onNavigateBook
+    prev.onNavigateBook === next.onNavigateBook &&
+    prev.coverLoading === next.coverLoading &&
+    prev.coverFetchPriority === next.coverFetchPriority
   );
 }
 

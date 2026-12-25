@@ -317,7 +317,7 @@ describe('AddBookView', () => {
     });
   });
 
-  it('defaults to Scan ISBN on the Advanced page, hides Capture Shelf, and saves external books as unowned in Reading Mode (/reading/add)', async () => {
+  it('defaults to Search without invoking camera, hides Capture Shelf, and saves external books as unowned in Reading Mode (/reading/add)', async () => {
     mockRouteParams = {};
     const queryClient = new QueryClient();
 
@@ -363,7 +363,7 @@ describe('AddBookView', () => {
 
     // Shows both accessible library match and external catalog match
     expect(
-      await screen.findByText('The Left Hand Of Darkness'),
+      await screen.findByText('The Left Hand of Darkness'),
     ).toBeInTheDocument();
     expect(await screen.findByText('Piranesi')).toBeInTheDocument();
 

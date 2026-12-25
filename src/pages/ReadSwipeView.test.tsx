@@ -134,14 +134,14 @@ describe('ReadSwipeView', () => {
     const firstCardTitle =
       screen.getByTestId('active-swipe-card').textContent || '';
     const wasFirstLeftHand = firstCardTitle.includes(
-      'The Left Hand Of Darkness',
+      'The Left Hand of Darkness',
     );
     const expectedFirstTitle = wasFirstLeftHand
-      ? 'The Left Hand Of Darkness'
+      ? 'The Left Hand of Darkness'
       : 'Invisible Cities';
     const expectedSecondTitle = wasFirstLeftHand
       ? 'Invisible Cities'
-      : 'The Left Hand Of Darkness';
+      : 'The Left Hand of Darkness';
 
     expect(screen.getByTestId('active-swipe-card')).toHaveTextContent(
       expectedFirstTitle,

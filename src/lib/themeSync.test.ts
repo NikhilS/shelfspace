@@ -61,4 +61,22 @@ describe('themeSync', () => {
     expect(meta).not.toBeNull();
     expect(meta?.getAttribute('content')).toBe(DARK_THEME_COLOR);
   });
+
+  it('syncs apple-mobile-web-app-status-bar-style for iOS standalone light and dark modes', () => {
+    document.head.innerHTML =
+      '<meta name="theme-color" content="#faf7f2" /><meta name="apple-mobile-web-app-status-bar-style" content="default" />';
+    syncDocumentThemeAndMeta('dark', document);
+    expect(
+      document
+        .querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
+        ?.getAttribute('content'),
+    ).toBe('black-translucent');
+
+    syncDocumentThemeAndMeta('light', document);
+    expect(
+      document
+        .querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
+        ?.getAttribute('content'),
+    ).toBe('default');
+  });
 });

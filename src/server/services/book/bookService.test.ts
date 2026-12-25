@@ -378,6 +378,28 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         BookService.getBook('user-1', 'lib-1', 'nonexistent'),
       ).rejects.toThrow(TRPCError);
     });
+
+    it('does not re-read book:<lib>:<id> on unread books and omits embeddings from book.get payload', async () => {
+      fake.seedDoc('libraries/lib-1/books/book-unread', {
+        id: 'book-unread',
+        title: 'Piranesi',
+        author: 'Susanna Clarke',
+      });
+      fake.seedDoc('libraries/lib-1/bookDetails/book-unread', {
+        synopsis: 'House of statues',
+        embedding: [0.1, 0.2, 0.3],
+      });
+
+      const getAllSpy = vi.spyOn(fake, 'getAll');
+      const readDocSpy = vi.spyOn(fake, 'readDocSnapshot');
+
+      const res = await BookService.getBook('user-1', 'lib-1', 'book-unread');
+      expect(getAllSpy).toHaveBeenCalledTimes(1);
+      // Exactly 3 reads (book, detail, predicted readingState) with zero duplicate primaryKey fallback read
+      expect(readDocSpy).toHaveBeenCalledTimes(3);
+      expect(res.synopsis).toBe('House of statues');
+      expect(res.embedding).toBeUndefined();
+    });
   });
 
   describe('listBooks', () => {

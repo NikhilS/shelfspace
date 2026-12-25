@@ -33,6 +33,12 @@ describe('idbQueryShardPersister', () => {
         {input: {scopes: ['owned', 'shared']}, type: 'query'},
       ]),
     ).toBe('core-shell');
+    expect(
+      resolveQueryShardKey([
+        ['library', 'get'],
+        {input: {libraryId: 'lib-42'}, type: 'query'},
+      ]),
+    ).toBe('core-shell');
 
     expect(
       resolveQueryShardKey([

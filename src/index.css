@@ -154,11 +154,24 @@ body {
   }
 
   .bento-card-interactive {
-    @apply bg-surface rounded-xl border border-outline-variant/65 transition-all duration-200 hover:border-outline/55 hover:-translate-y-0.5;
+    @apply bg-surface rounded-xl border border-outline-variant/65 transition-all duration-200 hover:border-outline/55;
     box-shadow: var(--shadow-elevation-1);
+    @media (prefers-reduced-motion: no-preference) {
+      &:hover {
+        transform: translateY(-0.125rem);
+      }
+    }
   }
   .bento-card-interactive:hover {
     box-shadow: var(--shadow-elevation-2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse,
+  .animate-ping,
+  .animate-bounce {
+    animation: none;
   }
 }
 

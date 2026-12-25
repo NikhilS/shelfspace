@@ -185,6 +185,8 @@ export async function getBook(
     ...rescuedHeavy,
     ...persistedHeavy,
   };
+  // Never ship 3072-float embeddings on book.get / PrefetchAdjacentBooks responses
+  delete heavyData.embedding;
 
   const merged = BookPartitioner.mergeBookAndDetails(
     bookSnap.id,
@@ -209,12 +211,21 @@ export async function getBook(
     );
     return overlayReadingStateOnBook(merged, prefetchedState);
   }
-  const state = await fetchUserReadingStateForBook(db, userId, {
-    id: merged.id,
-    libraryId,
-    isbn: merged.isbn,
-    cleanIsbn: merged.cleanIsbn,
-  });
+  const alreadyCheckedKeys =
+    predictedStateKey && prefetchedStateSnap !== undefined
+      ? new Set([predictedStateKey])
+      : undefined;
+  const state = await fetchUserReadingStateForBook(
+    db,
+    userId,
+    {
+      id: merged.id,
+      libraryId,
+      isbn: merged.isbn,
+      cleanIsbn: merged.cleanIsbn,
+    },
+    alreadyCheckedKeys ? {alreadyCheckedKeys} : undefined,
+  );
   return overlayReadingStateOnBook(merged, state);
 }
 

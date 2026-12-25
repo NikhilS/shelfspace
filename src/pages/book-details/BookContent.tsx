@@ -229,7 +229,7 @@ export function BookContent({
     >
       <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 items-start">
         {/* Left Column: Edition Showcase & Archival Accession Ledger */}
-        <div className="md:col-span-4 md:sticky md:top-24 flex flex-col gap-5 items-center md:items-stretch">
+        <div className="md:col-span-4 md:sticky md:top-6 flex flex-col gap-5 items-center md:items-stretch">
           {sharedCoverLayoutId ? (
             <motion.div
               layoutId={sharedCoverLayoutId}

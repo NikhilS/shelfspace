@@ -86,8 +86,12 @@ export function LibraryView() {
   // Selection logic
   const selection = useSelection(id, user?.uid);
 
-  // Pick of the Day logic
-  const picker = usePickOfTheDay(books, filters.currentTab);
+  // Pick of the Day logic (scoped per library so libraries never collide on a shared 24h cache key)
+  const picker = usePickOfTheDay(
+    books,
+    filters.currentTab,
+    id ? `library-${id}` : 'library',
+  );
 
   // Local state for modals and UI
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
@@ -118,74 +122,16 @@ export function LibraryView() {
     }
   }, [shareParam, searchParams, setSearchParams]);
 
-  // Scroll restoration
+  // Reset scroll to top only when switching back to overview tab; collection scroll
+  // restoration on Back navigation is handled pre-paint by ScrollToTop.
   useEffect(() => {
     if (isLoading || isBooksLoading || !id) {
       return;
     }
-
-    // Only restore/save scroll for the collection tab (Grid/Table views)
     if (filters.currentTab !== 'collection') {
-      // If we switched to overview, we usually want to be at the top
       window.scrollTo(0, 0);
-      return;
     }
-
-    const scrollKey = `library_scroll_${id}_${filters.viewMode}`;
-    let restoreRafId: number | null = null;
-    const savedScroll = sessionStorage.getItem(scrollKey);
-
-    if (savedScroll) {
-      restoreRafId = window.requestAnimationFrame(() => {
-        restoreRafId = null;
-        const top = parseInt(savedScroll, 10);
-        if (top > 0) {
-          window.scrollTo({
-            top,
-            behavior: 'instant' as ScrollBehavior,
-          });
-        }
-      });
-    }
-
-    let scrollRafId: number | null = null;
-    const handleScroll = () => {
-      if (filters.currentTab !== 'collection' || scrollRafId !== null) {
-        return;
-      }
-      scrollRafId = window.requestAnimationFrame(() => {
-        scrollRafId = null;
-        if (filters.currentTab === 'collection') {
-          sessionStorage.setItem(scrollKey, window.scrollY.toString());
-        }
-      });
-    };
-
-    window.addEventListener('scroll', handleScroll, {passive: true});
-
-    return () => {
-      if (restoreRafId !== null) {
-        window.cancelAnimationFrame(restoreRafId);
-      }
-      if (scrollRafId !== null) {
-        window.cancelAnimationFrame(scrollRafId);
-      }
-      window.removeEventListener('scroll', handleScroll);
-    };
-  }, [id, isLoading, isBooksLoading, filters.currentTab, filters.viewMode]);
-
-  // Escape key for modals
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setLibraryToDelete(false);
-        setIsSettingsOpen(false);
-        setIsAdvancedSettingsOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [id, isLoading, isBooksLoading, filters.currentTab]);
 
   const handleRemoveShare = async (email: string) => {
     if (!id || !library) {
@@ -421,7 +367,7 @@ export function LibraryView() {
       labelIdle="Pull to sync library"
       labelSyncing="Syncing library…"
     >
-      <div className="flex-grow flex flex-col min-h-screen w-full">
+      <div className="flex-1 min-h-0 flex flex-col w-full">
         <div className="flex-1 flex flex-col min-w-0">
           <ErrorBoundary name="Library Collection Header">
             <LibraryHeader

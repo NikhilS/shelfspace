@@ -291,10 +291,18 @@ export async function fetchBookDetailsMap(
   const detailsCol = libRef.collection('bookDetails');
   const chunkSize = 100;
 
+  const slices: string[][] = [];
   for (let start = 0; start < bookIds.length; start += chunkSize) {
-    const slice = bookIds.slice(start, start + chunkSize);
-    const refs = slice.map(id => detailsCol.doc(id));
-    const snaps = await db.getAll(...refs);
+    slices.push(bookIds.slice(start, start + chunkSize));
+  }
+  const snapBatches = await Promise.all(
+    slices.map(slice =>
+      db.getAll(...slice.map(id => detailsCol.doc(id)), {
+        fieldMask: ['clusterCoordinates', 'embedding'],
+      }),
+    ),
+  );
+  for (const snaps of snapBatches) {
     for (const snap of snaps) {
       if (!snap.exists) {
         continue;

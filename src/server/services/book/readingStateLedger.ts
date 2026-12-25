@@ -512,6 +512,31 @@ export function normalizeReadingStateDoc(
  * Resolves a user's reading state from an in-memory map across canonical `book:<lib>:<id>` keys,
  * standalone `ext:<isbn>` keys, and cross-edition `cleanIsbn` matches.
  */
+const readingStatesIsbnIndexCache = new WeakMap<
+  Map<string, Partial<UserReadingState>>,
+  {size: number; byIsbn: Map<string, Partial<UserReadingState>>}
+>();
+
+function getOrBuildIsbnIndex(
+  readingStatesMap: Map<string, Partial<UserReadingState>>,
+): Map<string, Partial<UserReadingState>> {
+  const cached = readingStatesIsbnIndexCache.get(readingStatesMap);
+  if (cached && cached.size === readingStatesMap.size) {
+    return cached.byIsbn;
+  }
+  const byIsbn = new Map<string, Partial<UserReadingState>>();
+  for (const entry of readingStatesMap.values()) {
+    if (entry.cleanIsbn && !byIsbn.has(entry.cleanIsbn)) {
+      byIsbn.set(entry.cleanIsbn, entry);
+    }
+  }
+  readingStatesIsbnIndexCache.set(readingStatesMap, {
+    size: readingStatesMap.size,
+    byIsbn,
+  });
+  return byIsbn;
+}
+
 export function resolveReadingStateFromMap(
   readingStatesMap: Map<string, Partial<UserReadingState>>,
   target: {
@@ -544,10 +569,9 @@ export function resolveReadingStateFromMap(
     if (extHit) {
       return extHit;
     }
-    for (const entry of readingStatesMap.values()) {
-      if (entry.cleanIsbn === normalizedIsbn) {
-        return entry;
-      }
+    const isbnHit = getOrBuildIsbnIndex(readingStatesMap).get(normalizedIsbn);
+    if (isbnHit) {
+      return isbnHit;
     }
   }
 
@@ -562,6 +586,7 @@ export async function fetchUserReadingStateForBook(
   db: FirebaseFirestore.Firestore,
   userId: string,
   book: {id: string; libraryId?: string; isbn?: string; cleanIsbn?: string},
+  options?: {alreadyCheckedKeys?: ReadonlySet<string>},
 ): Promise<Partial<UserReadingState> | undefined> {
   const readingStatesCol = getReadingStatesCollection(db, userId);
   if (!readingStatesCol) {
@@ -575,14 +600,23 @@ export async function fetchUserReadingStateForBook(
     cleanIsbn: book.cleanIsbn,
     bookId: book.id,
   });
-  candidateKeys.push(primaryKey);
+  if (!options?.alreadyCheckedKeys?.has(primaryKey)) {
+    candidateKeys.push(primaryKey);
+  }
 
   const normalizedIsbn = normalizeIsbnForDedupe(book.cleanIsbn || book.isbn);
   if (normalizedIsbn) {
     const extKey = `ext:${normalizedIsbn}`;
-    if (!candidateKeys.includes(extKey)) {
+    if (
+      !candidateKeys.includes(extKey) &&
+      !options?.alreadyCheckedKeys?.has(extKey)
+    ) {
       candidateKeys.push(extKey);
     }
+  }
+
+  if (candidateKeys.length === 0) {
+    return undefined;
   }
 
   for (const key of candidateKeys) {

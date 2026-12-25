@@ -231,10 +231,14 @@ export function ReadingBento({
         return matched;
       }
     }
-    const randomIndex = Math.floor(
-      Math.random() * eligibleUnreadLibraryBooks.length,
-    );
-    return eligibleUnreadLibraryBooks[randomIndex] ?? null;
+    const todaySeed = new Date().toISOString().slice(0, 10);
+    let hash = 2166136261;
+    for (let i = 0; i < todaySeed.length; i++) {
+      hash ^= todaySeed.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    const deterministicIndex = (hash >>> 0) % eligibleUnreadLibraryBooks.length;
+    return eligibleUnreadLibraryBooks[deterministicIndex] ?? null;
   }, [eligibleUnreadLibraryBooks, selectedUnreadBookKey]);
 
   const pickNextUnreadLibraryBook = () => {
