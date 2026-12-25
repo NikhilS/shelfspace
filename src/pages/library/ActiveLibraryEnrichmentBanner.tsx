@@ -124,7 +124,7 @@ export function ActiveLibraryEnrichmentBanner({
                 size="sm"
                 variant="outline"
                 onClick={() => void cancelEnrichment()}
-                className="h-7 px-2.5 text-xs rounded-lg text-red-600 dark:text-red-400 border-red-200 dark:border-red-900/50 hover:bg-red-50 dark:hover:bg-red-950/30 gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                className="h-7 px-2.5 text-xs rounded-lg text-error border-error/30 hover:bg-error/10 gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Square className="w-2.5 h-2.5 fill-current" />
                 <span>Stop</span>

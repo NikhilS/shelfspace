@@ -1,6 +1,5 @@
 import {useEffect, useState} from 'react';
 import {useNavigate, useLocation} from 'react-router-dom';
-import {motion} from 'motion/react';
 import {
   User as UserIcon,
   LogOut,
@@ -27,12 +26,12 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import {Button} from '@/components/ui/button';
+import {SegmentedControl} from '@/components/ui/segmented-control';
 import {useAuth} from '../../stores/authStore';
 import {useAppStore, type ThemeMode} from '../../stores/appStore';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {useDebug} from '../../stores/debugStore';
 import {useEntityCacheStore} from '../../stores/entityCacheStore';
-import {prefersReducedMotion} from '../../stores/coverTransitionStore';
 import {getAccessFromLibrary} from '../../lib/permissions';
 import {toTitleCase} from '../../lib/utils';
 import {usePwaInstall} from '../../hooks/usePwaInstall';
@@ -62,12 +61,6 @@ const APPEARANCE_OPTIONS: Array<{
   {id: 'dark', label: 'Dark', Icon: Moon},
   {id: 'system', label: 'System', Icon: Monitor},
 ];
-
-const APPEARANCE_TAB_SPRING = {
-  type: 'spring' as const,
-  stiffness: 500,
-  damping: 38,
-};
 
 export function UserProfileDialog({
   isOpen,
@@ -224,7 +217,6 @@ export function UserProfileDialog({
     }
   };
 
-  const reducedMotion = prefersReducedMotion();
   const formattedLibraryName = currentLibrary?.name
     ? toTitleCase(currentLibrary.name)
     : null;
@@ -514,46 +506,21 @@ export function UserProfileDialog({
               <div className="text-xs font-sans font-medium text-on-surface-variant mb-1.5 px-0.5">
                 Appearance
               </div>
-              <div
+              <SegmentedControl<ThemeMode>
                 role="radiogroup"
-                aria-label="Appearance theme"
-                className="grid grid-cols-3 gap-1 bg-surface-container-low p-1 rounded-lg border border-outline-variant/40"
-              >
-                {APPEARANCE_OPTIONS.map(({id, label, Icon}) => {
-                  const isActive = theme === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      role="radio"
-                      aria-checked={isActive}
-                      onClick={() => setTheme(id)}
-                      className={`relative flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-md text-xs font-sans font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        isActive
-                          ? 'text-primary font-semibold'
-                          : 'text-on-surface-variant hover:text-on-surface'
-                      }`}
-                    >
-                      {isActive &&
-                        (reducedMotion ? (
-                          <span
-                            aria-hidden="true"
-                            className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
-                          />
-                        ) : (
-                          <motion.span
-                            layoutId="profile-appearance-pill"
-                            transition={APPEARANCE_TAB_SPRING}
-                            aria-hidden="true"
-                            className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
-                          />
-                        ))}
-                      <Icon className="relative z-10 w-3.5 h-3.5 shrink-0" />
-                      <span className="relative z-10 truncate">{label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+                ariaLabel="Appearance theme"
+                layoutId="profile-appearance-pill"
+                value={theme}
+                onChange={setTheme}
+                fullWidth
+                className="bg-surface-container-low border-outline-variant/40"
+                itemClassName="py-2 px-2.5"
+                options={APPEARANCE_OPTIONS.map(({id, label, Icon}) => ({
+                  value: id,
+                  label,
+                  icon: <Icon className="w-3.5 h-3.5 shrink-0" />,
+                }))}
+              />
             </div>
           </section>
 

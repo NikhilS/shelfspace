@@ -122,7 +122,7 @@ describe('ReadingBento', () => {
       screen.getAllByText('Project Hail Mary').length,
     ).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Last 2 Read')).toBeInTheDocument();
-    expect(screen.getByText('2 volumes read')).toBeInTheDocument();
+    expect(screen.getByText('2 books read')).toBeInTheDocument();
     expect(screen.getByText('Explore Your Reading')).toBeInTheDocument();
 
     const timelineLink = screen.getByText('Historical Timeline').closest('a');
@@ -144,7 +144,7 @@ describe('ReadingBento', () => {
       screen.getAllByText('Project Hail Mary').length,
     ).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Last 1 Read')).toBeInTheDocument();
-    expect(screen.getByText('1 volume read')).toBeInTheDocument();
+    expect(screen.getByText('1 book read')).toBeInTheDocument();
     expect(screen.queryByText('Piranesi')).not.toBeInTheDocument();
     expect(screen.getByText('Explore Library Reading')).toBeInTheDocument();
 

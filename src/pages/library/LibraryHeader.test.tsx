@@ -64,7 +64,7 @@ describe('LibraryHeader - Adaptive Density & Curated Hero Controls', () => {
     );
 
     expect(screen.getByText('Athenaeum Collection')).toBeInTheDocument();
-    expect(screen.getByText(/1 volume • Owned by you/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 book • Owned by you/i)).toBeInTheDocument();
     expect(screen.getByText('Reading Room')).toBeInTheDocument();
   });
 
@@ -91,7 +91,7 @@ describe('LibraryHeader - Adaptive Density & Curated Hero Controls', () => {
     expect(screen.queryByLabelText('Reshuffle Hero Books')).toBeNull();
   });
 
-  it('opens portal-backed HeroStylePickerDialog with all 9 styles unclipped and supports style switching & reshuffling', () => {
+  it('opens portal-backed HeroStylePickerDialog with all 9 styles unclipped and supports style switching & reshuffling', async () => {
     const onSelectHeroStyle = vi.fn();
     const onReshuffleHero = vi.fn();
     const {container} = render(
@@ -117,7 +117,7 @@ describe('LibraryHeader - Adaptive Density & Curated Hero Controls', () => {
     fireEvent.click(styleBtn);
 
     // Dialog renders in document.body portal (outside header container) so all 9 options are visible on mobile
-    const dialog = screen.getByRole('dialog');
+    const dialog = await screen.findByRole('dialog');
     expect(dialog).toBeInTheDocument();
     expect(container.contains(dialog)).toBe(false);
 
@@ -171,7 +171,7 @@ describe('LibraryHeader - Adaptive Density & Curated Hero Controls', () => {
     expect(onRefreshHero).toHaveBeenCalledTimes(1);
   });
 
-  it('opens expanded LibraryHeroLightboxDialog from the corner Expand Hero Artwork button and supports live reshuffle and Featured Books links', () => {
+  it('opens expanded LibraryHeroLightboxDialog from the corner Expand Hero Artwork button and supports live reshuffle and Featured Books links', async () => {
     const onReshuffleHero = vi.fn();
     const onSelectHeroStyle = vi.fn();
     render(
@@ -191,10 +191,10 @@ describe('LibraryHeader - Adaptive Density & Curated Hero Controls', () => {
     fireEvent.click(expandBtn);
 
     expect(
-      screen.getByTestId('library-hero-lightbox-stage'),
+      await screen.findByTestId('library-hero-lightbox-stage'),
     ).toBeInTheDocument();
     expect(
-      screen.getByTestId('hero-style-vitsoe_rail-lightbox'),
+      await screen.findByTestId('hero-style-vitsoe_rail-lightbox'),
     ).toBeInTheDocument();
     expect(screen.getByText('Featured Books')).toBeInTheDocument();
     expect(screen.getByText('The Left Hand of Darkness')).toBeInTheDocument();
@@ -205,7 +205,7 @@ describe('LibraryHeader - Adaptive Density & Curated Hero Controls', () => {
     expect(onReshuffleHero).toHaveBeenCalledTimes(1);
   });
 
-  it('supports interactive optical zoom and download when expanding an Illustrated Sanctuary hero image (including for viewers)', () => {
+  it('supports interactive optical zoom and download when expanding an Illustrated Sanctuary hero image (including for viewers)', async () => {
     const illustratedLib: Library = {
       ...mockLibrary,
       heroImageUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB',
@@ -234,7 +234,7 @@ describe('LibraryHeader - Adaptive Density & Curated Hero Controls', () => {
     fireEvent.click(expandBtn);
 
     expect(
-      screen.getByTestId('hero-style-ai_illustration-lightbox'),
+      await screen.findByTestId('hero-style-ai_illustration-lightbox'),
     ).toBeInTheDocument();
     expect(screen.getByText('4 shelf themes')).toBeInTheDocument();
     expect(

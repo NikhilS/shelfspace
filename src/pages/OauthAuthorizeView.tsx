@@ -11,7 +11,7 @@ import {
 import {toast} from 'sonner';
 import {Button, buttonVariants} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
-import {BookLoader} from '../components/book/BookLoader';
+import {BookLoader} from '@/components/ui/loader';
 import {SkipToContentLink} from '../components/layout/SkipToContentLink';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';

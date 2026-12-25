@@ -228,7 +228,7 @@ export function buildFallbackClusterTheme(
     .filter(Boolean);
   const thesis =
     topSubgenres.length > 0 && topGenres.length > 0
-      ? `Unites ${members.length} volumes through shared ${topSubgenres.join(' and ').toLowerCase()} motifs across ${topGenres.join(' and ')}.`
+      ? `Connects ${members.length} books through shared ${topSubgenres.join(' and ').toLowerCase()} motifs across ${topGenres.join(' and ')}.`
       : sampleTitles.length >= 2
         ? `Connects ${sampleTitles.join(' and ')} alongside kindred works sharing narrative tone and thematic resonance.`
         : `A thematic constellation of ${members.length} kindred works grouped by semantic similarity.`;

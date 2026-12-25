@@ -153,16 +153,14 @@ describe('TimelineView', () => {
     expect(screen.getByText('All-Time Focus')).toBeInTheDocument();
     expect(screen.getByText('Ancient & BCE Era')).toBeInTheDocument();
     expect(screen.getByText('Century Highlights')).toBeInTheDocument();
-    expect(
-      screen.getByText('Hydrographic Century Scrubber'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Jump to Era')).toBeInTheDocument();
     expect(screen.getAllByText('Roman Empire').length).toBeGreaterThan(0);
     expect(screen.getByText('Span Arc:')).toBeInTheDocument();
   });
 
-  it('opens the Epoch Curatorial Drawer and Mobile Bottom Sheet when a peninsula dock is clicked', async () => {
+  it('opens the Epoch Curatorial Drawer on desktop and Radix Mobile Bottom Sheet on mobile viewports when a peninsula dock is clicked', async () => {
     const {trpcVanilla} = await import('../lib/trpc');
-    render(
+    const desktopRender = render(
       <MemoryRouter initialEntries={['/library/lib-1/timeline']}>
         <Routes>
           <Route path="/library/:id/timeline" element={<TimelineView />} />
@@ -185,13 +183,58 @@ describe('TimelineView', () => {
       }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('dialog', {
+      screen.queryByRole('dialog', {
         name: /Epoch books: Roman Empire/i,
       }),
-    ).toBeInTheDocument();
+    ).not.toBeInTheDocument();
     expect(
       screen.getAllByRole('link', {name: /Meditations/i})[0],
     ).toHaveAttribute('href', '/library/lib-1/book/b1');
+
+    desktopRender.unmount();
+
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(max-width: 1023px)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      render(
+        <MemoryRouter initialEntries={['/library/lib-1/timeline']}>
+          <Routes>
+            <Route path="/library/:id/timeline" element={<TimelineView />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      await waitFor(() => {
+        expect(trpcVanilla.enrichment.getJobStatus.query).toHaveBeenCalled();
+      });
+
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: /Inspect Roman Empire/i,
+        }),
+      );
+
+      expect(
+        screen.getByRole('dialog', {
+          name: /Roman Empire/i,
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getAllByRole('link', {name: /Meditations/i})[0],
+      ).toHaveAttribute('href', '/library/lib-1/book/b1');
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 
   it('renders Reading Mode copy and Back to Reading Room link on /reading/timeline', () => {

@@ -197,10 +197,6 @@ export function getPublicRuntimeConfigFromEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): PublicRuntimeConfig {
   const result: PublicRuntimeConfig = {};
-  const publicMapsKey = env.VITE_GOOGLE_MAPS_API_KEY?.trim();
-  if (publicMapsKey) {
-    result.googleMapsApiKey = publicMapsKey;
-  }
 
   const firebaseOverrides: PublicFirebaseConfigOverrides = {};
   const apiKey = env.FIREBASE_WEB_API_KEY?.trim();

@@ -1,4 +1,7 @@
 import {create} from 'zustand';
+import {ARCHIVAL_COVER_SPRING, prefersReducedMotion} from '../lib/motion';
+
+export {ARCHIVAL_COVER_SPRING, prefersReducedMotion};
 
 export type CoverSurfaceId =
   | 'library-grid'
@@ -86,28 +89,11 @@ export interface CoverTransitionState {
 
 const MAX_SAVED_SCROLL_ROUTES = 32;
 
-export const ARCHIVAL_COVER_SPRING = {
-  type: 'spring' as const,
-  stiffness: 380,
-  damping: 36,
-  mass: 0.85,
-};
-
 export function getSharedCoverLayoutId(
   libraryId: string,
   bookId: string,
 ): string {
   return `archival-book-cover:${libraryId}:${bookId}`;
-}
-
-export function prefersReducedMotion(): boolean {
-  if (
-    typeof window === 'undefined' ||
-    typeof window.matchMedia !== 'function'
-  ) {
-    return false;
-  }
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 function boundScrollMap(

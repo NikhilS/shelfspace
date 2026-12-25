@@ -1,20 +1,69 @@
-import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import React, {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import type {Book, Library} from '../../types';
 import {ArchivalParchmentBannerArt} from './SharedLibraryBannerFrame';
-import {ArchivalIllustrationStage} from './ArchivalIllustrationStage';
 import {
-  CollectorSpinesStage,
-  CoverMosaicStage,
   type EffectiveHeroAppearance,
-  ExhibitionPlinthStage,
   hashClientSeed,
-  type HeroStageVariant,
-  IdealStacksStage,
   resolveEffectiveHeroAppearance,
-  StudioKnollingStage,
-  SwissGridStage,
-  VitsoeRailStage,
-} from './hero-styles';
+} from './hero-styles/heroAppearance';
+import type {HeroStageVariant} from './hero-styles/heroTilePrimitives';
+
+const LazyArchivalIllustrationStage = lazy(() =>
+  import('./ArchivalIllustrationStage').then(m => ({
+    default: m.ArchivalIllustrationStage,
+  })),
+);
+const LazyCollectorSpinesStage = lazy(() =>
+  import('./hero-styles/CollectorAndMosaicStages').then(m => ({
+    default: m.CollectorSpinesStage,
+  })),
+);
+const LazyCoverMosaicStage = lazy(() =>
+  import('./hero-styles/CollectorAndMosaicStages').then(m => ({
+    default: m.CoverMosaicStage,
+  })),
+);
+const LazyExhibitionPlinthStage = lazy(() =>
+  import('./hero-styles/ClassicDisplayStages').then(m => ({
+    default: m.ExhibitionPlinthStage,
+  })),
+);
+const LazyIdealStacksStage = lazy(() =>
+  import('./hero-styles/ClassicDisplayStages').then(m => ({
+    default: m.IdealStacksStage,
+  })),
+);
+const LazyStudioKnollingStage = lazy(() =>
+  import('./hero-styles/ClassicDisplayStages').then(m => ({
+    default: m.StudioKnollingStage,
+  })),
+);
+const LazySwissGridStage = lazy(() =>
+  import('./hero-styles/ClassicDisplayStages').then(m => ({
+    default: m.SwissGridStage,
+  })),
+);
+const LazyVitsoeRailStage = lazy(() =>
+  import('./hero-styles/ClassicDisplayStages').then(m => ({
+    default: m.VitsoeRailStage,
+  })),
+);
+
+function HeroStageLoadingBackdrop() {
+  return (
+    <div
+      aria-hidden="true"
+      className="w-full h-full bg-gradient-to-b from-surface-container-low/95 via-background to-background"
+    />
+  );
+}
 
 export interface LibraryHeroArtStageProps {
   variant: HeroStageVariant;
@@ -155,7 +204,12 @@ export function LibraryHeroArtStage({
       library.heroConfig?.seed ?? hashClientSeed(library.id || library.name);
     return (
       <div className="relative w-full h-full overflow-hidden">
-        <ArchivalIllustrationStage variant={variant} seed={illustrationSeed} />
+        <Suspense fallback={<HeroStageLoadingBackdrop />}>
+          <LazyArchivalIllustrationStage
+            variant={variant}
+            seed={illustrationSeed}
+          />
+        </Suspense>
         {variant === 'header' && (
           <>
             <div
@@ -189,7 +243,7 @@ export function LibraryHeroArtStage({
   switch (appearance.activeStyle) {
     case 'collector_spines':
       stageNode = (
-        <CollectorSpinesStage
+        <LazyCollectorSpinesStage
           items={appearance.visibleItems}
           variant={variant}
           libraryId={library.id}
@@ -201,7 +255,7 @@ export function LibraryHeroArtStage({
       break;
     case 'cover_mosaic':
       stageNode = (
-        <CoverMosaicStage
+        <LazyCoverMosaicStage
           items={appearance.visibleItems}
           variant={variant}
           libraryId={library.id}
@@ -213,7 +267,7 @@ export function LibraryHeroArtStage({
       break;
     case 'studio_knolling':
       stageNode = (
-        <StudioKnollingStage
+        <LazyStudioKnollingStage
           items={appearance.visibleItems}
           variant={variant}
           libraryId={library.id}
@@ -225,7 +279,7 @@ export function LibraryHeroArtStage({
       break;
     case 'ideal_stacks':
       stageNode = (
-        <IdealStacksStage
+        <LazyIdealStacksStage
           items={appearance.visibleItems}
           variant={variant}
           libraryId={library.id}
@@ -237,7 +291,7 @@ export function LibraryHeroArtStage({
       break;
     case 'exhibition_plinth':
       stageNode = (
-        <ExhibitionPlinthStage
+        <LazyExhibitionPlinthStage
           items={appearance.visibleItems}
           variant={variant}
           libraryId={library.id}
@@ -249,7 +303,7 @@ export function LibraryHeroArtStage({
       break;
     case 'swiss_grid':
       stageNode = (
-        <SwissGridStage
+        <LazySwissGridStage
           items={appearance.visibleItems}
           variant={variant}
           libraryId={library.id}
@@ -263,7 +317,7 @@ export function LibraryHeroArtStage({
     case 'vitsoe_rail':
     default:
       stageNode = (
-        <VitsoeRailStage
+        <LazyVitsoeRailStage
           items={appearance.visibleItems}
           variant={variant}
           libraryId={library.id}
@@ -277,7 +331,7 @@ export function LibraryHeroArtStage({
 
   return (
     <div className="relative w-full h-full overflow-hidden">
-      {stageNode}
+      <Suspense fallback={<HeroStageLoadingBackdrop />}>{stageNode}</Suspense>
       {variant === 'header' && (
         <>
           <div

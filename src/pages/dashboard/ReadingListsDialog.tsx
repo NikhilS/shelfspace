@@ -1,6 +1,5 @@
 import {useState, useMemo, useEffect} from 'react';
-import {motion} from 'motion/react';
-import {Search, X, Plus} from 'lucide-react';
+import {X, Plus} from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -8,16 +7,13 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
-import {Input} from '@/components/ui/input';
+import {SearchInput} from '@/components/ui/search-input';
+import {SegmentedControl} from '@/components/ui/segmented-control';
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
 import {MagnifyingBookmarkIllustration} from '@/components/ui/empty-state-illustrations';
 import {ReadingShelfCard} from './ReadingShelfCard';
-import {
-  getTabAriaProps,
-  getTabPanelAriaProps,
-  handleTablistKeyDown,
-} from '../../lib/tablistA11y';
+import {getTabPanelAriaProps} from '../../lib/tablistA11y';
 import type {ShelfFilterTab} from './useReadingShelf';
 import type {
   TrackedBookItem,
@@ -47,7 +43,6 @@ const SHELF_TABS: Array<{id: ShelfFilterTab; label: string}> = [
   {id: 'finished', label: 'Books I’ve Read'},
   {id: 'abandoned', label: 'Abandoned'},
 ];
-const SHELF_TAB_IDS: readonly ShelfFilterTab[] = SHELF_TABS.map(tab => tab.id);
 const READING_LISTS_TAB_PREFIX = 'reading-lists-shelf';
 
 export function ReadingListsDialog({
@@ -134,73 +129,38 @@ export function ReadingListsDialog({
         {/* Controls Bar: Shelf Tabs + Search + Genre Filter */}
         <div className="space-y-3 pt-2">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div
-              role="tablist"
-              aria-label="Reading list shelves"
-              className="flex items-center gap-1 p-1 bg-surface-container rounded-lg border border-outline-variant/50 overflow-x-auto"
-            >
-              {SHELF_TABS.map(tab => {
+            <SegmentedControl<ShelfFilterTab>
+              ariaLabel="Reading list shelves"
+              tabPrefix={READING_LISTS_TAB_PREFIX}
+              layoutId="reading-lists-dialog-pill"
+              value={activeTab}
+              onChange={setActiveTab}
+              options={SHELF_TABS.map(tab => {
                 const isActive = activeTab === tab.id;
                 const count = counts[tab.id] ?? 0;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    {...getTabAriaProps(
-                      READING_LISTS_TAB_PREFIX,
-                      tab.id,
-                      isActive,
-                    )}
-                    onClick={() => setActiveTab(tab.id)}
-                    onKeyDown={e =>
-                      handleTablistKeyDown(
-                        e,
-                        SHELF_TAB_IDS,
-                        activeTab,
-                        setActiveTab,
-                        {prefix: READING_LISTS_TAB_PREFIX},
-                      )
-                    }
-                    className={`relative px-3 py-1.5 text-xs font-sans font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
-                      isActive
-                        ? 'text-on-surface'
-                        : 'text-on-surface-variant hover:text-on-surface'
-                    }`}
-                  >
-                    {isActive && (
-                      <motion.span
-                        layoutId="reading-lists-dialog-pill"
-                        transition={{
-                          type: 'spring',
-                          stiffness: 500,
-                          damping: 38,
-                        }}
-                        className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/60"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="relative z-10">{tab.label}</span>
+                return {
+                  value: tab.id,
+                  label: tab.label,
+                  badge: (
                     <span
-                      className={`relative z-10 font-mono tabular-nums text-[11px] ${
+                      className={`font-mono tabular-nums text-[11px] ${
                         isActive ? 'text-tertiary' : 'text-on-surface-variant'
                       }`}
                     >
                       {count}
                     </span>
-                  </button>
-                );
+                  ),
+                };
               })}
-            </div>
+            />
 
-            <div className="relative w-full md:w-60 shrink-0">
-              <Search className="w-3.5 h-3.5 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <Input
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Filter by title or author..."
-                className="pl-8 h-9 text-xs bg-surface-container-low"
-              />
-            </div>
+            <SearchInput
+              containerClassName="w-full md:w-60 shrink-0"
+              inputClassName="h-9 text-xs bg-surface-container-low"
+              value={searchQuery}
+              onValueChange={setSearchQuery}
+              placeholder="Filter by title or author..."
+            />
           </div>
 
           {selectedGenre && (

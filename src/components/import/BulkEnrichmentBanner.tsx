@@ -1,5 +1,5 @@
 import {Sparkles, Square, Play} from 'lucide-react';
-import {motion} from 'motion/react';
+import {m} from 'motion/react';
 import {Button} from '@/components/ui/button';
 import type {EnrichmentTier} from '../../constants/enrichment';
 import type {ActiveEnrichmentWave} from '../../hooks/useBulkEnrichment';
@@ -11,6 +11,8 @@ export interface BulkEnrichmentBannerProps {
   total: number;
   title: string;
   description: string;
+  accent?: 'atlas' | 'tertiary' | 'primary';
+  /** @deprecated Prefer `accent`. Retained for backward compatibility. */
   colorTheme?: 'teal' | 'indigo';
   className?: string;
   id?: string;
@@ -53,6 +55,7 @@ export function BulkEnrichmentBanner({
   total,
   title,
   description,
+  accent,
   colorTheme = 'teal',
   className = '',
   id = 'sync-progress-banner',
@@ -83,12 +86,20 @@ export function BulkEnrichmentBanner({
     return null;
   }
 
+  const resolvedAccent =
+    accent ?? (colorTheme === 'teal' ? 'tertiary' : 'primary');
   const accentIconBgClass =
-    colorTheme === 'teal'
-      ? 'bg-tertiary/12 border-tertiary/25'
-      : 'bg-primary/10 border-primary/25';
+    resolvedAccent === 'atlas'
+      ? 'bg-atlas/12 border-atlas/25'
+      : resolvedAccent === 'tertiary'
+        ? 'bg-tertiary/12 border-tertiary/25'
+        : 'bg-primary/10 border-primary/25';
   const accentIconClass =
-    colorTheme === 'teal' ? 'text-tertiary' : 'text-primary';
+    resolvedAccent === 'atlas'
+      ? 'text-atlas'
+      : resolvedAccent === 'tertiary'
+        ? 'text-tertiary'
+        : 'text-primary';
 
   if (showIdleActionCta) {
     const blockedByAiPlan = requiresAiPlan && !hasAiPlan;
@@ -99,12 +110,12 @@ export function BulkEnrichmentBanner({
       ctaDescription ||
       (blockedByAiPlan
         ? 'AI Plan access is required to analyze these books automatically.'
-        : `Run background enrichment when you are ready to map ${missingCount === 1 ? 'this volume' : `all ${missingCount} volumes`}.`);
+        : `Run background enrichment when you are ready to update ${missingCount === 1 ? 'this book' : `all ${missingCount} books`}.`);
     const resolvedButtonLabel =
       ctaButtonLabel || `Enrich ${missingCount} missing`;
 
     return (
-      <motion.div
+      <m.div
         initial={{opacity: 0, y: -6}}
         animate={{opacity: 1, y: 0}}
         exit={{opacity: 0, y: -6}}
@@ -154,17 +165,22 @@ export function BulkEnrichmentBanner({
             </Button>
           )}
         </div>
-      </motion.div>
+      </m.div>
     );
   }
 
   const percentage =
     total > 0 ? (Math.min(completed + failed, total) / total) * 100 : 0;
 
-  const progressBarClass = colorTheme === 'teal' ? 'bg-tertiary' : 'bg-primary';
+  const progressBarClass =
+    resolvedAccent === 'atlas'
+      ? 'bg-atlas'
+      : resolvedAccent === 'tertiary'
+        ? 'bg-tertiary'
+        : 'bg-primary';
 
   return (
-    <motion.div
+    <m.div
       initial={{opacity: 0, y: -6}}
       animate={{opacity: 1, y: 0}}
       exit={{opacity: 0, y: -6}}
@@ -225,6 +241,6 @@ export function BulkEnrichmentBanner({
           </button>
         )}
       </div>
-    </motion.div>
+    </m.div>
   );
 }

@@ -1,5 +1,5 @@
 import {useMemo, useCallback} from 'react';
-import {motion} from 'motion/react';
+import {m} from 'motion/react';
 import {Book, Library, type TrackedShelfStatus} from '../../types';
 import {Plus, ArrowRight} from 'lucide-react';
 import {toTitleCase, getFirestoreTime} from '../../lib/utils';
@@ -161,7 +161,7 @@ export function LibraryOverview({
   }, [books]);
 
   return (
-    <motion.div
+    <m.div
       initial={{opacity: 0, y: 6}}
       animate={{opacity: 1, y: 0}}
       transition={{duration: 0.2, ease: 'easeOut'}}
@@ -360,6 +360,6 @@ export function LibraryOverview({
           />
         </div>
       )}
-    </motion.div>
+    </m.div>
   );
 }

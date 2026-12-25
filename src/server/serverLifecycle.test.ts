@@ -147,8 +147,8 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
       );
 
       const envSample: NodeJS.ProcessEnv = {
-        VITE_GOOGLE_MAPS_API_KEY: 'public-maps</script><script>alert(1)&',
-        FIREBASE_PROJECT_ID: 'staging-proj-123',
+        VITE_GOOGLE_MAPS_API_KEY: 'retired-browser-maps-key-do-not-inject',
+        FIREBASE_PROJECT_ID: 'staging-proj-123</script><script>alert(1)&',
         FIREBASE_WEB_API_KEY: 'public-web-api-key',
         // Private server secrets that must NEVER appear in client HTML:
         GOOGLE_MAPS_API_KEY: 'PRIVATE_SERVER_MAPS_SECRET_DO_NOT_LEAK',
@@ -171,14 +171,14 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
         expect(res.headers.get('cache-control')).toContain('no-store');
         const html = await res.text();
         expect(html).toContain('window.__BOOKISH_PUBLIC_CONFIG__=');
-        expect(html).toContain('staging-proj-123');
         expect(html).toContain('public-web-api-key');
         // XSS escape verification
         expect(html).toContain(
-          'public-maps\\u003c/script\\u003e\\u003cscript\\u003ealert(1)\\u0026',
+          'staging-proj-123\\u003c/script\\u003e\\u003cscript\\u003ealert(1)\\u0026',
         );
         expect(html).not.toContain('</script><script>alert(1)');
-        // Private keys MUST NOT leak
+        // Retired browser Maps key and private keys MUST NOT leak
+        expect(html).not.toContain('retired-browser-maps-key-do-not-inject');
         expect(html).not.toContain('PRIVATE_SERVER_MAPS_SECRET_DO_NOT_LEAK');
         expect(html).not.toContain('PRIVATE_GEMINI_SECRET_DO_NOT_LEAK');
         expect(html).not.toContain('PRIVATE_BOOKS_SECRET_DO_NOT_LEAK');
@@ -187,7 +187,7 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
 
       // Direct unit check on U+2028 / U+2029 line separator escaping
       const escapedHtml = injectPublicRuntimeConfigHtml('<head></head>', {
-        googleMapsApiKey: 'a\u2028b\u2029c',
+        firebase: {projectId: 'a\u2028b\u2029c'},
       });
       expect(escapedHtml).toContain('a\\u2028b\\u2029c');
     } finally {

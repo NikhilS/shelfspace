@@ -1,7 +1,7 @@
 import {memo} from 'react';
 import {Button} from '@/components/ui/button';
 import {Loader2, Sparkles} from 'lucide-react';
-import Markdown from 'react-markdown';
+import {LazyMarkdown} from '@/components/ui/lazy-markdown';
 import {useBookInsights} from './useBookInsights';
 import {Book} from './useBook';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
@@ -98,7 +98,7 @@ function AiInsightsPanelView({
             </div>
           ) : insightContent ? (
             <div className="markdown-body text-sm sm:text-[15px] text-on-surface/90 leading-relaxed max-w-[70ch]">
-              <Markdown>{insightContent}</Markdown>
+              <LazyMarkdown>{insightContent}</LazyMarkdown>
             </div>
           ) : null}
         </div>

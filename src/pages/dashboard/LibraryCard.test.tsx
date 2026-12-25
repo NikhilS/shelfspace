@@ -78,10 +78,10 @@ describe('LibraryCard - Gallery-Proportioned Hero Stage & Warm Fallback Hydratio
       screen.getByTestId('hero-style-ai_illustration-card'),
     ).toBeInTheDocument();
     expect(screen.getByText('Sterling Place')).toBeInTheDocument();
-    expect(screen.getByText('885 Volumes')).toBeInTheDocument();
+    expect(screen.getByText('885 Books')).toBeInTheDocument();
   });
 
-  it('supplements sparse persisted hero items from warm useEntityCacheStore books without network calls', () => {
+  it('supplements sparse persisted hero items from warm useEntityCacheStore books without network calls', async () => {
     const queryClient = new QueryClient();
     const warmBooks: Book[] = Array.from({length: 32}, (_, idx) => ({
       id: `warm-book-${idx + 1}`,
@@ -133,7 +133,9 @@ describe('LibraryCard - Gallery-Proportioned Hero Stage & Warm Fallback Hydratio
       </QueryClientProvider>,
     );
 
-    const spineStage = screen.getByTestId('hero-style-collector_spines-card');
+    const spineStage = await screen.findByTestId(
+      'hero-style-collector_spines-card',
+    );
     expect(spineStage).toBeInTheDocument();
     const renderedSpines = spineStage.querySelectorAll('[data-spine-mode]');
     expect(renderedSpines.length).toBe(28);

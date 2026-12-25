@@ -108,11 +108,13 @@ const DialogContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
     showCloseButton?: boolean;
     showDragHandle?: boolean;
+    overlayClassName?: string;
   }
 >(
   (
     {
       className,
+      overlayClassName,
       children,
       showCloseButton = true,
       showDragHandle = true,
@@ -332,7 +334,7 @@ const DialogContent = React.forwardRef<
 
     return (
       <DialogPortal>
-        <DialogOverlay />
+        <DialogOverlay className={overlayClassName} />
         <DialogPrimitive.Content
           ref={setMergedRef}
           onTouchStart={handleTouchStart}

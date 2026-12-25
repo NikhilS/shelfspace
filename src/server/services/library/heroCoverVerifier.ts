@@ -1,4 +1,9 @@
 import type {LibraryHeroStyle} from '../../../schemas/libraryApi';
+import {
+  ARCHIVAL_CLOTH_PALETTE,
+  deriveArchivalClothHex,
+  hashArchivalSeed,
+} from '../../../lib/archivalPalette';
 import {safeFetchBoundedBytes} from '../network/safeImageFetch';
 
 export const MAX_HERO_ITEMS = 24;
@@ -31,22 +36,7 @@ export function getTargetHeroItemCount(style?: LibraryHeroStyle): number {
 const COVER_CACHE_MAX_ENTRIES = 1000;
 const COVER_CACHE_TTL_MS = 15 * 60 * 1000;
 
-/**
- * Curated archival book-cloth palette inspired by classic linen & buckram bindings.
- * Guaranteed WCAG contrast for crisp spine lettering while harmonizing with Warm Archival Studio.
- */
-export const ARCHIVAL_CLOTH_PALETTE = [
-  '#2C3E50', // Deep Prussian Slate
-  '#8C3B2B', // Terracotta Buckram
-  '#2F5241', // Forest Linen
-  '#6B4C35', // Umber Calfskin
-  '#3B4D6B', // Archival Cobalt
-  '#7A495A', // Muted Aubergine
-  '#8A6232', // Ochre Cloth
-  '#4A5550', // Warm Feldspar
-  '#5C3D2E', // Espresso Morocco
-  '#2E4A4E', // Deep Petrol
-] as const;
+export {ARCHIVAL_CLOTH_PALETTE};
 
 const PLACEHOLDER_URL_SUBSTRINGS = [
   'placeholder',
@@ -79,12 +69,7 @@ export function clearCoverQualityCacheForTests(): void {
 }
 
 export function hashStringToSeed(input: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0) % 2147483647 || 1;
+  return hashArchivalSeed(input);
 }
 
 /**
@@ -94,9 +79,7 @@ export function deriveBookAccentHex(
   seedText: string,
   primaryGenre?: string,
 ): string {
-  const key = `${(primaryGenre || '').trim().toLowerCase()}::${seedText.trim().toLowerCase()}`;
-  const index = hashStringToSeed(key) % ARCHIVAL_CLOTH_PALETTE.length;
-  return ARCHIVAL_CLOTH_PALETTE[index];
+  return deriveArchivalClothHex(seedText, primaryGenre);
 }
 
 /**

@@ -1,4 +1,5 @@
-import {useNavigate} from 'react-router-dom';
+import React from 'react';
+import {Link, useNavigate} from 'react-router-dom';
 import {Book as BookIcon, Star} from 'lucide-react';
 import {toTitleCase} from '../../lib/utils';
 import {Badge} from '@/components/ui/badge';
@@ -74,11 +75,27 @@ export function ReadingShelfCard({
     });
   };
 
+  const bookHref = `/library/${encodeURIComponent(item.libraryId)}/book/${encodeURIComponent(item.id)}`;
+
+  const handleLinkClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (
+      e.defaultPrevented ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.altKey ||
+      (typeof e.button === 'number' && e.button !== 0)
+    ) {
+      e.stopPropagation();
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    handleNavigate();
+  };
+
   return (
-    <article
-      onClick={handleNavigate}
-      className="group cursor-pointer flex flex-col justify-between h-full bento-card-interactive p-3.5"
-    >
+    <article className="relative group cursor-pointer flex flex-col justify-between h-full bento-card-interactive p-3.5 has-[.card-link:focus-visible]:ring-2 has-[.card-link:focus-visible]:ring-primary/50 has-[.card-link:focus-visible]:border-primary">
       <div>
         {/* Top Row: Cover Thumbnail + Editorial Details */}
         <div className="flex gap-3.5 items-start">
@@ -117,17 +134,23 @@ export function ReadingShelfCard({
               </Badge>
               {typeof item.userRating === 'number' && item.userRating > 0 && (
                 <span
-                  className="inline-flex items-center gap-1 font-mono tabular-nums text-xs font-semibold text-amber-700 dark:text-amber-400 shrink-0"
+                  className="inline-flex items-center gap-1 font-mono tabular-nums text-xs font-semibold text-rating shrink-0"
                   title={`Your rating: ${item.userRating} / 5`}
                 >
-                  <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+                  <Star className="w-3.5 h-3.5 fill-rating text-rating" />
                   {item.userRating}/5
                 </span>
               )}
             </div>
 
             <h3 className="font-serif font-semibold text-base leading-snug text-on-surface group-hover:text-primary transition-colors line-clamp-2 tracking-tight">
-              {toTitleCase(item.title)}
+              <Link
+                to={bookHref}
+                onClick={handleLinkClick}
+                className="card-link after:absolute after:inset-0 after:z-[1] focus:outline-none"
+              >
+                {toTitleCase(item.title)}
+              </Link>
             </h3>
 
             <div className="flex items-center gap-1.5 text-xs text-on-surface-variant mt-1 truncate">
@@ -168,7 +191,7 @@ export function ReadingShelfCard({
 
       {/* Bottom Action Footer: Quick Shelf Switcher + View / Review link */}
       <div
-        className="flex items-center justify-between gap-2 pt-3 mt-3.5 border-t border-outline-variant/50"
+        className="relative z-10 flex items-center justify-between gap-2 pt-3 mt-3.5 border-t border-outline-variant/50"
         onClick={e => e.stopPropagation()}
       >
         <Select

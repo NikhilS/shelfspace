@@ -473,9 +473,7 @@ export function useConstellationData(libraryId: string | undefined) {
         const embeddingData = embeddedBooks.map(b => b.embedding as number[]);
         const umapSeed = 42 + reclusterTrigger * 97;
 
-        setProgress(
-          'Projecting semantic space & clustering constellations in background worker...',
-        );
+        setProgress('Mapping your reading themes…');
 
         const workerResult = await runConstellationWorkerFullTopology({
           embeddingData,
@@ -539,7 +537,7 @@ export function useConstellationData(libraryId: string | undefined) {
 
         if (clusterArray.length > 0) {
           if (isExplicitRecluster && canRunAiEnrichment) {
-            setProgress('Synthesizing constellation themes with AI...');
+            setProgress('Naming your reading clusters…');
             try {
               const aiThemes =
                 await generateClusterThemesRef.current.mutateAsync({
@@ -672,7 +670,7 @@ export function useConstellationData(libraryId: string | undefined) {
       return;
     }
     setLoading(true);
-    setProgress('Re-computing constellation topology...');
+    setProgress('Refreshing your constellation map…');
     setClusterNames({});
     setClusterTheses({});
     setCrossClusterBridges([]);

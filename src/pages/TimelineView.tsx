@@ -15,7 +15,7 @@ import {
 import {BulkEnrichmentBanner} from '../components/import/BulkEnrichmentBanner';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
-import {BookLoader} from '../components/book/BookLoader';
+import {BookLoader} from '@/components/ui/loader';
 import {Book} from '../types';
 import {
   PRESETS,
@@ -440,13 +440,13 @@ export function TimelineView() {
                   <div className="relative w-full">
                     <div className="flex items-center justify-between text-xs font-mono tabular-nums text-on-surface-variant pb-4 mb-2 border-b border-outline-variant/30">
                       <span className="inline-flex items-center gap-1.5">
-                        <Waves className="w-3.5 h-3.5 text-[#2d6d82] dark:text-[#6ab0c7]" />
+                        <Waves className="w-3.5 h-3.5 text-atlas" />
                         <span>
-                          HEADWATERS · {formatYear(clusters[0].minYear)}
+                          EARLIEST · {formatYear(clusters[0].minYear)}
                         </span>
                       </span>
                       <span className="hidden sm:inline">
-                        ALLUVIAL SHOALS &amp; THALWEG BATHYMETRY
+                        HISTORICAL ERAS &amp; SPANS
                       </span>
                       <span>
                         SCALE ·{' '}
@@ -470,16 +470,18 @@ export function TimelineView() {
 
                     <div className="flex items-center justify-between text-xs font-mono tabular-nums text-on-surface-variant pt-4 mt-2 border-t border-outline-variant/30">
                       <span className="inline-flex items-center gap-1.5">
-                        <Waves className="w-3.5 h-3.5 text-[#2d6d82] dark:text-[#6ab0c7]" />
+                        <Waves className="w-3.5 h-3.5 text-atlas" />
                         <span>
-                          CONTEMPORARY DELTA ·{' '}
+                          LATEST ·{' '}
                           {formatYear(
                             clusters[clusters.length - 1]?.maxYear ?? 2025,
                           )}
                         </span>
                       </span>
                       <span>
-                        {timelineStats.totalHistorical} VOLUMES CHARTED
+                        {timelineStats.totalHistorical}{' '}
+                        {timelineStats.totalHistorical === 1 ? 'BOOK' : 'BOOKS'}{' '}
+                        CHARTED
                       </span>
                     </div>
                   </div>

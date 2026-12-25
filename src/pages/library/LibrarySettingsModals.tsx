@@ -208,7 +208,7 @@ export function LibrarySettingsModals({
                 title="Copy link to this library"
               >
                 {copiedLink ? (
-                  <Check size={14} className="text-emerald-600" />
+                  <Check size={14} className="text-success" />
                 ) : (
                   <Copy size={14} />
                 )}
@@ -301,7 +301,7 @@ export function LibrarySettingsModals({
                       </div>
                       {allowlistStatus === 'pending_approval' ? (
                         <div className="flex items-center gap-2 flex-wrap mt-0.5">
-                          <div className="inline-flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-400">
+                          <div className="inline-flex items-center gap-1 text-[11px] text-warning">
                             <Clock size={11} />
                             <span>Pending Admin Approval</span>
                           </div>
@@ -320,7 +320,7 @@ export function LibrarySettingsModals({
                           )}
                         </div>
                       ) : allowlistStatus === 'approved' ? (
-                        <div className="inline-flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5">
+                        <div className="inline-flex items-center gap-1 text-[11px] text-success mt-0.5">
                           <CheckCircle2 size={11} />
                           <span>Active</span>
                         </div>

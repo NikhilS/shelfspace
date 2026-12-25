@@ -83,7 +83,7 @@ export interface ReadSwipeSessionState {
   transitionMode: 'swipe' | 'undo';
   rewindFromDirection: 'left' | 'right' | null;
   mutationError: string | null;
-  handleSwipeDecision: (action: 'read' | 'skip') => void;
+  handleSwipeDecision: (action: 'read' | 'want_to_read' | 'skip') => void;
   handleUndoLastSwipe: () => void;
   handleBrowseRecentlyCheckedAgain: () => void;
 }
@@ -507,11 +507,11 @@ export function useReadSwipeSession(
   }, []);
 
   const handleSwipeDecision = useCallback(
-    (action: 'read' | 'skip') => {
+    (action: 'read' | 'want_to_read' | 'skip') => {
       if (!currentBook) {
         return;
       }
-      if (action === 'read' && !isOnline) {
+      if ((action === 'read' || action === 'want_to_read') && !isOnline) {
         return;
       }
 
@@ -520,7 +520,7 @@ export function useReadSwipeSession(
       const previousReviewedAt = targetBook.readStatusReviewedAt ?? null;
       const nowIso = new Date().toISOString();
 
-      const direction = action === 'read' ? 'right' : 'left';
+      const direction = action === 'skip' ? 'left' : 'right';
       setTransitionMode('swipe');
       setRewindFromDirection(null);
       setExitDirection(direction);
@@ -538,15 +538,18 @@ export function useReadSwipeSession(
         previousReviewedAt,
       });
 
-      if (action === 'read') {
-        setMarkedReadCount(count => count + 1);
+      if (action === 'read' || action === 'want_to_read') {
+        const nextStatus = action === 'read' ? 'finished' : 'want_to_read';
+        if (action === 'read') {
+          setMarkedReadCount(count => count + 1);
+        }
         applyOptimisticBookPatch(targetBook.id, {
-          nextStatus: 'finished',
+          nextStatus,
           reviewedAtIso: nowIso,
         });
         void persistBookStatus(
           targetBook.id,
-          'finished',
+          nextStatus,
           previousStatus,
           previousReviewedAt,
         );
@@ -579,15 +582,17 @@ export function useReadSwipeSession(
     const {bookId, action, previousStatus, previousReviewedAt} = lastSwipe;
     setLastSwipe(null);
     setTransitionMode('undo');
-    setRewindFromDirection(action === 'read' ? 'right' : 'left');
+    setRewindFromDirection(action === 'skip' ? 'left' : 'right');
 
     reviewedIdsRef.current.delete(bookId);
     restoredIdsRef.current.add(bookId);
     setQueueIds(prev => [bookId, ...prev.filter(id => id !== bookId)]);
     setReviewedCount(count => Math.max(0, count - 1));
 
-    if (action === 'read') {
-      setMarkedReadCount(count => Math.max(0, count - 1));
+    if (action === 'read' || action === 'want_to_read') {
+      if (action === 'read') {
+        setMarkedReadCount(count => Math.max(0, count - 1));
+      }
       const restoredStatus:
         'unset' | 'want_to_read' | 'reading' | 'finished' | 'abandoned' =
         previousStatus === 'reading' ||
@@ -604,7 +609,7 @@ export function useReadSwipeSession(
       void persistBookStatus(
         bookId,
         restoredStatus,
-        'finished',
+        action === 'read' ? 'finished' : 'want_to_read',
         new Date().toISOString(),
         previousReviewedAt,
       );
@@ -671,6 +676,9 @@ export function useReadSwipeSession(
       } else if (event.key === 'ArrowRight') {
         event.preventDefault();
         handleSwipeDecision('read');
+      } else if (event.key.toLowerCase() === 'w') {
+        event.preventDefault();
+        handleSwipeDecision('want_to_read');
       }
     };
 

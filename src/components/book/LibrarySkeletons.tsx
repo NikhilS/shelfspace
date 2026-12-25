@@ -11,7 +11,6 @@ import {
   Inbox,
 } from 'lucide-react';
 import {Library, Book} from '../../types';
-import {LibraryHeader} from '../../pages/library/LibraryHeader';
 import {toTitleCase, formatCompactNumber} from '../../lib/utils';
 
 export type LibrarySkeletonViewType =
@@ -23,7 +22,8 @@ export type LibrarySkeletonViewType =
   | 'book-details'
   | 'add-book'
   | 'spruce-up'
-  | 'staging';
+  | 'staging'
+  | 'swipe';
 
 export interface WarmSkeletonContextProps {
   isWarm?: boolean;
@@ -31,6 +31,56 @@ export interface WarmSkeletonContextProps {
   cachedBooks?: Book[];
   currentUserId?: string;
   isReadingShelf?: boolean;
+}
+
+// WARM HEADER SHELL: Zero-dependency header chrome matching LibraryHeader proportions
+// without eagerly bundling hero stages, panoramic SVGs, or modal dialogs into root entry.
+export function WarmLibraryHeaderShell({
+  library,
+  books = [],
+  isOwner,
+}: {
+  library: Library;
+  books?: Book[];
+  isOwner: boolean;
+}) {
+  const displayBookCount =
+    books.length > 0 ? books.length : (library.bookCount ?? 0);
+
+  return (
+    <div
+      data-testid="warm-library-header-shell"
+      className="w-full min-h-[304px] sm:min-h-[364px] md:min-h-[420px] lg:min-h-[456px] relative flex flex-col justify-between bg-gradient-to-b from-surface-container-low via-background/95 to-background overflow-hidden"
+    >
+      <div className="relative z-10 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1.5 font-label-caps-sm text-label-caps-sm sm:text-xs font-sans font-medium px-3 py-1.5 rounded-lg text-on-surface hover:text-primary bg-surface/92 hover:bg-surface border border-outline-variant/75 backdrop-blur-md shadow-2xs transition-all"
+        >
+          <ArrowLeft className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+          <span>Reading Room</span>
+        </Link>
+      </div>
+
+      <div className="relative z-10 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pb-3.5 sm:pb-5 md:pb-6 mt-auto text-on-surface">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-1 sm:mb-1.5 max-w-full sm:max-w-[72%]">
+          <h1
+            className="font-display text-2xl sm:text-4xl md:text-[42px] font-bold tracking-tight line-clamp-1 sm:line-clamp-2 break-words leading-[1.1] text-on-surface text-balance"
+            title={library.name}
+          >
+            {toTitleCase(library.name)}
+          </h1>
+        </div>
+        <p className="font-mono tabular-nums text-label-caps-sm sm:text-label-caps uppercase tracking-wider text-on-surface-variant">
+          {`${displayBookCount} ${displayBookCount === 1 ? 'book' : 'books'}`}
+          {' • '}
+          {isOwner
+            ? 'Owned by you'
+            : `Shared by ${toTitleCase(library.ownerName)}`}
+        </p>
+      </div>
+    </div>
+  );
 }
 
 // SKELETON HEADER: Matches tall full-bleed LibraryHeader proportions with vertical dissolve into background
@@ -291,7 +341,7 @@ export function SpatialMapSkeleton({
       className="flex-grow flex flex-col min-h-screen w-full bg-background"
     >
       {showRealHeader && cachedLibrary ? (
-        <LibraryHeader
+        <WarmLibraryHeaderShell
           library={cachedLibrary}
           books={cachedBooks}
           isOwner={Boolean(
@@ -383,7 +433,7 @@ export function TimelineViewSkeleton({
       className="flex-grow flex flex-col min-h-screen w-full bg-background"
     >
       {showRealHeader && cachedLibrary ? (
-        <LibraryHeader
+        <WarmLibraryHeaderShell
           library={cachedLibrary}
           books={cachedBooks}
           isOwner={Boolean(
@@ -463,6 +513,65 @@ export function TimelineViewSkeleton({
   );
 }
 
+// BOOK DETAILS CONTENT SKELETON: Reusable two-column skeleton for BookContent and BookDetailsSkeleton
+export function BookDetailsContentSkeleton() {
+  return (
+    <div
+      data-testid="book-details-content-skeleton"
+      className="layout-page-content py-6 sm:py-8 space-y-6 animate-pulse"
+    >
+      {/* Back Breadcrumb Row */}
+      <div className="flex items-center justify-between">
+        <div className="h-8 w-36 bg-surface-variant/35 rounded-lg" />
+        <div className="flex items-center gap-2">
+          <div className="h-8 w-24 bg-surface-container rounded-lg border border-outline-variant/30" />
+          <div className="h-8 w-24 bg-surface-container rounded-lg border border-outline-variant/30" />
+        </div>
+      </div>
+
+      {/* Two-Column Archival Dossier Layout */}
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-8 bg-surface border border-outline-variant/30 rounded-xl p-6 sm:p-8">
+        {/* Left Column: 2:3 Book Cover + Status Controls */}
+        <div className="md:col-span-4 lg:col-span-3 space-y-4">
+          <div className="aspect-[2/3] w-full max-w-[240px] mx-auto md:mx-0 bg-surface-container-high rounded-lg border border-outline-variant/30 shadow-xs" />
+          <div className="h-10 w-full max-w-[240px] mx-auto md:mx-0 bg-surface-container rounded-lg border border-outline-variant/30" />
+          <div className="h-9 w-full max-w-[240px] mx-auto md:mx-0 bg-surface-container-low rounded-lg border border-outline-variant/20" />
+        </div>
+
+        {/* Right Column: Title, Author, Metadata Grid, Synopsis */}
+        <div className="md:col-span-8 lg:col-span-9 space-y-6">
+          <div className="space-y-3 border-b border-outline-variant/25 pb-5">
+            <div className="h-4 w-28 bg-surface-variant/30 rounded" />
+            <div className="h-8 sm:h-10 w-3/4 bg-surface-variant/45 rounded-lg" />
+            <div className="h-5 w-1/3 bg-surface-variant/30 rounded" />
+          </div>
+
+          {/* Synopsis Placeholder Lines */}
+          <div className="space-y-2.5">
+            <div className="h-3.5 w-full bg-surface-variant/25 rounded" />
+            <div className="h-3.5 w-11/12 bg-surface-variant/25 rounded" />
+            <div className="h-3.5 w-4/5 bg-surface-variant/25 rounded" />
+            <div className="h-3.5 w-3/5 bg-surface-variant/20 rounded" />
+          </div>
+
+          {/* Archival Metadata Specs Grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4">
+            {[1, 2, 3, 4].map(spec => (
+              <div
+                key={spec}
+                className="p-3.5 rounded-lg bg-surface-container-low border border-outline-variant/25 space-y-2"
+              >
+                <div className="h-3 w-16 bg-surface-variant/30 rounded" />
+                <div className="h-4 w-24 bg-surface-variant/45 rounded" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // BOOK DETAILS SKELETON: Two-column archival dossier skeleton for BookDetailsView
 export function BookDetailsSkeleton({
   isWarm = false,
@@ -478,7 +587,7 @@ export function BookDetailsSkeleton({
       className="flex-grow flex flex-col min-h-screen w-full bg-background"
     >
       {showRealHeader && cachedLibrary ? (
-        <LibraryHeader
+        <WarmLibraryHeaderShell
           library={cachedLibrary}
           books={cachedBooks}
           isOwner={Boolean(
@@ -487,54 +596,51 @@ export function BookDetailsSkeleton({
         />
       ) : null}
 
-      <div className="layout-page-content py-6 sm:py-8 space-y-6 animate-pulse">
-        {/* Back Breadcrumb Row */}
-        <div className="flex items-center justify-between">
-          <div className="h-8 w-36 bg-surface-variant/35 rounded-lg" />
-          <div className="flex items-center gap-2">
-            <div className="h-8 w-24 bg-surface-container rounded-lg border border-outline-variant/30" />
-            <div className="h-8 w-24 bg-surface-container rounded-lg border border-outline-variant/30" />
+      <BookDetailsContentSkeleton />
+    </div>
+  );
+}
+
+// SWIPE DECK SKELETON: Dedicated skeleton for ReadSwipeView
+export function SwipeDeckSkeleton({
+  isWarm = false,
+  cachedLibrary,
+  cachedBooks = [],
+  currentUserId,
+}: WarmSkeletonContextProps) {
+  const showRealHeader = Boolean(isWarm && cachedLibrary);
+
+  return (
+    <div
+      data-testid="swipe-deck-skeleton"
+      className="flex-grow flex flex-col min-h-screen w-full bg-background"
+    >
+      {showRealHeader && cachedLibrary ? (
+        <WarmLibraryHeaderShell
+          library={cachedLibrary}
+          books={cachedBooks}
+          isOwner={Boolean(
+            currentUserId && cachedLibrary.ownerId === currentUserId,
+          )}
+        />
+      ) : null}
+
+      <div className="layout-page-content py-6 sm:py-10 flex-1 flex flex-col items-center justify-center gap-6 animate-pulse">
+        <div className="w-full max-w-md flex items-center justify-between">
+          <div className="h-8 w-28 bg-surface-variant/35 rounded-lg" />
+          <div className="h-6 w-20 bg-surface-container rounded-md border border-outline-variant/30" />
+        </div>
+        <div className="w-full max-w-sm aspect-[2/3] max-h-[460px] rounded-2xl bg-surface border border-outline-variant/40 shadow-elevation-1 p-5 flex flex-col justify-between">
+          <div className="flex-1 rounded-xl bg-surface-container-high/70" />
+          <div className="pt-4 space-y-2">
+            <div className="h-5 w-3/4 bg-surface-variant/45 rounded" />
+            <div className="h-4 w-1/2 bg-surface-variant/30 rounded" />
           </div>
         </div>
-
-        {/* Two-Column Archival Dossier Layout */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 bg-surface border border-outline-variant/30 rounded-xl p-6 sm:p-8">
-          {/* Left Column: 2:3 Book Cover + Status Controls */}
-          <div className="md:col-span-4 lg:col-span-3 space-y-4">
-            <div className="aspect-[2/3] w-full max-w-[240px] mx-auto md:mx-0 bg-surface-container-high rounded-lg border border-outline-variant/30 shadow-xs" />
-            <div className="h-10 w-full max-w-[240px] mx-auto md:mx-0 bg-surface-container rounded-lg border border-outline-variant/30" />
-            <div className="h-9 w-full max-w-[240px] mx-auto md:mx-0 bg-surface-container-low rounded-lg border border-outline-variant/20" />
-          </div>
-
-          {/* Right Column: Title, Author, Metadata Grid, Synopsis */}
-          <div className="md:col-span-8 lg:col-span-9 space-y-6">
-            <div className="space-y-3 border-b border-outline-variant/25 pb-5">
-              <div className="h-4 w-28 bg-surface-variant/30 rounded" />
-              <div className="h-8 sm:h-10 w-3/4 bg-surface-variant/45 rounded-lg" />
-              <div className="h-5 w-1/3 bg-surface-variant/30 rounded" />
-            </div>
-
-            {/* Synopsis Placeholder Lines */}
-            <div className="space-y-2.5">
-              <div className="h-3.5 w-full bg-surface-variant/25 rounded" />
-              <div className="h-3.5 w-11/12 bg-surface-variant/25 rounded" />
-              <div className="h-3.5 w-4/5 bg-surface-variant/25 rounded" />
-              <div className="h-3.5 w-3/5 bg-surface-variant/20 rounded" />
-            </div>
-
-            {/* Archival Metadata Specs Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4">
-              {[1, 2, 3, 4].map(spec => (
-                <div
-                  key={spec}
-                  className="p-3.5 rounded-lg bg-surface-container-low border border-outline-variant/25 space-y-2"
-                >
-                  <div className="h-3 w-16 bg-surface-variant/30 rounded" />
-                  <div className="h-4 w-24 bg-surface-variant/45 rounded" />
-                </div>
-              ))}
-            </div>
-          </div>
+        <div className="flex items-center gap-3">
+          <div className="h-10 w-24 bg-surface-container rounded-xl border border-outline-variant/30" />
+          <div className="h-10 w-28 bg-surface-container rounded-xl border border-outline-variant/30" />
+          <div className="h-10 w-24 bg-surface-container rounded-xl border border-outline-variant/30" />
         </div>
       </div>
     </div>
@@ -566,7 +672,7 @@ export function WorkbenchFormSkeleton({
       className="flex-grow flex flex-col min-h-screen w-full bg-background"
     >
       {showRealHeader && cachedLibrary ? (
-        <LibraryHeader
+        <WarmLibraryHeaderShell
           library={cachedLibrary}
           books={cachedBooks}
           isOwner={Boolean(
@@ -703,6 +809,18 @@ export function LibraryMainSkeleton({
     );
   }
 
+  if (resolvedView === 'swipe') {
+    return (
+      <SwipeDeckSkeleton
+        isWarm={isWarm}
+        cachedLibrary={cachedLibrary}
+        cachedBooks={cachedBooks}
+        currentUserId={currentUserId}
+        isReadingShelf={isReadingShelf}
+      />
+    );
+  }
+
   if (
     resolvedView === 'add-book' ||
     resolvedView === 'spruce-up' ||
@@ -732,7 +850,7 @@ export function LibraryMainSkeleton({
       <div className="flex-1 flex flex-col min-w-0">
         {showRealHeader && cachedLibrary ? (
           <>
-            <LibraryHeader
+            <WarmLibraryHeaderShell
               library={cachedLibrary}
               books={cachedBooks}
               isOwner={Boolean(

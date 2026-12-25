@@ -1,13 +1,15 @@
 import {useMemo} from 'react';
 import {Link} from 'react-router-dom';
+import {AnimatePresence, m, useMotionValue, useTransform} from 'motion/react';
 import {
-  AnimatePresence,
-  motion,
-  useMotionValue,
-  useTransform,
-} from 'motion/react';
-import {ArrowLeft, ArrowRight, Check, RotateCcw} from 'lucide-react';
+  ArrowLeft,
+  ArrowRight,
+  BookmarkPlus,
+  Check,
+  RotateCcw,
+} from 'lucide-react';
 import {Button} from '@/components/ui/button';
+import {InlineNoticeBanner} from '@/components/ui/inline-notice-banner';
 import {TidyShelfCheckIllustration} from '@/components/ui/empty-state-illustrations';
 import {ArchivalCoverImage} from '../../components/book/ArchivalCoverImage';
 import {toTitleCase} from '../../lib/utils';
@@ -21,7 +23,7 @@ const SWIPE_VELOCITY_THRESHOLD = 400;
 export interface LastSwipeRecord {
   bookId: string;
   title: string;
-  action: 'read' | 'skip';
+  action: 'read' | 'want_to_read' | 'skip';
   previousStatus: string | null;
   previousReviewedAt: string | null;
 }
@@ -149,7 +151,7 @@ export function DraggableSwipeCard({
   const skipStampScale = useTransform(dragX, [-90, -20], [1, 0.92]);
 
   return (
-    <motion.div
+    <m.div
       data-testid="active-swipe-card"
       drag="x"
       dragConstraints={{left: 0, right: 0}}
@@ -182,18 +184,18 @@ export function DraggableSwipeCard({
       }}
       className="w-full h-full rounded-2xl border border-outline-variant/70 bg-surface shadow-elevation-2 overflow-hidden cursor-grab active:cursor-grabbing touch-pan-y will-change-transform pointer-events-auto"
     >
-      <motion.div
+      <m.div
         style={{
           opacity: readStampOpacity,
           scale: readStampScale,
         }}
-        className="pointer-events-none absolute top-5 left-5 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-emerald-700 bg-surface/95 text-emerald-800 dark:text-emerald-300 font-sans font-bold text-xs uppercase tracking-widest shadow-xs -rotate-6"
+        className="pointer-events-none absolute top-5 left-5 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-2 border-success bg-surface/95 text-success font-sans font-bold text-xs uppercase tracking-widest shadow-xs -rotate-6"
       >
         <Check className="w-3.5 h-3.5 stroke-[2.5]" />
         Read
-      </motion.div>
+      </m.div>
 
-      <motion.div
+      <m.div
         style={{
           opacity: skipStampOpacity,
           scale: skipStampScale,
@@ -202,10 +204,10 @@ export function DraggableSwipeCard({
       >
         <ArrowLeft className="w-3.5 h-3.5 stroke-[2.25]" />
         Not Yet
-      </motion.div>
+      </m.div>
 
       <SwipeBookFace book={book} synopsisText={synopsisText} isTopCard={true} />
-    </motion.div>
+    </m.div>
   );
 }
 
@@ -293,7 +295,7 @@ export function ReadSwipeStatusBanner({
     <div className="h-10 flex items-center justify-center my-2">
       <AnimatePresence mode="wait">
         {mutationError ? (
-          <motion.div
+          <m.div
             key="mutation-error"
             initial={{opacity: 0, y: -6}}
             animate={{opacity: 1, y: 0}}
@@ -304,14 +306,16 @@ export function ReadSwipeStatusBanner({
             className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg border border-error/30 bg-error/10 text-xs font-sans font-medium text-error shadow-2xs"
           >
             <span>{mutationError}</span>
-          </motion.div>
+          </m.div>
         ) : lastSwipe ? (
-          <motion.div
+          <m.div
             key={`${lastSwipe.bookId}-${lastSwipe.action}`}
             data-testid={
               lastSwipe.action === 'read'
                 ? 'read-confirmation-banner'
-                : 'skip-confirmation-banner'
+                : lastSwipe.action === 'want_to_read'
+                  ? 'want-to-read-confirmation-banner'
+                  : 'skip-confirmation-banner'
             }
             initial={{opacity: 0, y: -6, scale: 0.98}}
             animate={{opacity: 1, y: 0, scale: 1}}
@@ -321,13 +325,15 @@ export function ReadSwipeStatusBanner({
             aria-live="polite"
             className={
               lastSwipe.action === 'read'
-                ? 'inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-lg border border-emerald-700/25 bg-emerald-500/10 text-xs font-sans font-medium text-emerald-800 dark:text-emerald-300 shadow-2xs max-w-full'
-                : 'inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-lg border border-outline-variant/60 bg-surface-container text-xs font-sans font-medium text-on-surface-variant shadow-2xs max-w-full'
+                ? 'inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-lg border border-success/25 bg-success/10 text-xs font-sans font-medium text-success shadow-2xs max-w-full'
+                : lastSwipe.action === 'want_to_read'
+                  ? 'inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-lg border border-primary/25 bg-primary/10 text-xs font-sans font-medium text-primary shadow-2xs max-w-full'
+                  : 'inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-lg border border-outline-variant/60 bg-surface-container text-xs font-sans font-medium text-on-surface-variant shadow-2xs max-w-full'
             }
           >
             {lastSwipe.action === 'read' ? (
               <>
-                <span className="w-4 h-4 rounded bg-emerald-700 text-white flex items-center justify-center shrink-0">
+                <span className="w-4 h-4 rounded bg-success text-on-success flex items-center justify-center shrink-0">
                   <Check className="w-3 h-3 stroke-[2.5]" />
                 </span>
                 <span className="truncate">
@@ -336,6 +342,19 @@ export function ReadSwipeStatusBanner({
                     {toTitleCase(lastSwipe.title)}
                   </strong>{' '}
                   as Read
+                </span>
+              </>
+            ) : lastSwipe.action === 'want_to_read' ? (
+              <>
+                <span className="w-4 h-4 rounded bg-primary text-on-primary flex items-center justify-center shrink-0">
+                  <BookmarkPlus className="w-3 h-3 stroke-[2.25]" />
+                </span>
+                <span className="truncate">
+                  Added{' '}
+                  <strong className="font-semibold">
+                    {toTitleCase(lastSwipe.title)}
+                  </strong>{' '}
+                  to Want to Read
                 </span>
               </>
             ) : (
@@ -351,7 +370,7 @@ export function ReadSwipeStatusBanner({
             <span
               className={
                 lastSwipe.action === 'read'
-                  ? 'h-3.5 w-px bg-emerald-700/25 shrink-0'
+                  ? 'h-3.5 w-px bg-success/25 shrink-0'
                   : 'h-3.5 w-px bg-outline-variant/60 shrink-0'
               }
               aria-hidden="true"
@@ -363,27 +382,26 @@ export function ReadSwipeStatusBanner({
               onClick={onUndoLastSwipe}
               className={
                 lastSwipe.action === 'read'
-                  ? 'inline-flex items-center gap-1 font-sans text-xs font-semibold text-emerald-900 dark:text-emerald-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded px-1 shrink-0 cursor-pointer'
+                  ? 'inline-flex items-center gap-1 font-sans text-xs font-semibold text-on-success-container hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded px-1 shrink-0 cursor-pointer'
                   : 'inline-flex items-center gap-1 font-sans text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded px-1 shrink-0 cursor-pointer'
               }
             >
               <RotateCcw className="w-3 h-3" />
               <span>Undo</span>
             </button>
-          </motion.div>
+          </m.div>
         ) : !isOnline ? (
-          <motion.div
+          <m.div
             key="offline-notice"
             initial={{opacity: 0}}
             animate={{opacity: 1}}
             exit={{opacity: 0}}
-            className="inline-flex items-center gap-2 px-3 py-1 rounded-lg border border-outline-variant/60 bg-surface-container text-xs font-sans font-medium text-on-surface-variant"
           >
-            <span>
+            <InlineNoticeBanner variant="offline" compact>
               You&apos;re offline — connect to the internet to mark books as
               read.
-            </span>
-          </motion.div>
+            </InlineNoticeBanner>
+          </m.div>
         ) : null}
       </AnimatePresence>
     </div>
@@ -436,7 +454,7 @@ export function ReadSwipeEmptyState({
                   {reviewedCount}
                 </span>{' '}
                 {reviewedCount === 1 ? 'book' : 'books'} and marked{' '}
-                <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                <span className="font-mono font-semibold text-success tabular-nums">
                   {markedReadCount}
                 </span>{' '}
                 as read. We&apos;ll bring your{' '}

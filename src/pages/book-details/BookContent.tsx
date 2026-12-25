@@ -1,13 +1,14 @@
-import {AnimatePresence, motion} from 'motion/react';
-import React, {useState, useEffect} from 'react';
+import {AnimatePresence, m} from 'motion/react';
+import React, {Suspense, lazy, useState, useEffect} from 'react';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {toast} from 'sonner';
-import Markdown from 'react-markdown';
 import {cn, toTitleCase} from '../../lib/utils';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
+import {LazyMarkdown} from '@/components/ui/lazy-markdown';
 import {MagnifyingBookmarkIllustration} from '@/components/ui/empty-state-illustrations';
+import {BookDetailsContentSkeleton} from '../../components/book/LibrarySkeletons';
 import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
 import {
   Loader2,
@@ -19,22 +20,26 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import {ReviewSection} from './ReviewSection';
-import {EditBookForm} from './EditBookForm';
 import {useBook} from './useBook';
 import {BookHeader} from './BookHeader';
 import {ReadingStatusSelect} from './ReadingStatusSelect';
-import {AiInsightsPanel} from './AiInsightsPanel';
 import {useBookInsights} from './useBookInsights';
+
+const LazyEditBookForm = lazy(() =>
+  import('./EditBookForm').then(m => ({default: m.EditBookForm})),
+);
+const LazyAiInsightsPanel = lazy(() =>
+  import('./AiInsightsPanel').then(m => ({default: m.AiInsightsPanel})),
+);
 import {
   ARCHIVAL_COVER_SPRING,
+  EDITORIAL_EASE,
+  usePrefersReducedMotion,
+} from '../../lib/motion';
+import {
   getSharedCoverLayoutId,
-  prefersReducedMotion,
   useCoverTransitionStore,
 } from '../../stores/coverTransitionStore';
-
-const EDITORIAL_SPREAD_EASE: [number, number, number, number] = [
-  0.16, 1, 0.3, 1,
-];
 
 function formatYear(year: number): string {
   if (year < 0) {
@@ -113,7 +118,7 @@ export function BookContent({
     return active.phase;
   });
 
-  const reducedMotion = prefersReducedMotion();
+  const reducedMotion = usePrefersReducedMotion();
   const sharedCoverLayoutId =
     isActive && !isDeckDragging && transitionPhase && !reducedMotion
       ? getSharedCoverLayoutId(libraryId, bookId)
@@ -153,30 +158,7 @@ export function BookContent({
   };
 
   if (isLoading) {
-    return (
-      <div className="layout-page-content h-full">
-        <div className="absolute inset-0 bg-surface-variant/20 animate-pulse pointer-events-none" />
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-12 relative z-10">
-          <div className="md:col-span-4 flex flex-col gap-6">
-            <div className="aspect-[2/3] w-full bg-surface-variant/40 animate-pulse rounded-lg"></div>
-            <div className="h-10 bg-surface-variant/40 animate-pulse rounded"></div>
-            <div className="h-10 bg-surface-variant/40 animate-pulse rounded"></div>
-          </div>
-          <div className="md:col-span-8 flex flex-col gap-8">
-            <div>
-              <div className="h-12 bg-surface-variant/40 animate-pulse rounded w-3/4 mb-4"></div>
-              <div className="h-6 bg-surface-variant/40 animate-pulse rounded w-1/2 mb-8"></div>
-              <div className="flex gap-2">
-                <div className="w-16 h-6 bg-surface-variant/40 animate-pulse rounded"></div>
-                <div className="w-16 h-6 bg-surface-variant/40 animate-pulse rounded"></div>
-              </div>
-            </div>
-            <div className="h-48 bg-surface-variant/40 animate-pulse rounded-lg"></div>
-            <div className="h-32 bg-surface-variant/40 animate-pulse rounded-lg"></div>
-          </div>
-        </div>
-      </div>
-    );
+    return <BookDetailsContentSkeleton />;
   }
 
   if (!book) {
@@ -231,7 +213,7 @@ export function BookContent({
         {/* Left Column: Edition Showcase & Archival Accession Ledger */}
         <div className="md:col-span-4 md:sticky md:top-6 flex flex-col gap-5 items-center md:items-stretch">
           {sharedCoverLayoutId ? (
-            <motion.div
+            <m.div
               layoutId={sharedCoverLayoutId}
               transition={ARCHIVAL_COVER_SPRING}
               onLayoutAnimationComplete={() => {
@@ -287,7 +269,7 @@ export function BookContent({
                   </Badge>
                 </div>
               )}
-            </motion.div>
+            </m.div>
           ) : (
             <div
               data-testid="book-detail-cover-frame"
@@ -343,13 +325,13 @@ export function BookContent({
           )}
 
           {/* Archival Accession Ledger */}
-          <motion.dl
+          <m.dl
             initial={shouldRevealEditorialSpread ? {opacity: 0, y: 8} : false}
             animate={{opacity: 1, y: 0}}
             transition={{
               duration: 0.18,
               delay: shouldRevealEditorialSpread ? 0.04 : 0,
-              ease: EDITORIAL_SPREAD_EASE,
+              ease: EDITORIAL_EASE,
             }}
             className="bento-card p-4 w-full divide-y divide-outline-variant/50 text-xs font-sans"
           >
@@ -380,17 +362,17 @@ export function BookContent({
                 {book.isbn || 'None listed'}
               </dd>
             </div>
-          </motion.dl>
+          </m.dl>
         </div>
 
         {/* Right Column: Magazine Literary Spread */}
-        <motion.div
+        <m.div
           initial={shouldRevealEditorialSpread ? {opacity: 0, y: 8} : false}
           animate={{opacity: 1, y: 0}}
           transition={{
             duration: 0.2,
             delay: shouldRevealEditorialSpread ? 0.06 : 0,
-            ease: EDITORIAL_SPREAD_EASE,
+            ease: EDITORIAL_EASE,
           }}
           className="md:col-span-8 flex flex-col gap-6 sm:gap-8 min-w-0"
         >
@@ -503,7 +485,7 @@ export function BookContent({
                   >
                     <div className="markdown-body editorial-dropcap">
                       {isActive ? (
-                        <Markdown>{book.synopsis}</Markdown>
+                        <LazyMarkdown>{book.synopsis}</LazyMarkdown>
                       ) : (
                         <p>{book.synopsis}</p>
                       )}
@@ -775,7 +757,7 @@ export function BookContent({
                       >
                         <div className="markdown-body">
                           {isActive ? (
-                            <Markdown>{book.authorBio}</Markdown>
+                            <LazyMarkdown>{book.authorBio}</LazyMarkdown>
                           ) : (
                             <p>{book.authorBio}</p>
                           )}
@@ -819,15 +801,17 @@ export function BookContent({
           {/* AI Features & Reviews (Mounted on Active Slot Only to Keep Flanking Drag Slots Lightweight) */}
           {isActive && (
             <>
-              <AiInsightsPanel
-                libraryId={libraryId}
-                book={book}
-                canEdit={canEdit}
-                activeInsight={activeInsight}
-                insightContent={insightContent}
-                isGeneratingInsight={isGeneratingInsight}
-                handleGenerateInsight={handleGenerateInsight}
-              />
+              <Suspense fallback={null}>
+                <LazyAiInsightsPanel
+                  libraryId={libraryId}
+                  book={book}
+                  canEdit={canEdit}
+                  activeInsight={activeInsight}
+                  insightContent={insightContent}
+                  isGeneratingInsight={isGeneratingInsight}
+                  handleGenerateInsight={handleGenerateInsight}
+                />
+              </Suspense>
 
               <ReviewSection
                 libraryId={libraryId}
@@ -839,21 +823,23 @@ export function BookContent({
               />
             </>
           )}
-        </motion.div>
+        </m.div>
       </div>
 
       <AnimatePresence>
         {isEditingDetails && (
-          <EditBookForm
-            libraryId={libraryId}
-            book={book}
-            bookBase={bookBase}
-            bookDetails={bookDetails}
-            updateBook={updateBook}
-            updateBookOptimistically={updateBookOptimistically}
-            onClose={() => setIsEditingDetails(false)}
-            onDelete={handleDeleteBook}
-          />
+          <Suspense fallback={null}>
+            <LazyEditBookForm
+              libraryId={libraryId}
+              book={book}
+              bookBase={bookBase}
+              bookDetails={bookDetails}
+              updateBook={updateBook}
+              updateBookOptimistically={updateBookOptimistically}
+              onClose={() => setIsEditingDetails(false)}
+              onDelete={handleDeleteBook}
+            />
+          </Suspense>
         )}
       </AnimatePresence>
     </div>

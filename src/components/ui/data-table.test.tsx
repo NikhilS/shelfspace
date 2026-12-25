@@ -182,7 +182,7 @@ describe('Shared cell formatting components', () => {
     const {container: c1} = render(
       <StatusDotCell present={true} title="Present" />,
     );
-    expect(c1.querySelector('.bg-emerald-500\\/80')).toBeInTheDocument();
+    expect(c1.querySelector('.bg-success\\/80')).toBeInTheDocument();
 
     const {container: c2} = render(
       <StatusDotCell present={false} title="Missing" />,

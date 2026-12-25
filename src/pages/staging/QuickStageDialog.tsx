@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
+import {Textarea} from '@/components/ui/textarea';
 import {BookSearch} from '../../components/import/BookSearch';
 import {normalizeBookDetails, toTitleCase} from '../../lib/utils';
 import type {BookDetails, StageBookInputItem} from '../../types';
@@ -243,7 +244,7 @@ export function QuickStageDialog({
                 >
                   One ISBN or Title — Author per line
                 </label>
-                <textarea
+                <Textarea
                   id="quick-stage-bulk-textarea"
                   rows={7}
                   value={bulkLines}
@@ -253,7 +254,7 @@ export function QuickStageDialog({
                   placeholder={
                     '9780140449136\nThe Rings of Saturn — W.G. Sebald\nInvisible Cities by Italo Calvino'
                   }
-                  className="w-full rounded-lg border border-outline-variant/50 bg-surface px-3.5 py-2.5 text-sm font-sans text-on-surface placeholder:text-on-surface-variant/55 focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
+                  className="rounded-lg border-outline-variant/50 bg-surface px-3.5 py-2.5 text-sm font-sans resize-y"
                 />
                 <p className="text-xs font-sans text-on-surface-variant">
                   We&apos;ll automatically look up cover art, publication

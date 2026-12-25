@@ -1,4 +1,4 @@
-import {motion, AnimatePresence} from 'motion/react';
+import {m, AnimatePresence} from 'motion/react';
 import {X} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
@@ -24,7 +24,7 @@ export function BulkActionsBar({
   return (
     <AnimatePresence>
       {selectedCount > 0 && (
-        <motion.div
+        <m.div
           initial={{y: 100, opacity: 0}}
           animate={{y: 0, opacity: 1}}
           exit={{y: 100, opacity: 0}}
@@ -65,7 +65,7 @@ export function BulkActionsBar({
           >
             <X size={18} strokeWidth={2} />
           </Button>
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

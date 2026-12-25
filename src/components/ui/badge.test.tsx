@@ -12,17 +12,17 @@ describe('Badge UI component', () => {
     const {container: c1} = render(
       <Badge variant="status-read">Finished</Badge>,
     );
-    expect(c1.firstChild).toHaveClass('text-emerald-800');
+    expect(c1.firstChild).toHaveClass('text-success');
 
     const {container: c2} = render(
       <Badge variant="status-reading">Reading</Badge>,
     );
-    expect(c2.firstChild).toHaveClass('text-amber-800');
+    expect(c2.firstChild).toHaveClass('text-warning');
 
     const {container: c3} = render(
       <Badge variant="status-abandoned">Abandoned</Badge>,
     );
-    expect(c3.firstChild).toHaveClass('text-rose-800');
+    expect(c3.firstChild).toHaveClass('text-error');
   });
 
   it('renders genre and subgenre variants', () => {

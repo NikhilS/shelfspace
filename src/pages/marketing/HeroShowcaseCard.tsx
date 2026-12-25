@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {motion} from 'motion/react';
+import {m} from 'motion/react';
 import {
   BookOpen,
   Library,
@@ -12,16 +12,12 @@ import {
   Search,
   BarChart3,
 } from 'lucide-react';
+import {SegmentedControl} from '@/components/ui/segmented-control';
 import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
-import {
-  getTabAriaProps,
-  getTabPanelAriaProps,
-  handleTablistKeyDown,
-} from '../../lib/tablistA11y';
+import {getTabPanelAriaProps} from '../../lib/tablistA11y';
 
 type PreviewTab = 'reading' | 'shelf';
 
-const PREVIEW_TAB_IDS: readonly PreviewTab[] = ['reading', 'shelf'];
 const PREVIEW_TAB_PREFIX = 'hero-showcase';
 
 const CURRENTLY_READING_BOOKS = [
@@ -105,12 +101,6 @@ const SHELF_BOOKS = [
   },
 ];
 
-const TAB_SPRING = {
-  type: 'spring' as const,
-  stiffness: 480,
-  damping: 36,
-};
-
 export function HeroShowcaseCard() {
   const [activeTab, setActiveTab] = useState<PreviewTab>('reading');
 
@@ -133,81 +123,25 @@ export function HeroShowcaseCard() {
           </div>
 
           {/* Fluid Sliding Toggle between Personal Reading Room and Physical Shelf */}
-          <div
-            className="flex items-center gap-1 p-1 bg-surface-container rounded-lg border border-outline-variant/55"
-            role="tablist"
-            aria-label="Preview mode"
-          >
-            <button
-              type="button"
-              {...getTabAriaProps(
-                PREVIEW_TAB_PREFIX,
-                'reading',
-                activeTab === 'reading',
-              )}
-              onClick={() => setActiveTab('reading')}
-              onKeyDown={e =>
-                handleTablistKeyDown(
-                  e,
-                  PREVIEW_TAB_IDS,
-                  activeTab,
-                  setActiveTab,
-                  {prefix: PREVIEW_TAB_PREFIX},
-                )
-              }
-              className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-sans font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                activeTab === 'reading'
-                  ? 'text-primary'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              {activeTab === 'reading' && (
-                <motion.span
-                  layoutId="hero-showcase-tab-pill"
-                  transition={TAB_SPRING}
-                  className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/55"
-                  aria-hidden="true"
-                />
-              )}
-              <BookOpen className="relative z-10 w-3.5 h-3.5" />
-              <span className="relative z-10">Personal Reading Room</span>
-            </button>
-
-            <button
-              type="button"
-              {...getTabAriaProps(
-                PREVIEW_TAB_PREFIX,
-                'shelf',
-                activeTab === 'shelf',
-              )}
-              onClick={() => setActiveTab('shelf')}
-              onKeyDown={e =>
-                handleTablistKeyDown(
-                  e,
-                  PREVIEW_TAB_IDS,
-                  activeTab,
-                  setActiveTab,
-                  {prefix: PREVIEW_TAB_PREFIX},
-                )
-              }
-              className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-sans font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                activeTab === 'shelf'
-                  ? 'text-primary'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              {activeTab === 'shelf' && (
-                <motion.span
-                  layoutId="hero-showcase-tab-pill"
-                  transition={TAB_SPRING}
-                  className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/55"
-                  aria-hidden="true"
-                />
-              )}
-              <Library className="relative z-10 w-3.5 h-3.5" />
-              <span className="relative z-10">Living Room Shelf</span>
-            </button>
-          </div>
+          <SegmentedControl<PreviewTab>
+            ariaLabel="Preview mode"
+            tabPrefix={PREVIEW_TAB_PREFIX}
+            layoutId="hero-showcase-tab-pill"
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              {
+                value: 'reading',
+                label: 'Personal Reading Room',
+                icon: <BookOpen className="w-3.5 h-3.5" />,
+              },
+              {
+                value: 'shelf',
+                label: 'Living Room Shelf',
+                icon: <Library className="w-3.5 h-3.5" />,
+              },
+            ]}
+          />
         </div>
 
         {/* Interactive Body */}
@@ -216,7 +150,7 @@ export function HeroShowcaseCard() {
           className="p-4 sm:p-6 bg-background/75"
         >
           {activeTab === 'reading' ? (
-            <motion.div
+            <m.div
               key="reading-bento"
               initial={{opacity: 0, y: 4}}
               animate={{opacity: 1, y: 0}}
@@ -407,9 +341,9 @@ export function HeroShowcaseCard() {
                   </span>
                 </div>
               </div>
-            </motion.div>
+            </m.div>
           ) : (
-            <motion.div
+            <m.div
               key="shelf-bento"
               initial={{opacity: 0, y: 4}}
               animate={{opacity: 1, y: 0}}
@@ -424,7 +358,7 @@ export function HeroShowcaseCard() {
                       Living Room Bookshelf
                     </h3>
                     <span className="font-mono tabular-nums text-xs text-on-surface-variant">
-                      142 Owned Volumes
+                      142 Owned Books
                     </span>
                   </div>
                   <p className="font-sans text-xs text-on-surface-variant mt-0.5">
@@ -482,7 +416,7 @@ export function HeroShowcaseCard() {
                   </div>
                 ))}
               </div>
-            </motion.div>
+            </m.div>
           )}
         </div>
       </div>

@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dialog';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
+import {Textarea} from '@/components/ui/textarea';
 import {
   Select,
   SelectContent,
@@ -401,14 +402,14 @@ export function EditStagedBookDialog({
             >
               Synopsis
             </label>
-            <textarea
+            <Textarea
               id="staged-edit-synopsis"
               rows={3}
               value={synopsis}
               onChange={e => setSynopsis(e.target.value)}
               placeholder="Optional book description..."
               disabled={isSaving}
-              className="w-full rounded-lg border border-outline-variant/50 bg-surface px-3 py-2 text-sm font-sans text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
+              className="rounded-lg border-outline-variant/50 bg-surface text-sm font-sans resize-y"
             />
           </div>
 

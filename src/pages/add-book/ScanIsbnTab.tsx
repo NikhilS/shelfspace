@@ -262,7 +262,7 @@ export function ScanIsbnTab({
               Scanned {scannedBooks.length} Books
             </h3>
             <div className="flex gap-2 sm:gap-4 items-center">
-              <label className="hidden sm:flex items-center gap-2 text-sm font-bold text-on-surface cursor-pointer mr-2 hover:bg-surface-container-low/80 px-3 py-1.5 rounded-full transition-colors">
+              <label className="hidden sm:flex items-center gap-2 text-sm font-bold text-on-surface cursor-pointer mr-2 hover:bg-surface-container-low/80 px-3 py-1.5 rounded-lg transition-colors">
                 <Checkbox
                   checked={
                     selectedScanned.size === scannedBooks.length &&
@@ -289,7 +289,7 @@ export function ScanIsbnTab({
                   setScannedBooks([]);
                   setSelectedScanned(new Set());
                 }}
-                className="rounded-full text-on-surface-variant"
+                className="rounded-lg text-on-surface-variant"
                 title="Clear & Scan Again"
               >
                 <span className="hidden sm:inline">Clear</span>
@@ -298,7 +298,7 @@ export function ScanIsbnTab({
               <Button
                 onClick={handleAddSelectedScanned}
                 disabled={isAddingAll || selectedScanned.size === 0}
-                className="rounded-full shadow-sm hover:shadow-md transition-all gap-2"
+                className="rounded-lg shadow-sm hover:shadow-md transition-all gap-2"
               >
                 {isAddingAll ? (
                   <Loader2 className="animate-spin" size={16} />

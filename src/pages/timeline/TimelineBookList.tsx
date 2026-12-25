@@ -1,8 +1,15 @@
-import {Link} from 'react-router-dom';
-import {ArrowUpRight, ChevronDown, ChevronUp, Search, X} from 'lucide-react';
-import {motion, AnimatePresence} from 'motion/react';
-import {Input} from '@/components/ui/input';
-import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
+import {useEffect, useState} from 'react';
+import {ArrowUpRight, ChevronDown, ChevronUp} from 'lucide-react';
+import {m, AnimatePresence} from 'motion/react';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {CompactBookRow} from '@/components/ui/compact-book-row';
+import {SearchInput} from '@/components/ui/search-input';
 import {Book} from '../../types';
 import {TimelineCluster, formatYear} from './TimelineControls';
 
@@ -20,7 +27,7 @@ export function TimelineDesktopEpochDrawer({
   return (
     <AnimatePresence>
       {selectedCluster && (
-        <motion.aside
+        <m.aside
           key="desktop-epoch-drawer"
           aria-label={`Selected epoch: ${selectedCluster.label}`}
           initial={{opacity: 0, x: 20}}
@@ -30,7 +37,7 @@ export function TimelineDesktopEpochDrawer({
         >
           <div className="flex items-start justify-between gap-4 pb-4 mb-4 border-b border-outline-variant/50">
             <div>
-              <div className="flex items-center gap-1.5 text-xs font-mono tabular-nums text-[#215a6d] dark:text-[#6ab0c7] font-semibold">
+              <div className="flex items-center gap-1.5 text-xs font-mono tabular-nums text-atlas font-semibold">
                 <span>{formatYear(selectedCluster.key)}</span>
                 <span
                   aria-hidden="true"
@@ -40,10 +47,10 @@ export function TimelineDesktopEpochDrawer({
                 </span>
                 <span>
                   {selectedCluster.books.length}{' '}
-                  {selectedCluster.books.length === 1 ? 'Volume' : 'Volumes'}
+                  {selectedCluster.books.length === 1 ? 'Book' : 'Books'}
                 </span>
               </div>
-              <h2 className="text-xl font-serif font-bold text-on-surface mt-1">
+              <h2 className="text-xl font-display font-bold text-on-surface mt-1">
                 {selectedCluster.label}
               </h2>
               {selectedCluster.maxYear > selectedCluster.minYear && (
@@ -71,41 +78,23 @@ export function TimelineDesktopEpochDrawer({
               const hasMultiYearSpan = hasStartY && hasEndY && endY > startY;
 
               return (
-                <Link
+                <CompactBookRow
                   key={book.id}
+                  title={book.title}
+                  author={book.author}
+                  coverUrl={book.coverUrl}
+                  publishedYear={book.publishedDate}
+                  coverSize="md"
                   to={`/library/${book.libraryId || libraryId}/book/${book.id}`}
-                  className="flex gap-3.5 p-3.5 rounded-2xl bg-background/70 hover:bg-surface-container transition-all border border-outline-variant/40 hover:border-[#2d6d82]/45 group"
-                >
-                  {book.coverUrl ? (
-                    <img
-                      src={book.coverUrl}
-                      alt={book.title}
-                      className="w-14 h-20 object-cover rounded-lg shadow-2xs shrink-0 bg-surface-container"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <MonographCoverFallback
-                      title={book.title}
-                      author={book.author}
-                      publishedYear={book.publishedDate}
-                      variant="compact"
-                      className="w-14 h-20 rounded-lg shrink-0"
-                    />
-                  )}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <h4 className="text-sm font-serif font-semibold text-on-surface group-hover:text-[#215a6d] dark:group-hover:text-[#6ab0c7] transition-colors line-clamp-1">
-                        {book.title}
-                      </h4>
-                      <ArrowUpRight className="w-3.5 h-3.5 text-on-surface-variant group-hover:text-[#215a6d] dark:group-hover:text-[#6ab0c7] shrink-0 mt-0.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                    </div>
-                    <p className="text-xs text-on-surface-variant line-clamp-1 mt-0.5">
-                      {book.author || 'Unknown Author'}
-                    </p>
-
-                    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums text-on-surface-variant">
+                  titleHoverClassName="group-hover:text-atlas"
+                  className="p-3.5 rounded-2xl bg-background/70 hover:bg-surface-container border border-outline-variant/40 hover:border-atlas/45"
+                  trailing={
+                    <ArrowUpRight className="w-3.5 h-3.5 text-on-surface-variant group-hover:text-atlas mt-0.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                  }
+                  meta={
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums text-on-surface-variant">
                       {hasStartY && (
-                        <span className="font-semibold text-[#215a6d] dark:text-[#6ab0c7]">
+                        <span className="font-semibold text-atlas">
                           {hasMultiYearSpan && hasEndY
                             ? `${formatYear(startY)} – ${formatYear(endY)}`
                             : formatYear(startY)}
@@ -136,21 +125,54 @@ export function TimelineDesktopEpochDrawer({
                         </>
                       )}
                     </div>
-
-                    {book.temporalMetadata?.rationale && (
-                      <p className="text-xs text-on-surface-variant/90 line-clamp-2 mt-2 leading-relaxed">
+                  }
+                  excerpt={
+                    book.temporalMetadata?.rationale ? (
+                      <p className="line-clamp-2">
                         {book.temporalMetadata.rationale}
                       </p>
-                    )}
-                  </div>
-                </Link>
+                    ) : undefined
+                  }
+                />
               );
             })}
           </div>
-        </motion.aside>
+        </m.aside>
       )}
     </AnimatePresence>
   );
+}
+
+function useIsMobileViewport(): boolean {
+  const [isMobile, setIsMobile] = useState(() => {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return false;
+    }
+    return window.matchMedia('(max-width: 1023px)').matches;
+  });
+
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return undefined;
+    }
+    const mql = window.matchMedia('(max-width: 1023px)');
+    const update = () => setIsMobile(mql.matches);
+    update();
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', update);
+      return () => mql.removeEventListener('change', update);
+    }
+    mql.addListener(update);
+    return () => mql.removeListener(update);
+  }, []);
+
+  return isMobile;
 }
 
 export function TimelineMobileEpochSheet({
@@ -158,64 +180,52 @@ export function TimelineMobileEpochSheet({
   selectedCluster,
   onClose,
 }: TimelineEpochDrawerProps) {
+  const isMobile = useIsMobileViewport();
   return (
-    <AnimatePresence>
-      {selectedCluster && (
-        <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end">
-          <motion.div
-            initial={{opacity: 0}}
-            animate={{opacity: 1}}
-            exit={{opacity: 0}}
-            onClick={onClose}
-            className="absolute inset-0 bg-black/45 backdrop-blur-[1px]"
-            aria-hidden="true"
-          />
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Epoch books: ${selectedCluster.label}`}
-            initial={{y: '100%'}}
-            animate={{y: 0}}
-            exit={{y: '100%'}}
-            transition={{type: 'spring', damping: 28, stiffness: 280}}
-            className="relative z-10 w-full max-h-[80vh] bg-surface-container-low border-t border-outline-variant/60 rounded-t-3xl p-5 flex flex-col shadow-2xl"
-          >
-            <div className="w-10 h-1.5 rounded-full bg-outline-variant/60 mx-auto mb-3 shrink-0" />
-
-            <div className="flex items-start justify-between gap-4 pb-3.5 mb-3.5 border-b border-outline-variant/50 shrink-0">
-              <div>
-                <div className="flex items-center gap-1.5 text-xs font-mono tabular-nums text-[#215a6d] dark:text-[#6ab0c7] font-semibold">
-                  <span>{formatYear(selectedCluster.key)}</span>
-                  <span
-                    aria-hidden="true"
-                    className="text-outline-variant font-normal"
-                  >
-                    ·
-                  </span>
-                  <span>
-                    {selectedCluster.books.length}{' '}
-                    {selectedCluster.books.length === 1 ? 'Volume' : 'Volumes'}
-                  </span>
-                </div>
-                <h2 className="text-lg font-serif font-bold text-on-surface mt-0.5">
-                  {selectedCluster.label}
-                </h2>
-                {selectedCluster.maxYear > selectedCluster.minYear && (
-                  <p className="text-xs font-mono tabular-nums text-on-surface-variant mt-0.5">
-                    Span: {formatYear(selectedCluster.minYear)} –{' '}
-                    {formatYear(selectedCluster.maxYear)}
-                  </p>
-                )}
+    <Dialog
+      open={isMobile && Boolean(selectedCluster)}
+      onOpenChange={open => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
+      <DialogContent
+        aria-label={
+          selectedCluster ? `Epoch books: ${selectedCluster.label}` : undefined
+        }
+        overlayClassName="lg:hidden"
+        className="lg:hidden top-auto bottom-0 left-0 right-0 translate-x-0 translate-y-0 w-full max-w-none max-h-[82vh] bg-surface-container-low border-x-0 border-b-0 border-t border-outline-variant/60 rounded-t-3xl rounded-b-none p-5 flex flex-col shadow-2xl"
+      >
+        <div
+          aria-hidden="true"
+          className="w-10 h-1.5 rounded-full bg-outline-variant/60 mx-auto mb-2 shrink-0"
+        />
+        {selectedCluster && (
+          <>
+            <DialogHeader className="text-left pb-3.5 mb-1 border-b border-outline-variant/50 pr-8 shrink-0">
+              <div className="flex items-center gap-1.5 text-xs font-mono tabular-nums text-atlas font-semibold">
+                <span>{formatYear(selectedCluster.key)}</span>
+                <span
+                  aria-hidden="true"
+                  className="text-outline-variant font-normal"
+                >
+                  ·
+                </span>
+                <span>
+                  {selectedCluster.books.length}{' '}
+                  {selectedCluster.books.length === 1 ? 'Book' : 'Books'}
+                </span>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close epoch sheet"
-                className="p-2 rounded-lg border border-outline-variant/50 text-on-surface-variant hover:text-on-surface hover:bg-surface-container cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+              <DialogTitle className="text-lg font-display font-bold text-on-surface mt-0.5">
+                {selectedCluster.label}
+              </DialogTitle>
+              <DialogDescription className="text-xs font-mono tabular-nums text-on-surface-variant">
+                {selectedCluster.maxYear > selectedCluster.minYear
+                  ? `Span: ${formatYear(selectedCluster.minYear)} – ${formatYear(selectedCluster.maxYear)}`
+                  : `${selectedCluster.books.length} ${selectedCluster.books.length === 1 ? 'book' : 'books'} in this era`}
+              </DialogDescription>
+            </DialogHeader>
 
             <div className="overflow-y-auto space-y-2.5 pr-1 flex-1 pb-4">
               {selectedCluster.books.map(book => {
@@ -226,57 +236,43 @@ export function TimelineMobileEpochSheet({
                 const hasMultiYearSpan = hasStartY && hasEndY && endY > startY;
 
                 return (
-                  <Link
+                  <CompactBookRow
                     key={`sheet-${book.id}`}
+                    title={book.title}
+                    author={book.author}
+                    coverUrl={book.coverUrl}
+                    publishedYear={book.publishedDate}
+                    coverSize="sm"
                     to={`/library/${book.libraryId || libraryId}/book/${book.id}`}
-                    className="flex gap-3 p-3 rounded-2xl bg-background/80 hover:bg-surface-container transition-all border border-outline-variant/40 group"
-                  >
-                    {book.coverUrl ? (
-                      <img
-                        src={book.coverUrl}
-                        alt={book.title}
-                        className="w-12 h-18 object-cover rounded-lg shadow-2xs shrink-0 bg-surface-container"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <MonographCoverFallback
-                        title={book.title}
-                        author={book.author}
-                        variant="micro"
-                        className="w-12 h-18 rounded-lg shrink-0"
-                      />
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start justify-between gap-2">
-                        <h4 className="text-sm font-serif font-semibold text-on-surface group-hover:text-[#215a6d] dark:group-hover:text-[#6ab0c7] transition-colors line-clamp-1">
-                          {book.title}
-                        </h4>
-                        <ArrowUpRight className="w-3.5 h-3.5 text-on-surface-variant shrink-0 mt-0.5" />
-                      </div>
-                      <p className="text-xs text-on-surface-variant line-clamp-1 mt-0.5">
-                        {book.author || 'Unknown Author'}
-                      </p>
-                      {hasStartY && (
-                        <div className="mt-1.5 text-[11px] font-mono tabular-nums font-semibold text-[#215a6d] dark:text-[#6ab0c7]">
+                    titleHoverClassName="group-hover:text-atlas"
+                    className="rounded-2xl bg-background/80 hover:bg-surface-container border border-outline-variant/40"
+                    trailing={
+                      <ArrowUpRight className="w-3.5 h-3.5 text-on-surface-variant mt-0.5" />
+                    }
+                    meta={
+                      hasStartY ? (
+                        <div className="text-[11px] font-mono tabular-nums font-semibold text-atlas">
                           {hasMultiYearSpan && hasEndY
                             ? `${formatYear(startY)} – ${formatYear(endY)} (${endY - startY} yrs)`
                             : formatYear(startY)}
                         </div>
-                      )}
-                      {book.temporalMetadata?.rationale && (
-                        <p className="text-xs text-on-surface-variant/90 line-clamp-2 mt-1 leading-relaxed">
+                      ) : undefined
+                    }
+                    excerpt={
+                      book.temporalMetadata?.rationale ? (
+                        <p className="line-clamp-2">
                           {book.temporalMetadata.rationale}
                         </p>
-                      )}
-                    </div>
-                  </Link>
+                      ) : undefined
+                    }
+                  />
                 );
               })}
             </div>
-          </motion.div>
-        </div>
-      )}
-    </AnimatePresence>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -313,12 +309,12 @@ export function TimelineNonHistoricalAnnex({
         >
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-serif font-bold text-on-surface group-hover:text-[#215a6d] dark:group-hover:text-[#6ab0c7] transition-colors">
+              <h2 className="text-base font-display font-bold text-on-surface group-hover:text-atlas transition-colors">
                 Non-Historical &amp; Timeless Works Annex
               </h2>
               <span className="text-xs font-mono tabular-nums text-on-surface-variant">
                 ({nonHistoricalBooks.length}{' '}
-                {nonHistoricalBooks.length === 1 ? 'volume' : 'volumes'})
+                {nonHistoricalBooks.length === 1 ? 'book' : 'books'})
               </span>
             </div>
             <p className="text-xs text-on-surface-variant mt-0.5">
@@ -336,16 +332,13 @@ export function TimelineNonHistoricalAnnex({
         </button>
 
         {!isCollapsed && (
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-on-surface-variant absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
-            <Input
-              type="text"
-              placeholder="Filter timeless works..."
-              value={searchQuery}
-              onChange={e => onSearchQueryChange(e.target.value)}
-              className="pl-9 pr-4 text-xs h-9 bg-background border-outline-variant/60 rounded-xl"
-            />
-          </div>
+          <SearchInput
+            containerClassName="w-full sm:w-72"
+            inputClassName="text-xs h-9 bg-background border-outline-variant/60 rounded-xl"
+            placeholder="Filter timeless works..."
+            value={searchQuery}
+            onValueChange={onSearchQueryChange}
+          />
         )}
       </div>
 
@@ -354,40 +347,24 @@ export function TimelineNonHistoricalAnnex({
           {filteredNonHistorical.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {filteredNonHistorical.map(book => (
-                <Link
+                <CompactBookRow
                   key={book.id}
+                  title={book.title}
+                  author={book.author}
+                  coverUrl={book.coverUrl}
+                  publishedYear={book.publishedDate}
+                  coverSize="sm"
                   to={`/library/${book.libraryId || libraryId}/book/${book.id}`}
-                  className="flex gap-3 p-3 rounded-2xl bg-background/60 border border-outline-variant/40 hover:border-[#2d6d82]/40 hover:bg-surface-container transition-all group"
-                >
-                  {book.coverUrl ? (
-                    <img
-                      src={book.coverUrl}
-                      alt={book.title}
-                      className="w-12 h-16 object-cover rounded-lg shadow-2xs shrink-0 bg-surface-container"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <MonographCoverFallback
-                      title={book.title}
-                      author={book.author}
-                      variant="micro"
-                      className="w-12 h-16 rounded-lg shrink-0"
-                    />
-                  )}
-                  <div className="flex-1 min-w-0">
-                    <h4 className="text-xs font-serif font-semibold text-on-surface group-hover:text-[#215a6d] dark:group-hover:text-[#6ab0c7] transition-colors line-clamp-1">
-                      {book.title}
-                    </h4>
-                    <p className="text-[11px] text-on-surface-variant line-clamp-1 mt-0.5">
-                      {book.author || 'Unknown Author'}
-                    </p>
-                    {book.temporalMetadata?.rationale && (
-                      <p className="text-[10px] text-on-surface-variant/80 line-clamp-2 mt-1.5 leading-relaxed">
+                  titleHoverClassName="group-hover:text-atlas"
+                  className="rounded-2xl bg-background/60 border border-outline-variant/40 hover:border-atlas/40 hover:bg-surface-container"
+                  excerpt={
+                    book.temporalMetadata?.rationale ? (
+                      <p className="text-[10px] line-clamp-2">
                         {book.temporalMetadata.rationale}
                       </p>
-                    )}
-                  </div>
-                </Link>
+                    ) : undefined
+                  }
+                />
               ))}
             </div>
           ) : (

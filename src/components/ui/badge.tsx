@@ -18,13 +18,13 @@ const badgeVariants = cva(
         status:
           'font-label-caps text-label-caps border-outline-variant/50 bg-surface-container text-on-surface-variant',
         'status-read':
-          'font-label-caps text-label-caps border-emerald-600/30 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 font-bold',
+          'font-label-caps text-label-caps border-success/30 bg-success/12 text-success font-bold',
         'status-reading':
-          'font-label-caps text-label-caps border-amber-600/30 bg-amber-500/15 text-amber-800 dark:text-amber-300 font-bold',
+          'font-label-caps text-label-caps border-warning/30 bg-warning/12 text-warning font-bold',
         'status-to-read':
-          'font-label-caps text-label-caps border-stone-400/40 bg-stone-500/10 text-stone-700 dark:text-stone-300 font-bold',
+          'font-label-caps text-label-caps border-outline/35 bg-surface-container text-on-surface-variant font-bold',
         'status-abandoned':
-          'font-label-caps text-label-caps border-rose-600/30 bg-rose-500/15 text-rose-800 dark:text-rose-300 font-bold',
+          'font-label-caps text-label-caps border-error/30 bg-error/12 text-error font-bold',
         genre:
           'font-label-caps text-label-caps border-primary/20 bg-surface-container-high/80 text-primary font-semibold hover:bg-primary hover:text-on-primary cursor-pointer transition-colors',
         subgenre:

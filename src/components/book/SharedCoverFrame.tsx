@@ -1,5 +1,5 @@
 import React from 'react';
-import {motion} from 'motion/react';
+import {m} from 'motion/react';
 import {
   ARCHIVAL_COVER_SPRING,
   prefersReducedMotion,
@@ -44,7 +44,7 @@ export function SharedCoverFrame({
   }
 
   return (
-    <motion.div
+    <m.div
       layoutId={layoutId}
       transition={ARCHIVAL_COVER_SPRING}
       onLayoutAnimationComplete={() => {
@@ -61,6 +61,6 @@ export function SharedCoverFrame({
       {...rest}
     >
       {children}
-    </motion.div>
+    </m.div>
   );
 }

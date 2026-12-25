@@ -1,5 +1,5 @@
 import {BookOpen} from 'lucide-react';
-import {motion} from 'motion/react';
+import {m} from 'motion/react';
 import {TimelineCluster, formatYear} from './TimelineControls';
 
 export interface SpanArc {
@@ -688,10 +688,10 @@ export function TimelineEraMarker({
         aria-label={`Select ${cluster.label} river bend (${cluster.books.length} books)`}
         className={`pointer-events-auto flex absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 sm:w-9 sm:h-9 rounded-full items-center justify-center transition-all cursor-pointer z-20 ${
           isSelected
-            ? 'bg-[#215a6d] text-white ring-4 ring-[#2d6d82]/30 scale-110 shadow-md'
+            ? 'bg-atlas text-on-atlas ring-4 ring-atlas/30 scale-110 shadow-md'
             : isHovered
-              ? 'bg-surface-container-highest text-[#215a6d] dark:text-[#7cc0d6] border-2 border-[#2d6d82] scale-105 shadow-xs'
-              : 'bg-surface-container-lowest text-[#215a6d] dark:text-[#7cc0d6] border-2 border-[#387b91]/75 hover:border-[#215a6d] shadow-2xs'
+              ? 'bg-surface-container-highest text-atlas border-2 border-atlas scale-105 shadow-xs'
+              : 'bg-surface-container-lowest text-atlas border-2 border-atlas/75 hover:border-atlas shadow-2xs'
         }`}
       >
         <span className="text-[11px] font-mono tabular-nums font-bold">
@@ -707,7 +707,7 @@ export function TimelineEraMarker({
             : 'justify-end pl-14 pr-1 sm:pl-[34%] sm:pr-4'
         }`}
       >
-        <motion.div
+        <m.div
           initial={{opacity: 0, y: 12}}
           animate={{opacity: 1, y: 0}}
           transition={{
@@ -728,10 +728,10 @@ export function TimelineEraMarker({
           }}
           className={`pointer-events-auto w-full max-w-[295px] sm:max-w-[390px] rounded-2xl p-3.5 sm:p-4 transition-all duration-200 cursor-pointer border text-left backdrop-blur-[2px] ${
             isSelected
-              ? 'bg-surface-container-high/95 border-[#2d6d82] dark:border-[#6ab0c7] ring-1 ring-[#2d6d82]/25 shadow-md'
+              ? 'bg-surface-container-high/95 border-atlas ring-1 ring-atlas/25 shadow-md'
               : active
-                ? 'bg-surface-container/95 border-[#2d6d82]/50 shadow-xs'
-                : 'bg-surface-container-low/92 border-outline-variant/60 hover:bg-surface-container hover:border-[#2d6d82]/40'
+                ? 'bg-surface-container/95 border-atlas/50 shadow-xs'
+                : 'bg-surface-container-low/92 border-outline-variant/60 hover:bg-surface-container hover:border-atlas/40'
           }`}
         >
           <div className="flex items-start gap-3 sm:gap-3.5">
@@ -760,7 +760,7 @@ export function TimelineEraMarker({
                     />
                   ) : (
                     <div className="w-full h-full p-1 flex flex-col justify-between bg-surface-container-high text-on-surface-variant">
-                      <BookOpen className="w-3 h-3 text-[#2d6d82] dark:text-[#6ab0c7]" />
+                      <BookOpen className="w-3 h-3 text-atlas" />
                       <span className="text-[7px] font-sans font-semibold leading-tight line-clamp-2">
                         {b.title}
                       </span>
@@ -781,7 +781,7 @@ export function TimelineEraMarker({
             {/* Archival Epoch Metadata */}
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-on-surface-variant">
-                <span className="font-semibold text-[#215a6d] dark:text-[#6ab0c7]">
+                <span className="font-semibold text-atlas">
                   {formatYear(cluster.key)}
                 </span>
                 <span aria-hidden="true" className="text-outline-variant">
@@ -789,7 +789,7 @@ export function TimelineEraMarker({
                 </span>
                 <span>
                   {cluster.books.length}{' '}
-                  {cluster.books.length === 1 ? 'Volume' : 'Volumes'}
+                  {cluster.books.length === 1 ? 'Book' : 'Books'}
                 </span>
               </div>
 
@@ -810,14 +810,14 @@ export function TimelineEraMarker({
               {hasDistinctSpan && (
                 <div className="mt-2 pt-1.5 border-t border-outline-variant/35 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-on-surface-variant whitespace-nowrap overflow-hidden">
                   <span className="truncate">
-                    <strong className="text-[#215a6d] dark:text-[#6ab0c7] font-semibold">
+                    <strong className="text-atlas font-semibold">
                       Span Arc:
                     </strong>{' '}
                     {formatYear(cluster.minYear)} –{' '}
                     {formatYear(cluster.maxYear)}
                   </span>
                   {cluster.spanningBooks.length > 0 && (
-                    <span className="text-[#215a6d] dark:text-[#6ab0c7] font-semibold shrink-0">
+                    <span className="text-atlas font-semibold shrink-0">
                       {cluster.maxYear - cluster.minYear} yr reach
                     </span>
                   )}
@@ -825,7 +825,7 @@ export function TimelineEraMarker({
               )}
             </div>
           </div>
-        </motion.div>
+        </m.div>
       </div>
     </div>
   );

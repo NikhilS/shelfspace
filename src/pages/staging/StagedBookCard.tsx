@@ -327,7 +327,7 @@ export function StagedBookCard({
 
             {isApproved && (
               <div className="flex items-center gap-3 text-xs font-sans">
-                <span className="text-emerald-700 dark:text-emerald-400 font-semibold whitespace-nowrap">
+                <span className="text-success font-semibold whitespace-nowrap">
                   Approved to shelf
                   {resolvedDate ? ` · ${resolvedDate}` : ''}
                 </span>
@@ -370,12 +370,12 @@ export function StagedBookCard({
       {isPending && duplicate && (
         <div
           data-testid={`duplicate-warning-${item.id}`}
-          className="rounded-lg border border-amber-600/25 bg-amber-500/[0.07] dark:bg-amber-500/[0.1] px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-sans"
+          className="rounded-lg border border-warning/25 bg-warning/10 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-sans"
         >
           <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-            <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+            <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5 sm:mt-0" />
             <div className="min-w-0 text-on-surface">
-              <span className="font-semibold text-amber-900 dark:text-amber-300">
+              <span className="font-semibold text-on-warning-container">
                 {duplicate.matchedEntityType === 'live_book'
                   ? 'Possible duplicate already on shelf'
                   : 'Matches another draft in queue'}
@@ -401,7 +401,7 @@ export function StagedBookCard({
           {duplicate.matchedEntityType === 'live_book' && (
             <Link
               to={`/library/${libraryId}/book/${duplicate.matchedBookId}`}
-              className="inline-flex items-center gap-1 font-semibold text-amber-900 dark:text-amber-300 hover:underline whitespace-nowrap shrink-0 self-end sm:self-auto"
+              className="inline-flex items-center gap-1 font-semibold text-on-warning-container hover:underline whitespace-nowrap shrink-0 self-end sm:self-auto"
             >
               <span>Inspect Shelf Copy</span>
               <ExternalLink className="w-3 h-3" />

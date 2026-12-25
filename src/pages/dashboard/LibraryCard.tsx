@@ -289,8 +289,8 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
             <div className="min-w-0">
               <span className="metadata-eyebrow block mb-0.5">
                 {isOwner
-                  ? 'Personal Archive'
-                  : `Curated by ${toTitleCase(lib.ownerName || 'Archivist')}`}
+                  ? 'My Reading Shelf'
+                  : `Shared by ${toTitleCase(lib.ownerName || 'Reader')}`}
               </span>
               <h3 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-on-surface group-hover:text-primary transition-colors line-clamp-1">
                 {toTitleCase(lib.name)}
@@ -304,12 +304,15 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
           <div className="flex items-center justify-between pt-3 mt-3.5 border-t border-outline-variant/50 text-xs text-on-surface-variant">
             <div className="flex items-center gap-1.5 font-mono tabular-nums font-semibold text-on-surface">
               <BookIcon className="w-3.5 h-3.5 text-on-surface-variant" />
-              <span>{lib.bookCount || 0} Volumes</span>
+              <span>
+                {lib.bookCount || 0}{' '}
+                {(lib.bookCount || 0) === 1 ? 'Book' : 'Books'}
+              </span>
             </div>
 
             <span className="font-sans text-xs text-on-surface-variant truncate max-w-[160px]">
               {isOwner
-                ? 'Full curatorial access'
+                ? 'Full access'
                 : `By ${toTitleCase(lib.ownerName || 'User')}`}
             </span>
           </div>

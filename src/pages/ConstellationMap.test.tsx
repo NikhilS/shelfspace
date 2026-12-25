@@ -291,10 +291,10 @@ describe('ConstellationMap & Celestial Math Engine', () => {
 
     // Click a book in the constellation roster to lock onto its star
     fireEvent.click(screen.getAllByText('Dune')[0]);
-    expect(screen.getByText('Locked Star Inspector')).toBeTruthy();
+    expect(screen.getByText('Selected Book')).toBeTruthy();
     expect(screen.getByText('Nearest Semantic Neighbors')).toBeTruthy();
     expect(screen.getAllByText('94%').length).toBeGreaterThan(0);
-    expect(screen.getByText('Open Book Record')).toBeTruthy();
+    expect(screen.getByText('Open Book Details')).toBeTruthy();
 
     // Click the neighbor in the inspector to hop to Hyperion
     fireEvent.click(screen.getAllByText('Hyperion')[0]);
@@ -302,9 +302,9 @@ describe('ConstellationMap & Celestial Math Engine', () => {
 
     // Toggle slide-over drawer closed and reopen via toolbar toggle
     fireEvent.click(screen.getByLabelText('Close inspector drawer'));
-    expect(screen.queryByText('Locked Star Inspector')).toBeNull();
+    expect(screen.queryByText('Selected Book')).toBeNull();
     fireEvent.click(screen.getByLabelText('Toggle Atlas Inspector Drawer'));
-    expect(screen.getByText('Locked Star Inspector')).toBeTruthy();
+    expect(screen.getByText('Selected Book')).toBeTruthy();
 
     // Verify the Inspector renders outside the map canvas overlay container so smaller screens have an unobstructed map
     const inspector = screen.getByLabelText(

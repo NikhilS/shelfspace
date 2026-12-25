@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
-import {motion} from 'motion/react';
+import {m} from 'motion/react';
 import {
   ChevronDown,
   Download,
@@ -271,7 +271,7 @@ export function LibraryHeroLightboxDialog({
                 : ''
             }`}
           >
-            <motion.div
+            <m.div
               animate={
                 isPhotoStage && isZoomed
                   ? {
@@ -295,7 +295,7 @@ export function LibraryHeroLightboxDialog({
                 onAppearanceChange={setLiveAppearance}
                 onBookNavigate={() => onClose()}
               />
-            </motion.div>
+            </m.div>
 
             {isRefreshingHero && (
               <div className="pointer-events-none absolute inset-0 bg-surface/35 backdrop-blur-[2px] flex items-center justify-center">

@@ -89,7 +89,7 @@ describe('AiInsightsPanel', () => {
     ).toBeDisabled();
   });
 
-  it('renders loading indicator and markdown insight content in controlled mode', () => {
+  it('renders loading indicator and markdown insight content in controlled mode', async () => {
     const onGenerate = vi.fn();
     const {rerender} = render(
       <AiInsightsPanel
@@ -121,7 +121,7 @@ describe('AiInsightsPanel', () => {
       />,
     );
 
-    expect(screen.getByText('Comparable Works')).toBeInTheDocument();
+    expect(await screen.findByText('Comparable Works')).toBeInTheDocument();
     expect(screen.getByText('The Starless Sea')).toBeInTheDocument();
 
     fireEvent.click(

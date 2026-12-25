@@ -225,11 +225,12 @@ describe('tablistA11y helper unit contracts', () => {
   });
 });
 
-describe('Static WAI-ARIA audit across all 14 role="tablist" widgets and landmarks', () => {
-  it('verifies every role="tablist" in src/ wires getTabAriaProps, handleTablistKeyDown, and tabpanel linkage', () => {
+describe('Static WAI-ARIA audit across all tablist widgets, SegmentedControl, and landmarks', () => {
+  it('verifies every role="tablist" and tablist-mode SegmentedControl in src/ wires getTabAriaProps, handleTablistKeyDown, and tabpanel linkage', () => {
     const srcRoot = path.resolve(process.cwd(), 'src');
     const files = walkSourceFiles(srcRoot);
-    let totalTablists = 0;
+    let rawTablists = 0;
+    let segmentedTablists = 0;
     const filesWithTablists: string[] = [];
 
     for (const filePath of files) {
@@ -237,20 +238,43 @@ describe('Static WAI-ARIA audit across all 14 role="tablist" widgets and landmar
         continue;
       }
       const source = fs.readFileSync(filePath, 'utf8');
-      const matches = source.match(/role="tablist"/g);
-      if (!matches) {
+      const relPath = path.relative(process.cwd(), filePath);
+
+      if (filePath.endsWith(`${path.sep}segmented-control.tsx`)) {
+        expect(source).toContain('getTabAriaProps');
+        expect(source).toContain('handleTablistKeyDown');
         continue;
       }
-      totalTablists += matches.length;
-      const relPath = path.relative(process.cwd(), filePath);
+
+      const rawMatches = source.match(/role="tablist"/g) ?? [];
+      const segmentedMatches = Array.from(
+        source.matchAll(/<SegmentedControl\b(?:<[^>\n]+>)?\s*([\s\S]*?)\/>/g),
+      ).filter(match => !match[1].includes('role="radiogroup"'));
+
+      if (rawMatches.length === 0 && segmentedMatches.length === 0) {
+        continue;
+      }
+
+      rawTablists += rawMatches.length;
+      segmentedTablists += segmentedMatches.length;
       filesWithTablists.push(relPath);
 
-      expect(source, `${relPath} must use getTabAriaProps`).toContain(
-        'getTabAriaProps',
-      );
-      expect(source, `${relPath} must wire handleTablistKeyDown`).toContain(
-        'handleTablistKeyDown',
-      );
+      if (rawMatches.length > 0) {
+        expect(source, `${relPath} must use getTabAriaProps`).toContain(
+          'getTabAriaProps',
+        );
+        expect(source, `${relPath} must wire handleTablistKeyDown`).toContain(
+          'handleTablistKeyDown',
+        );
+      }
+
+      for (const segMatch of segmentedMatches) {
+        expect(
+          segMatch[1],
+          `${relPath} tablist SegmentedControl must pass tabPrefix`,
+        ).toContain('tabPrefix=');
+      }
+
       const hasLocalPanelOrSharedPanel =
         source.includes('getTabPanelAriaProps') ||
         source.includes('TIMELINE_PRESET_PANEL_ID');
@@ -260,8 +284,11 @@ describe('Static WAI-ARIA audit across all 14 role="tablist" widgets and landmar
       ).toBe(true);
     }
 
-    expect(totalTablists).toBe(14);
-    expect(filesWithTablists).toHaveLength(12);
+    // 1 custom pill-strip tablist (SuggestedNextReadsCard) + 15 SegmentedControl tablists = 16 total
+    expect(rawTablists).toBe(1);
+    expect(segmentedTablists).toBe(15);
+    expect(rawTablists + segmentedTablists).toBe(16);
+    expect(filesWithTablists).toHaveLength(14);
   });
 
   it('ensures LibraryCollection does not render a duplicate nested <main> landmark', () => {

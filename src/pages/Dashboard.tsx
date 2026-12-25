@@ -1,5 +1,5 @@
 import {Suspense, lazy, useCallback, useEffect, useMemo, useState} from 'react';
-import {motion} from 'motion/react';
+import {m} from 'motion/react';
 import {useAuth} from '../stores/authStore';
 import {useAppStore} from '../stores/appStore';
 import {Navigate, useNavigate, useSearchParams} from 'react-router-dom';
@@ -24,17 +24,12 @@ import {ReadingBento} from '../components/book/ReadingBento';
 import {useBookFilters} from '../hooks/useBookFilters';
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
+import {SegmentedControl} from '@/components/ui/segmented-control';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
-import {
-  getTabAriaProps,
-  getTabPanelAriaProps,
-  handleTablistKeyDown,
-} from '../lib/tablistA11y';
-import {
-  prefersReducedMotion,
-  useCoverTransitionStore,
-} from '../stores/coverTransitionStore';
+import {getTabPanelAriaProps} from '../lib/tablistA11y';
+import {EDITORIAL_EASE, usePrefersReducedMotion} from '../lib/motion';
+import {useCoverTransitionStore} from '../stores/coverTransitionStore';
 
 type OwnershipFilter = 'all' | 'owned' | 'unowned';
 type DashboardWorkspaceTab = 'overview' | 'collection';
@@ -46,20 +41,11 @@ const READING_SHELF_TABS: Array<{id: ShelfFilterTab; label: string}> = [
   {id: 'finished', label: 'Read'},
   {id: 'abandoned', label: 'Abandoned'},
 ];
-const READING_SHELF_TAB_IDS: readonly ShelfFilterTab[] = READING_SHELF_TABS.map(
-  tab => tab.id,
-);
 const DASHBOARD_SHELF_TAB_PREFIX = 'dashboard-shelf-status';
-const DASHBOARD_WORKSPACE_TAB_IDS: readonly DashboardWorkspaceTab[] = [
-  'overview',
-  'collection',
-];
 const DASHBOARD_WORKSPACE_TAB_PREFIX = 'reading-room-workspace';
 
 const EMPTY_SELECTED_BOOKS = new Set<string>();
 const NOOP = () => {};
-const TAB_SPRING = {type: 'spring' as const, stiffness: 500, damping: 38};
-const RETURN_SETTLE_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 function loadLibraryCollectionModule() {
   return import('./library/LibraryCollection');
@@ -94,7 +80,8 @@ export function Dashboard() {
   const isReturningFromLibrary = useCoverTransitionStore(
     state => state.activeLibraryTransition?.phase === 'to-home',
   );
-  const shouldAnimateReturn = isReturningFromLibrary && !prefersReducedMotion();
+  const reducedMotion = usePrefersReducedMotion();
+  const shouldAnimateReturn = isReturningFromLibrary && !reducedMotion;
   const {
     libraries,
     isLoading,
@@ -258,100 +245,53 @@ export function Dashboard() {
   // Reading Status + Ownership filter bar injected into the top of the shared LibraryCollection card
   const readingCollectionHeaderSlot = (
     <div className="pb-2.5 border-b border-outline-variant/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-      <div
-        className="flex items-center gap-1 p-1 bg-surface-container rounded-lg border border-outline-variant/50 overflow-x-auto hide-scrollbar"
-        role="tablist"
-        aria-label="Filter tracked books by reading status"
-      >
-        {READING_SHELF_TABS.map(tab => {
+      <SegmentedControl<ShelfFilterTab>
+        ariaLabel="Filter tracked books by reading status"
+        tabPrefix={DASHBOARD_SHELF_TAB_PREFIX}
+        layoutId="dashboard-shelf-status-pill"
+        value={collectionShelfTab}
+        onChange={setCollectionShelfTab}
+        options={READING_SHELF_TABS.map(tab => {
           const isActive = collectionShelfTab === tab.id;
           const count = shelfCounts[tab.id] ?? 0;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              {...getTabAriaProps(DASHBOARD_SHELF_TAB_PREFIX, tab.id, isActive)}
-              onClick={() => setCollectionShelfTab(tab.id)}
-              onKeyDown={e =>
-                handleTablistKeyDown(
-                  e,
-                  READING_SHELF_TAB_IDS,
-                  collectionShelfTab,
-                  setCollectionShelfTab,
-                  {prefix: DASHBOARD_SHELF_TAB_PREFIX},
-                )
-              }
-              className={`relative px-3 py-1.5 rounded-md text-xs font-sans font-medium whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
-                isActive
-                  ? 'text-primary font-semibold'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              {isActive && (
-                <motion.span
-                  layoutId="dashboard-shelf-status-pill"
-                  transition={TAB_SPRING}
-                  className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
-                  aria-hidden="true"
-                />
-              )}
-              <span className="relative z-10">{tab.label}</span>
+          return {
+            value: tab.id,
+            label: tab.label,
+            badge: (
               <span
-                className={`relative z-10 font-mono tabular-nums text-[11px] ${
+                className={`font-mono tabular-nums text-[11px] ${
                   isActive ? 'text-tertiary' : 'text-on-surface-variant/80'
                 }`}
               >
                 {count}
               </span>
-            </button>
-          );
+            ),
+          };
         })}
-      </div>
+      />
 
-      <div
-        className="flex items-center gap-1 p-1 bg-surface-container rounded-lg border border-outline-variant/50 self-start sm:self-auto shrink-0"
-        role="group"
-        aria-label="Filter by book ownership"
-      >
-        {(
-          [
-            {id: 'all', label: 'All'},
-            {id: 'owned', label: 'In Libraries'},
-            {id: 'unowned', label: 'Un-owned'},
-          ] as Array<{id: OwnershipFilter; label: string}>
-        ).map(opt => {
-          const isActive = ownershipFilter === opt.id;
-          return (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setOwnershipFilter(opt.id)}
-              className={`relative px-2.5 py-1 rounded-md text-xs font-sans font-medium transition-colors cursor-pointer ${
-                isActive
-                  ? 'text-on-surface font-semibold'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              {isActive && (
-                <motion.span
-                  layoutId="dashboard-ownership-pill"
-                  transition={TAB_SPRING}
-                  className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
-                />
-              )}
-              <span className="relative z-10">{opt.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedControl<OwnershipFilter>
+        role="radiogroup"
+        ariaLabel="Filter by book ownership"
+        layoutId="dashboard-ownership-pill"
+        value={ownershipFilter}
+        onChange={setOwnershipFilter}
+        className="self-start sm:self-auto shrink-0"
+        itemClassName="px-2.5 py-1 min-h-0"
+        options={[
+          {value: 'all', label: 'All'},
+          {value: 'owned', label: 'In Libraries'},
+          {value: 'unowned', label: 'Un-owned'},
+        ]}
+      />
     </div>
   );
 
   return (
-    <motion.div
+    <m.div
       initial={shouldAnimateReturn ? {opacity: 0.92} : false}
       animate={{opacity: 1}}
-      transition={{duration: 0.14, ease: RETURN_SETTLE_EASE}}
+      transition={{duration: 0.14, ease: EDITORIAL_EASE}}
       onAnimationComplete={() => {
         if (
           useCoverTransitionStore.getState().activeLibraryTransition?.phase ===
@@ -412,112 +352,56 @@ export function Dashboard() {
 
               {/* Shared Workspace Mode Switcher (Overview | All Books — No Shelf Care) + Track a Book CTA */}
               <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
-                <div
-                  className="flex items-center gap-1 p-1 bg-surface-container rounded-lg border border-outline-variant/60 text-xs font-sans font-medium shrink-0"
-                  role="tablist"
-                  aria-label="Reading Room Workspace View"
-                >
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    {...getTabAriaProps(
-                      DASHBOARD_WORKSPACE_TAB_PREFIX,
-                      'overview',
-                      filters.currentTab === 'overview',
-                    )}
-                    onClick={() => filters.setCurrentTab('overview')}
-                    onKeyDown={e =>
-                      handleTablistKeyDown(
-                        e,
-                        DASHBOARD_WORKSPACE_TAB_IDS,
-                        filters.currentTab === 'collection'
-                          ? 'collection'
-                          : 'overview',
-                        filters.setCurrentTab,
-                        {prefix: DASHBOARD_WORKSPACE_TAB_PREFIX},
-                      )
-                    }
-                    className={`relative flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 h-8 rounded-md transition-colors hover:bg-transparent ${
-                      filters.currentTab === 'overview'
-                        ? 'text-primary font-semibold'
-                        : 'text-on-surface-variant hover:text-on-surface'
-                    }`}
-                  >
-                    {filters.currentTab === 'overview' && (
-                      <motion.span
-                        layoutId="dashboard-workspace-tab-pill"
-                        transition={TAB_SPRING}
-                        className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="relative z-10 flex items-center gap-1.5 sm:gap-2">
-                      <LayoutDashboard
-                        className="w-3.5 h-3.5 shrink-0"
-                        strokeWidth={1.75}
-                      />
-                      <span>Overview</span>
-                    </span>
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    {...getTabAriaProps(
-                      DASHBOARD_WORKSPACE_TAB_PREFIX,
-                      'collection',
-                      filters.currentTab === 'collection',
-                    )}
-                    onMouseEnter={() => {
-                      void loadLibraryCollectionModule();
-                    }}
-                    onFocus={() => {
-                      void loadLibraryCollectionModule();
-                    }}
-                    onClick={() => filters.setCurrentTab('collection')}
-                    onKeyDown={e =>
-                      handleTablistKeyDown(
-                        e,
-                        DASHBOARD_WORKSPACE_TAB_IDS,
-                        filters.currentTab === 'collection'
-                          ? 'collection'
-                          : 'overview',
-                        filters.setCurrentTab,
-                        {prefix: DASHBOARD_WORKSPACE_TAB_PREFIX},
-                      )
-                    }
-                    className={`relative flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 h-8 rounded-md transition-colors hover:bg-transparent ${
-                      filters.currentTab === 'collection'
-                        ? 'text-primary font-semibold'
-                        : 'text-on-surface-variant hover:text-on-surface'
-                    }`}
-                  >
-                    {filters.currentTab === 'collection' && (
-                      <motion.span
-                        layoutId="dashboard-workspace-tab-pill"
-                        transition={TAB_SPRING}
-                        className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="relative z-10 flex items-center gap-1.5 sm:gap-2">
-                      <BookOpen
-                        className="w-3.5 h-3.5 shrink-0"
-                        strokeWidth={1.75}
-                      />
-                      <span>All Books</span>
-                      <Badge
-                        variant="outline"
-                        size="sm"
-                        className="ml-0.5 px-1.5 py-0 font-mono tabular-nums text-[10px] font-semibold bg-surface-container-high/80 text-on-surface border-transparent rounded-sm"
-                      >
-                        {formatCompactNumber(shelfCounts.all)}
-                      </Badge>
-                    </span>
-                  </Button>
-                </div>
+                <SegmentedControl<DashboardWorkspaceTab>
+                  ariaLabel="Reading Room Workspace View"
+                  tabPrefix={DASHBOARD_WORKSPACE_TAB_PREFIX}
+                  layoutId="dashboard-workspace-tab-pill"
+                  value={
+                    filters.currentTab === 'collection'
+                      ? 'collection'
+                      : 'overview'
+                  }
+                  onChange={filters.setCurrentTab}
+                  className="shrink-0"
+                  itemClassName="h-8 px-2.5 sm:px-3.5 py-0"
+                  options={[
+                    {
+                      value: 'overview',
+                      label: 'Overview',
+                      icon: (
+                        <LayoutDashboard
+                          className="w-3.5 h-3.5 shrink-0"
+                          strokeWidth={1.75}
+                        />
+                      ),
+                    },
+                    {
+                      value: 'collection',
+                      label: 'All Books',
+                      icon: (
+                        <BookOpen
+                          className="w-3.5 h-3.5 shrink-0"
+                          strokeWidth={1.75}
+                        />
+                      ),
+                      badge: (
+                        <Badge
+                          variant="outline"
+                          size="sm"
+                          className="ml-0.5 px-1.5 py-0 font-mono tabular-nums text-[10px] font-semibold bg-surface-container-high/80 text-on-surface border-transparent rounded-sm"
+                        >
+                          {formatCompactNumber(shelfCounts.all)}
+                        </Badge>
+                      ),
+                      onMouseEnter: () => {
+                        void loadLibraryCollectionModule();
+                      },
+                      onFocus: () => {
+                        void loadLibraryCollectionModule();
+                      },
+                    },
+                  ]}
+                />
 
                 <Button
                   type="button"
@@ -856,6 +740,6 @@ export function Dashboard() {
           </ErrorBoundary>
         </div>
       </PullToSyncContainer>
-    </motion.div>
+    </m.div>
   );
 }

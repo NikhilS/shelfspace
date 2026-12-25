@@ -62,13 +62,13 @@ describe('AppLayout', () => {
     expect(avatarInitials[0].parentElement).toHaveClass('rounded-full');
   });
 
-  it('calls logout when Sign Out is clicked', () => {
+  it('calls logout when Sign Out is clicked', async () => {
     renderAppLayout();
     const profileBtn = screen.getByRole('button', {
       name: /open profile and settings/i,
     });
     fireEvent.click(profileBtn);
-    const logoutBtn = screen.getByRole('button', {name: /sign out/i});
+    const logoutBtn = await screen.findByRole('button', {name: /sign out/i});
     fireEvent.click(logoutBtn);
     expect(mockLogOut).toHaveBeenCalledTimes(1);
   });

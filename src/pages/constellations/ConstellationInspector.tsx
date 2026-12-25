@@ -10,7 +10,8 @@ import {
 import {ScatterPoint} from '../../hooks/useConstellationData';
 import {CrossClusterBridge} from '../../lib/clustering';
 import {Button} from '@/components/ui/button';
-import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
+import {CompactBookRow} from '@/components/ui/compact-book-row';
+import {ArchivalCoverImage} from '../../components/book/ArchivalCoverImage';
 import {CLUSTER_COLORS, ClusterGeometry} from './types';
 
 interface ConstellationInspectorProps {
@@ -72,7 +73,7 @@ export function ConstellationInspector({
             <div className="flex items-center gap-2 min-w-0">
               <Sparkles className="w-4 h-4 text-tertiary shrink-0" />
               <span className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant truncate">
-                Locked Star Inspector
+                Selected Book
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -96,22 +97,15 @@ export function ConstellationInspector({
 
           {/* Book Header & Artwork */}
           <div className="flex gap-3.5 items-start">
-            {selectedStar.book.coverUrl ? (
-              <img
-                src={selectedStar.book.coverUrl}
-                alt={selectedStar.book.title}
-                className="w-20 h-28 object-cover rounded-md border border-outline-variant/40 shadow-xs shrink-0"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <MonographCoverFallback
-                title={selectedStar.book.title}
-                author={selectedStar.book.author}
-                publishedYear={selectedStar.book.publishedDate}
-                variant="compact"
-                className="w-20 h-28 rounded-md shrink-0"
-              />
-            )}
+            <ArchivalCoverImage
+              src={selectedStar.book.coverUrl}
+              alt={selectedStar.book.title}
+              author={selectedStar.book.author}
+              publishedYear={selectedStar.book.publishedDate}
+              variant="compact"
+              loading="lazy"
+              className="w-20 h-28 rounded-md border border-outline-variant/40 shadow-xs shrink-0"
+            />
 
             <div className="min-w-0 flex-1">
               <h2 className="font-serif text-base sm:text-lg font-bold text-on-surface leading-snug mb-1">
@@ -268,7 +262,7 @@ export function ConstellationInspector({
                 className="block w-full"
               >
                 <Button className="w-full rounded-lg gap-2">
-                  <span>Open Book Record</span>
+                  <span>Open Book Details</span>
                   <ArrowUpRight className="w-4 h-4" />
                 </Button>
               </Link>
@@ -399,23 +393,23 @@ export function ConstellationInspector({
             {activeCluster.pointIndices.map(idx => {
               const pt = plotData[idx];
               return (
-                <button
+                <CompactBookRow
                   key={pt.id || pt.book.id}
-                  type="button"
+                  title={pt.book.title}
+                  author={
+                    pt.book.primaryGenre
+                      ? `${pt.book.author || 'Unknown'} · ${pt.book.primaryGenre}`
+                      : pt.book.author
+                  }
+                  coverUrl={pt.book.coverUrl}
+                  publishedYear={pt.book.publishedDate}
+                  coverSize="xs"
                   onClick={() => onFocusStar(pt)}
-                  className="w-full text-left p-2.5 rounded-lg bg-surface-container/50 hover:bg-surface-container border border-outline-variant/40 transition-colors flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-on-surface truncate">
-                      {pt.book.title}
-                    </p>
-                    <p className="text-[11px] text-on-surface-variant truncate">
-                      {pt.book.author}
-                      {pt.book.primaryGenre && ` · ${pt.book.primaryGenre}`}
-                    </p>
-                  </div>
-                  <Compass className="w-3.5 h-3.5 text-on-surface-variant shrink-0" />
-                </button>
+                  className="p-2 bg-surface-container/50 hover:bg-surface-container border border-outline-variant/40"
+                  trailing={
+                    <Compass className="w-3.5 h-3.5 text-on-surface-variant mt-0.5" />
+                  }
+                />
               );
             })}
           </div>

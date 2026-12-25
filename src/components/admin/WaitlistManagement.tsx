@@ -1,13 +1,13 @@
 import {useState, useMemo} from 'react';
 import {trpc} from '../../lib/trpc';
 import {Button} from '../ui/button';
-import {Input} from '../ui/input';
+import {SearchInput} from '@/components/ui/search-input';
+import {SegmentedControl} from '@/components/ui/segmented-control';
 import {
   Users,
   CheckCircle2,
   XCircle,
   Clock,
-  Search,
   User,
   RefreshCw,
   Copy,
@@ -230,7 +230,7 @@ export function WaitlistManagement({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-outline-variant/30">
         <div>
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-warning/10 text-warning border border-warning/20 flex items-center justify-center">
               <Users className="w-4 h-4" />
             </div>
             <h2 className="section-heading">Invite &amp; Waitlist Queue</h2>
@@ -303,15 +303,15 @@ export function WaitlistManagement({
           onClick={() => setFilter('pending')}
           className={`p-3.5 rounded-xl border text-left transition-all ${
             filter === 'pending'
-              ? 'bg-amber-500/10 border-amber-500/40 ring-1 ring-amber-500/20'
+              ? 'bg-warning/10 border-warning/40 ring-1 ring-warning/20'
               : 'bg-surface-container/50 border-outline-variant/30 hover:border-outline-variant/60'
           }`}
         >
-          <div className="text-xs font-medium text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+          <div className="text-xs font-medium text-warning flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-warning animate-pulse" />
             Pending Review
           </div>
-          <div className="text-xl font-bold font-sans text-amber-900 dark:text-amber-200 mt-0.5">
+          <div className="text-xl font-bold font-sans text-on-warning-container mt-0.5">
             {stats.pending}
           </div>
         </button>
@@ -322,14 +322,12 @@ export function WaitlistManagement({
           onClick={() => setFilter('approved')}
           className={`p-3.5 rounded-xl border text-left transition-all ${
             filter === 'approved'
-              ? 'bg-emerald-500/10 border-emerald-500/40 ring-1 ring-emerald-500/20'
+              ? 'bg-success/10 border-success/40 ring-1 ring-success/20'
               : 'bg-surface-container/50 border-outline-variant/30 hover:border-outline-variant/60'
           }`}
         >
-          <div className="text-xs font-medium text-emerald-800 dark:text-emerald-300">
-            Approved
-          </div>
-          <div className="text-xl font-bold font-sans text-emerald-900 dark:text-emerald-200 mt-0.5">
+          <div className="text-xs font-medium text-success">Approved</div>
+          <div className="text-xl font-bold font-sans text-on-success-container mt-0.5">
             {stats.approved}
           </div>
         </button>
@@ -356,43 +354,34 @@ export function WaitlistManagement({
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
         {/* Filter Tabs */}
-        <div className="flex items-center gap-1 p-1 bg-surface-container rounded-xl border border-outline-variant/40 w-fit">
-          {(
-            [
-              {id: 'all', label: 'All'},
-              {id: 'pending', label: `Pending (${stats.pending})`},
-              {id: 'approved', label: 'Approved'},
-              {id: 'rejected', label: 'Rejected'},
-            ] as const
-          ).map(tab => (
-            <button
-              key={tab.id}
-              id={`waitlist-tab-${tab.id}`}
-              type="button"
-              onClick={() => setFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
-                filter === tab.id
-                  ? 'bg-surface text-on-surface shadow-xs border border-outline-variant/40'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl<'all' | 'pending' | 'approved' | 'rejected'>
+          role="radiogroup"
+          ariaLabel="Filter waitlist applicants"
+          layoutId="waitlist-filter-tab-pill"
+          value={filter}
+          onChange={setFilter}
+          className="rounded-xl w-fit"
+          options={[
+            {value: 'all', label: 'All', id: 'waitlist-tab-all'},
+            {
+              value: 'pending',
+              label: `Pending (${stats.pending})`,
+              id: 'waitlist-tab-pending',
+            },
+            {value: 'approved', label: 'Approved', id: 'waitlist-tab-approved'},
+            {value: 'rejected', label: 'Rejected', id: 'waitlist-tab-rejected'},
+          ]}
+        />
 
         {/* Search Field */}
-        <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" />
-          <Input
-            id="waitlist-search-input"
-            type="text"
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Filter by name or email..."
-            className="pl-9 pr-3 h-9 text-xs bg-surface border-outline-variant/50 rounded-xl"
-          />
-        </div>
+        <SearchInput
+          id="waitlist-search-input"
+          containerClassName="w-full sm:w-64"
+          inputClassName="h-9 text-xs bg-surface border-outline-variant/50 rounded-xl"
+          value={searchQuery}
+          onValueChange={setSearchQuery}
+          placeholder="Filter by name or email..."
+        />
       </div>
 
       {/* Waitlist Queue List */}
@@ -504,7 +493,7 @@ function WaitlistRow({
               title="Copy email address"
             >
               {isCopied ? (
-                <Check className="w-3 h-3 text-emerald-600" />
+                <Check className="w-3 h-3 text-success" />
               ) : (
                 <Copy className="w-3 h-3" />
               )}
@@ -540,7 +529,7 @@ function WaitlistRow({
               size="sm"
               onClick={onApprove}
               disabled={isProcessing}
-              className="h-8 px-3 text-xs font-medium gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white"
+              className="h-8 px-3 text-xs font-medium gap-1.5 bg-success hover:bg-success/90 text-on-success"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>{isProcessing ? 'Saving...' : 'Approve'}</span>
@@ -583,7 +572,7 @@ function WaitlistRow({
             size="sm"
             onClick={onApprove}
             disabled={isProcessing}
-            className="h-8 px-3 text-xs font-medium gap-1.5 text-emerald-700 border-emerald-300 hover:bg-emerald-50 dark:border-emerald-800 dark:hover:bg-emerald-950/40"
+            className="h-8 px-3 text-xs font-medium gap-1.5 text-success border-success/35 hover:bg-success/10"
           >
             <UserCheck className="w-3.5 h-3.5" />
             <span>Admit to Catalog</span>
@@ -591,7 +580,7 @@ function WaitlistRow({
         )}
 
         {entry.status === 'approved' && (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-lg">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-success bg-success/10 border border-success/20 rounded-lg">
             <CheckCircle2 className="w-3.5 h-3.5" />
             <span>Allowlist Active</span>
           </span>
@@ -605,14 +594,14 @@ function StatusBadge({status}: {status: WaitlistStatus}) {
   switch (status) {
     case 'pending':
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-600/30">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-warning/15 text-warning border border-warning/30">
           <Clock className="w-3 h-3" />
           Pending
         </span>
       );
     case 'approved':
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-600/30">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-success/15 text-success border border-success/30">
           <CheckCircle2 className="w-3 h-3" />
           Approved
         </span>

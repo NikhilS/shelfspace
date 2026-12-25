@@ -1,5 +1,6 @@
 import {describe, it, expect, vi} from 'vitest';
 import {render, screen, fireEvent} from '@testing-library/react';
+import {MemoryRouter} from 'react-router-dom';
 import {BookCard} from './BookCard';
 import type {Book} from '../../types';
 
@@ -64,5 +65,35 @@ describe('BookCard component', () => {
     expect(screen.getByText('Science Fiction')).toBeInTheDocument();
     expect(screen.queryByText('Cyberpunk')).not.toBeInTheDocument();
     expect(screen.queryByText('Space Opera')).not.toBeInTheDocument();
+  });
+
+  it('renders a semantic stretched link inside Router, reveals checkbox on focus-visible, and shows reading status cue', () => {
+    const onNavigateBook = vi.fn();
+    const onSelectBook = vi.fn();
+    render(
+      <MemoryRouter>
+        <BookCard
+          book={{...mockBook, libraryId: 'lib-1', readingStatus: 'finished'}}
+          canEdit={true}
+          onNavigateBook={onNavigateBook}
+          onSelectBook={onSelectBook}
+        />
+      </MemoryRouter>,
+    );
+
+    const link = screen.getByRole('link', {name: 'The Great Gatsby'});
+    expect(link).toHaveAttribute('href', '/library/lib-1/book/book1');
+    expect(link.closest('h3')).toHaveClass('line-clamp-2');
+    expect(screen.getByText('Read')).toBeInTheDocument();
+
+    const checkboxBtn = screen.getByRole('button', {name: 'Select book'});
+    expect(checkboxBtn).toHaveClass('focus-visible:opacity-100');
+
+    fireEvent.click(checkboxBtn);
+    expect(onSelectBook).toHaveBeenCalledTimes(1);
+    expect(onNavigateBook).not.toHaveBeenCalled();
+
+    fireEvent.click(link);
+    expect(onNavigateBook).toHaveBeenCalledWith('book1');
   });
 });

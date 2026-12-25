@@ -272,7 +272,7 @@ export function ReadingBento({
         ? `${rawSynopsis.slice(0, 217).trimEnd()}...`
         : rawSynopsis
       : activeUnreadLibraryBook.primaryGenre
-        ? `An unread ${activeUnreadLibraryBook.primaryGenre.toLowerCase()} volume waiting on the shelves of ${toTitleCase(activeUnreadLibraryBook.libraryName)}.`
+        ? `An unread ${activeUnreadLibraryBook.primaryGenre.toLowerCase()} book waiting on the shelves of ${toTitleCase(activeUnreadLibraryBook.libraryName)}.`
         : `Waiting on the shelves of ${toTitleCase(activeUnreadLibraryBook.libraryName)}, ready whenever you start your next read.`;
 
     return {
@@ -569,7 +569,7 @@ export function ReadingBento({
     <GenreBreakdownCard
       books={finishedBooks}
       eyebrow="Books Read by Genre"
-      headerRight={`${finishedBooks.length} ${finishedBooks.length === 1 ? 'volume' : 'volumes'} read`}
+      headerRight={`${finishedBooks.length} ${finishedBooks.length === 1 ? 'book' : 'books'} read`}
       emptyMessage="Finish your first book to see the genres you gravitate toward."
       onSelectGenre={genre => handleOpenShelfTrigger('finished', genre)}
     />

@@ -105,7 +105,7 @@ function evaluateConstellationReadiness(books: Book[]): VisualizerReadiness {
   const isReady = books.length >= CONSTELLATION_MIN_BOOKS;
   return {
     isReady,
-    badgeLabel: chartedCount > 0 ? `${chartedCount} Genres` : '3D Galaxy',
+    badgeLabel: chartedCount > 0 ? `${chartedCount} Genres` : 'Constellations',
     subtitleText: isReady
       ? 'Connected clusters by genre & theme'
       : `Needs ${CONSTELLATION_MIN_BOOKS}+ books (${books.length}/${CONSTELLATION_MIN_BOOKS}) · Connected clusters by genre & theme`,

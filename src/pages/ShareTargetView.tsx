@@ -6,7 +6,7 @@ import {useAuth} from '../stores/authStore';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {useLibraries} from './dashboard/useLibraries';
 import {getAccessFromLibrary} from '../lib/permissions';
-import {BookLoader} from '../components/book/BookLoader';
+import {BookLoader} from '@/components/ui/loader';
 import {Button} from '../components/ui/button';
 import {Input} from '../components/ui/input';
 import {toTitleCase} from '../lib/utils';

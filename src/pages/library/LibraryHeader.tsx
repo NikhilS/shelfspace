@@ -1,6 +1,6 @@
-import {useEffect, useMemo, useState} from 'react';
+import {Suspense, lazy, useEffect, useMemo, useState} from 'react';
 import {Link} from 'react-router-dom';
-import {motion} from 'motion/react';
+import {m} from 'motion/react';
 import {Library, Book, LibraryHeroStyle} from '../../types';
 import {toTitleCase} from '../../lib/utils';
 import {
@@ -15,20 +15,26 @@ import {
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
-import {
-  prefersReducedMotion,
-  useCoverTransitionStore,
-} from '../../stores/coverTransitionStore';
+import {EDITORIAL_EASE, usePrefersReducedMotion} from '../../lib/motion';
+import {useCoverTransitionStore} from '../../stores/coverTransitionStore';
 import {prepareReturnFromLibraryTransition} from '../../lib/libraryTransition';
 import {LibraryHeroArtStage} from '../../components/book/LibraryHeroArtStage';
 import {
   LIBRARY_HERO_STYLE_OPTIONS,
   resolveEffectiveHeroAppearance,
-} from '../../components/book/hero-styles';
-import {HeroStylePickerDialog} from './HeroStylePickerDialog';
-import {LibraryHeroLightboxDialog} from './LibraryHeroLightboxDialog';
+} from '../../components/book/hero-styles/heroAppearance';
 
-const HEADER_SETTLE_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
+const loadHeroStylePickerDialog = () =>
+  import('./HeroStylePickerDialog').then(m => ({
+    default: m.HeroStylePickerDialog,
+  }));
+const loadLibraryHeroLightboxDialog = () =>
+  import('./LibraryHeroLightboxDialog').then(m => ({
+    default: m.LibraryHeroLightboxDialog,
+  }));
+
+const LazyHeroStylePickerDialog = lazy(loadHeroStylePickerDialog);
+const LazyLibraryHeroLightboxDialog = lazy(loadLibraryHeroLightboxDialog);
 
 export interface LibraryHeaderProps {
   library: Library;
@@ -92,7 +98,7 @@ export function LibraryHeader({
     return active.phase;
   });
 
-  const reducedMotion = prefersReducedMotion();
+  const reducedMotion = usePrefersReducedMotion();
   const shouldAnimateThreshold =
     transitionPhase === 'to-library' && !reducedMotion;
 
@@ -141,10 +147,10 @@ export function LibraryHeader({
   return (
     <div className="w-full min-h-[304px] sm:min-h-[364px] md:min-h-[420px] lg:min-h-[456px] relative flex flex-col justify-between bg-background overflow-hidden">
       {/* Tall Full-Bleed Ambient Hero Stage with Perceptual Vertical Mask Dissolve into Page Canvas */}
-      <motion.div
+      <m.div
         initial={shouldAnimateThreshold ? {opacity: 0, scale: 1.015} : false}
         animate={{opacity: 1, scale: 1}}
-        transition={{duration: 0.18, ease: HEADER_SETTLE_EASE}}
+        transition={{duration: 0.18, ease: EDITORIAL_EASE}}
         onAnimationComplete={() => {
           const current =
             useCoverTransitionStore.getState().activeLibraryTransition;
@@ -168,13 +174,13 @@ export function LibraryHeader({
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 bottom-0 h-[58%] bg-gradient-to-b from-transparent via-background/70 to-background"
         />
-      </motion.div>
+      </m.div>
 
       {/* Top Bar: Back to Reading Room Navigation */}
-      <motion.div
+      <m.div
         initial={shouldAnimateThreshold ? {opacity: 0, y: -4} : false}
         animate={{opacity: 1, y: 0}}
-        transition={{duration: 0.16, ease: HEADER_SETTLE_EASE}}
+        transition={{duration: 0.16, ease: EDITORIAL_EASE}}
         className="relative z-10 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4 pointer-events-none"
       >
         <Link
@@ -189,14 +195,14 @@ export function LibraryHeader({
           <ArrowLeft className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
           <span>Reading Room</span>
         </Link>
-      </motion.div>
+      </m.div>
 
       {/* Bottom Title & Curatorial Metadata + Hero Art Controls (resting in calm dissolve zone) */}
       <div className="relative z-20 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pb-3.5 sm:pb-5 md:pb-6 mt-auto pointer-events-none text-on-surface">
-        <motion.div
+        <m.div
           initial={shouldAnimateThreshold ? {opacity: 0, y: 6} : false}
           animate={{opacity: 1, y: 0}}
-          transition={{duration: 0.18, delay: 0.02, ease: HEADER_SETTLE_EASE}}
+          transition={{duration: 0.18, delay: 0.02, ease: EDITORIAL_EASE}}
         >
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-1 sm:mb-1.5 max-w-full sm:max-w-[72%]">
             <h1
@@ -219,7 +225,7 @@ export function LibraryHeader({
           <div className="flex items-center justify-between gap-2 sm:gap-3 flex-wrap">
             <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
               <p className="font-mono tabular-nums text-label-caps-sm sm:text-label-caps uppercase tracking-wider text-on-surface-variant">
-                {`${displayVolumeCount} ${displayVolumeCount === 1 ? 'volume' : 'volumes'}`}
+                {`${displayVolumeCount} ${displayVolumeCount === 1 ? 'book' : 'books'}`}
                 {' • '}
                 {isOwner
                   ? 'Owned by you'
@@ -245,6 +251,8 @@ export function LibraryHeader({
                   size="sm"
                   disabled={!isOnline || isRefreshingHero}
                   onClick={() => setIsStylePickerOpen(true)}
+                  onMouseEnter={() => void loadHeroStylePickerDialog()}
+                  onFocus={() => void loadHeroStylePickerDialog()}
                   aria-haspopup="dialog"
                   aria-expanded={isStylePickerOpen}
                   aria-label={`Hero Art Style: ${selectedStyleOption.shortLabel}`}
@@ -291,6 +299,8 @@ export function LibraryHeader({
                 variant="ghost"
                 size="icon"
                 onClick={() => setIsHeroLightboxOpen(true)}
+                onMouseEnter={() => void loadLibraryHeroLightboxDialog()}
+                onFocus={() => void loadLibraryHeroLightboxDialog()}
                 aria-haspopup="dialog"
                 aria-expanded={isHeroLightboxOpen}
                 aria-label="Expand Hero Artwork"
@@ -301,41 +311,47 @@ export function LibraryHeader({
               </Button>
             </div>
           </div>
-        </motion.div>
+        </m.div>
       </div>
 
       {/* Expanded Exhibition Lightbox (mounted ahead of HeroStylePickerDialog so style picker stacks cleanly on top) */}
-      <LibraryHeroLightboxDialog
-        isOpen={isHeroLightboxOpen}
-        onClose={() => setIsHeroLightboxOpen(false)}
-        library={library}
-        books={books}
-        displayBookCount={displayVolumeCount}
-        isOwner={isOwner}
-        canEdit={canEdit}
-        isOnline={isOnline}
-        hasAiPlan={hasAiPlan}
-        isRefreshingHero={isRefreshingHero}
-        onOpenStylePicker={
-          canEdit && onSelectHeroStyle
-            ? () => setIsStylePickerOpen(true)
-            : undefined
-        }
-        onReshuffleOrRefresh={canEdit ? shuffleHandler : undefined}
-        refreshLabel={refreshLabel}
-        refreshTitle={refreshTitle}
-        isRefreshDisabled={isRefreshDisabled}
-        useRefreshSpinnerIcon={useRefreshSpinnerIcon}
-      />
+      {isHeroLightboxOpen && (
+        <Suspense fallback={null}>
+          <LazyLibraryHeroLightboxDialog
+            isOpen={isHeroLightboxOpen}
+            onClose={() => setIsHeroLightboxOpen(false)}
+            library={library}
+            books={books}
+            displayBookCount={displayVolumeCount}
+            isOwner={isOwner}
+            canEdit={canEdit}
+            isOnline={isOnline}
+            hasAiPlan={hasAiPlan}
+            isRefreshingHero={isRefreshingHero}
+            onOpenStylePicker={
+              canEdit && onSelectHeroStyle
+                ? () => setIsStylePickerOpen(true)
+                : undefined
+            }
+            onReshuffleOrRefresh={canEdit ? shuffleHandler : undefined}
+            refreshLabel={refreshLabel}
+            refreshTitle={refreshTitle}
+            isRefreshDisabled={isRefreshDisabled}
+            useRefreshSpinnerIcon={useRefreshSpinnerIcon}
+          />
+        </Suspense>
+      )}
 
-      {canEdit && onSelectHeroStyle && (
-        <HeroStylePickerDialog
-          isOpen={isStylePickerOpen}
-          onClose={() => setIsStylePickerOpen(false)}
-          selectedStyle={selectedStyleId}
-          hasAiPlan={hasAiPlan}
-          onSelectStyle={onSelectHeroStyle}
-        />
+      {canEdit && onSelectHeroStyle && isStylePickerOpen && (
+        <Suspense fallback={null}>
+          <LazyHeroStylePickerDialog
+            isOpen={isStylePickerOpen}
+            onClose={() => setIsStylePickerOpen(false)}
+            selectedStyle={selectedStyleId}
+            hasAiPlan={hasAiPlan}
+            onSelectStyle={onSelectHeroStyle}
+          />
+        </Suspense>
       )}
     </div>
   );

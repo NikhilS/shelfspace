@@ -12,7 +12,7 @@ function resolveVendorChunkGroup(id: string): string | null {
   }
   if (
     id.includes('/react/') ||
-    id.includes('/react-dom/') ||
+    id.includes('/react-dom') ||
     id.includes('/react-router') ||
     id.includes('/scheduler/')
   ) {
@@ -24,16 +24,8 @@ function resolveVendorChunkGroup(id: string): string | null {
   if (id.includes('@tanstack') || id.includes('@trpc')) {
     return 'vendor-data';
   }
-  if (
-    id.includes('lucide-react') ||
-    id.includes('motion') ||
-    id.includes('@radix-ui') ||
-    id.includes('sonner')
-  ) {
-    return 'vendor-ui';
-  }
-  if (id.includes('@vis.gl') || id.includes('@googlemaps')) {
-    return 'vendor-maps';
+  if (id.includes('lucide-react')) {
+    return 'vendor-icons';
   }
   if (id.includes('zxing') || id.includes('barcode-detector')) {
     return 'vendor-zxing';
@@ -197,7 +189,6 @@ export default defineConfig(() => {
         '@radix-ui/react-select',
         'react-virtuoso',
         'react-markdown',
-        '@vis.gl/react-google-maps',
         'react-zxing',
         'papaparse',
         'umap-js',
@@ -209,7 +200,7 @@ export default defineConfig(() => {
       allowedHosts: true,
     },
     build: {
-      chunkSizeWarningLimit: 2500,
+      chunkSizeWarningLimit: 450,
       rolldownOptions: {
         output: {
           codeSplitting: {

@@ -184,7 +184,7 @@ export function CurrentlyReadingCard({
   const renderBookSlide = (book: TrackedBookItem, isSlideActive = true) => {
     const provenanceLabel = showLibraryProvenance
       ? book.ownershipStatus === 'unowned' || book.isVirtual
-        ? 'Un-owned Volume'
+        ? 'Un-owned Book'
         : `In ${toTitleCase(book.libraryName)}`
       : null;
 

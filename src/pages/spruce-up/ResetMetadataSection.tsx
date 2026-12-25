@@ -239,9 +239,9 @@ export function ResetMetadataSection({
             <div
               role="note"
               data-testid="reset-metadata-ai-plan-warning"
-              className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 max-w-xl"
+              className="mt-3 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-on-warning-container max-w-xl"
             >
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-warning" />
               <span>
                 <strong>AI Plan required to re-enrich:</strong> Your account
                 does not have an active AI Plan, so clearing{' '}
@@ -286,8 +286,8 @@ export function ResetMetadataSection({
       </div>
 
       {lastResetInfo && (
-        <div className="flex items-center gap-3 px-6 py-4 border-t border-outline-variant/30 bg-emerald-500/5 text-emerald-800 dark:text-emerald-300 text-sm font-sans">
-          <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+        <div className="flex items-center gap-3 px-6 py-4 border-t border-outline-variant/30 bg-success/8 text-on-success-container text-sm font-sans">
+          <CheckCircle2 className="w-5 h-5 shrink-0 text-success" />
           <div className="tabular-nums">
             <span className="font-semibold">{lastResetInfo.label}</span> was
             cleared across {lastResetInfo.count}{' '}

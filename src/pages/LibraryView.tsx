@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {Suspense, lazy, useEffect, useState} from 'react';
 import {useParams, useNavigate, useSearchParams, Link} from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -18,9 +18,11 @@ import {auth} from '../firebase';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {toast} from 'sonner';
 import {toTitleCase, formatCompactNumber} from '../lib/utils';
-import {motion} from 'motion/react';
+import {m} from 'motion/react';
 import {Badge} from '@/components/ui/badge';
 import {Button} from '@/components/ui/button';
+import {SegmentedControl} from '@/components/ui/segmented-control';
+import {getTabPanelAriaProps} from '../lib/tablistA11y';
 import {preloadRouteChunk} from '../lib/routePreload';
 
 // Hooks
@@ -36,28 +38,32 @@ import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {LibraryHeader} from './library/LibraryHeader';
 import {LibraryOverview} from './library/LibraryOverview';
 import {LibraryCollection} from './library/LibraryCollection';
-import {LibrarySettingsModals} from './library/LibrarySettingsModals';
 import {BulkActionsBar} from './library/BulkActionsBar';
 import {ActiveLibraryEnrichmentBanner} from './library/ActiveLibraryEnrichmentBanner';
 import {useLibraryHeroController} from './library/useLibraryHeroController';
-import {QuickAddBookDialog} from '../components/book/QuickAddBookDialog';
 import {ErrorBoundary} from '../components/layout/ErrorBoundary';
 import {PullToSyncContainer} from '../components/layout/PullToSyncContainer';
+
+const loadLibrarySettingsModals = () =>
+  import('./library/LibrarySettingsModals').then(m => ({
+    default: m.LibrarySettingsModals,
+  }));
+const loadQuickAddBookDialog = () =>
+  import('../components/book/QuickAddBookDialog').then(m => ({
+    default: m.QuickAddBookDialog,
+  }));
+
+const LazyLibrarySettingsModals = lazy(loadLibrarySettingsModals);
+const LazyQuickAddBookDialog = lazy(loadQuickAddBookDialog);
 import {
   LibraryMainSkeleton,
   LibraryOverviewSkeleton,
   LibraryCollectionSkeleton,
 } from '../components/book/LibrarySkeletons';
-import {
-  prefersReducedMotion,
-  useCoverTransitionStore,
-} from '../stores/coverTransitionStore';
+import {EDITORIAL_EASE, usePrefersReducedMotion} from '../lib/motion';
+import {useCoverTransitionStore} from '../stores/coverTransitionStore';
 import {prepareReturnFromLibraryTransition} from '../lib/libraryTransition';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
-
-const WORKSPACE_SETTLE_EASE: [number, number, number, number] = [
-  0.16, 1, 0.3, 1,
-];
 
 export function LibraryView() {
   const {id} = useParams<{id: string}>();
@@ -257,7 +263,8 @@ export function LibraryView() {
       id && active && active.libraryId === id && active.phase === 'to-library',
     );
   });
-  const shouldAnimateWorkspace = isEnteringLibrary && !prefersReducedMotion();
+  const reducedMotion = usePrefersReducedMotion();
+  const shouldAnimateWorkspace = isEnteringLibrary && !reducedMotion;
 
   if (isLoading) {
     return (
@@ -385,101 +392,78 @@ export function LibraryView() {
           </ErrorBoundary>
 
           {/* Sticky Library Command Bar */}
-          <motion.div
+          <m.div
             initial={shouldAnimateWorkspace ? {opacity: 0} : false}
             animate={{opacity: 1}}
-            transition={{duration: 0.16, ease: WORKSPACE_SETTLE_EASE}}
+            transition={{duration: 0.16, ease: EDITORIAL_EASE}}
             className="sticky top-[52px] sm:top-16 z-20 bg-background/95 backdrop-blur-md border-b border-outline-variant/60"
           >
             <div className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
-              {/* Segmented Workspace Mode Switcher */}
-              <div className="flex items-center gap-1 p-1 bg-surface-container rounded-lg border border-outline-variant/60 text-xs font-sans font-medium shrink-0">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => filters.setCurrentTab('overview')}
-                  className={`relative flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 h-8 rounded-md transition-colors ${
-                    filters.currentTab === 'overview'
-                      ? 'text-primary font-semibold hover:bg-transparent'
-                      : 'text-on-surface-variant hover:text-on-surface hover:bg-surface/50'
-                  }`}
-                >
-                  {filters.currentTab === 'overview' && (
-                    <motion.span
-                      layoutId="library-workspace-tab-pill"
-                      transition={{
-                        type: 'spring',
-                        stiffness: 520,
-                        damping: 38,
-                      }}
-                      className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50 -z-0"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <LayoutDashboard
-                    className="relative z-10 w-3.5 h-3.5 shrink-0"
-                    strokeWidth={1.75}
-                  />
-                  <span className="relative z-10">Overview</span>
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => filters.setCurrentTab('collection')}
-                  className={`relative flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 h-8 rounded-md transition-colors ${
-                    filters.currentTab === 'collection'
-                      ? 'text-primary font-semibold hover:bg-transparent'
-                      : 'text-on-surface-variant hover:text-on-surface hover:bg-surface/50'
-                  }`}
-                >
-                  {filters.currentTab === 'collection' && (
-                    <motion.span
-                      layoutId="library-workspace-tab-pill"
-                      transition={{
-                        type: 'spring',
-                        stiffness: 520,
-                        damping: 38,
-                      }}
-                      className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50 -z-0"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <BookOpen
-                    className="relative z-10 w-3.5 h-3.5 shrink-0"
-                    strokeWidth={1.75}
-                  />
-                  <span className="relative z-10 hidden sm:inline">
-                    All Books
-                  </span>
-                  <span className="relative z-10 sm:hidden">Books</span>
-                  <Badge
-                    variant="outline"
-                    size="sm"
-                    className="relative z-10 ml-0.5 px-1.5 py-0 font-mono tabular-nums text-[10px] font-semibold bg-surface-container-high/80 text-on-surface border-transparent rounded-sm"
-                    title={
-                      isBooksLoading && books.length === 0
-                        ? undefined
-                        : `${
-                            isSyncing && typeof library.bookCount === 'number'
-                              ? Math.max(books.length, library.bookCount)
-                              : books.length
-                          } volumes`
-                    }
-                  >
-                    {isBooksLoading && books.length === 0
-                      ? library.bookCount !== undefined
-                        ? formatCompactNumber(library.bookCount)
-                        : '...'
-                      : formatCompactNumber(
-                          isSyncing && typeof library.bookCount === 'number'
-                            ? Math.max(books.length, library.bookCount)
-                            : books.length,
-                        )}
-                  </Badge>
-                </Button>
+              {/* Segmented Workspace Mode Switcher + Owner Workbench Links */}
+              <div className="flex items-center gap-1.5 min-w-0">
+                <SegmentedControl<'overview' | 'collection'>
+                  ariaLabel="Library workspace view"
+                  tabPrefix="library-workspace"
+                  layoutId="library-workspace-tab-pill"
+                  value={filters.currentTab}
+                  onChange={filters.setCurrentTab}
+                  itemClassName="h-8 px-2.5 sm:px-3.5 py-0"
+                  options={[
+                    {
+                      value: 'overview',
+                      label: 'Overview',
+                      icon: (
+                        <LayoutDashboard
+                          className="w-3.5 h-3.5 shrink-0"
+                          strokeWidth={1.75}
+                        />
+                      ),
+                    },
+                    {
+                      value: 'collection',
+                      label: (
+                        <>
+                          <span className="hidden sm:inline">All Books</span>
+                          <span className="sm:hidden">Books</span>
+                        </>
+                      ),
+                      icon: (
+                        <BookOpen
+                          className="w-3.5 h-3.5 shrink-0"
+                          strokeWidth={1.75}
+                        />
+                      ),
+                      badge: (
+                        <Badge
+                          variant="outline"
+                          size="sm"
+                          className="ml-0.5 px-1.5 py-0 font-mono tabular-nums text-[10px] font-semibold bg-surface-container-high/80 text-on-surface border-transparent rounded-sm"
+                          title={
+                            isBooksLoading && books.length === 0
+                              ? undefined
+                              : `${
+                                  isSyncing &&
+                                  typeof library.bookCount === 'number'
+                                    ? Math.max(books.length, library.bookCount)
+                                    : books.length
+                                } books`
+                          }
+                        >
+                          {isBooksLoading && books.length === 0
+                            ? library.bookCount !== undefined
+                              ? formatCompactNumber(library.bookCount)
+                              : '...'
+                            : formatCompactNumber(
+                                isSyncing &&
+                                  typeof library.bookCount === 'number'
+                                  ? Math.max(books.length, library.bookCount)
+                                  : books.length,
+                              )}
+                        </Badge>
+                      ),
+                    },
+                  ]}
+                />
 
                 {canEdit &&
                   (isOnline ? (
@@ -489,7 +473,7 @@ export function LibraryView() {
                       onFocus={() => preloadRouteChunk('staging')}
                       onTouchStart={() => preloadRouteChunk('staging')}
                       data-testid="library-staging-nav-link"
-                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 h-8 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface/50 transition-all whitespace-nowrap shrink-0"
+                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 h-9 rounded-lg text-xs font-sans font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all whitespace-nowrap shrink-0"
                       title="Staging Queue"
                     >
                       <Inbox className="w-3.5 h-3.5 shrink-0" />
@@ -509,7 +493,7 @@ export function LibraryView() {
                     <button
                       type="button"
                       disabled
-                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 h-8 rounded-md text-on-surface-variant/50 opacity-50 cursor-not-allowed whitespace-nowrap shrink-0"
+                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 h-9 rounded-lg text-xs font-sans font-medium text-on-surface-variant/50 opacity-50 cursor-not-allowed whitespace-nowrap shrink-0"
                       title="Unavailable while offline"
                     >
                       <Inbox className="w-3.5 h-3.5 shrink-0" />
@@ -524,7 +508,7 @@ export function LibraryView() {
                       onMouseEnter={() => preloadRouteChunk('spruceUp')}
                       onFocus={() => preloadRouteChunk('spruceUp')}
                       onTouchStart={() => preloadRouteChunk('spruceUp')}
-                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 h-8 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface/50 transition-all"
+                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 h-9 rounded-lg text-xs font-sans font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all whitespace-nowrap shrink-0"
                       title="Shelf Care & Health"
                     >
                       <Wand2 className="w-3.5 h-3.5" />
@@ -534,7 +518,7 @@ export function LibraryView() {
                     <button
                       type="button"
                       disabled
-                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 h-8 rounded-md text-on-surface-variant/50 opacity-50 cursor-not-allowed"
+                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 h-9 rounded-lg text-xs font-sans font-medium text-on-surface-variant/50 opacity-50 cursor-not-allowed whitespace-nowrap shrink-0"
                       title="Unavailable while offline"
                     >
                       <Wand2 className="w-3.5 h-3.5" />
@@ -549,8 +533,18 @@ export function LibraryView() {
                   type="button"
                   disabled={!isOnline}
                   onClick={() => isOnline && setIsQuickAddOpen(true)}
-                  onMouseEnter={() => isOnline && preloadRouteChunk('addBook')}
-                  onFocus={() => isOnline && preloadRouteChunk('addBook')}
+                  onMouseEnter={() => {
+                    if (isOnline) {
+                      preloadRouteChunk('addBook');
+                      void loadQuickAddBookDialog();
+                    }
+                  }}
+                  onFocus={() => {
+                    if (isOnline) {
+                      preloadRouteChunk('addBook');
+                      void loadQuickAddBookDialog();
+                    }
+                  }}
                   onTouchStart={() => isOnline && preloadRouteChunk('addBook')}
                   className="flex items-center gap-1.5 px-3 sm:px-4 h-9 rounded-lg bg-primary text-on-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-sans font-semibold transition-all shadow-xs shrink-0 cursor-pointer"
                   title={!isOnline ? 'Unavailable while offline' : 'Add Books'}
@@ -561,7 +555,7 @@ export function LibraryView() {
                 </button>
               )}
             </div>
-          </motion.div>
+          </m.div>
 
           {isOnline && id && (
             <ActiveLibraryEnrichmentBanner
@@ -571,13 +565,14 @@ export function LibraryView() {
             />
           )}
 
-          <motion.div
+          <m.div
+            {...getTabPanelAriaProps('library-workspace', filters.currentTab)}
             initial={shouldAnimateWorkspace ? {opacity: 0, y: 6} : false}
             animate={{opacity: 1, y: 0}}
             transition={{
               duration: 0.18,
               delay: 0.02,
-              ease: WORKSPACE_SETTLE_EASE,
+              ease: EDITORIAL_EASE,
             }}
             transformTemplate={(_, generated) =>
               generated === 'none' || generated.includes('translateY(0px)')
@@ -662,75 +657,80 @@ export function LibraryView() {
                 </ErrorBoundary>
               </div>
             )}
-          </motion.div>
+          </m.div>
 
-          {canEdit && (
-            <QuickAddBookDialog
-              isOpen={isQuickAddOpen}
-              onClose={() => setIsQuickAddOpen(false)}
-              mode="library"
-              libraryId={id}
-              libraryName={library.name}
-            />
+          {canEdit && isQuickAddOpen && (
+            <Suspense fallback={null}>
+              <LazyQuickAddBookDialog
+                isOpen={isQuickAddOpen}
+                onClose={() => setIsQuickAddOpen(false)}
+                mode="library"
+                libraryId={id}
+                libraryName={library.name}
+              />
+            </Suspense>
           )}
 
-          <LibrarySettingsModals
-            isSettingsOpen={isSettingsOpen}
-            setIsSettingsOpen={setIsSettingsOpen}
-            isAdvancedSettingsOpen={isAdvancedSettingsOpen}
-            setIsAdvancedSettingsOpen={setIsAdvancedSettingsOpen}
-            libraryToDelete={libraryToDelete}
-            setLibraryToDelete={setLibraryToDelete}
-            library={library}
-            isOwner={isOwner}
-            canEdit={canEdit}
-            isAdmin={isAdmin}
-            addShareEmail={async (email, role) => {
-              if (!id || !library || !email.trim()) {
-                return;
-              }
-              try {
-                const currentUser = auth.currentUser;
-                if (!currentUser) {
-                  throw new Error('Not logged in');
-                }
+          {(isSettingsOpen || isAdvancedSettingsOpen || libraryToDelete) && (
+            <Suspense fallback={null}>
+              <LazyLibrarySettingsModals
+                isSettingsOpen={isSettingsOpen}
+                setIsSettingsOpen={setIsSettingsOpen}
+                isAdvancedSettingsOpen={isAdvancedSettingsOpen}
+                setIsAdvancedSettingsOpen={setIsAdvancedSettingsOpen}
+                libraryToDelete={libraryToDelete}
+                setLibraryToDelete={setLibraryToDelete}
+                library={library}
+                isOwner={isOwner}
+                canEdit={canEdit}
+                isAdmin={isAdmin}
+                addShareEmail={async (email, role) => {
+                  if (!id || !library || !email.trim()) {
+                    return;
+                  }
+                  try {
+                    const currentUser = auth.currentUser;
+                    if (!currentUser) {
+                      throw new Error('Not logged in');
+                    }
 
-                const newEmail = email.trim().toLowerCase();
+                    const newEmail = email.trim().toLowerCase();
 
-                const res = await trpcVanilla.library.upsertCollaborator.mutate(
-                  {
-                    libraryId: id,
-                    email: newEmail,
-                    role,
-                  },
-                );
+                    const res =
+                      await trpcVanilla.library.upsertCollaborator.mutate({
+                        libraryId: id,
+                        email: newEmail,
+                        role,
+                      });
 
-                void refetch();
-                void utils.library.list?.invalidate?.();
-                void utils.library.getCollaborators?.invalidate?.({
-                  libraryId: id,
-                });
+                    void refetch();
+                    void utils.library.list?.invalidate?.();
+                    void utils.library.getCollaborators?.invalidate?.({
+                      libraryId: id,
+                    });
 
-                if (res?.allowlistStatus === 'pending_approval') {
-                  toast.success(
-                    `Invited ${newEmail} as ${toTitleCase(role)} (Pending admin waitlist approval)`,
-                  );
-                } else {
-                  toast.success(
-                    `Shared with ${newEmail} as ${toTitleCase(role)}`,
-                  );
-                }
-              } catch (error) {
-                console.error('Failed to share library:', error);
-                toast.error('Failed to update collaborator access');
-              }
-            }}
-            handleRemoveShare={handleRemoveShare}
-            handleUpdateRole={handleUpdateRole}
-            handleRenameLibrary={handleRenameLibrary}
-            handleDeleteLibrary={() => setLibraryToDelete(true)}
-            confirmDeleteLibrary={confirmDeleteLibrary}
-          />
+                    if (res?.allowlistStatus === 'pending_approval') {
+                      toast.success(
+                        `Invited ${newEmail} as ${toTitleCase(role)} (Pending admin waitlist approval)`,
+                      );
+                    } else {
+                      toast.success(
+                        `Shared with ${newEmail} as ${toTitleCase(role)}`,
+                      );
+                    }
+                  } catch (error) {
+                    console.error('Failed to share library:', error);
+                    toast.error('Failed to update collaborator access');
+                  }
+                }}
+                handleRemoveShare={handleRemoveShare}
+                handleUpdateRole={handleUpdateRole}
+                handleRenameLibrary={handleRenameLibrary}
+                handleDeleteLibrary={() => setLibraryToDelete(true)}
+                confirmDeleteLibrary={confirmDeleteLibrary}
+              />
+            </Suspense>
+          )}
 
           {canEdit && (
             <BulkActionsBar

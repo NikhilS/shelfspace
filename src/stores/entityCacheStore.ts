@@ -1,6 +1,6 @@
 import {create} from 'zustand';
 import {devtools} from 'zustand/middleware';
-import {computeReadingStateKey} from '../schemas/readingState';
+import {computeReadingStateKey} from '../lib/readingStateKey';
 import type {
   Book,
   CanonicalEnrichmentType,

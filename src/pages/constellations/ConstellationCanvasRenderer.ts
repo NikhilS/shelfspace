@@ -4,7 +4,6 @@ import type {
   Point2D,
   SemanticWebEdge,
 } from '../../lib/clustering';
-import {renderSemanticCanvasLabels} from './constellationCanvasLabels';
 import {
   OFFSCREEN_WORLD_SPAN,
   getOrBuildStaticWorldLayer,
@@ -30,7 +29,6 @@ export interface RenderConstellationParams {
   isDark: boolean;
   cam: {x: number; y: number; zoom: number};
   lod?: SemanticLodWeights;
-  skipCanvasLabels?: boolean;
   plotData: ScatterPoint[];
   clustersGeometry: ClusterGeometry[];
   crossClusterBridges?: CrossClusterBridge[];
@@ -60,7 +58,6 @@ export function renderConstellationFrame({
   isDark,
   cam,
   lod,
-  skipCanvasLabels = false,
   plotData,
   clustersGeometry,
   crossClusterBridges = [],
@@ -631,26 +628,6 @@ export function renderConstellationFrame({
       ctx.arc(sp.x, sp.y, coreRadius * 0.38, 0, Math.PI * 2);
       ctx.fill();
     }
-  }
-
-  // LAYER 6: Semantic Zoom Typography (Skipped when DOM Overlay is active)
-  if (!skipCanvasLabels) {
-    renderSemanticCanvasLabels({
-      ctx,
-      width,
-      height,
-      isDark,
-      cam,
-      plotData,
-      clustersGeometry,
-      screenPts,
-      focusedClusterId,
-      selectedStarId,
-      hoveredStarId,
-      selectedNeighborMap,
-      matchingStarIds,
-      worldToScreen,
-    });
   }
 
   ctx.restore();

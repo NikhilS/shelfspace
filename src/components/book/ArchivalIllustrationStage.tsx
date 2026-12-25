@@ -1,9 +1,26 @@
-import {useId} from 'react';
-import {CartographerStudyScene} from './archival-illustration/CartographerStudyScene';
-import {ConservatoryLampScene} from './archival-illustration/ConservatoryLampScene';
-import {MezzanineGalleryScene} from './archival-illustration/MezzanineGalleryScene';
-import {SunlitReadingRoomScene} from './archival-illustration/SunlitReadingRoomScene';
-import type {HeroStageVariant} from './hero-styles';
+import {Suspense, lazy, useId} from 'react';
+import type {HeroStageVariant} from './hero-styles/heroTilePrimitives';
+
+const LazySunlitReadingRoomScene = lazy(() =>
+  import('./archival-illustration/SunlitReadingRoomScene').then(m => ({
+    default: m.SunlitReadingRoomScene,
+  })),
+);
+const LazyCartographerStudyScene = lazy(() =>
+  import('./archival-illustration/CartographerStudyScene').then(m => ({
+    default: m.CartographerStudyScene,
+  })),
+);
+const LazyConservatoryLampScene = lazy(() =>
+  import('./archival-illustration/ConservatoryLampScene').then(m => ({
+    default: m.ConservatoryLampScene,
+  })),
+);
+const LazyMezzanineGalleryScene = lazy(() =>
+  import('./archival-illustration/MezzanineGalleryScene').then(m => ({
+    default: m.MezzanineGalleryScene,
+  })),
+);
 
 export const ARCHIVAL_ILLUSTRATION_SCENE_COUNT = 4;
 
@@ -102,18 +119,32 @@ export function ArchivalIllustrationStage({
             />
           </pattern>
         </defs>
-        {sceneIndex === 0 && (
-          <SunlitReadingRoomScene hatchId={hatchId} stippleId={stippleId} />
-        )}
-        {sceneIndex === 1 && (
-          <CartographerStudyScene hatchId={hatchId} stippleId={stippleId} />
-        )}
-        {sceneIndex === 2 && (
-          <ConservatoryLampScene hatchId={hatchId} stippleId={stippleId} />
-        )}
-        {sceneIndex === 3 && (
-          <MezzanineGalleryScene hatchId={hatchId} stippleId={stippleId} />
-        )}
+        <Suspense fallback={null}>
+          {sceneIndex === 0 && (
+            <LazySunlitReadingRoomScene
+              hatchId={hatchId}
+              stippleId={stippleId}
+            />
+          )}
+          {sceneIndex === 1 && (
+            <LazyCartographerStudyScene
+              hatchId={hatchId}
+              stippleId={stippleId}
+            />
+          )}
+          {sceneIndex === 2 && (
+            <LazyConservatoryLampScene
+              hatchId={hatchId}
+              stippleId={stippleId}
+            />
+          )}
+          {sceneIndex === 3 && (
+            <LazyMezzanineGalleryScene
+              hatchId={hatchId}
+              stippleId={stippleId}
+            />
+          )}
+        </Suspense>
       </svg>
     </div>
   );

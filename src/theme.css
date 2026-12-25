@@ -12,9 +12,31 @@
     --color-tertiary-on: #ffffff;
 
     /* Error / Destructive: Archival Crimson */
-    --color-error-base: #dc2626;
+    --color-error-base: #b91c1c;
     --color-error-on: #ffffff;
     --color-error-container-base: #fef2f2;
+    --color-error-container-on: #991b1b;
+
+    /* Success: Archival Forest Linen */
+    --color-success-base: #065f46;
+    --color-success-on: #ffffff;
+    --color-success-container-base: #ecfdf5;
+    --color-success-container-on: #064e3b;
+
+    /* Warning: Warm Ochre Amber */
+    --color-warning-base: #92400e;
+    --color-warning-on: #ffffff;
+    --color-warning-container-base: #fffbeb;
+    --color-warning-container-on: #78350f;
+
+    /* Star Ratings: Warm Brass Gold */
+    --color-rating-base: #b45309;
+
+    /* Atlas / Cartographic Hydrography Accent */
+    --color-atlas-base: #115e59;
+    --color-atlas-on: #ffffff;
+    --color-atlas-container-base: #f0fdfa;
+    --color-atlas-container-on: #134e4a;
 
     /* Surface & Canvas: Warm Alabaster Paper & Crisp Parchment Studio */
     --color-background-base: #faf7f2;
@@ -61,6 +83,28 @@
     --color-error-base: #f87171;
     --color-error-on: #450a0a;
     --color-error-container-base: #7f1d1d;
+    --color-error-container-on: #fecaca;
+
+    /* Success: Luminous Sage Emerald */
+    --color-success-base: #34d399;
+    --color-success-on: #022c22;
+    --color-success-container-base: #064e3b;
+    --color-success-container-on: #a7f3d0;
+
+    /* Warning: Candlelit Ochre Amber */
+    --color-warning-base: #fbbf24;
+    --color-warning-on: #451a03;
+    --color-warning-container-base: #451a03;
+    --color-warning-container-on: #fde68a;
+
+    /* Star Ratings: Luminous Brass Gold */
+    --color-rating-base: #f59e0b;
+
+    /* Atlas / Cartographic Hydrography Accent */
+    --color-atlas-base: #2dd4bf;
+    --color-atlas-on: #042f2e;
+    --color-atlas-container-base: #134e4a;
+    --color-atlas-container-on: #99f6e4;
 
     /* Canvas & Elevated Surfaces: True Ascending Luminance Above #12100e */
     --color-background-base: #12100e;
@@ -108,6 +152,24 @@
   --color-error: var(--color-error-base);
   --color-on-error: var(--color-error-on);
   --color-error-container: var(--color-error-container-base);
+  --color-on-error-container: var(--color-error-container-on);
+
+  --color-success: var(--color-success-base);
+  --color-on-success: var(--color-success-on);
+  --color-success-container: var(--color-success-container-base);
+  --color-on-success-container: var(--color-success-container-on);
+
+  --color-warning: var(--color-warning-base);
+  --color-on-warning: var(--color-warning-on);
+  --color-warning-container: var(--color-warning-container-base);
+  --color-on-warning-container: var(--color-warning-container-on);
+
+  --color-rating: var(--color-rating-base);
+
+  --color-atlas: var(--color-atlas-base);
+  --color-on-atlas: var(--color-atlas-on);
+  --color-atlas-container: var(--color-atlas-container-base);
+  --color-on-atlas-container: var(--color-atlas-container-on);
 
   --color-background: var(--color-background-base);
   --color-on-background: var(--color-background-on);

@@ -374,7 +374,7 @@ export function CameraScanner({
               }
               className={`inline-flex items-center justify-center min-h-[38px] min-w-[38px] px-2.5 rounded-lg border text-xs font-sans font-semibold backdrop-blur-sm transition-colors cursor-pointer ${
                 torchOn
-                  ? 'bg-amber-400 text-stone-950 border-amber-300'
+                  ? 'bg-warning text-on-warning border-warning/80'
                   : 'bg-black/70 text-white border-white/25 hover:bg-black/85'
               }`}
             >

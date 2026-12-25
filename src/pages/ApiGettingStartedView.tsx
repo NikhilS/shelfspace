@@ -1,9 +1,9 @@
 import {useMemo, useState} from 'react';
 import {Link} from 'react-router-dom';
-import {motion} from 'motion/react';
 import {ArrowRight, Check, Copy, ExternalLink, FileText} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button, buttonVariants} from '@/components/ui/button';
+import {SegmentedControl} from '@/components/ui/segmented-control';
 import {cn} from '@/lib/utils';
 import {useAuth} from '../stores/authStore';
 import {useAppPermissions} from '../hooks/useAppPermissions';
@@ -15,11 +15,7 @@ import {
   normalizeGuideBaseUrl,
 } from '../lib/publicApiGuide';
 import {ApiSchemaAndExamplesSection} from './developers/ApiSchemaAndExamplesSection';
-import {
-  getTabAriaProps,
-  getTabPanelAriaProps,
-  handleTablistKeyDown,
-} from '../lib/tablistA11y';
+import {getTabPanelAriaProps} from '../lib/tablistA11y';
 
 type OauthFlowTab = 'client_credentials' | 'authorization_code';
 
@@ -27,9 +23,6 @@ const OAUTH_FLOW_TABS: ReadonlyArray<{id: OauthFlowTab; label: string}> = [
   {id: 'client_credentials', label: 'Client Credentials'},
   {id: 'authorization_code', label: 'Auth Code + PKCE'},
 ];
-const OAUTH_FLOW_TAB_IDS: readonly OauthFlowTab[] = OAUTH_FLOW_TABS.map(
-  tab => tab.id,
-);
 const OAUTH_FLOW_TAB_PREFIX = 'public-api-oauth-flow';
 
 export function ApiGettingStartedView() {
@@ -421,55 +414,18 @@ export BOOKISH_LIBRARY_NAME="Home Library"`}</code>
                   tokens.
                 </p>
 
-                <div
-                  role="tablist"
-                  aria-label="OAuth 2.0 grant flow"
-                  className="mt-4 inline-flex items-center gap-1 p-1 rounded-lg bg-surface-container border border-outline-variant/50"
-                >
-                  {OAUTH_FLOW_TABS.map(tab => {
-                    const active = oauthFlowTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        {...getTabAriaProps(
-                          OAUTH_FLOW_TAB_PREFIX,
-                          tab.id,
-                          active,
-                        )}
-                        onClick={() => setOauthFlowTab(tab.id)}
-                        onKeyDown={e =>
-                          handleTablistKeyDown(
-                            e,
-                            OAUTH_FLOW_TAB_IDS,
-                            oauthFlowTab,
-                            setOauthFlowTab,
-                            {prefix: OAUTH_FLOW_TAB_PREFIX},
-                          )
-                        }
-                        className={`relative px-3 py-1.5 rounded-md text-xs font-sans font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          active
-                            ? 'text-on-surface'
-                            : 'text-on-surface-variant hover:text-on-surface'
-                        }`}
-                      >
-                        {active && (
-                          <motion.span
-                            layoutId="public-api-oauth-flow-pill"
-                            transition={{
-                              type: 'spring',
-                              stiffness: 500,
-                              damping: 38,
-                            }}
-                            className="absolute inset-0 rounded-md bg-surface-container-lowest shadow-xs"
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span className="relative z-10">{tab.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <SegmentedControl<OauthFlowTab>
+                  ariaLabel="OAuth 2.0 grant flow"
+                  tabPrefix={OAUTH_FLOW_TAB_PREFIX}
+                  layoutId="public-api-oauth-flow-pill"
+                  value={oauthFlowTab}
+                  onChange={setOauthFlowTab}
+                  className="mt-4"
+                  options={OAUTH_FLOW_TABS.map(tab => ({
+                    value: tab.id,
+                    label: tab.label,
+                  }))}
+                />
               </div>
 
               <div

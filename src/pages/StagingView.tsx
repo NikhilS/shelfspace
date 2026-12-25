@@ -1,20 +1,12 @@
 import {useEffect, useMemo, useState} from 'react';
 import {Link, useParams, useSearchParams} from 'react-router-dom';
-import {
-  Check,
-  Plus,
-  RefreshCw,
-  ScanBarcode,
-  Search,
-  Trash2,
-  WifiOff,
-  X,
-} from 'lucide-react';
-import {motion} from 'motion/react';
+import {Check, Plus, RefreshCw, ScanBarcode, Trash2, X} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
-import {Input} from '@/components/ui/input';
+import {InlineNoticeBanner} from '@/components/ui/inline-notice-banner';
+import {SearchInput} from '@/components/ui/search-input';
+import {SegmentedControl} from '@/components/ui/segmented-control';
 import {
   FallenBookendIllustration,
   MagnifyingBookmarkIllustration,
@@ -29,11 +21,7 @@ import {
   setLibraryPendingStagedCountInCaches,
 } from '../lib/readingStatusCache';
 import {preloadRouteChunk} from '../lib/routePreload';
-import {
-  getTabAriaProps,
-  getTabPanelAriaProps,
-  handleTablistKeyDown,
-} from '../lib/tablistA11y';
+import {getTabPanelAriaProps} from '../lib/tablistA11y';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {toTitleCase} from '../lib/utils';
 import {useAuth} from '../stores/authStore';
@@ -49,11 +37,6 @@ import {StagedBookCard} from './staging/StagedBookCard';
 
 export type StagingFilterTab = 'pending' | 'duplicates' | 'resolved';
 
-const STAGING_FILTER_TAB_IDS: readonly StagingFilterTab[] = [
-  'pending',
-  'duplicates',
-  'resolved',
-];
 const STAGING_TAB_PREFIX = 'staging-filter';
 
 interface CachedStagedListData {
@@ -705,88 +688,43 @@ export function StagingView() {
       </div>
 
       {!isOnline && (
-        <div
-          role="status"
-          className="bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 px-4 py-3 rounded-xl flex items-center gap-3 text-xs font-sans font-medium"
-        >
-          <WifiOff className="w-4 h-4 shrink-0 text-amber-700 dark:text-amber-300" />
-          <span>
-            Working offline. Approving, editing, or staging books requires an
-            active internet connection.
-          </span>
-        </div>
+        <InlineNoticeBanner variant="offline">
+          You&apos;re offline. Approving, editing, or staging books requires an
+          internet connection.
+        </InlineNoticeBanner>
       )}
 
       {/* Coordinated Filter & Search Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-1 border-b border-outline-variant/50">
-        <div
-          role="tablist"
-          aria-label="Staging queue filters"
-          className="flex items-center gap-1 p-1 bg-surface-container rounded-lg border border-outline-variant/60 overflow-x-auto hide-scrollbar self-start"
-        >
-          {filterTabs.map(tab => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                {...getTabAriaProps(STAGING_TAB_PREFIX, tab.id, isActive)}
-                onClick={() => handleSetTab(tab.id)}
-                onKeyDown={e =>
-                  handleTablistKeyDown(
-                    e,
-                    STAGING_FILTER_TAB_IDS,
-                    activeTab,
-                    handleSetTab,
-                    {prefix: STAGING_TAB_PREFIX},
-                  )
-                }
-                data-testid={`staging-tab-${tab.id}`}
-                className={`relative flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-sans font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  isActive
-                    ? 'text-primary font-semibold'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                {isActive && (
-                  <motion.span
-                    layoutId="staging-filter-tab-pill"
-                    transition={{type: 'spring', stiffness: 520, damping: 38}}
-                    className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50 -z-0"
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="relative z-10">{tab.label}</span>
-                <span className="relative z-10 font-mono tabular-nums text-[11px] text-on-surface-variant">
-                  {tab.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        <SegmentedControl<StagingFilterTab>
+          ariaLabel="Staging queue filters"
+          tabPrefix={STAGING_TAB_PREFIX}
+          layoutId="staging-filter-tab-pill"
+          value={activeTab}
+          onChange={handleSetTab}
+          className="self-start"
+          options={filterTabs.map(tab => ({
+            value: tab.id,
+            label: tab.label,
+            testId: `staging-tab-${tab.id}`,
+            badge: (
+              <span className="font-mono tabular-nums text-[11px] text-on-surface-variant">
+                {tab.count}
+              </span>
+            ),
+          }))}
+        />
 
         <div className="flex items-center gap-2.5 w-full lg:w-auto">
-          <div className="relative flex-1 lg:w-72">
-            <Search className="w-3.5 h-3.5 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <Input
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Search title, author, ISBN, or note..."
-              aria-label="Search staged books"
-              data-testid="staging-search-input"
-              className="pl-8 pr-8 h-9 text-xs"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
+          <SearchInput
+            containerClassName="flex-1 lg:w-72"
+            inputClassName="h-9 text-xs bg-surface"
+            value={searchQuery}
+            onValueChange={setSearchQuery}
+            placeholder="Search title, author, ISBN, or note..."
+            aria-label="Search staged books"
+            data-testid="staging-search-input"
+          />
 
           {activeTab === 'resolved' && resolvedCount > 0 && (
             <Button

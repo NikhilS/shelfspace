@@ -1,7 +1,8 @@
 import {useParams} from 'react-router-dom';
-import {AnimatePresence, motion} from 'motion/react';
-import {ArrowLeft, ArrowRight} from 'lucide-react';
-import {BookLoader} from '../components/book/BookLoader';
+import {AnimatePresence, m} from 'motion/react';
+import {ArrowLeft, BookmarkPlus, Check} from 'lucide-react';
+import {Button} from '@/components/ui/button';
+import {BookLoader} from '@/components/ui/loader';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {toTitleCase} from '../lib/utils';
 import {
@@ -81,7 +82,7 @@ export function ReadSwipeView() {
               </span>{' '}
               Reviewed
               <span className="mx-1.5 text-outline-variant">·</span>
-              <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+              <span className="font-semibold text-success">
                 {markedReadCount}
               </span>{' '}
               Marked Read
@@ -108,7 +109,7 @@ export function ReadSwipeView() {
             <div className="w-full max-w-sm sm:max-w-md flex flex-col items-center">
               <div className="relative w-full h-[460px] sm:h-[495px]">
                 {nextBook && (
-                  <motion.div
+                  <m.div
                     key={`next-${nextBook.id}`}
                     initial={{opacity: 0, scale: 0.93, y: 16}}
                     animate={{opacity: 0.85, scale: 0.96, y: 10}}
@@ -121,7 +122,7 @@ export function ReadSwipeView() {
                       synopsisText={synopsisByBookId[nextBook.id]}
                       isTopCard={false}
                     />
-                  </motion.div>
+                  </m.div>
                 )}
 
                 <AnimatePresence
@@ -132,7 +133,7 @@ export function ReadSwipeView() {
                     rewindDirection: rewindFromDirection,
                   }}
                 >
-                  <motion.div
+                  <m.div
                     key={currentBook.id}
                     custom={{
                       mode: transitionMode,
@@ -151,20 +152,60 @@ export function ReadSwipeView() {
                       isOnline={isOnline}
                       onSwipeDecision={handleSwipeDecision}
                     />
-                  </motion.div>
+                  </m.div>
                 </AnimatePresence>
               </div>
 
-              <div className="mt-5 w-full flex items-center justify-between px-2 font-sans text-xs text-on-surface-variant select-none">
-                <span className="inline-flex items-center gap-1.5">
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Swipe left to set aside</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
-                  <span>Swipe right for Read</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </span>
+              <div
+                className="mt-5 w-full grid grid-cols-3 gap-2.5"
+                role="group"
+                aria-label="Reading status actions"
+              >
+                <Button
+                  type="button"
+                  variant="outline"
+                  data-testid="swipe-action-skip"
+                  onClick={() => handleSwipeDecision('skip')}
+                  className="h-11 px-3 rounded-xl font-sans text-xs font-semibold gap-1.5"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                  <span>Not Yet</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  data-testid="swipe-action-want-to-read"
+                  disabled={!isOnline}
+                  title={
+                    !isOnline
+                      ? 'Unavailable while offline'
+                      : 'Add to Want to Read (W)'
+                  }
+                  onClick={() => handleSwipeDecision('want_to_read')}
+                  className="h-11 px-3 rounded-xl font-sans text-xs font-semibold gap-1.5 border-primary/35 text-primary hover:bg-primary/5 hover:border-primary/60"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
+                  <span>Want to Read</span>
+                </Button>
+                <Button
+                  type="button"
+                  data-testid="swipe-action-read"
+                  disabled={!isOnline}
+                  title={
+                    !isOnline ? 'Unavailable while offline' : 'Mark as Read (→)'
+                  }
+                  onClick={() => handleSwipeDecision('read')}
+                  className="h-11 px-3 rounded-xl font-sans text-xs font-semibold gap-1.5 bg-success text-on-success hover:bg-success/90"
+                >
+                  <Check className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
+                  <span>I&apos;ve Read It</span>
+                </Button>
               </div>
+              <p className="mt-2.5 font-sans text-[11px] text-on-surface-variant/80 text-center select-none">
+                Drag card or use <kbd className="font-mono text-[10px]">←</kbd>{' '}
+                Not Yet · <kbd className="font-mono text-[10px]">W</kbd> Want to
+                Read · <kbd className="font-mono text-[10px]">→</kbd> Read
+              </p>
             </div>
           ) : (
             <ReadSwipeEmptyState

@@ -27,7 +27,7 @@ describe('LibraryHeroArtStage', () => {
 
   it.each(liveStyles)(
     'renders %s style across card, header, and lightbox variants with interactive book links scoped to lightbox',
-    style => {
+    async style => {
       const onBookNavigate = vi.fn();
       const lib: Library = {
         id: 'lib-art',
@@ -54,7 +54,7 @@ describe('LibraryHeroArtStage', () => {
       );
 
       expect(
-        screen.getByTestId(`hero-style-${style}-card`),
+        await screen.findByTestId(`hero-style-${style}-card`),
       ).toBeInTheDocument();
       // Card variant sits inside LibraryCard's outer <Link>, so it must not render nested <a> tags
       expect(cardContainer.querySelectorAll('a').length).toBe(0);
@@ -67,7 +67,7 @@ describe('LibraryHeroArtStage', () => {
       );
 
       expect(
-        screen.getByTestId(`hero-style-${style}-header`),
+        await screen.findByTestId(`hero-style-${style}-header`),
       ).toBeInTheDocument();
       // Header variant sits inside LibraryHeader's clickable hero banner button, so covers don't hijack clicks
       expect(headerContainer.querySelectorAll('a').length).toBe(0);
@@ -84,7 +84,7 @@ describe('LibraryHeroArtStage', () => {
       );
 
       expect(
-        screen.getByTestId(`hero-style-${style}-lightbox`),
+        await screen.findByTestId(`hero-style-${style}-lightbox`),
       ).toBeInTheDocument();
       const links = lightboxContainer.querySelectorAll('a');
       expect(links.length).toBeGreaterThan(0);
@@ -93,7 +93,7 @@ describe('LibraryHeroArtStage', () => {
     },
   );
 
-  it('renders collector_spines with 28-36 hybrid real-crop and cover-wrapped spines and zero interactive links', () => {
+  it('renders collector_spines with 28-36 hybrid real-crop and cover-wrapped spines and zero interactive links', async () => {
     const persisted = makeShowcaseItems(6).map((item, idx) =>
       idx === 0
         ? {
@@ -140,7 +140,9 @@ describe('LibraryHeroArtStage', () => {
       </MemoryRouter>,
     );
 
-    const stage = screen.getByTestId('hero-style-collector_spines-header');
+    const stage = await screen.findByTestId(
+      'hero-style-collector_spines-header',
+    );
     expect(stage).toBeInTheDocument();
     expect(stage).toHaveClass('pointer-events-none');
     expect(headerContainer.querySelectorAll('a').length).toBe(0);
@@ -161,12 +163,12 @@ describe('LibraryHeroArtStage', () => {
       </MemoryRouter>,
     );
     expect(
-      screen.getByTestId('hero-style-collector_spines-lightbox'),
+      await screen.findByTestId('hero-style-collector_spines-lightbox'),
     ).toBeInTheDocument();
     expect(lightboxContainer.querySelectorAll('a').length).toBe(0);
   });
 
-  it('renders cover_mosaic with dense 27-card / 42-header quilted cover walls and interactive lightbox links', () => {
+  it('renders cover_mosaic with dense 27-card / 42-header quilted cover walls and interactive lightbox links', async () => {
     const onBookNavigate = vi.fn();
     const lib: Library = {
       id: 'lib-mosaic',
@@ -187,7 +189,7 @@ describe('LibraryHeroArtStage', () => {
         <LibraryHeroArtStage variant="card" library={lib} collectionIndex={0} />
       </MemoryRouter>,
     );
-    const cardStage = screen.getByTestId('hero-style-cover_mosaic-card');
+    const cardStage = await screen.findByTestId('hero-style-cover_mosaic-card');
     expect(cardStage).toBeInTheDocument();
     expect(cardStage.querySelectorAll('img').length).toBe(27);
     expect(
@@ -201,7 +203,9 @@ describe('LibraryHeroArtStage', () => {
         <LibraryHeroArtStage variant="header" library={lib} />
       </MemoryRouter>,
     );
-    const headerStage = screen.getByTestId('hero-style-cover_mosaic-header');
+    const headerStage = await screen.findByTestId(
+      'hero-style-cover_mosaic-header',
+    );
     expect(headerStage).toBeInTheDocument();
     expect(headerStage.querySelectorAll('img').length).toBe(42);
     expect(
@@ -219,7 +223,7 @@ describe('LibraryHeroArtStage', () => {
         />
       </MemoryRouter>,
     );
-    const lightboxStage = screen.getByTestId(
+    const lightboxStage = await screen.findByTestId(
       'hero-style-cover_mosaic-lightbox',
     );
     expect(lightboxStage).toBeInTheDocument();
@@ -229,7 +233,7 @@ describe('LibraryHeroArtStage', () => {
     expect(onBookNavigate).toHaveBeenCalledTimes(1);
   });
 
-  it('renders archival_illustration natively even with zero covers and cycles architectural scenes by seed', () => {
+  it('renders archival_illustration natively even with zero covers and cycles architectural scenes by seed', async () => {
     const emptyLibScene0: Library = {
       id: 'lib-line-art',
       name: 'Quiet Study',
@@ -249,7 +253,7 @@ describe('LibraryHeroArtStage', () => {
       </MemoryRouter>,
     );
 
-    const stageScene0 = screen.getByTestId(
+    const stageScene0 = await screen.findByTestId(
       'hero-style-archival_illustration-header',
     );
     expect(stageScene0).toBeInTheDocument();
@@ -274,7 +278,7 @@ describe('LibraryHeroArtStage', () => {
       </MemoryRouter>,
     );
     expect(
-      screen.getByTestId('hero-style-archival_illustration-header'),
+      await screen.findByTestId('hero-style-archival_illustration-header'),
     ).toHaveAttribute('data-scene-index', '1');
   });
 
@@ -334,7 +338,7 @@ describe('LibraryHeroArtStage', () => {
     );
   });
 
-  it('supplements sparse persisted cover items from warm fallback books so expanded stages fill cleanly', () => {
+  it('supplements sparse persisted cover items from warm fallback books so expanded stages fill cleanly', async () => {
     const lib: Library = {
       id: 'lib-stacks',
       name: 'Defcol',
@@ -369,7 +373,7 @@ describe('LibraryHeroArtStage', () => {
       </MemoryRouter>,
     );
 
-    const stage = screen.getByTestId('hero-style-ideal_stacks-header');
+    const stage = await screen.findByTestId('hero-style-ideal_stacks-header');
     expect(stage).toBeInTheDocument();
     // Renders 5 upright showcase covers plus horizontal cloth-bound spine stack
     expect(stage.querySelectorAll('img').length).toBe(5);
@@ -377,7 +381,7 @@ describe('LibraryHeroArtStage', () => {
     expect(stage).toHaveTextContent('Warm Volume 4');
   });
 
-  it('evicts broken cover URLs on image error, promotes reserve covers, and falls back to ArchivalParchmentBannerArt when all fail', () => {
+  it('evicts broken cover URLs on image error, promotes reserve covers, and falls back to ArchivalParchmentBannerArt when all fail', async () => {
     const lib: Library = {
       id: 'lib-resilient',
       name: 'Resilient Shelf',
@@ -397,7 +401,7 @@ describe('LibraryHeroArtStage', () => {
       </MemoryRouter>,
     );
 
-    const firstImg = screen.getByAltText('Monograph Edition 1');
+    const firstImg = await screen.findByAltText('Monograph Edition 1');
     fireEvent.error(firstImg);
 
     expect(screen.queryByAltText('Monograph Edition 1')).toBeNull();

@@ -1,6 +1,5 @@
 import {useState, useMemo, useCallback} from 'react';
-import {motion} from 'motion/react';
-import {useParams, useNavigate} from 'react-router-dom';
+import {useParams} from 'react-router-dom';
 import {
   buildEnrichmentLibraryQueue,
   useCollectionScope,
@@ -14,8 +13,9 @@ import {
 import {BulkEnrichmentBanner} from '../components/import/BulkEnrichmentBanner';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
-import {Flame, Grid, Search} from 'lucide-react';
-import {Input} from '@/components/ui/input';
+import {Flame, Grid} from 'lucide-react';
+import {SearchInput} from '@/components/ui/search-input';
+import {SegmentedControl} from '@/components/ui/segmented-control';
 import {
   Select,
   SelectContent,
@@ -33,28 +33,15 @@ import {
   extractLocationPins,
   filterLocationPins,
   extractGenresList,
-  computeScaleClusters,
 } from './world-map/worldMapMath';
 import {WorldMapCanvas} from './world-map/WorldMapCanvas';
 import {WorldMapInspector} from './world-map/WorldMapInspector';
-import {getPublicGoogleMapsApiKey} from '../lib/publicRuntimeConfig';
-import {
-  getTabAriaProps,
-  getTabPanelAriaProps,
-  handleTablistKeyDown,
-} from '../lib/tablistA11y';
+import {getTabPanelAriaProps} from '../lib/tablistA11y';
 
-const WORLD_MAP_MODE_TAB_IDS: readonly WorldMapMode[] = ['map', 'heat'];
 const WORLD_MAP_MODE_TAB_PREFIX = 'world-map-mode';
-
-// Read public browser-restricted Maps API key from runtime config or Vite env
-function resolveGoogleMapsKey(): string {
-  return getPublicGoogleMapsApiKey();
-}
 
 export function WorldMap() {
   const {id: libraryId} = useParams<{id: string}>();
-  const navigate = useNavigate();
 
   // 1. Fetch collection or reading scope data using unified hook
   const {
@@ -73,11 +60,6 @@ export function WorldMap() {
   const [drainQueue, setDrainQueue] = useState<string[]>([]);
 
   // Map settings and presentation controls
-  const [zoom, setZoom] = useState<number>(1.5);
-  const [center, setCenter] = useState<{lat: number; lng: number}>({
-    lat: 10,
-    lng: 0,
-  });
   const [selectedCluster, setSelectedCluster] = useState<MapCluster | null>(
     null,
   );
@@ -89,7 +71,6 @@ export function WorldMap() {
 
   // UI states for sidebar panel details and drawer
   const [isNonEarthExpanded, setIsNonEarthExpanded] = useState(false);
-  const [showApiSetupModal, setShowApiSetupModal] = useState(false);
 
   // 2. Scan missing geo metadata without triggering mount-time enrichment writes
   const filterGeoPredicate = useCallback((b: Book) => !b.geoMetadata, []);
@@ -163,8 +144,7 @@ export function WorldMap() {
     autoTrigger: isDrainingQueue,
     autoReattach: true,
     canEdit: Boolean(effectiveCanEditEnrichment && hasAiPlan),
-    successToastMessage:
-      'Successfully backfilled literary settings map references!',
+    successToastMessage: 'Literary settings added to the map!',
     errorToastMessage:
       'Gaps were found in geocoding; some settings could not be loaded.',
     onComplete: handleEnrichmentComplete,
@@ -218,25 +198,10 @@ export function WorldMap() {
     return books.filter(b => b.geoMetadata?.isNonEarth);
   }, [books]);
 
-  // 4. Custom deterministic Grid-Based map clustering function
-  const scaleClusters = useMemo(
-    () => computeScaleClusters(filteredPins, zoom),
-    [filteredPins, zoom],
-  );
-
-  const handleClusterClick = (cluster: MapCluster) => {
-    setSelectedCluster(cluster);
-    setSelectedSinglePin(null);
-
-    if (cluster.pins.length === 1) {
-      setSelectedSinglePin(cluster.pins[0]);
-    }
-  };
-
-  const handleFallbackPinClick = (pin: FlattenedLocationPin, index: number) => {
+  const handlePinClick = (pin: FlattenedLocationPin, index: number) => {
     setSelectedSinglePin(pin);
     setSelectedCluster({
-      id: `fallback-cluster-${index}`,
+      id: `atlas-pin-${index}`,
       center: {lat: pin.lat, lng: pin.lng},
       pins: [pin],
     });
@@ -246,11 +211,6 @@ export function WorldMap() {
     setSelectedCluster(null);
     setSelectedSinglePin(null);
   };
-
-  const googleMapsKey = resolveGoogleMapsKey();
-  const hasMapsApiKey = Boolean(
-    googleMapsKey && googleMapsKey !== 'YOUR_API_KEY',
-  );
 
   return (
     <div className="layout-page-content" id="world-map-layout">
@@ -280,88 +240,37 @@ export function WorldMap() {
               onToggleWantToRead={setIncludeWantToRead}
             />
           )}
-          <div
-            className="bg-surface-container p-1 rounded-lg flex border border-outline-variant/60"
-            role="tablist"
-            aria-label="Map visualization mode"
-          >
-            <button
-              type="button"
-              {...getTabAriaProps(
-                WORLD_MAP_MODE_TAB_PREFIX,
-                'map',
-                activeTab === 'map',
-              )}
-              onClick={() => setActiveTab('map')}
-              onKeyDown={e =>
-                handleTablistKeyDown(
-                  e,
-                  WORLD_MAP_MODE_TAB_IDS,
-                  activeTab,
-                  setActiveTab,
-                  {prefix: WORLD_MAP_MODE_TAB_PREFIX},
-                )
-              }
-              className={`relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-sans font-semibold tracking-wide transition-colors cursor-pointer ${
-                activeTab === 'map'
-                  ? 'text-primary'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-              data-testid="toggle-cluster-view"
-            >
-              {activeTab === 'map' && (
-                <motion.span
-                  layoutId="world-map-mode-pill"
-                  transition={{type: 'spring', stiffness: 500, damping: 38}}
-                  className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
-                  aria-hidden="true"
-                />
-              )}
-              <Grid
-                size={14}
-                className={`relative z-10 ${activeTab === 'map' ? 'text-tertiary' : ''}`}
-              />
-              <span className="relative z-10">Pin Clusters</span>
-            </button>
-            <button
-              type="button"
-              {...getTabAriaProps(
-                WORLD_MAP_MODE_TAB_PREFIX,
-                'heat',
-                activeTab === 'heat',
-              )}
-              onClick={() => setActiveTab('heat')}
-              onKeyDown={e =>
-                handleTablistKeyDown(
-                  e,
-                  WORLD_MAP_MODE_TAB_IDS,
-                  activeTab,
-                  setActiveTab,
-                  {prefix: WORLD_MAP_MODE_TAB_PREFIX},
-                )
-              }
-              className={`relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-sans font-semibold tracking-wide transition-colors cursor-pointer ${
-                activeTab === 'heat'
-                  ? 'text-primary'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-              data-testid="toggle-heatmap-view"
-            >
-              {activeTab === 'heat' && (
-                <motion.span
-                  layoutId="world-map-mode-pill"
-                  transition={{type: 'spring', stiffness: 500, damping: 38}}
-                  className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
-                  aria-hidden="true"
-                />
-              )}
-              <Flame
-                size={14}
-                className={`relative z-10 ${activeTab === 'heat' ? 'text-tertiary' : ''}`}
-              />
-              <span className="relative z-10">Heat Map</span>
-            </button>
-          </div>
+          <SegmentedControl<WorldMapMode>
+            ariaLabel="Map visualization mode"
+            tabPrefix={WORLD_MAP_MODE_TAB_PREFIX}
+            layoutId="world-map-mode-pill"
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              {
+                value: 'map',
+                label: 'Pin Clusters',
+                icon: (
+                  <Grid
+                    size={14}
+                    className={activeTab === 'map' ? 'text-tertiary' : ''}
+                  />
+                ),
+                testId: 'toggle-cluster-view',
+              },
+              {
+                value: 'heat',
+                label: 'Heat Map',
+                icon: (
+                  <Flame
+                    size={14}
+                    className={activeTab === 'heat' ? 'text-tertiary' : ''}
+                  />
+                ),
+                testId: 'toggle-heatmap-view',
+              },
+            ]}
+          />
         </div>
       </div>
 
@@ -378,7 +287,7 @@ export function WorldMap() {
             ? 'Resolving coordinates for your tracked books...'
             : 'Resolving coordinates for your library books...'
         }
-        colorTheme="teal"
+        accent="atlas"
         className="ml-1 mb-5"
         inFlightCount={inFlightCount}
         missingCount={isBooksLoading ? 0 : geoQueueSummary.totalMissingCount}
@@ -394,15 +303,13 @@ export function WorldMap() {
 
       {/* Map filters and control panel */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-4 mb-4">
-        <div className="md:col-span-7 relative">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant w-4.5 h-4.5 z-10 pointer-events-none" />
-          <Input
-            type="text"
+        <div className="md:col-span-7">
+          <SearchInput
+            id="map-places-search"
             placeholder="Search setting place, book title or writer name..."
             value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            className="w-full bg-surface-container-low border border-outline-variant/70 rounded-lg pl-11 pr-4 py-2 text-sm h-10 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition"
-            id="map-places-search"
+            onValueChange={setSearchQuery}
+            inputClassName="h-10 py-2"
           />
         </div>
 
@@ -436,24 +343,15 @@ export function WorldMap() {
       >
         <WorldMapCanvas
           isBooksLoading={isBooksLoading}
-          hasMapsApiKey={hasMapsApiKey && isOnline}
-          googleMapsKey={googleMapsKey}
           filteredPins={filteredPins}
-          scaleClusters={scaleClusters}
           selectedSinglePin={selectedSinglePin}
           activeTab={activeTab}
-          zoom={zoom}
-          center={center}
-          showApiSetupModal={showApiSetupModal}
-          onSetShowApiSetupModal={setShowApiSetupModal}
-          onZoomChanged={setZoom}
-          onCenterChanged={setCenter}
-          onClusterClick={handleClusterClick}
-          onFallbackPinClick={handleFallbackPinClick}
+          onPinClick={handlePinClick}
           onMapClick={handleMapClick}
         />
 
         <WorldMapInspector
+          libraryId={libraryId}
           selectedCluster={selectedCluster}
           selectedSinglePin={selectedSinglePin}
           nonEarthBooks={nonEarthBooks}
@@ -464,12 +362,6 @@ export function WorldMap() {
           onClearSelection={() => {
             setSelectedCluster(null);
             setSelectedSinglePin(null);
-          }}
-          onNavigateToBook={(bookId, bookLibId) => {
-            const targetLibId = bookLibId || libraryId;
-            if (targetLibId) {
-              void navigate(`/library/${targetLibId}/book/${bookId}`);
-            }
           }}
         />
       </div>

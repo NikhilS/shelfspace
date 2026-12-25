@@ -326,7 +326,7 @@ export function BookSearch({
                     In Your Accessible Libraries ({libraryMatches.length})
                   </span>
                   <span className="text-xs text-on-surface-variant font-sans">
-                    Tracks existing volume in place without duplicating
+                    Tracks this book in place without duplicating
                   </span>
                 </div>
 

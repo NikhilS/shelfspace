@@ -676,7 +676,7 @@ export function StatusDotCell({
     <div className={cn('flex items-center justify-center', className)}>
       {present ? (
         <span
-          className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500/80"
+          className="inline-block w-2.5 h-2.5 rounded-full bg-success/80"
           title={title ?? 'Present'}
         />
       ) : (

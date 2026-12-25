@@ -129,7 +129,7 @@ function buildLocalFallbackRecommendations(
         ? `From Your Libraries · ${unread.libraryName}`
         : 'Favorite Author · Your Shelf';
       if (!unread.synopsis) {
-        reason = `Another volume by ${unread.author}, waiting unread in ${unread.libraryName || 'your library'}.`;
+        reason = `Another book by ${unread.author}, waiting unread in ${unread.libraryName || 'your library'}.`;
       }
     } else if (isFavGenre && unread.primaryGenre) {
       score += 20;

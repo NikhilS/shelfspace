@@ -146,7 +146,7 @@ export function parseRouteForFallback(
       return {
         routeCategory: 'library',
         libraryId,
-        viewType: 'add-book',
+        viewType: 'swipe',
       };
     }
 

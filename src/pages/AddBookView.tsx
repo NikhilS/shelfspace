@@ -5,7 +5,6 @@ import {
   Plus,
   ScanBarcode,
   Search,
-  WifiOff,
   BookOpen,
   Inbox,
   Library as LibraryIcon,
@@ -20,28 +19,31 @@ import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {Checkbox} from '../components/ui/checkbox';
 import {Input} from '../components/ui/input';
+import {InlineNoticeBanner} from '@/components/ui/inline-notice-banner';
+import {
+  SegmentedControl,
+  type SegmentedControlOption,
+} from '@/components/ui/segmented-control';
+import {getTabPanelAriaProps} from '../lib/tablistA11y';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
 import {isDuplicateBook, normalizeBookDetails, toTitleCase} from '../lib/utils';
-import {BookLoader} from '../components/book/BookLoader';
+import {BookLoader} from '@/components/ui/loader';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {
   applyOptimisticReadingStatusPatch,
   commitBookUpsertDelta,
   commitReadingStatusDelta,
 } from '../lib/readingStatusCache';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '../components/ui/select';
 import type {TrackedShelfStatus} from '../types';
 
 import {BookSearch} from '../components/import/BookSearch';
-import {CsvImportTab} from '../components/import/CsvImportTab';
 import {ManualEntryTab} from './add-book/ManualEntryTab';
 
+const CsvImportTab = lazy(() =>
+  import('../components/import/CsvImportTab').then(m => ({
+    default: m.CsvImportTab,
+  })),
+);
 const ScanIsbnTab = lazy(() =>
   import('./add-book/ScanIsbnTab').then(m => ({default: m.ScanIsbnTab})),
 );
@@ -319,95 +321,78 @@ export function AddBookView() {
         </div>
 
         {!isOnline && (
-          <div
-            role="status"
-            className="mb-4 bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 px-4 py-3 rounded-xl flex items-center gap-3 text-xs font-medium"
-            data-testid="add-book-offline-notice"
+          <InlineNoticeBanner
+            variant="offline"
+            testId="add-book-offline-notice"
+            className="mb-4"
           >
-            <WifiOff className="w-4 h-4 shrink-0 text-amber-700 dark:text-amber-300" />
-            <span>
-              Working offline. Adding books, barcode lookup, and shelf scanning
-              require an active network connection.
-            </span>
-          </div>
+            You&apos;re offline. Adding books, barcode lookup, and shelf
+            scanning require an internet connection.
+          </InlineNoticeBanner>
         )}
 
         <div className="bg-surface rounded-2xl sm:rounded-3xl w-full flex flex-col overflow-hidden shadow-xs border border-outline-variant/40 relative">
           <div className="px-4 sm:px-6 py-4 bg-surface-container-lowest border-b border-outline-variant/30 flex flex-col gap-3.5 w-full">
-            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 w-full">
-              <div className="flex items-center gap-3 flex-wrap">
-                <span className="font-bold text-sm text-on-surface mb-1 sm:mb-0">
-                  Selected Method:
-                </span>
-                <div className="w-full sm:w-64">
-                  <Select
-                    value={activeTab}
-                    onValueChange={(val: TabId) => {
-                      setActiveTab(val);
-                      const nextParams = new URLSearchParams(searchParams);
-                      nextParams.set('tab', val);
-                      setSearchParams(nextParams, {replace: true});
-                    }}
-                  >
-                    <SelectTrigger
-                      className="w-full bg-surface border-outline-variant/40 hover:border-primary/50 focus:ring-primary/20"
-                      data-testid="method-selector-trigger"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem
-                        value="search"
-                        data-testid="method-option-search"
-                      >
-                        <div className="flex items-center gap-2">
-                          <Search size={18} className="text-primary" /> Search
-                          Books
-                        </div>
-                      </SelectItem>
-                      <SelectItem value="scan" data-testid="method-option-scan">
-                        <div className="flex items-center gap-2">
-                          <ScanBarcode size={18} className="text-primary" />{' '}
-                          Scan ISBN
-                        </div>
-                      </SelectItem>
-                      {!isReadingMode && (
-                        <SelectItem
-                          value="camera"
-                          data-testid="method-option-camera"
-                        >
-                          <div className="flex items-center gap-2">
-                            <Camera size={18} className="text-primary" />{' '}
-                            <span>Capture Shelf</span>
-                            {!hasAiPlan && (
-                              <span className="text-[11px] text-on-surface-variant">
-                                (AI Plan)
-                              </span>
-                            )}
-                          </div>
-                        </SelectItem>
-                      )}
-                      <SelectItem value="csv" data-testid="method-option-csv">
-                        <div className="flex items-center gap-2">
-                          <FileText size={18} className="text-primary" /> Import
-                          CSV
-                        </div>
-                      </SelectItem>
-                      <SelectItem
-                        value="manual"
-                        data-testid="method-option-manual"
-                      >
-                        <div className="flex items-center gap-2">
-                          <Plus size={18} className="text-primary" /> Manual
-                          Entry
-                        </div>
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
+            <div className="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-3 w-full">
+              <SegmentedControl<TabId>
+                ariaLabel="Add book method"
+                tabPrefix="add-book-method"
+                layoutId="add-book-method-pill"
+                testId="method-selector-trigger"
+                value={activeTab}
+                onChange={val => {
+                  setActiveTab(val);
+                  const nextParams = new URLSearchParams(searchParams);
+                  nextParams.set('tab', val);
+                  setSearchParams(nextParams, {replace: true});
+                }}
+                options={
+                  [
+                    {
+                      value: 'search',
+                      label: 'Search Books',
+                      icon: <Search className="w-3.5 h-3.5 text-primary" />,
+                      testId: 'method-option-search',
+                    },
+                    {
+                      value: 'scan',
+                      label: 'Scan ISBN',
+                      icon: (
+                        <ScanBarcode className="w-3.5 h-3.5 text-primary" />
+                      ),
+                      testId: 'method-option-scan',
+                    },
+                    ...(!isReadingMode
+                      ? [
+                          {
+                            value: 'camera' as const,
+                            label: hasAiPlan
+                              ? 'Capture Shelf'
+                              : 'Capture Shelf (AI Plan)',
+                            icon: (
+                              <Camera className="w-3.5 h-3.5 text-primary" />
+                            ),
+                            testId: 'method-option-camera',
+                          },
+                        ]
+                      : []),
+                    {
+                      value: 'csv',
+                      label: 'Import CSV',
+                      icon: <FileText className="w-3.5 h-3.5 text-primary" />,
+                      testId: 'method-option-csv',
+                    },
+                    {
+                      value: 'manual',
+                      label: 'Manual Entry',
+                      icon: <Plus className="w-3.5 h-3.5 text-primary" />,
+                      testId: 'method-option-manual',
+                    },
+                  ] as Array<SegmentedControlOption<TabId>>
+                }
+              />
 
-              <label className="flex items-center gap-2 cursor-pointer sm:ml-auto text-sm text-on-surface-variant">
+              <label className="flex items-center gap-2 cursor-pointer lg:ml-auto text-sm text-on-surface-variant shrink-0">
                 <Checkbox
                   className="w-4 h-4"
                   checked={allowDuplicates}
@@ -426,40 +411,25 @@ export function AddBookView() {
                   <span className="text-xs font-sans font-semibold text-on-surface-variant">
                     Destination:
                   </span>
-                  <div
-                    className="flex items-center gap-1 p-1 bg-surface-container rounded-lg"
+                  <SegmentedControl<AddBookDestination>
                     role="radiogroup"
-                    aria-label="Destination for added books"
-                  >
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={destination === 'shelf'}
-                      onClick={() => handleDestinationSelect('shelf')}
-                      data-testid="add-book-dest-shelf"
-                      className={`px-3 py-1.5 rounded-md text-xs font-sans font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                        destination === 'shelf'
-                          ? 'bg-surface text-primary font-semibold shadow-2xs'
-                          : 'text-on-surface-variant hover:text-on-surface'
-                      }`}
-                    >
-                      Add to Live Shelf
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={destination === 'staging'}
-                      onClick={() => handleDestinationSelect('staging')}
-                      data-testid="add-book-dest-staging"
-                      className={`px-3 py-1.5 rounded-md text-xs font-sans font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                        destination === 'staging'
-                          ? 'bg-surface text-primary font-semibold shadow-2xs'
-                          : 'text-on-surface-variant hover:text-on-surface'
-                      }`}
-                    >
-                      Stage for Review
-                    </button>
-                  </div>
+                    ariaLabel="Destination for added books"
+                    layoutId="add-book-destination-pill"
+                    value={destination}
+                    onChange={handleDestinationSelect}
+                    options={[
+                      {
+                        value: 'shelf',
+                        label: 'Add to Live Shelf',
+                        testId: 'add-book-dest-shelf',
+                      },
+                      {
+                        value: 'staging',
+                        label: 'Stage for Review',
+                        testId: 'add-book-dest-staging',
+                      },
+                    ]}
+                  />
                 </div>
 
                 {destination === 'staging' && (
@@ -484,50 +454,29 @@ export function AddBookView() {
                   ? 'Target Reading List:'
                   : 'Initial Reading Status (Optional):'}
               </span>
-              <div
-                className="flex items-center gap-1 p-1 bg-surface-container rounded-lg overflow-x-auto hide-scrollbar"
+              <SegmentedControl<TrackedShelfStatus | 'unset'>
                 role="radiogroup"
-                aria-label="Target reading status for added books"
-              >
-                {!isReadingMode && (
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={targetStatus === 'unset'}
-                    onClick={() => handleStatusSelect('unset')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-sans font-medium whitespace-nowrap transition-all cursor-pointer ${
-                      targetStatus === 'unset'
-                        ? 'bg-surface text-primary font-semibold shadow-2xs'
-                        : 'text-on-surface-variant hover:text-on-surface'
-                    }`}
-                  >
-                    Shelf Only
-                  </button>
-                )}
-                {READING_STATUS_OPTIONS.map(opt => {
-                  const isSelected = targetStatus === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSelected}
-                      onClick={() => handleStatusSelect(opt.id)}
-                      className={`px-3 py-1.5 rounded-md text-xs font-sans font-medium whitespace-nowrap transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-surface text-primary font-semibold shadow-2xs'
-                          : 'text-on-surface-variant hover:text-on-surface'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
+                ariaLabel="Target reading status for added books"
+                layoutId="add-book-status-pill"
+                value={targetStatus}
+                onChange={handleStatusSelect}
+                options={[
+                  ...(!isReadingMode
+                    ? [{value: 'unset' as const, label: 'Shelf Only'}]
+                    : []),
+                  ...READING_STATUS_OPTIONS.map(opt => ({
+                    value: opt.id,
+                    label: opt.label,
+                  })),
+                ]}
+              />
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 sm:p-8 bg-surface-container-lowest custom-scrollbar min-h-[500px]">
+          <div
+            {...getTabPanelAriaProps('add-book-method', activeTab)}
+            className="flex-1 overflow-y-auto p-4 sm:p-8 bg-surface-container-lowest custom-scrollbar min-h-[500px]"
+          >
             <Suspense
               fallback={
                 <div className="flex flex-col items-center justify-center min-h-[300px]">

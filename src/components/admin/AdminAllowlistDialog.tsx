@@ -279,7 +279,7 @@ export function AdminAllowlistDialog({
                             <span
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
                                 hasAi
-                                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                                  ? 'bg-success/10 text-success border-success/25'
                                   : 'bg-surface-variant/60 text-on-surface-variant border-outline-variant/40'
                               }`}
                             >

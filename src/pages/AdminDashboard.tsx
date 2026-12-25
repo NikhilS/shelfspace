@@ -1,23 +1,20 @@
 import React, {useState} from 'react';
 import {Navigate, useSearchParams} from 'react-router-dom';
-import {motion} from 'motion/react';
 import {useAuth} from '../stores/authStore';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {trpc} from '../lib/trpc';
 import {Shield, X, PlusCircle, AlertTriangle, Sparkles} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
+import {Loader} from '@/components/ui/loader';
+import {SegmentedControl} from '@/components/ui/segmented-control';
 import {toast} from 'sonner';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {WaitlistManagement} from '../components/admin/WaitlistManagement';
 import {LegacySchemaAuditCard} from '../components/admin/LegacySchemaAuditCard';
 import {OauthClientManagerCard} from '../components/admin/OauthClientManagerCard';
 import {PublicApiQuickstartCard} from '../components/admin/PublicApiQuickstartCard';
-import {
-  getTabAriaProps,
-  getTabPanelAriaProps,
-  handleTablistKeyDown,
-} from '../lib/tablistA11y';
+import {getTabPanelAriaProps} from '../lib/tablistA11y';
 
 type AdminTabId = 'access' | 'api' | 'maintenance';
 
@@ -26,7 +23,6 @@ const ADMIN_TABS: ReadonlyArray<{id: AdminTabId; label: string}> = [
   {id: 'api', label: 'Public API & OAuth'},
   {id: 'maintenance', label: 'Maintenance'},
 ];
-const ADMIN_TAB_IDS: readonly AdminTabId[] = ADMIN_TABS.map(tab => tab.id);
 const ADMIN_TAB_PREFIX = 'admin-dashboard';
 
 function parseAdminTab(raw: string | null): AdminTabId {
@@ -78,7 +74,7 @@ export function AdminDashboard() {
   if (isLoadingPermissions) {
     return (
       <div className="flex-grow flex items-center justify-center min-h-[50vh]">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+        <Loader size="md" />
       </div>
     );
   }
@@ -184,47 +180,19 @@ export function AdminDashboard() {
         </div>
 
         {/* Spring-Animated Workspace Tab Bar */}
-        <div
-          role="tablist"
-          aria-label="Admin dashboard sections"
-          className="inline-flex flex-wrap items-center gap-1 p-1 mb-8 rounded-xl bg-surface-container border border-outline-variant/40"
-        >
-          {ADMIN_TABS.map(tab => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                {...getTabAriaProps(ADMIN_TAB_PREFIX, tab.id, isActive)}
-                onClick={() => handleSelectTab(tab.id)}
-                onKeyDown={e =>
-                  handleTablistKeyDown(
-                    e,
-                    ADMIN_TAB_IDS,
-                    activeTab,
-                    handleSelectTab,
-                    {prefix: ADMIN_TAB_PREFIX},
-                  )
-                }
-                className={`relative px-4 py-2 rounded-lg text-xs font-sans font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  isActive
-                    ? 'text-on-surface'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                {isActive && (
-                  <motion.span
-                    layoutId="admin-dashboard-tab-pill"
-                    transition={{type: 'spring', stiffness: 500, damping: 38}}
-                    className="absolute inset-0 rounded-lg bg-surface-container-lowest shadow-xs border border-outline-variant/40"
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="relative z-10">{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        <SegmentedControl<AdminTabId>
+          ariaLabel="Admin dashboard sections"
+          tabPrefix={ADMIN_TAB_PREFIX}
+          layoutId="admin-dashboard-tab-pill"
+          value={activeTab}
+          onChange={handleSelectTab}
+          size="md"
+          className="mb-8 rounded-xl"
+          options={ADMIN_TABS.map(tab => ({
+            value: tab.id,
+            label: tab.label,
+          }))}
+        />
 
         <div {...getTabPanelAriaProps(ADMIN_TAB_PREFIX, activeTab)}>
           {activeTab === 'access' && (

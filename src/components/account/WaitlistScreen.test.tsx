@@ -80,7 +80,7 @@ describe('WaitlistScreen', () => {
       />,
     );
 
-    expect(screen.getByText(/consulting archive ledger/i)).toBeInTheDocument();
+    expect(screen.getByText(/checking your invitation/i)).toBeInTheDocument();
   });
 
   it('renders State A (not requested) with user details and Request Access button', () => {
@@ -96,7 +96,7 @@ describe('WaitlistScreen', () => {
     );
 
     expect(
-      screen.getByText(/An intimate archive for physical & digital books/i),
+      screen.getByText(/A calm home for your shelves and reading life/i),
     ).toBeInTheDocument();
     expect(screen.getByText('reader@example.com')).toBeInTheDocument();
     expect(screen.getByText('Test Reader')).toBeInTheDocument();
@@ -161,7 +161,7 @@ describe('WaitlistScreen', () => {
       />,
     );
 
-    expect(screen.getByText(/Welcome to the Archives/i)).toBeInTheDocument();
+    expect(screen.getByText(/Welcome to book\(ish\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Invitation Approved/i)).toBeInTheDocument();
 
     const enterBtn = screen.getByRole('button', {

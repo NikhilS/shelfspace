@@ -1,13 +1,9 @@
 import {useMemo, useState} from 'react';
-import {motion} from 'motion/react';
 import {Check, Copy} from 'lucide-react';
 import {Button} from '@/components/ui/button';
+import {SegmentedControl} from '@/components/ui/segmented-control';
 import {buildPublicApiCodeExamples} from '../../lib/publicApiGuide';
-import {
-  getTabAriaProps,
-  getTabPanelAriaProps,
-  handleTablistKeyDown,
-} from '../../lib/tablistA11y';
+import {getTabPanelAriaProps} from '../../lib/tablistA11y';
 
 type ExampleLanguage = 'curl' | 'typescript' | 'python';
 
@@ -16,9 +12,6 @@ const WORKER_LANG_TABS: ReadonlyArray<{id: ExampleLanguage; label: string}> = [
   {id: 'python', label: 'Python 3'},
   {id: 'curl', label: 'curl'},
 ];
-const WORKER_LANG_TAB_IDS: readonly ExampleLanguage[] = WORKER_LANG_TABS.map(
-  tab => tab.id,
-);
 const WORKER_LANG_TAB_PREFIX = 'public-api-guide-lang';
 
 export interface ApiSchemaAndExamplesSectionProps {
@@ -419,47 +412,18 @@ export function ApiSchemaAndExamplesSection({
             </p>
           </div>
 
-          <div
-            role="tablist"
-            aria-label="Worker code language"
-            className="inline-flex items-center gap-1 p-1 rounded-lg bg-surface-container border border-outline-variant/50 self-start shrink-0"
-          >
-            {WORKER_LANG_TABS.map(tab => {
-              const active = activeLang === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  {...getTabAriaProps(WORKER_LANG_TAB_PREFIX, tab.id, active)}
-                  onClick={() => setActiveLang(tab.id)}
-                  onKeyDown={e =>
-                    handleTablistKeyDown(
-                      e,
-                      WORKER_LANG_TAB_IDS,
-                      activeLang,
-                      setActiveLang,
-                      {prefix: WORKER_LANG_TAB_PREFIX},
-                    )
-                  }
-                  className={`relative px-3.5 py-1.5 rounded-md text-xs font-sans font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    active
-                      ? 'text-on-surface'
-                      : 'text-on-surface-variant hover:text-on-surface'
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="public-api-guide-lang-pill"
-                      transition={{type: 'spring', stiffness: 500, damping: 38}}
-                      className="absolute inset-0 rounded-md bg-surface-container-lowest shadow-xs"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="relative z-10">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <SegmentedControl<ExampleLanguage>
+            ariaLabel="Worker code language"
+            tabPrefix={WORKER_LANG_TAB_PREFIX}
+            layoutId="public-api-guide-lang-pill"
+            value={activeLang}
+            onChange={setActiveLang}
+            className="self-start shrink-0"
+            options={WORKER_LANG_TABS.map(tab => ({
+              value: tab.id,
+              label: tab.label,
+            }))}
+          />
         </div>
 
         <div

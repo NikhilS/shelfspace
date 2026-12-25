@@ -4,6 +4,10 @@ import type {
   Library,
   LibraryHeroStyle,
 } from '../../../types';
+import {
+  deriveArchivalClothHex,
+  hashArchivalSeed,
+} from '../../../lib/archivalPalette';
 
 export interface LibraryHeroStyleOption {
   id: LibraryHeroStyle;
@@ -76,34 +80,15 @@ export const LIBRARY_HERO_STYLE_OPTIONS: LibraryHeroStyleOption[] = [
   },
 ];
 
-const CLIENT_ARCHIVAL_PALETTE = [
-  '#8C3B2B',
-  '#2E4A3E',
-  '#2B4162',
-  '#7A542E',
-  '#5B3E48',
-  '#3D5A5B',
-  '#6B4F3B',
-  '#4A4E69',
-];
-
 export function hashClientSeed(input: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
+  return hashArchivalSeed(input);
 }
 
 export function deriveClientBookAccentHex(
   title: string,
   author?: string,
 ): string {
-  const seed = hashClientSeed(
-    `${title.trim().toLowerCase()}::${(author || '').trim().toLowerCase()}`,
-  );
-  return CLIENT_ARCHIVAL_PALETTE[seed % CLIENT_ARCHIVAL_PALETTE.length];
+  return deriveArchivalClothHex(title, author);
 }
 
 function isPlausibleClientCoverUrl(

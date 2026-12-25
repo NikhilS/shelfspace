@@ -237,7 +237,7 @@ describe('Dashboard', () => {
     });
     renderDashboard();
     expect(await screen.findByText('Test Library')).toBeInTheDocument();
-    expect(await screen.findByText('5 Volumes')).toBeInTheDocument();
+    expect(await screen.findByText('5 Books')).toBeInTheDocument();
     expect(
       (await screen.findAllByText('Project Hail Mary')).length,
     ).toBeGreaterThanOrEqual(1);
@@ -260,9 +260,9 @@ describe('Dashboard', () => {
       await screen.findByRole('tab', {name: /All Tracked/i}),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', {name: 'In Libraries'}),
+      screen.getByRole('radio', {name: 'In Libraries'}),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', {name: 'Un-owned'})).toBeInTheDocument();
+    expect(screen.getByRole('radio', {name: 'Un-owned'})).toBeInTheDocument();
   });
 
   it('renders unread library books inside SuggestedNextReadsCard when unread books exist and supports Want to Read, pill selection, and book detail navigation', async () => {

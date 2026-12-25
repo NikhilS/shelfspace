@@ -639,5 +639,5 @@ export {
   ShelfViewfinderIllustration,
   ExLibrisStampIllustration,
   FallenBookendIllustration,
-  ArchivalBookLoaderIllustration,
 } from './workbench-spot-illustrations';
+export {ArchivalBookLoaderIllustration} from './archival-loader-svg';

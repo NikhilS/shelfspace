@@ -19,6 +19,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import {Input} from '@/components/ui/input';
+import {Textarea} from '@/components/ui/textarea';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {trpc} from '../../lib/trpc';
 import {
@@ -581,13 +582,13 @@ export function OauthClientManagerCard() {
                     (one per line)
                   </span>
                 </label>
-                <textarea
+                <Textarea
                   id="oauth-redirect-uris"
                   rows={3}
                   value={redirectUrisText}
                   onChange={e => setRedirectUrisText(e.target.value)}
                   placeholder="https://hooks.example.com/oauth/callback"
-                  className="w-full rounded-lg border border-outline-variant/60 bg-surface px-3 py-2 text-xs font-mono text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="rounded-lg border-outline-variant/60 bg-surface text-xs font-mono"
                 />
               </div>
             )}

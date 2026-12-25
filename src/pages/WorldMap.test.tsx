@@ -1,4 +1,3 @@
-import React from 'react';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {act, render, screen, fireEvent, waitFor} from '@testing-library/react';
 import {WorldMap} from './WorldMap';
@@ -80,27 +79,6 @@ vi.mock('../lib/trpc', () => ({
   },
 }));
 
-// Mock Google Maps components to avoid network dependencies
-vi.mock('@vis.gl/react-google-maps', () => ({
-  APIProvider: ({children}: {children: React.ReactNode}) => (
-    <div data-testid="api-provider">{children}</div>
-  ),
-  Map: ({children}: {children: React.ReactNode}) => (
-    <div data-testid="google-map">{children}</div>
-  ),
-  AdvancedMarker: ({
-    children,
-    onClick,
-  }: {
-    children: React.ReactNode;
-    onClick?: () => void;
-  }) => (
-    <button data-testid="map-marker" onClick={onClick}>
-      {children}
-    </button>
-  ),
-}));
-
 // Mock library data response
 const mockBooks = [
   {
@@ -143,7 +121,6 @@ vi.mock('../hooks/useLibraryData', () => ({
 describe('WorldMap Component Suite', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv('VITE_GOOGLE_MAPS_API_KEY', 'mock-google-key');
     mockUseLibraryData.mockReturnValue({
       books: mockBooks,
       isBooksLoading: false,
@@ -180,10 +157,12 @@ describe('WorldMap Component Suite', () => {
     fireEvent.click(marker);
 
     // Asynchronously assert that the side panel matches Nantucket, MA, USA
-    const locationHeader = await screen.findByText(/Nantucket, MA, USA/i);
+    const locationHeader = await screen.findByRole('heading', {
+      name: /Nantucket, MA, USA/i,
+    });
     expect(locationHeader).toBeDefined();
 
-    expect(screen.getByText(/Moby Dick/i)).toBeDefined();
+    expect(screen.getAllByText(/Moby Dick/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Ishmael sets sail/i)).toBeDefined();
   });
 

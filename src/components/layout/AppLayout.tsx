@@ -3,9 +3,15 @@ import {Link, useLocation, Outlet} from 'react-router-dom';
 import {useAuth} from '../../stores/authStore';
 import {ConnectivityBanner} from './ConnectivityBanner';
 import {SkipToContentLink} from './SkipToContentLink';
-import {UserProfileDialog} from '../account/UserProfileDialog';
 import {Button} from '@/components/ui/button';
 import {prepareReturnFromLibraryTransition} from '../../lib/libraryTransition';
+
+const loadUserProfileDialog = () =>
+  import('../account/UserProfileDialog').then(m => ({
+    default: m.UserProfileDialog,
+  }));
+
+const LazyUserProfileDialog = lazy(loadUserProfileDialog);
 
 const LazyConnectedExportBooksDialog = lazy(() =>
   import('../book/ExportBooksDialog').then(m => ({
@@ -64,6 +70,8 @@ export function AppLayout({children}: AppLayoutProps) {
               type="button"
               variant="ghost"
               onClick={() => setIsProfileOpen(true)}
+              onMouseEnter={() => void loadUserProfileDialog()}
+              onFocus={() => void loadUserProfileDialog()}
               className="group flex items-center gap-2.5 p-1 sm:px-2.5 sm:py-1.5 h-auto rounded-lg hover:bg-surface-container border border-transparent hover:border-outline-variant/60 transition-all min-h-[44px] min-w-[44px]"
               title="Account & Settings"
             >
@@ -109,15 +117,19 @@ export function AppLayout({children}: AppLayoutProps) {
       </main>
 
       {/* User Profile Dialog */}
-      <UserProfileDialog
-        isOpen={isProfileOpen}
-        onClose={() => setIsProfileOpen(false)}
-        currentLibraryId={currentLibraryId}
-        onOpenExport={() => {
-          setIsProfileOpen(false);
-          setIsExportOpen(true);
-        }}
-      />
+      {isProfileOpen && (
+        <Suspense fallback={null}>
+          <LazyUserProfileDialog
+            isOpen={isProfileOpen}
+            onClose={() => setIsProfileOpen(false)}
+            currentLibraryId={currentLibraryId}
+            onOpenExport={() => {
+              setIsProfileOpen(false);
+              setIsExportOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Unified App-Wide Export Dialog */}
       {isExportOpen && (

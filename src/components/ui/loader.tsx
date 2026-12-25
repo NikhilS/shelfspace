@@ -1,7 +1,7 @@
 import React from 'react';
-import {motion} from 'motion/react';
+import {m} from 'motion/react';
 import {cn} from '@/lib/utils';
-import {ArchivalBookLoaderIllustration} from './empty-state-illustrations';
+import {ArchivalBookLoaderIllustration} from './archival-loader-svg';
 
 export interface LoaderProps {
   size?: 'sm' | 'md' | 'lg';
@@ -28,7 +28,7 @@ export function Loader({size = 'md', className, icon}: LoaderProps) {
   const config = sizeClasses[size] || sizeClasses.md;
 
   return (
-    <motion.div
+    <m.div
       animate={{y: [0, -2, 0]}}
       transition={{
         duration: 2.2,
@@ -46,7 +46,7 @@ export function Loader({size = 'md', className, icon}: LoaderProps) {
       ) : (
         <ArchivalBookLoaderIllustration className={config.illustration} />
       )}
-    </motion.div>
+    </m.div>
   );
 }
 

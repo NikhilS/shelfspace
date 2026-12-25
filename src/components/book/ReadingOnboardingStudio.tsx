@@ -194,7 +194,7 @@ export function ReadingOnboardingStudio({
               <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
                 {unreadLibraryBooks.length > 0
                   ? 'Quickly sort through books in your owned or shared libraries to mark the ones you have already read or want to read next.'
-                  : 'Browse your accessible libraries to mark books you have read or start a new volume from your shelves.'}
+                  : 'Browse your accessible libraries to mark books you have read or start a new book from your shelves.'}
               </p>
 
               {featuredUnreadBook && (
@@ -584,7 +584,7 @@ export function ReadingOnboardingBanner({
           {hasUnlockedConstellations ? (
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-sans bg-surface-container text-on-surface-variant border border-outline-variant/40">
               <Check className="w-3.5 h-3.5 text-primary shrink-0" />
-              <span>3D Constellations Ready</span>
+              <span>Constellations Ready</span>
             </div>
           ) : (
             <Button
@@ -598,7 +598,7 @@ export function ReadingOnboardingBanner({
             >
               <Plus className="w-3 h-3 text-primary" />
               <span className="tabular-nums">
-                Add {remainingForConstellations} More for 3D Galaxy (
+                Add {remainingForConstellations} More for Constellations (
                 {Math.min(totalTrackedCount, CONSTELLATION_MIN_BOOKS)}/
                 {CONSTELLATION_MIN_BOOKS})
               </span>

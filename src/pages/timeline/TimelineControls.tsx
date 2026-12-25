@@ -1,7 +1,6 @@
-import {motion} from 'motion/react';
 import {Sliders, Compass} from 'lucide-react';
+import {SegmentedControl} from '@/components/ui/segmented-control';
 import {Book} from '../../types';
-import {getTabAriaProps, handleTablistKeyDown} from '../../lib/tablistA11y';
 
 export const TIMELINE_PRESET_TAB_PREFIX = 'timeline-preset';
 export const TIMELINE_PRESET_PANEL_ID = 'timeline-preset-panel';
@@ -11,20 +10,20 @@ export const PRESETS = [
     id: 'all',
     label: 'All-Time Focus',
     zoom: 1 as const,
-    text: "A bird's-eye hydrographic view of your entire collection.",
+    text: "A bird's-eye view of your entire collection across time.",
   },
   {
     id: 'bce',
     label: 'Ancient & BCE Era',
     zoom: 5 as const,
     yearLimit: 0,
-    text: 'Isolate historical epics of Antiquity and BCE headwaters.',
+    text: 'Focus on ancient history and BCE eras.',
   },
   {
     id: 'modern',
     label: 'Century Highlights',
     zoom: 20 as const,
-    text: 'Decompose modern centuries into decade river bends.',
+    text: 'Explore modern centuries decade by decade.',
   },
 ];
 
@@ -61,53 +60,19 @@ export function TimelinePresetControls({
   return (
     <div className="flex items-center gap-2.5 flex-wrap shrink-0">
       {/* Segmented filter presets */}
-      <div
-        className="bg-surface-container p-1 rounded-lg flex border border-outline-variant/60 text-xs font-sans font-semibold"
-        role="tablist"
-        aria-label="Timeline era focus"
-      >
-        {PRESETS.map(p => {
-          const isActive = selectedPreset === p.id;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              {...getTabAriaProps(
-                TIMELINE_PRESET_TAB_PREFIX,
-                p.id,
-                isActive,
-                TIMELINE_PRESET_PANEL_ID,
-              )}
-              onClick={() => onPresetSelect(p.id)}
-              onKeyDown={e =>
-                handleTablistKeyDown(
-                  e,
-                  PRESETS.map(preset => preset.id),
-                  selectedPreset,
-                  onPresetSelect,
-                  {prefix: TIMELINE_PRESET_TAB_PREFIX},
-                )
-              }
-              className={`relative py-1.5 px-3 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                isActive
-                  ? 'text-primary font-semibold'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-              title={p.text}
-            >
-              {isActive && (
-                <motion.span
-                  layoutId="timeline-preset-pill"
-                  transition={{type: 'spring', stiffness: 500, damping: 38}}
-                  className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
-                  aria-hidden="true"
-                />
-              )}
-              <span className="relative z-10">{p.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedControl<string>
+        ariaLabel="Timeline era focus"
+        tabPrefix={TIMELINE_PRESET_TAB_PREFIX}
+        panelId={TIMELINE_PRESET_PANEL_ID}
+        layoutId="timeline-preset-pill"
+        value={selectedPreset}
+        onChange={onPresetSelect}
+        options={PRESETS.map(p => ({
+          value: p.id,
+          label: p.label,
+          title: p.text,
+        }))}
+      />
 
       {/* Slider controls */}
       <div className="flex items-center gap-2 px-3.5 py-1.5 bg-surface-container rounded-lg border border-outline-variant/60">
@@ -163,12 +128,12 @@ export function TimelineScrubber({
       <div className="flex items-center justify-between gap-4 mb-2.5">
         <div className="flex items-center gap-2 text-xs font-sans font-semibold text-on-surface">
           <Compass className="w-3.5 h-3.5 text-tertiary shrink-0" />
-          <span>Hydrographic Century Scrubber</span>
+          <span>Jump to Era</span>
           <span aria-hidden="true" className="text-outline-variant">
             ·
           </span>
           <span className="font-normal text-on-surface-variant">
-            Select any era bend to jump along the river
+            Select any era to jump along the timeline
           </span>
         </div>
         <span className="text-xs font-mono tabular-nums text-on-surface-variant hidden sm:inline">
@@ -196,24 +161,22 @@ export function TimelineScrubber({
               onMouseLeave={() => onHoverCluster(null)}
               className={`group flex-1 min-w-[72px] p-2 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
                 isSelected
-                  ? 'bg-surface-container-high border-[#2d6d82] dark:border-[#6ab0c7] ring-1 ring-[#2d6d82]/25'
+                  ? 'bg-surface-container-high border-atlas ring-1 ring-atlas/25'
                   : isHovered
-                    ? 'bg-surface-container border-[#2d6d82]/45'
-                    : 'bg-background/60 border-outline-variant/30 hover:border-[#2d6d82]/40'
+                    ? 'bg-surface-container border-atlas/45'
+                    : 'bg-background/60 border-outline-variant/30 hover:border-atlas/40'
               }`}
-              title={`${cluster.label} (${formatYear(cluster.key)}) — ${cluster.books.length} volumes`}
+              title={`${cluster.label} (${formatYear(cluster.key)}) — ${cluster.books.length} ${cluster.books.length === 1 ? 'book' : 'books'}`}
             >
               <div className="w-full h-10 flex items-end justify-between gap-2">
                 <div
                   className={`w-2.5 rounded-t-sm transition-all ${
-                    isSelected
-                      ? 'bg-[#2d6d82] dark:bg-[#6ab0c7]'
-                      : 'bg-[#2d6d82]/50 dark:bg-[#6ab0c7]/50 group-hover:bg-[#2d6d82]'
+                    isSelected ? 'bg-atlas' : 'bg-atlas/50 group-hover:bg-atlas'
                   }`}
                   style={{height: `${barHeightPx}px`}}
                 />
                 <span className="text-[11px] font-mono tabular-nums font-semibold text-on-surface-variant group-hover:text-on-surface">
-                  {cluster.books.length}v
+                  {cluster.books.length}
                 </span>
               </div>
               <div className="truncate w-full">

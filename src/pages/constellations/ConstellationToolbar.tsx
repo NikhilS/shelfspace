@@ -1,4 +1,5 @@
-import {Search, X, Layers} from 'lucide-react';
+import {Layers} from 'lucide-react';
+import {SearchInput} from '@/components/ui/search-input';
 import {ClusterGeometry} from './types';
 
 interface ConstellationToolbarProps {
@@ -29,27 +30,14 @@ export function ConstellationToolbar({
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface-container border border-outline-variant/60 rounded-xl p-3">
       {/* Search Input */}
-      <div className="relative flex-1 max-w-md">
-        <Search className="w-4 h-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={e => onSearchChange(e.target.value)}
-          placeholder="Locate book by title, author, genre, or constellation..."
-          aria-label="Locate book by title, author, genre, or constellation"
-          className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm bg-surface border border-outline-variant/60 rounded-lg text-on-surface placeholder:text-on-surface-variant/70 focus:outline-none focus:ring-2 focus:ring-primary/30"
-        />
-        {searchQuery && (
-          <button
-            type="button"
-            onClick={() => onSearchChange('')}
-            aria-label="Clear search"
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        )}
-      </div>
+      <SearchInput
+        containerClassName="flex-1 max-w-md"
+        inputClassName="h-9 text-xs sm:text-sm bg-surface border-outline-variant/60 rounded-lg"
+        value={searchQuery}
+        onValueChange={onSearchChange}
+        placeholder="Locate book by title, author, genre, or constellation..."
+        aria-label="Locate book by title, author, genre, or constellation"
+      />
 
       {/* Constellation Quick-Filter Strip + Atlas Drawer Toggle */}
       <div className="flex items-center gap-2 min-w-0">

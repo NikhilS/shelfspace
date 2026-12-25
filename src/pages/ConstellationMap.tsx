@@ -6,7 +6,7 @@ import {useConstellationData} from '../hooks/useConstellationData';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {Button} from '@/components/ui/button';
 import {ConstellationSkyIllustration} from '@/components/ui/empty-state-illustrations';
-import {BookLoader} from '../components/book/BookLoader';
+import {BookLoader} from '@/components/ui/loader';
 import {BulkEnrichmentBanner} from '../components/import/BulkEnrichmentBanner';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';

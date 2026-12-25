@@ -1,5 +1,4 @@
 import {useState, useRef, useMemo, useLayoutEffect} from 'react';
-import {motion} from 'motion/react';
 import {useNavigate} from 'react-router-dom';
 import {
   Sparkles,
@@ -17,7 +16,8 @@ import {
 import {toTitleCase} from '../../lib/utils';
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
-import {BookLoader} from './BookLoader';
+import {BookLoader} from '@/components/ui/loader';
+import {SegmentedControl} from '@/components/ui/segmented-control';
 import {ArchivalCoverImage} from './ArchivalCoverImage';
 import {SharedCoverFrame} from './SharedCoverFrame';
 import {ExLibrisStampIllustration} from '@/components/ui/empty-state-illustrations';
@@ -479,47 +479,18 @@ export function SuggestedNextReadsCard({
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Category Filter Tabs */}
-          <div
-            className="flex items-center gap-1 p-1 bg-surface-container rounded-lg border border-outline-variant/50 overflow-x-auto hide-scrollbar"
-            role="tablist"
-            aria-label="Filter book suggestions"
-          >
-            {FILTER_TABS.map(tab => {
-              const isActive = activeFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  {...getTabAriaProps('suggestions-filter', tab.id, isActive)}
-                  onClick={() => handleFilterSelect(tab.id)}
-                  onKeyDown={e =>
-                    handleTablistKeyDown(
-                      e,
-                      FILTER_TABS.map(item => item.id),
-                      activeFilter,
-                      handleFilterSelect,
-                      {prefix: 'suggestions-filter'},
-                    )
-                  }
-                  className={`relative px-2.5 py-1 rounded-md text-xs font-sans font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                    isActive
-                      ? 'text-primary font-semibold'
-                      : 'text-on-surface-variant hover:text-on-surface'
-                  }`}
-                >
-                  {isActive && (
-                    <motion.span
-                      layoutId="suggestions-filter-pill"
-                      transition={{type: 'spring', stiffness: 500, damping: 38}}
-                      className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="relative z-10">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <SegmentedControl<RecommendationCategoryFilter>
+            ariaLabel="Filter book suggestions"
+            tabPrefix="suggestions-filter"
+            layoutId="suggestions-filter-pill"
+            value={activeFilter}
+            onChange={handleFilterSelect}
+            itemClassName="px-2.5 py-1 min-h-0"
+            options={FILTER_TABS.map(tab => ({
+              value: tab.id,
+              label: tab.label,
+            }))}
+          />
 
           {/* Stepper (1 / N) + Refresh */}
           <div className="flex items-center gap-1.5">

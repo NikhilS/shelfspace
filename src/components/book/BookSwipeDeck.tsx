@@ -6,7 +6,8 @@ import React, {
   useImperativeHandle,
   forwardRef,
 } from 'react';
-import {motion, useMotionValue, animate} from 'motion/react';
+import {m, useMotionValue, animate} from 'motion/react';
+import {prefersReducedMotion} from '../../lib/motion';
 import {triggerHaptics} from '../../lib/utils';
 
 export interface BookSwipeDeckHandle {
@@ -75,16 +76,6 @@ function isInteractiveNoSwipeTarget(
     ? '[data-no-swipe="true"], .swiper-no-swiping, button, a, input, textarea, select, [role="combobox"], [role="slider"], [role="dialog"]'
     : '[data-no-swipe="true"], .swiper-no-swiping, button, a, input, textarea, select, [role="button"], [role="combobox"], [role="slider"], [role="dialog"]';
   return Boolean(target.closest(selector));
-}
-
-function prefersReducedMotion(): boolean {
-  if (
-    typeof window === 'undefined' ||
-    typeof window.matchMedia !== 'function'
-  ) {
-    return false;
-  }
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 export const BookSwipeDeck = forwardRef<
@@ -539,7 +530,7 @@ export const BookSwipeDeck = forwardRef<
         data-testid="book-swipe-deck"
         className={`relative ${heightClass} w-full overflow-hidden touch-pan-y select-text ${pointerCursorClass} ${className}`}
       >
-        <motion.div
+        <m.div
           style={{x: dragX}}
           className={`relative ${heightClass} w-full will-change-transform`}
         >
@@ -563,7 +554,7 @@ export const BookSwipeDeck = forwardRef<
               </div>
             );
           })}
-        </motion.div>
+        </m.div>
       </div>
     );
   },

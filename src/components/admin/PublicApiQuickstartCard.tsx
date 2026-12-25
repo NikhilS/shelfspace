@@ -3,14 +3,18 @@ import {Link} from 'react-router-dom';
 import {BookOpen, Check, Copy, Download, FileJson} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button, buttonVariants} from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {SegmentedControl} from '@/components/ui/segmented-control';
 import {cn} from '@/lib/utils';
 import {useAuth} from '../../stores/authStore';
 import {trpc} from '../../lib/trpc';
-import {
-  getTabAriaProps,
-  getTabPanelAriaProps,
-  handleTablistKeyDown,
-} from '../../lib/tablistA11y';
+import {getTabPanelAriaProps} from '../../lib/tablistA11y';
 
 type SnippetTab = 'client_credentials' | 'authorization_code' | 'endpoints';
 
@@ -19,9 +23,6 @@ const QUICKSTART_TABS: ReadonlyArray<{id: SnippetTab; label: string}> = [
   {id: 'authorization_code', label: 'Auth Code + PKCE (curl)'},
   {id: 'endpoints', label: 'Endpoints & Limits'},
 ];
-const QUICKSTART_TAB_IDS: readonly SnippetTab[] = QUICKSTART_TABS.map(
-  tab => tab.id,
-);
 const QUICKSTART_TAB_PREFIX = 'quickstart-flow';
 
 export function PublicApiQuickstartCard() {
@@ -211,22 +212,25 @@ export function PublicApiQuickstartCard() {
           >
             OAuth Client
           </label>
-          <select
-            id="quickstart-client-select"
+          <Select
             value={effectiveClient?.id ?? ''}
-            onChange={e => setSelectedClientId(e.target.value)}
-            className="w-full h-10 rounded-lg border border-outline-variant/60 bg-surface px-3 text-xs font-sans text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30"
+            onValueChange={val => setSelectedClientId(val)}
+            disabled={clients.length === 0}
           >
-            {clients.length === 0 ? (
-              <option value="">Register a client above to pre-fill ID</option>
-            ) : (
-              clients.map(c => (
-                <option key={c.id} value={c.id}>
+            <SelectTrigger
+              id="quickstart-client-select"
+              className="w-full h-10 rounded-lg border-outline-variant/60 bg-surface text-xs font-sans text-on-surface"
+            >
+              <SelectValue placeholder="Register a client above to pre-fill ID" />
+            </SelectTrigger>
+            <SelectContent>
+              {clients.map(c => (
+                <SelectItem key={c.id} value={c.id}>
                   {c.name} ({c.id})
-                </option>
-              ))
-            )}
-          </select>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         <div className="space-y-1.5">
@@ -236,58 +240,39 @@ export function PublicApiQuickstartCard() {
           >
             Target Library (Owner / Editor)
           </label>
-          <select
-            id="quickstart-library-select"
+          <Select
             value={effectiveLibrary?.id ?? ''}
-            onChange={e => setSelectedLibraryId(e.target.value)}
-            className="w-full h-10 rounded-lg border border-outline-variant/60 bg-surface px-3 text-xs font-sans text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30"
+            onValueChange={val => setSelectedLibraryId(val)}
+            disabled={editableLibraries.length === 0}
           >
-            {editableLibraries.length === 0 ? (
-              <option value="">No editable libraries found</option>
-            ) : (
-              editableLibraries.map(lib => (
-                <option key={lib.id} value={lib.id}>
+            <SelectTrigger
+              id="quickstart-library-select"
+              className="w-full h-10 rounded-lg border-outline-variant/60 bg-surface text-xs font-sans text-on-surface"
+            >
+              <SelectValue placeholder="No editable libraries found" />
+            </SelectTrigger>
+            <SelectContent>
+              {editableLibraries.map(lib => (
+                <SelectItem key={lib.id} value={lib.id}>
                   {lib.name} ({lib.id})
-                </option>
-              ))
-            )}
-          </select>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
-      <div
-        role="tablist"
-        aria-label="API quickstart flow examples"
-        className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-surface-container border border-outline-variant/40"
-      >
-        {QUICKSTART_TABS.map(tab => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              {...getTabAriaProps(QUICKSTART_TAB_PREFIX, tab.id, active)}
-              onClick={() => setActiveTab(tab.id)}
-              onKeyDown={e =>
-                handleTablistKeyDown(
-                  e,
-                  QUICKSTART_TAB_IDS,
-                  activeTab,
-                  setActiveTab,
-                  {prefix: QUICKSTART_TAB_PREFIX},
-                )
-              }
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                active
-                  ? 'bg-surface-container-lowest text-on-surface shadow-xs'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedControl<SnippetTab>
+        ariaLabel="API quickstart flow examples"
+        tabPrefix={QUICKSTART_TAB_PREFIX}
+        layoutId="quickstart-flow-pill"
+        value={activeTab}
+        onChange={setActiveTab}
+        options={QUICKSTART_TABS.map(tab => ({
+          value: tab.id,
+          label: tab.label,
+        }))}
+      />
 
       <div {...getTabPanelAriaProps(QUICKSTART_TAB_PREFIX, activeTab)}>
         {activeTab === 'client_credentials' && (

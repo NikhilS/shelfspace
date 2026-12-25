@@ -1,9 +1,9 @@
 import {useAuth} from '../stores/authStore';
 import {Link, Navigate} from 'react-router-dom';
-import {motion} from 'motion/react';
+import {m} from 'motion/react';
 import {ArrowRight, BookOpen, Library, Camera, Compass} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {BookLoader} from '../components/book/BookLoader';
+import {BookLoader} from '@/components/ui/loader';
 import {SkipToContentLink} from '../components/layout/SkipToContentLink';
 import {preloadRouteChunk} from '../lib/routePreload';
 
@@ -92,7 +92,7 @@ export function Login() {
       >
         {/* SECTION 1: HERO + INTERACTIVE MINI BENTO PREVIEW */}
         <section className="w-full max-w-[1200px] px-6 sm:px-12 pt-12 sm:pt-18 pb-14 sm:pb-20 flex flex-col items-center text-center">
-          <motion.div
+          <m.div
             initial={{opacity: 0, y: 12}}
             animate={{opacity: 1, y: 0}}
             transition={{duration: 0.35, ease: [0.22, 1, 0.36, 1]}}
@@ -140,13 +140,13 @@ export function Login() {
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <Compass className="w-3.5 h-3.5 text-tertiary" />
-                3D stack, constellations, map &amp; timeline
+                Bedside stack, constellations, map &amp; timeline
               </span>
             </div>
 
             {/* Interactive Mini App Bento Showcase */}
             <HeroShowcaseCard />
-          </motion.div>
+          </m.div>
         </section>
 
         {/* SECTION 2: VISUAL 4-CARD FEATURE BENTO GRID */}

@@ -2,7 +2,7 @@ import {useState, useEffect} from 'react';
 import {Sparkles, RefreshCw, Plus, Check, Loader2} from 'lucide-react';
 import {toTitleCase} from '../../lib/utils';
 import {Button} from '@/components/ui/button';
-import {BookLoader} from './BookLoader';
+import {BookLoader} from '@/components/ui/loader';
 import {MonographCoverFallback} from './MonographCoverFallback';
 import {SharedCoverFrame} from './SharedCoverFrame';
 import {ExLibrisStampIllustration} from '@/components/ui/empty-state-illustrations';

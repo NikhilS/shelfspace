@@ -28,26 +28,6 @@ export function getPublicRuntimeConfig(): PublicRuntimeConfig {
 }
 
 /**
- * Resolves the browser-restricted Google Maps JS API key, preferring
- * runtime-injected `window.__BOOKISH_PUBLIC_CONFIG__.googleMapsApiKey`
- * over build-time `VITE_GOOGLE_MAPS_API_KEY`.
- */
-export function getPublicGoogleMapsApiKey(): string {
-  const runtimeKey = getPublicRuntimeConfig().googleMapsApiKey?.trim();
-  if (runtimeKey) {
-    return runtimeKey;
-  }
-  if (
-    typeof import.meta !== 'undefined' &&
-    import.meta.env &&
-    typeof import.meta.env.VITE_GOOGLE_MAPS_API_KEY === 'string'
-  ) {
-    return import.meta.env.VITE_GOOGLE_MAPS_API_KEY.trim();
-  }
-  return '';
-}
-
-/**
  * Merges static `firebase-applet-config.json` defaults with runtime public
  * Firebase Web overrides injected by the server (e.g., staging vs. production Cloud Run).
  */

@@ -1,5 +1,5 @@
 import React, {Suspense, lazy} from 'react';
-import {LayoutGroup, MotionConfig} from 'motion/react';
+import {LayoutGroup, LazyMotion, MotionConfig} from 'motion/react';
 import {QueryClientProvider} from '@tanstack/react-query';
 import {
   BrowserRouter,
@@ -27,7 +27,7 @@ import {
   getRouteBoundaryKey,
 } from './components/layout/ScrollToTop';
 import {RequireLibraryPermission} from './components/layout/RequireLibraryPermission';
-import {BookLoader} from './components/book/BookLoader';
+import {BookLoader} from '@/components/ui/loader';
 import {
   SuspenseFallbackRouter,
   useTrackNavigationWarmth,
@@ -47,6 +47,9 @@ import {
 // Initialize Auth & Early PWA Install Prompt Capture
 initAuthListener();
 initPwaInstallCapture();
+
+const loadMotionFeatures = () =>
+  import('./lib/motionFeatures').then(m => m.motionFeatures);
 
 async function retryModuleImport<Module>(
   factory: () => Promise<Module>,
@@ -649,13 +652,15 @@ export function App() {
           <ThemeProvider>
             <BrowserRouter>
               <AuthGuard>
-                <MotionConfig reducedMotion="user">
-                  <LayoutGroup id="archival-cover-transitions">
-                    <AnimatedRoutes />
-                    <AdminDiagnosticsGate />
-                    <PostBootStaleChunkWatcher />
-                  </LayoutGroup>
-                </MotionConfig>
+                <LazyMotion features={loadMotionFeatures} strict>
+                  <MotionConfig reducedMotion="user">
+                    <LayoutGroup id="archival-cover-transitions">
+                      <AnimatedRoutes />
+                      <AdminDiagnosticsGate />
+                      <PostBootStaleChunkWatcher />
+                    </LayoutGroup>
+                  </MotionConfig>
+                </LazyMotion>
               </AuthGuard>
             </BrowserRouter>
             <ThemedToaster />

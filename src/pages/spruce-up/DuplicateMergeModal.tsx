@@ -228,8 +228,8 @@ export function DuplicateMergeModal({
 
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-5">
           {/* Automatic preservation banner */}
-          <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-4 py-3 flex items-start gap-3 text-xs text-emerald-950 dark:text-emerald-200">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+          <div className="rounded-xl bg-success/10 border border-success/25 px-4 py-3 flex items-start gap-3 text-xs text-on-success-container">
+            <ShieldCheck className="w-4 h-4 text-success shrink-0 mt-0.5" />
             <div>
               <span className="font-semibold">
                 Reading progress &amp; reviews are kept automatically:
@@ -373,7 +373,7 @@ export function DuplicateMergeModal({
                                     alt="Cover preview"
                                     className="w-8 h-11 object-cover rounded border border-outline-variant/30"
                                   />
-                                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                                  <span className="text-[11px] text-success">
                                     Has Cover Image
                                   </span>
                                 </div>

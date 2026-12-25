@@ -216,7 +216,7 @@ export function DuplicateSection({
                                         <strong
                                           className={
                                             b.coverUrl
-                                              ? 'text-emerald-700 dark:text-emerald-400'
+                                              ? 'text-success'
                                               : 'text-on-surface-variant/60 font-normal'
                                           }
                                         >
@@ -228,7 +228,7 @@ export function DuplicateSection({
                                         <strong
                                           className={
                                             hasSynopsis
-                                              ? 'text-emerald-700 dark:text-emerald-400'
+                                              ? 'text-success'
                                               : 'text-on-surface-variant/60 font-normal'
                                           }
                                         >

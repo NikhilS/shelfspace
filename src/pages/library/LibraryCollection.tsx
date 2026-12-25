@@ -1,6 +1,5 @@
 import React, {useMemo} from 'react';
 import {
-  Search,
   SlidersHorizontal,
   LayoutGrid,
   Table as TableIcon,
@@ -15,6 +14,8 @@ import {SortOption} from '../../hooks/useBookFilters';
 import {User} from 'firebase/auth';
 import {NavigateFunction} from 'react-router-dom';
 import {Input} from '../../components/ui/input';
+import {SearchInput} from '@/components/ui/search-input';
+import {SegmentedControl} from '@/components/ui/segmented-control';
 import {Button} from '../../components/ui/button';
 import {Badge} from '../../components/ui/badge';
 import {
@@ -154,34 +155,19 @@ export function LibraryCollection({
           {/* Main Controls Row: Unified Search, Filter/Sort Drawer, and View Mode */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
             {/* Search Input with clear button */}
-            <div className="relative flex-1 max-w-lg">
-              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" />
-              <Input
-                className="pl-9 pr-8 h-9 text-sm rounded-lg bg-surface-container-low border-outline-variant/70 focus:bg-surface"
-                placeholder="Search title, author, isbn..."
-                type="text"
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-              />
-              {searchQuery && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Clear search"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-primary h-6 w-6 p-0 rounded-md"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </Button>
-              )}
-            </div>
+            <SearchInput
+              containerClassName="flex-1 max-w-lg"
+              inputClassName="h-9 text-sm rounded-lg bg-surface-container-low border-outline-variant/70 focus:bg-surface"
+              placeholder="Search title, author, isbn..."
+              value={searchQuery}
+              onValueChange={setSearchQuery}
+            />
 
-            {/* Action buttons: Volume counter, Filter & Sort Drawer trigger, Grid/Table view */}
+            {/* Action buttons: Book counter, Filter & Sort Drawer trigger, Grid/Table view */}
             <div className="flex items-center justify-between sm:justify-end gap-2 flex-shrink-0">
               <span className="font-mono tabular-nums text-xs text-on-surface-variant mr-1 hidden md:inline-block">
                 {sortedBooks.length}{' '}
-                {sortedBooks.length === 1 ? 'volume' : 'volumes'}
+                {sortedBooks.length === 1 ? 'book' : 'books'}
               </span>
 
               {/* Filter & Sort Button */}
@@ -210,38 +196,31 @@ export function LibraryCollection({
               </Button>
 
               {/* View Mode Toggle: Bento Grid vs Editorial Table */}
-              <div className="flex bg-surface-container rounded-lg p-0.5 border border-outline-variant/60 flex-shrink-0">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setViewMode('standard')}
-                  className={`h-8 px-2.5 rounded-md text-xs font-medium ${
-                    viewMode === 'standard'
-                      ? 'bg-surface shadow-2xs text-primary font-semibold'
-                      : 'text-on-surface-variant hover:text-primary'
-                  }`}
-                  title="Grid View"
-                  aria-label="Grid View"
-                >
-                  <LayoutGrid className="w-3.5 h-3.5 sm:mr-1" />
-                  <span className="hidden sm:inline">Grid</span>
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setViewMode('table')}
-                  className={`h-8 px-2.5 rounded-md text-xs font-medium ${
-                    viewMode === 'table'
-                      ? 'bg-surface shadow-2xs text-primary font-semibold'
-                      : 'text-on-surface-variant hover:text-primary'
-                  }`}
-                  title="Table View"
-                  aria-label="Table View"
-                >
-                  <TableIcon className="w-3.5 h-3.5 sm:mr-1" />
-                  <span className="hidden sm:inline">Table</span>
-                </Button>
-              </div>
+              <SegmentedControl<'standard' | 'table'>
+                role="radiogroup"
+                ariaLabel="Collection layout view"
+                layoutId="library-collection-view-pill"
+                value={viewMode}
+                onChange={setViewMode}
+                className="p-0.5 flex-shrink-0"
+                itemClassName="h-8 px-2.5 py-0"
+                options={[
+                  {
+                    value: 'standard',
+                    label: <span className="hidden sm:inline">Grid</span>,
+                    icon: <LayoutGrid className="w-3.5 h-3.5" />,
+                    title: 'Grid View',
+                    ariaLabel: 'Grid View',
+                  },
+                  {
+                    value: 'table',
+                    label: <span className="hidden sm:inline">Table</span>,
+                    icon: <TableIcon className="w-3.5 h-3.5" />,
+                    title: 'Table View',
+                    ariaLabel: 'Table View',
+                  },
+                ]}
+              />
             </div>
           </div>
 

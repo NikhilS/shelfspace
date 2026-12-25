@@ -60,7 +60,7 @@ describe('Login', () => {
 
     // Switch hero preview tab to Living Room Shelf
     fireEvent.click(screen.getByRole('tab', {name: /Living Room Shelf/i}));
-    expect(screen.getByText('142 Owned Volumes')).toBeInTheDocument();
+    expect(screen.getByText('142 Owned Books')).toBeInTheDocument();
 
     // 4-Card Feature Bento Grid
     expect(screen.getByTestId('features-bento-section')).toBeInTheDocument();

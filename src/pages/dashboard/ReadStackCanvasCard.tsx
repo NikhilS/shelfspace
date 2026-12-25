@@ -669,8 +669,8 @@ export function ReadStackCanvasCard({
                   </span>
                   {typeof activeBook.userRating === 'number' &&
                     activeBook.userRating > 0 && (
-                      <span className="inline-flex items-center gap-0.5 font-mono tabular-nums text-[11px] font-semibold text-amber-700 dark:text-amber-400">
-                        <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                      <span className="inline-flex items-center gap-0.5 font-mono tabular-nums text-[11px] font-semibold text-rating">
+                        <Star className="w-3 h-3 fill-rating text-rating" />
                         {activeBook.userRating}/5
                       </span>
                     )}

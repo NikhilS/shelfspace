@@ -93,15 +93,15 @@ function renderBookLiveTelemetryBadge(state?: BookJobTelemetry) {
       );
     case 'fetching_ai':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-warning">
           <Loader2 className="w-3 h-3 animate-spin" />
           AI Enriching
         </span>
       );
     case 'completed':
       return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success">
+          <span className="w-1.5 h-1.5 rounded-full bg-success" />
           <span>Done</span>
           {providerTag && (
             <>
@@ -741,7 +741,7 @@ function EnrichmentRunner({
               </>
             ) : isFinished ? (
               <>
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <CheckCircle2 className="w-4 h-4 text-success" />
                 Enrichment Complete
               </>
             ) : (
@@ -779,7 +779,7 @@ function EnrichmentRunner({
               size="sm"
               variant="outline"
               onClick={() => void cancelEnrichment()}
-              className="h-7 px-2.5 text-xs text-red-600 dark:text-red-400 border-red-200 dark:border-red-900/50 hover:bg-red-50 dark:hover:bg-red-950/30 gap-1.5 cursor-pointer"
+              className="h-7 px-2.5 text-xs text-error border-error/30 hover:bg-error/10 gap-1.5 cursor-pointer"
             >
               <Square className="w-2.5 h-2.5 fill-current" />
               Stop
@@ -872,7 +872,7 @@ function ProviderTelemetryStrip({
                       ·
                     </span>
                   )}
-                  <span className="text-amber-700 dark:text-amber-300">
+                  <span className="text-warning">
                     Paced:{' '}
                     {formatEnrichmentProviderList(telemetry.delayedProviders)}
                   </span>
@@ -920,7 +920,7 @@ function ProviderTelemetryStrip({
         <div className="pt-2 border-t border-outline-variant/20 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-4 gap-y-1.5 text-[11px]">
           {telemetry.activeProviders.map(id => (
             <div key={id} className="flex items-center gap-1.5 truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400 shrink-0" />
+              <span className="w-1.5 h-1.5 rounded-full bg-success shrink-0" />
               <span className="text-on-surface truncate">
                 {formatEnrichmentProviderName(id)}
               </span>
@@ -928,8 +928,8 @@ function ProviderTelemetryStrip({
           ))}
           {telemetry.delayedProviders.map(id => (
             <div key={id} className="flex items-center gap-1.5 truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
-              <span className="text-amber-700 dark:text-amber-300 truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-warning shrink-0" />
+              <span className="text-warning truncate">
                 {formatEnrichmentProviderName(id)} (paced)
               </span>
             </div>

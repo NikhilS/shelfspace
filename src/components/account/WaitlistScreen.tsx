@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {trpc} from '../../lib/trpc';
 import {Button} from '../ui/button';
-import {BookLoader} from '../book/BookLoader';
+import {BookLoader} from '@/components/ui/loader';
 import {SkipToContentLink} from '../layout/SkipToContentLink';
 import {
   BookOpen,
@@ -112,7 +112,7 @@ export function WaitlistScreen({
               book(ish)
             </span>
             <span className="hidden sm:inline-block font-sans text-xs font-semibold tracking-wider uppercase text-on-surface-variant/70">
-              Modern Archivist
+              Shelves &amp; Reading Life
             </span>
           </div>
         </div>
@@ -144,22 +144,22 @@ export function WaitlistScreen({
             <div className="py-12 flex flex-col items-center justify-center space-y-4">
               <BookLoader size="lg" />
               <p className="font-sans text-xs uppercase tracking-widest text-on-surface-variant font-semibold animate-pulse">
-                Consulting archive ledger...
+                Checking your invitation...
               </p>
             </div>
           ) : status === 'approved' ? (
             /* State C: Approved */
             <>
-              <div className="w-14 h-14 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+              <div className="w-14 h-14 rounded-full bg-success/10 border border-success/20 text-success flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-7 h-7" />
               </div>
 
               <div className="space-y-2">
-                <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold tracking-wide bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/40">
+                <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold tracking-wide bg-success-container text-on-success-container border border-success/25">
                   Invitation Approved
                 </span>
                 <h1 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-primary">
-                  Welcome to the Archives
+                  Welcome to book(ish)
                 </h1>
                 <p className="font-sans text-sm sm:text-base text-on-surface-variant leading-relaxed">
                   Your access to <strong>book(ish)</strong> has been granted.
@@ -182,12 +182,12 @@ export function WaitlistScreen({
           ) : status === 'pending' ? (
             /* State B: Pending */
             <>
-              <div className="w-14 h-14 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto">
+              <div className="w-14 h-14 rounded-full bg-warning/10 border border-warning/20 text-warning flex items-center justify-center mx-auto">
                 <Clock className="w-7 h-7" />
               </div>
 
               <div className="space-y-2">
-                <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold tracking-wide bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/40">
+                <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold tracking-wide bg-warning-container text-on-warning-container border border-warning/25">
                   In Queue &middot; Pending Cohort Admission
                 </span>
                 <h1 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-primary">
@@ -200,8 +200,7 @@ export function WaitlistScreen({
                       {entry.invitedLibraryName}
                     </strong>
                     {entry.invitedBy ? ` by ${entry.invitedBy}` : ''}. An
-                    administrator will review and activate your global archive
-                    access shortly.
+                    administrator will review and activate your access shortly.
                   </p>
                 ) : (
                   <p className="font-sans text-sm sm:text-base text-on-surface-variant leading-relaxed">
@@ -288,8 +287,8 @@ export function WaitlistScreen({
                 </h1>
                 <p className="font-sans text-sm sm:text-base text-on-surface-variant leading-relaxed">
                   Public admissions are currently paused for this cohort. We
-                  have retained your submission and will invite you as future
-                  archive capacity expands.
+                  have retained your submission and will invite you as new spots
+                  open up.
                 </p>
               </div>
 
@@ -322,7 +321,7 @@ export function WaitlistScreen({
                   Early Reader Access
                 </span>
                 <h1 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-primary [text-wrap:balance]">
-                  An intimate archive for physical &amp; digital books.
+                  A calm home for your shelves and reading life.
                 </h1>
                 <p className="font-sans text-sm sm:text-base text-on-surface-variant leading-relaxed">
                   We are steadily admitting readers and collectors to ensure
@@ -389,7 +388,7 @@ export function WaitlistScreen({
 
       {/* Footer */}
       <footer className="w-full border-t border-outline-variant/20 py-4 px-6 text-center text-xs text-on-surface-variant/70">
-        &copy; {new Date().getFullYear()} book(ish). Curated library archive.
+        &copy; {new Date().getFullYear()} book(ish). Shelves &amp; Reading Life.
       </footer>
     </div>
   );

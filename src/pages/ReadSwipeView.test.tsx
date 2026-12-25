@@ -303,4 +303,48 @@ describe('ReadSwipeView', () => {
       screen.getByText(/Every Book Is Accounted For/i),
     ).toBeInTheDocument();
   });
+
+  it('provides WCAG 2.5.1 pointer buttons for Not Yet, Want to Read, and I’ve Read It with Undo', async () => {
+    renderReadSwipeView();
+
+    // Click Want to Read button
+    fireEvent.click(screen.getByTestId('swipe-action-want-to-read'));
+
+    await waitFor(() => {
+      expect(mockUpdateStatusMutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          libraryId: 'lib-1',
+          status: 'want_to_read',
+          recordReadStatusReview: true,
+        }),
+      );
+    });
+    expect(
+      screen.getByTestId('want-to-read-confirmation-banner'),
+    ).toHaveTextContent(/Added .* to Want to Read/i);
+
+    // Undo Want to Read
+    fireEvent.click(screen.getByTestId('undo-swipe-button'));
+    await waitFor(() => {
+      expect(mockUpdateStatusMutate).toHaveBeenCalledTimes(2);
+    });
+
+    // Click Not Yet button
+    fireEvent.click(screen.getByTestId('swipe-action-skip'));
+    await waitFor(() => {
+      expect(mockRecordReviewMutate).toHaveBeenCalledTimes(1);
+    });
+
+    // Click I've Read It button on the next book
+    fireEvent.click(screen.getByTestId('swipe-action-read'));
+    await waitFor(() => {
+      expect(mockUpdateStatusMutate).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          libraryId: 'lib-1',
+          status: 'finished',
+          recordReadStatusReview: true,
+        }),
+      );
+    });
+  });
 });

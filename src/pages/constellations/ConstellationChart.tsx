@@ -259,7 +259,6 @@ export function ConstellationChart({
             isDark,
             cam: cameraRef.current,
             lod: lodWeights,
-            skipCanvasLabels: true,
             plotData,
             clustersGeometry,
             crossClusterBridges,

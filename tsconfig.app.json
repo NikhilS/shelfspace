@@ -2,7 +2,7 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "lib": ["DOM", "DOM.Iterable", "ESNext"],
-    "types": ["vite/client", "google.maps"],
+    "types": ["vite/client"],
     "noEmit": true
   },
   "include": [

@@ -8,7 +8,6 @@ export interface PublicFirebaseConfigOverrides {
 }
 
 export interface PublicRuntimeConfig {
-  googleMapsApiKey?: string;
   firebase?: PublicFirebaseConfigOverrides;
   /**
    * Loopback-only Firebase Auth Emulator URL (`http://127.0.0.1:9099`), injected
