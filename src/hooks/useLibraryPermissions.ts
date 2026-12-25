@@ -1,6 +1,5 @@
 import {useAuth} from '../stores/authStore';
 import {trpc} from '../lib/trpc';
-import {SUPERADMIN_EMAIL} from '../constants/auth';
 import {getAccessFromLibrary} from '../lib/permissions';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
 import {Library} from '../types';
@@ -13,8 +12,7 @@ export function useLibraryPermissions(
   const email = user?.email?.toLowerCase().trim();
   const utils = trpc.useUtils();
 
-  // Fast-path for superadmin or user's own virtual reading shelf
-  const isSuperAdmin = email === SUPERADMIN_EMAIL.toLowerCase().trim();
+  // Fast-path only for the user's own virtual reading shelf
   const isUserVirtualShelf = Boolean(
     libraryId && userId && libraryId === `virtual_${userId}`,
   );
@@ -53,7 +51,6 @@ export function useLibraryPermissions(
     !isOptimisticShell &&
     libraryId &&
     userId &&
-    !isSuperAdmin &&
     !isUserVirtualShelf,
   );
 
@@ -67,7 +64,7 @@ export function useLibraryPermissions(
     },
   );
 
-  if (isSuperAdmin || isUserVirtualShelf) {
+  if (isUserVirtualShelf) {
     return {
       canEdit: true,
       isOwner: true,

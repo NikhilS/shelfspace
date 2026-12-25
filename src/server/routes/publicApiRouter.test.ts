@@ -61,7 +61,7 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
     vi.spyOn(AllowlistService, 'getPermissions').mockImplementation(
       async email => ({
         isAppAllowed: true,
-        isAdmin: email.toLowerCase() === ADMIN_USER.email,
+        isAdmin: (email ?? '').toLowerCase() === ADMIN_USER.email,
         hasAiPlan: true,
       }),
     );
@@ -466,5 +466,48 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
       },
     );
     expect(viewerLibRes.status).toBe(403);
+
+    // Uninvited private library owned by another user is strictly 403 even for an admin's OAuth token
+    fake.seedDoc('libraries/lib-stranger-private', {
+      name: 'Stranger Private Shelf',
+      ownerId: 'stranger-uid',
+      ownerName: 'Stranger',
+      access: {'stranger@bookish.test': 'owner'},
+      collaboratorEmails: ['stranger@bookish.test'],
+      bookCount: 0,
+      pendingStagedCount: 0,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    const privateLibRes = await fetch(
+      `${running.baseUrl}/api/v1/libraries/lib-stranger-private/staged-books`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          books: [{title: 'Uninvited Attempt', author: 'Intruder'}],
+        }),
+      },
+    );
+    expect(privateLibRes.status).toBe(403);
+
+    // Virtual reading shelf IDs are strictly rejected with 403 on public staging API
+    const virtualLibRes = await fetch(
+      `${running.baseUrl}/api/v1/libraries/virtual_${ADMIN_USER.uid}/staged-books`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          books: [{title: 'Virtual Attempt', author: 'Someone'}],
+        }),
+      },
+    );
+    expect(virtualLibRes.status).toBe(403);
   });
 });

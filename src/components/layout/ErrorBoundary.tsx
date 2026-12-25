@@ -1,4 +1,4 @@
-import React, {Component, ErrorInfo, ReactNode} from 'react';
+import {Component, ErrorInfo, ReactNode} from 'react';
 import {RefreshCcw} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {FallenBookendIllustration} from '@/components/ui/empty-state-illustrations';

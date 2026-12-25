@@ -16,6 +16,7 @@ import {
   resetClientQueryCaches,
   setActivePersistenceUid,
 } from '../lib/queryClient';
+import {clearCachedAppPermissions} from '../hooks/useAppPermissions';
 
 export interface AuthState {
   user: User | null;
@@ -84,6 +85,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await signOut(auth);
       clearAuthShellSnapshot();
       clearCachedIdToken();
+      clearCachedAppPermissions();
       setActivePersistenceUid(null);
       void resetClientQueryCaches(previousUid);
       set({

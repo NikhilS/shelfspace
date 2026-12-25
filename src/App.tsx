@@ -45,69 +45,93 @@ import {initPwaInstallCapture} from './lib/pwaInstallManager';
 initAuthListener();
 initPwaInstallCapture();
 
-function lazyWithRetry<Props extends object>(
-  factory: () => Promise<{default: React.ComponentType<Props>}>,
-) {
-  return lazy(async () => {
-    try {
-      return await factory();
-    } catch {
-      await new Promise<void>(resolve => {
-        setTimeout(resolve, 400);
-      });
-      return await factory();
-    }
-  });
+async function retryModuleImport<Module>(
+  factory: () => Promise<Module>,
+): Promise<Module> {
+  try {
+    return await factory();
+  } catch {
+    await new Promise<void>(resolve => {
+      setTimeout(resolve, 400);
+    });
+    return await factory();
+  }
 }
 
-const Dashboard = lazyWithRetry(() =>
-  import('./pages/Dashboard').then(m => ({default: m.Dashboard})),
+const Dashboard = lazy(() =>
+  retryModuleImport(() =>
+    import('./pages/Dashboard').then(m => ({default: m.Dashboard})),
+  ),
 );
-const Login = lazyWithRetry(() =>
-  import('./pages/Login').then(m => ({default: m.Login})),
+const Login = lazy(() =>
+  retryModuleImport(() =>
+    import('./pages/Login').then(m => ({default: m.Login})),
+  ),
 );
-const WaitlistScreen = lazyWithRetry(() =>
-  import('./components/account/WaitlistScreen').then(m => ({
-    default: m.WaitlistScreen,
-  })),
+const WaitlistScreen = lazy(() =>
+  retryModuleImport(() =>
+    import('./components/account/WaitlistScreen').then(m => ({
+      default: m.WaitlistScreen,
+    })),
+  ),
 );
-const LibraryView = lazyWithRetry(() =>
-  import('./pages/LibraryView').then(m => ({default: m.LibraryView})),
+const LibraryView = lazy(() =>
+  retryModuleImport(() =>
+    import('./pages/LibraryView').then(m => ({default: m.LibraryView})),
+  ),
 );
-const BookDetailsView = lazyWithRetry(() =>
-  import('./pages/BookDetailsView').then(m => ({default: m.BookDetailsView})),
+const BookDetailsView = lazy(() =>
+  retryModuleImport(() =>
+    import('./pages/BookDetailsView').then(m => ({default: m.BookDetailsView})),
+  ),
 );
-const AddBookView = lazyWithRetry(() =>
-  import('./pages/AddBookView').then(m => ({default: m.AddBookView})),
+const AddBookView = lazy(() =>
+  retryModuleImport(() =>
+    import('./pages/AddBookView').then(m => ({default: m.AddBookView})),
+  ),
 );
-const SpruceUpView = lazyWithRetry(() =>
-  import('./pages/SpruceUpView').then(m => ({default: m.SpruceUpView})),
+const SpruceUpView = lazy(() =>
+  retryModuleImport(() =>
+    import('./pages/SpruceUpView').then(m => ({default: m.SpruceUpView})),
+  ),
 );
-const StagingView = lazyWithRetry(() =>
-  import('./pages/StagingView').then(m => ({default: m.StagingView})),
+const StagingView = lazy(() =>
+  retryModuleImport(() =>
+    import('./pages/StagingView').then(m => ({default: m.StagingView})),
+  ),
 );
-const AdminDashboard = lazyWithRetry(() =>
-  import('./pages/AdminDashboard').then(m => ({default: m.AdminDashboard})),
+const AdminDashboard = lazy(() =>
+  retryModuleImport(() =>
+    import('./pages/AdminDashboard').then(m => ({default: m.AdminDashboard})),
+  ),
 );
-const OauthAuthorizeView = lazyWithRetry(() =>
-  import('./pages/OauthAuthorizeView').then(m => ({
-    default: m.OauthAuthorizeView,
-  })),
+const OauthAuthorizeView = lazy(() =>
+  retryModuleImport(() =>
+    import('./pages/OauthAuthorizeView').then(m => ({
+      default: m.OauthAuthorizeView,
+    })),
+  ),
 );
-const ApiGettingStartedView = lazyWithRetry(() =>
-  import('./pages/ApiGettingStartedView').then(m => ({
-    default: m.ApiGettingStartedView,
-  })),
+const ApiGettingStartedView = lazy(() =>
+  retryModuleImport(() =>
+    import('./pages/ApiGettingStartedView').then(m => ({
+      default: m.ApiGettingStartedView,
+    })),
+  ),
 );
-const ShareTargetView = lazyWithRetry(() =>
-  import('./pages/ShareTargetView').then(m => ({
-    default: m.ShareTargetView,
-  })),
+const ShareTargetView = lazy(() =>
+  retryModuleImport(() =>
+    import('./pages/ShareTargetView').then(m => ({
+      default: m.ShareTargetView,
+    })),
+  ),
 );
-const LazyDiagnosticsRuntime = lazyWithRetry(() =>
-  import('./debug/DiagnosticsRuntime').then(m => ({
-    default: m.DiagnosticsRuntime,
-  })),
+const LazyDiagnosticsRuntime = lazy(() =>
+  retryModuleImport(() =>
+    import('./debug/DiagnosticsRuntime').then(m => ({
+      default: m.DiagnosticsRuntime,
+    })),
+  ),
 );
 
 const LAZY_VISUALIZER_VIEWS = new Map<
@@ -116,7 +140,7 @@ const LAZY_VISUALIZER_VIEWS = new Map<
 >(
   VISUALIZER_DESCRIPTORS.map(descriptor => [
     descriptor.id,
-    lazyWithRetry(descriptor.loadComponent),
+    lazy(() => retryModuleImport(descriptor.loadComponent)),
   ]),
 );
 
@@ -258,7 +282,7 @@ function AnimatedRoutes() {
           <Route
             path="/library/:id/spruce-up"
             element={
-              <RequireLibraryPermission requires="editor" requireAdmin>
+              <RequireLibraryPermission requires="editor">
                 <SpruceUpView />
               </RequireLibraryPermission>
             }

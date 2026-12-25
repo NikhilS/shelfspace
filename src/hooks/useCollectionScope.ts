@@ -4,7 +4,98 @@ import {useAuth} from '../stores/authStore';
 import {useLibraryData} from './useLibraryData';
 import {useReadingShelf} from '../pages/dashboard/useReadingShelf';
 import {getAccessFromLibrary} from '../lib/permissions';
+import type {CanonicalEnrichmentType} from '../schemas/libraryApi';
 import type {Book, Library} from '../types';
+
+export interface EnrichmentLibraryQueueEntry {
+  libraryId: string;
+  books: Book[];
+}
+
+export interface EnrichmentLibraryQueueSummary {
+  totalMissingCount: number;
+  librariesQueue: EnrichmentLibraryQueueEntry[];
+  hasEnrichableBooks: boolean;
+}
+
+/**
+ * Computes the deterministic per-library enrichment queue for exploratory views.
+ * - In Library Mode: includes missing books when `canEdit` is true.
+ * - In Reading Mode: includes ONLY books where `canEnrichBook === true` (owned/editor
+ *   live books or the user's own virtual shelf), skipping viewer-only shared libraries
+ *   and external/deleted stubs so multi-library draining never hits 403 or loops.
+ */
+export function buildEnrichmentLibraryQueue(params: {
+  books: Book[];
+  isReadingMode: boolean;
+  libraryId?: string;
+  canEdit: boolean;
+  canonicalType: CanonicalEnrichmentType;
+  filterPredicate: (book: Book) => boolean;
+}): EnrichmentLibraryQueueSummary {
+  const {
+    books,
+    isReadingMode,
+    libraryId,
+    canEdit,
+    canonicalType,
+    filterPredicate,
+  } = params;
+
+  if (!canEdit || !books || books.length === 0) {
+    return {
+      totalMissingCount: 0,
+      librariesQueue: [],
+      hasEnrichableBooks: false,
+    };
+  }
+
+  const grouped = new Map<string, Book[]>();
+  let totalMissingCount = 0;
+  let hasEnrichableBooks = !isReadingMode && canEdit;
+
+  for (const book of books) {
+    if (isReadingMode) {
+      if (book.canEnrichBook !== true) {
+        continue;
+      }
+      hasEnrichableBooks = true;
+    }
+
+    const targetLibId = book.libraryId || libraryId;
+    if (!targetLibId) {
+      continue;
+    }
+
+    if (book.enrichmentStatus?.[canonicalType] === 'unsupported') {
+      continue;
+    }
+    if (!filterPredicate(book)) {
+      continue;
+    }
+
+    const existing = grouped.get(targetLibId);
+    if (existing) {
+      existing.push(book);
+    } else {
+      grouped.set(targetLibId, [book]);
+    }
+    totalMissingCount++;
+  }
+
+  const librariesQueue: EnrichmentLibraryQueueEntry[] = Array.from(
+    grouped.entries(),
+  ).map(([targetLibId, items]) => ({
+    libraryId: targetLibId,
+    books: items,
+  }));
+
+  return {
+    totalMissingCount,
+    librariesQueue,
+    hasEnrichableBooks,
+  };
+}
 
 export interface CollectionScopeResult {
   mode: 'library' | 'reading';

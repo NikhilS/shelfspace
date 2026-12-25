@@ -102,9 +102,7 @@ describe('useBookInsights', () => {
   });
 
   it('generates catchup insight and resets activeInsight on error', async () => {
-    const {result} = renderHook(() =>
-      useBookInsights('lib-1', baseBook, true, true),
-    );
+    const {result} = renderHook(() => useBookInsights('lib-1', baseBook, true));
 
     await act(async () => {
       await result.current.handleGenerateInsight('catchup');
@@ -127,16 +125,14 @@ describe('useBookInsights', () => {
 
   it('triggers manual synopsis enrichment, hydrates fresh book delta, and respects canEdit=false guard', async () => {
     const readOnly = renderHook(() =>
-      useBookInsights('lib-1', baseBook, false, true),
+      useBookInsights('lib-1', baseBook, false),
     );
     await act(async () => {
       await readOnly.result.current.triggerManualEnrichment('synopsis');
     });
     expect(mockEnrichmentTriggerMutate).not.toHaveBeenCalled();
 
-    const editable = renderHook(() =>
-      useBookInsights('lib-1', baseBook, true, true),
-    );
+    const editable = renderHook(() => useBookInsights('lib-1', baseBook, true));
     await act(async () => {
       await editable.result.current.triggerManualEnrichment('synopsis');
     });
@@ -156,32 +152,73 @@ describe('useBookInsights', () => {
     expect(mockToastSuccess).toHaveBeenCalledWith('Synopsis updated!');
   });
 
-  it('schedules auto-enrichment after 1200ms for missing synopsis and cancels cleanly on unmount', async () => {
+  it('performs zero mount-time enrichment writes for missing synopsis/bio and supports 1-click triggerMissingDetails', async () => {
     vi.useFakeTimers();
     const unenrichedBook: Book = {
       ...baseBook,
       enrichmentStatus: {},
     };
 
-    const first = renderHook(() =>
-      useBookInsights('lib-1', unenrichedBook, true, true),
+    const {result} = renderHook(() =>
+      useBookInsights('lib-1', unenrichedBook, true),
     );
-    // Unmount before 1200ms timer fires -> should cancel without calling API
-    first.unmount();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1500);
+      await vi.advanceTimersByTimeAsync(3000);
     });
+    // Policy 5: zero silent view-mount enrichment RPCs
     expect(mockEnrichmentTriggerMutate).not.toHaveBeenCalled();
 
-    // Mount and let timer elapse
-    renderHook(() => useBookInsights('lib-1', unenrichedBook, true, true));
+    // Explicit 1-click CTA triggers both missing synopsis and authorBio
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1300);
+      await result.current.triggerMissingDetails();
     });
-    expect(mockEnrichmentTriggerMutate).toHaveBeenCalledWith({
+    expect(mockEnrichmentTriggerMutate).toHaveBeenCalledTimes(2);
+    expect(mockEnrichmentTriggerMutate).toHaveBeenNthCalledWith(1, {
       libraryId: 'lib-1',
       enrichmentType: 'synopsis',
       bookIds: ['book-1'],
     });
+    expect(mockEnrichmentTriggerMutate).toHaveBeenNthCalledWith(2, {
+      libraryId: 'lib-1',
+      enrichmentType: 'authorBio',
+      bookIds: ['book-1'],
+    });
+  });
+
+  it('scopes loading spinners and insight state per bookId so swiping never bleeds spinners across books', async () => {
+    let resolveEnrich: (value: unknown) => void;
+    mockEnrichmentTriggerMutate.mockReturnValueOnce(
+      new Promise(resolve => {
+        resolveEnrich = resolve;
+      }),
+    );
+
+    const bookA: Book = {...baseBook, id: 'book-a', title: 'Book A'};
+    const bookB: Book = {...baseBook, id: 'book-b', title: 'Book B'};
+
+    const {result, rerender} = renderHook(
+      ({book}: {book: Book}) => useBookInsights('lib-1', book, true),
+      {initialProps: {book: bookA}},
+    );
+
+    let pendingPromise: Promise<void>;
+    act(() => {
+      pendingPromise = result.current.triggerManualEnrichment('synopsis');
+    });
+    expect(result.current.isEnrichingSynopsis).toBe(true);
+
+    // Swipe to bookB while bookA enrichment is in-flight -> bookB spinner MUST be false
+    rerender({book: bookB});
+    expect(result.current.isEnrichingSynopsis).toBe(false);
+
+    // Swipe back to bookA -> bookA still shows its in-flight spinner until resolved
+    rerender({book: bookA});
+    expect(result.current.isEnrichingSynopsis).toBe(true);
+
+    resolveEnrich!({processedCount: 1});
+    await act(async () => {
+      await pendingPromise;
+    });
+    expect(result.current.isEnrichingSynopsis).toBe(false);
   });
 });

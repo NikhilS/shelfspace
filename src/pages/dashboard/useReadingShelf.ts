@@ -157,7 +157,20 @@ export function useReadingShelf(options?: {enabled?: boolean}) {
     if (reconciledShelf.hasCommittedDrift) {
       utilsRef.current?.readingTracker?.getShelf?.setData?.(
         {shelf: 'all'},
-        summary,
+        {
+          ...summary,
+          items: summary.items.map(item => ({
+            ...item,
+            addedAt:
+              item.addedAt instanceof Date
+                ? item.addedAt.toISOString()
+                : item.addedAt,
+            updatedAt:
+              item.updatedAt instanceof Date
+                ? item.updatedAt.toISOString()
+                : item.updatedAt,
+          })),
+        },
       );
     }
   }, [summary, reconciledShelf.hasCommittedDrift]);

@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
-    "start": "node dist/server.cjs",
+    "build": "tsc --noEmit && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=build/server.cjs",
+    "start": "node --enable-source-maps --env-file-if-exists=.env build/server.cjs",
     "preview": "vite preview",
     "clean": "gts clean",
     "lint": "gts lint",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "compile": "tsc",
     "fix": "gts fix",
     "deps:check": "npm outdated",
@@ -84,6 +85,7 @@
     "node-domexception": "^2.0.2",
     "qs": "^6.17.2",
     "re2js": "^2.10.0",
+    "semver": "^7.8.6",
     "websocket-driver": "^0.8.3",
     "ws": "^8.23.2"
   }

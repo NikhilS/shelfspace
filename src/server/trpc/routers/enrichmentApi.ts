@@ -28,7 +28,7 @@ export const enrichmentApiRouter = router({
     .input(enrichmentTriggerSchema)
     .mutation(async ({ctx, input}) => {
       const enrichmentType = input.enrichmentType;
-      const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan !== false);
+      const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
       assertEnrichmentAiPlanAccess(enrichmentType, allowAiFallback);
       const {EnrichmentService} =
         await import('../../services/enrichmentService');
@@ -51,7 +51,7 @@ export const enrichmentApiRouter = router({
     .input(enrichmentStartJobSchema)
     .mutation(async ({ctx, input}) => {
       const enrichmentType = input.enrichmentType;
-      const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan !== false);
+      const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
       assertEnrichmentAiPlanAccess(enrichmentType, allowAiFallback);
       const {enrichmentJobCoordinator} =
         await import('../../services/enrichmentJobCoordinator');
@@ -97,7 +97,7 @@ export const enrichmentApiRouter = router({
     .mutation(async ({ctx, input}) => {
       const allowVisualAudit =
         Boolean(input.enableVisualAudit) &&
-        Boolean(ctx.isAdmin || ctx.hasAiPlan !== false);
+        Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
       const {LibraryService} = await import('../../services/library');
       return await LibraryService.auditPlaceholderCovers(
         ctx.user.uid,
@@ -110,10 +110,10 @@ export const enrichmentApiRouter = router({
       );
     }),
 
-  adjudicateDuplicates: libraryProcedure('viewer')
+  adjudicateDuplicates: libraryProcedure('editor')
     .input(enrichmentAdjudicateDuplicatesSchema)
     .mutation(async ({ctx, input}) => {
-      const allowAi = Boolean(ctx.isAdmin || ctx.hasAiPlan !== false);
+      const allowAi = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
       if (!allowAi) {
         return {
           results: input.groups.map(group => ({

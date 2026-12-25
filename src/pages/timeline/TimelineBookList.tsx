@@ -1,4 +1,3 @@
-import React from 'react';
 import {Link} from 'react-router-dom';
 import {ArrowUpRight, ChevronDown, ChevronUp, Search, X} from 'lucide-react';
 import {motion, AnimatePresence} from 'motion/react';

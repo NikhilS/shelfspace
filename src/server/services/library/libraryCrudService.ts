@@ -1,6 +1,5 @@
 import {getAdminDb, formatFirestoreAdminError} from '../firebaseAdmin';
 import {FieldValue} from 'firebase-admin/firestore';
-import {SUPERADMIN_EMAIL} from '../../../constants/auth';
 import {TRPCError} from '@trpc/server';
 import {
   validateFirestoreReadPayload,
@@ -249,10 +248,7 @@ export async function getUserLibraries(
   isAdmin: boolean = false,
 ): Promise<{libraries: LibraryApiRecord[]}> {
   const normalizedEmail = userEmail?.trim().toLowerCase();
-  const isCallerAdmin =
-    isAdmin ||
-    (normalizedEmail !== undefined &&
-      normalizedEmail === SUPERADMIN_EMAIL.toLowerCase().trim());
+  const isCallerAdmin = Boolean(isAdmin);
 
   const activeScopes =
     scopes && scopes.length > 0
@@ -345,7 +341,7 @@ export async function getUserLibraries(
           callerRole = 'owner';
           ownershipType = 'owned';
         } else if (matchedSharedRole) {
-          callerRole = matchedSharedRole;
+          callerRole = isCallerAdmin ? 'owner' : matchedSharedRole;
           ownershipType = 'shared';
         } else if (isCallerAdmin) {
           callerRole = 'admin';
@@ -609,32 +605,90 @@ export async function updateLibrary(
   if (updates.heroConfig !== undefined) {
     updatePayload.heroConfig = updates.heroConfig;
   }
-  if (updates.access !== undefined) {
-    const normalizedAccess: Record<string, 'owner' | 'editor' | 'viewer'> = {};
-    for (const [rawEmail, role] of Object.entries(updates.access)) {
-      const cleanEmail = rawEmail.trim().toLowerCase();
-      if (cleanEmail) {
-        normalizedAccess[cleanEmail] = role;
-      }
-    }
-    const callerEmail = userEmail?.trim().toLowerCase();
-    if (callerEmail && normalizedAccess[callerEmail] !== 'owner') {
-      // Ensure owner cannot demote or lock themselves out via full map update
-      normalizedAccess[callerEmail] = 'owner';
-    }
-    updatePayload.access = normalizedAccess;
-    updatePayload.collaboratorEmails =
-      computeCollaboratorEmails(normalizedAccess);
+  const callerEmail = userEmail?.trim().toLowerCase();
+  let finalNonOwnerEmails: string[] = [];
 
-    const nonOwnerEmails = Object.entries(normalizedAccess)
-      .filter(([, role]) => role !== 'owner')
-      .map(([email]) => email);
+  try {
+    const db = getAdminDb();
+    const libRef = db.collection('libraries').doc(libraryId);
 
-    if (nonOwnerEmails.length > 0) {
+    if (updates.access !== undefined) {
+      const incomingAccess = updates.access;
+      finalNonOwnerEmails = await db.runTransaction(async tx => {
+        const existingSnap = await tx.get(libRef);
+        if (!existingSnap.exists) {
+          throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: `Library '${libraryId}' not found`,
+          });
+        }
+        const existingData = (existingSnap.data() || {}) as Record<
+          string,
+          unknown
+        >;
+        const existingOwnerId =
+          typeof existingData.ownerId === 'string'
+            ? existingData.ownerId
+            : undefined;
+
+        const normalizedAccess: Record<string, 'owner' | 'editor' | 'viewer'> =
+          {};
+        for (const [rawEmail, role] of Object.entries(incomingAccess)) {
+          const cleanEmail = rawEmail.trim().toLowerCase();
+          if (cleanEmail) {
+            normalizedAccess[cleanEmail] = role;
+          }
+        }
+        // Ensure the actual library owner cannot demote or lock themselves out,
+        // without injecting support admins into a private library's access map.
+        if (
+          callerEmail &&
+          existingOwnerId === userId &&
+          normalizedAccess[callerEmail] !== 'owner'
+        ) {
+          normalizedAccess[callerEmail] = 'owner';
+        }
+
+        const txUpdatePayload: Record<string, unknown> = {
+          ...updatePayload,
+          access: normalizedAccess,
+          collaboratorEmails: computeCollaboratorEmails(normalizedAccess),
+        };
+        validateFirestoreWritePayload(
+          storedLibraryDocSchema.partial(),
+          txUpdatePayload,
+          {
+            entity: 'StoredLibraryDoc',
+            documentPath: `/libraries/${libraryId}`,
+            operation: 'update',
+          },
+        );
+        tx.update(libRef, txUpdatePayload);
+
+        return Object.entries(normalizedAccess)
+          .filter(([, role]) => role !== 'owner')
+          .map(([email]) => email);
+      });
+    } else {
+      validateFirestoreWritePayload(
+        storedLibraryDocSchema.partial(),
+        updatePayload,
+        {
+          entity: 'StoredLibraryDoc',
+          documentPath: `/libraries/${libraryId}`,
+          operation: 'update',
+        },
+      );
+      await libRef.update(updatePayload);
+    }
+
+    LibraryMetadataCache.invalidate(libraryId);
+
+    if (finalNonOwnerEmails.length > 0) {
       try {
         const permsMap =
-          await AllowlistService.getPermissionsBulk(nonOwnerEmails);
-        const unapprovedInvitees = nonOwnerEmails
+          await AllowlistService.getPermissionsBulk(finalNonOwnerEmails);
+        const unapprovedInvitees = finalNonOwnerEmails
           .filter(email => !permsMap.get(email)?.isAppAllowed)
           .map(email => ({
             email,
@@ -648,24 +702,12 @@ export async function updateLibrary(
         console.warn('Failed to register invited users on waitlist:', e);
       }
     }
-  }
 
-  try {
-    const db = getAdminDb();
-    const libRef = db.collection('libraries').doc(libraryId);
-    validateFirestoreWritePayload(
-      storedLibraryDocSchema.partial(),
-      updatePayload,
-      {
-        entity: 'StoredLibraryDoc',
-        documentPath: `/libraries/${libraryId}`,
-        operation: 'update',
-      },
-    );
-    await libRef.update(updatePayload);
-    LibraryMetadataCache.invalidate(libraryId);
     return {success: true};
   } catch (err: unknown) {
+    if (err instanceof TRPCError) {
+      throw err;
+    }
     const errMsg = formatFirestoreAdminError(err);
     console.error('[LibraryService] Error updating library:', errMsg);
     throw new TRPCError({

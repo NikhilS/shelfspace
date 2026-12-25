@@ -68,7 +68,7 @@ describe('useLibraryPermissions', () => {
     expect(result.current.isOwner).toBe(false);
   });
 
-  it('fast-paths owner permissions for superadmin and user virtual reading shelf', () => {
+  it('fast-paths owner permissions for user virtual shelf while querying library.get for admins', () => {
     const virtualHook = renderHook(() =>
       useLibraryPermissions('virtual_u-reader', 'u-reader'),
     );
@@ -79,11 +79,11 @@ describe('useLibraryPermissions', () => {
       user: {uid: 'u-admin', email: SUPERADMIN_EMAIL},
       isAuthReady: true,
     });
-    const adminHook = renderHook(() =>
-      useLibraryPermissions('lib-any', 'u-admin'),
+    renderHook(() => useLibraryPermissions('lib-any', 'u-admin'));
+    expect(mockLibraryGetQuery).toHaveBeenCalledWith(
+      {libraryId: 'lib-any'},
+      expect.objectContaining({enabled: true}),
     );
-    expect(adminHook.result.current.isOwner).toBe(true);
-    expect(adminHook.result.current.role).toBe('owner');
   });
 
   it('derives viewer permissions from library.get query response', () => {

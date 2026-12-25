@@ -1,4 +1,11 @@
-import React, {useState, useMemo, useEffect} from 'react';
+import React, {
+  useState,
+  useMemo,
+  useEffect,
+  useRef,
+  useCallback,
+  useSyncExternalStore,
+} from 'react';
 import {Book} from '../../types';
 import {Button} from '@/components/ui/button';
 import {Checkbox} from '@/components/ui/checkbox';
@@ -130,6 +137,66 @@ function renderBookLiveTelemetryBadge(state?: BookJobTelemetry) {
   }
 }
 
+class LiveBookTelemetryStore {
+  private states: Record<string, BookJobTelemetry> = {};
+  private listenersByBook = new Map<string, Set<() => void>>();
+
+  setStates(next: Record<string, BookJobTelemetry>): void {
+    const prev = this.states;
+    this.states = next;
+    const changedIds = new Set<string>();
+    for (const id of Object.keys(next)) {
+      if (prev[id] !== next[id]) {
+        changedIds.add(id);
+      }
+    }
+    for (const id of Object.keys(prev)) {
+      if (!(id in next)) {
+        changedIds.add(id);
+      }
+    }
+    for (const id of changedIds) {
+      const subs = this.listenersByBook.get(id);
+      if (subs) {
+        subs.forEach(listener => listener());
+      }
+    }
+  }
+
+  subscribeBook(bookId: string, listener: () => void): () => void {
+    let subs = this.listenersByBook.get(bookId);
+    if (!subs) {
+      subs = new Set();
+      this.listenersByBook.set(bookId, subs);
+    }
+    subs.add(listener);
+    return () => {
+      subs.delete(listener);
+      if (subs.size === 0) {
+        this.listenersByBook.delete(bookId);
+      }
+    };
+  }
+
+  getBookState(bookId: string): BookJobTelemetry | undefined {
+    return this.states[bookId];
+  }
+}
+
+function LiveBookTelemetryCell({
+  store,
+  bookId,
+}: {
+  store: LiveBookTelemetryStore;
+  bookId: string;
+}) {
+  const state = useSyncExternalStore(
+    cb => store.subscribeBook(bookId, cb),
+    () => store.getBookState(bookId),
+  );
+  return renderBookLiveTelemetryBadge(state);
+}
+
 export function ManualEnrichmentSection({
   books,
   libraryId,
@@ -152,9 +219,22 @@ export function ManualEnrichmentSection({
     hasAiPlan ? MetadataKey.GEO : MetadataKey.SYNOPSIS,
   );
   const [overwrite, setOverwrite] = useState(false);
-  const [liveBookStates, setLiveBookStates] = useState<
-    Record<string, BookJobTelemetry>
-  >({});
+  const [hasAnyLiveBookState, setHasAnyLiveBookState] = useState(false);
+  const telemetryStoreRef = useRef<LiveBookTelemetryStore | null>(null);
+  if (!telemetryStoreRef.current) {
+    telemetryStoreRef.current = new LiveBookTelemetryStore();
+  }
+  const telemetryStore = telemetryStoreRef.current;
+
+  const handleBookStatesChange = useCallback(
+    (nextStates: Record<string, BookJobTelemetry>) => {
+      telemetryStore.setStates(nextStates);
+      if (Object.keys(nextStates).length > 0) {
+        setHasAnyLiveBookState(true);
+      }
+    },
+    [telemetryStore],
+  );
 
   useEffect(() => {
     if (!libraryId || !isOnline) {
@@ -182,7 +262,7 @@ export function ManualEnrichmentSection({
         }
         setEnrichmentEffectiveOverwrite(Boolean(snap.overwrite));
         if (snap.perBookStates) {
-          setLiveBookStates(snap.perBookStates);
+          handleBookStatesChange(snap.perBookStates);
         }
         setEnrichmentBatchBooks([]);
         setIsEnriching(true);
@@ -193,7 +273,7 @@ export function ManualEnrichmentSection({
     return () => {
       active = false;
     };
-  }, [libraryId, isOnline]);
+  }, [libraryId, isOnline, handleBookStatesChange]);
 
   const isTargetBlockedByAiPlan =
     !hasAiPlan && requiresAiPlanForEnrichment(targetMetadata);
@@ -220,27 +300,29 @@ export function ManualEnrichmentSection({
       ? 'indeterminate'
       : false;
 
-  const toggleSelectAll = () => {
-    if (allFilteredSelected) {
-      const next = new Set(selectedBookIds);
-      filteredBooks.forEach(b => next.delete(b.id));
-      setSelectedBookIds(next);
-    } else {
-      const next = new Set(selectedBookIds);
-      filteredBooks.forEach(b => next.add(b.id));
-      setSelectedBookIds(next);
-    }
-  };
+  const toggleSelectAll = useCallback(() => {
+    setSelectedBookIds(prev => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        filteredBooks.forEach(b => next.delete(b.id));
+      } else {
+        filteredBooks.forEach(b => next.add(b.id));
+      }
+      return next;
+    });
+  }, [allFilteredSelected, filteredBooks]);
 
-  const toggleSelect = (id: string) => {
-    const next = new Set(selectedBookIds);
-    if (next.has(id)) {
-      next.delete(id);
-    } else {
-      next.add(id);
-    }
-    setSelectedBookIds(next);
-  };
+  const toggleSelect = useCallback((id: string) => {
+    setSelectedBookIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  }, []);
 
   const handleStartEnrichment = () => {
     if (isTargetBlockedByAiPlan) {
@@ -269,7 +351,6 @@ export function ManualEnrichmentSection({
 
   const selectedBooksCount = selectedBookIds.size;
   const showActionBar = selectedBooksCount > 0 && !isEnriching;
-  const hasAnyLiveBookState = Object.keys(liveBookStates).length > 0;
 
   const columns: Array<DataTableColumn<Book>> = useMemo(
     () => [
@@ -333,8 +414,12 @@ export function ManualEnrichmentSection({
                 'w-[148px] h-auto px-2.5 py-2.5 border-b border-outline-variant/30 text-center whitespace-normal break-words leading-tight bg-surface-container-low font-medium font-sans text-primary align-middle',
               cellClassName:
                 'w-[148px] px-2.5 py-3 text-center whitespace-nowrap overflow-hidden text-ellipsis',
-              cell: (book: Book) =>
-                renderBookLiveTelemetryBadge(liveBookStates[book.id]),
+              cell: (book: Book) => (
+                <LiveBookTelemetryCell
+                  store={telemetryStore}
+                  bookId={book.id}
+                />
+              ),
             },
           ]
         : []),
@@ -371,7 +456,7 @@ export function ManualEnrichmentSection({
       toggleSelect,
       hasAnyLiveBookState,
       isEnriching,
-      liveBookStates,
+      telemetryStore,
     ],
   );
 
@@ -509,7 +594,7 @@ export function ManualEnrichmentSection({
             libraryId={libraryId}
             targetMetadata={targetMetadata}
             overwrite={enrichmentEffectiveOverwrite}
-            onBookStatesChange={setLiveBookStates}
+            onBookStatesChange={handleBookStatesChange}
             onComplete={handleRunnerComplete}
           />
         </div>

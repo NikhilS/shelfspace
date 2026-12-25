@@ -49,6 +49,7 @@ export interface QueryOptions {
   limitCount?: number;
   startAfterValues?: unknown[];
   selectedFields?: string[][];
+  isCollectionGroup?: boolean;
 }
 
 export function normalizePath(rawPath: string): string {
@@ -61,6 +62,21 @@ export function normalizePath(rawPath: string): string {
 
 export function getCollectionPathFromDocPath(docPath: string): string {
   const parts = docPath.split('/');
+  return parts.slice(0, -1).join('/');
+}
+
+export function getCollectionIdFromDocPath(docPath: string): string {
+  const parts = docPath.split('/');
+  return parts.length >= 2 ? parts[parts.length - 2] : '';
+}
+
+export function getParentDocPathFromCollectionPath(
+  collectionPath: string,
+): string | null {
+  const parts = collectionPath.split('/').filter(Boolean);
+  if (parts.length < 3) {
+    return null;
+  }
   return parts.slice(0, -1).join('/');
 }
 
@@ -349,44 +365,105 @@ export function setBySegments(
   }
 }
 
-function toComparablePrimitive(val: unknown): string | number | boolean | null {
+type FirestoreValueKind =
+  'null' | 'boolean' | 'number' | 'timestamp' | 'string' | 'other';
+
+const FIRESTORE_KIND_RANK: Record<FirestoreValueKind, number> = {
+  null: 0,
+  boolean: 1,
+  number: 2,
+  timestamp: 3,
+  string: 4,
+  other: 5,
+};
+
+interface TypedComparableValue {
+  kind: FirestoreValueKind;
+  value: string | number | boolean | null;
+}
+
+function toTypedComparable(val: unknown): TypedComparableValue {
   if (val === undefined || val === null) {
-    return null;
+    return {kind: 'null', value: null};
   }
-  if (
-    typeof val === 'number' ||
-    typeof val === 'boolean' ||
-    typeof val === 'string'
-  ) {
-    return val;
+  if (typeof val === 'boolean') {
+    return {kind: 'boolean', value: val};
+  }
+  if (typeof val === 'number') {
+    return {kind: 'number', value: val};
   }
   if (val instanceof Date) {
-    return val.toISOString();
+    return {kind: 'timestamp', value: val.getTime()};
   }
-  if (typeof (val as {toDate?: unknown}).toDate === 'function') {
-    return (val as {toDate: () => Date}).toDate().toISOString();
+  if (
+    typeof val === 'object' &&
+    typeof (val as {toMillis?: unknown}).toMillis === 'function'
+  ) {
+    return {
+      kind: 'timestamp',
+      value: (val as {toMillis: () => number}).toMillis(),
+    };
   }
-  return JSON.stringify(val);
+  if (
+    typeof val === 'object' &&
+    typeof (val as {toDate?: unknown}).toDate === 'function'
+  ) {
+    return {
+      kind: 'timestamp',
+      value: (val as {toDate: () => Date}).toDate().getTime(),
+    };
+  }
+  if (typeof val === 'string') {
+    return {kind: 'string', value: val};
+  }
+  return {kind: 'other', value: JSON.stringify(val)};
+}
+
+function areSameTypedValue(
+  left: TypedComparableValue,
+  right: TypedComparableValue,
+): boolean {
+  return left.kind === right.kind && left.value === right.value;
 }
 
 export function comparePrimitives(leftRaw: unknown, rightRaw: unknown): number {
-  const left = toComparablePrimitive(leftRaw);
-  const right = toComparablePrimitive(rightRaw);
-  if (left === right) {
+  const left = toTypedComparable(leftRaw);
+  const right = toTypedComparable(rightRaw);
+  if (left.kind !== right.kind) {
+    return FIRESTORE_KIND_RANK[left.kind] - FIRESTORE_KIND_RANK[right.kind];
+  }
+  if (left.value === right.value) {
     return 0;
   }
-  if (left === null) {
+  if (left.value === null) {
     return -1;
   }
-  if (right === null) {
+  if (right.value === null) {
     return 1;
   }
-  if (typeof left === 'number' && typeof right === 'number') {
-    return left < right ? -1 : 1;
+  if (typeof left.value === 'number' && typeof right.value === 'number') {
+    return left.value < right.value ? -1 : 1;
   }
-  const leftStr = String(left);
-  const rightStr = String(right);
+  if (typeof left.value === 'boolean' && typeof right.value === 'boolean') {
+    return left.value ? 1 : -1;
+  }
+  const leftStr = String(left.value);
+  const rightStr = String(right.value);
   return leftStr < rightStr ? -1 : leftStr > rightStr ? 1 : 0;
+}
+
+function compareSameKindForRange(
+  leftRaw: unknown,
+  rightRaw: unknown,
+): number | null {
+  const left = toTypedComparable(leftRaw);
+  const right = toTypedComparable(rightRaw);
+  // Real Cloud Firestore range queries (<, <=, >, >=) never match across disjoint value types
+  // (e.g. a string ISO timestamp never matches where('updatedAt', '>', Timestamp)).
+  if (left.kind !== right.kind || left.kind === 'null') {
+    return null;
+  }
+  return comparePrimitives(leftRaw, rightRaw);
 }
 
 export function matchesWhereClause(
@@ -402,63 +479,58 @@ export function matchesWhereClause(
       if (fieldVal === undefined) {
         return targetVal === null || targetVal === undefined;
       }
-      return (
-        toComparablePrimitive(fieldVal) === toComparablePrimitive(targetVal)
+      return areSameTypedValue(
+        toTypedComparable(fieldVal),
+        toTypedComparable(targetVal),
       );
     case '!=':
-      return (
-        toComparablePrimitive(fieldVal) !== toComparablePrimitive(targetVal)
+      return !areSameTypedValue(
+        toTypedComparable(fieldVal),
+        toTypedComparable(targetVal),
       );
-    case '<':
-      return (
-        fieldVal !== undefined &&
-        fieldVal !== null &&
-        comparePrimitives(fieldVal, targetVal) < 0
-      );
-    case '<=':
-      return (
-        fieldVal !== undefined &&
-        fieldVal !== null &&
-        comparePrimitives(fieldVal, targetVal) <= 0
-      );
-    case '>':
-      return (
-        fieldVal !== undefined &&
-        fieldVal !== null &&
-        comparePrimitives(fieldVal, targetVal) > 0
-      );
-    case '>=':
-      return (
-        fieldVal !== undefined &&
-        fieldVal !== null &&
-        comparePrimitives(fieldVal, targetVal) >= 0
-      );
+    case '<': {
+      const cmp = compareSameKindForRange(fieldVal, targetVal);
+      return cmp !== null && cmp < 0;
+    }
+    case '<=': {
+      const cmp = compareSameKindForRange(fieldVal, targetVal);
+      return cmp !== null && cmp <= 0;
+    }
+    case '>': {
+      const cmp = compareSameKindForRange(fieldVal, targetVal);
+      return cmp !== null && cmp > 0;
+    }
+    case '>=': {
+      const cmp = compareSameKindForRange(fieldVal, targetVal);
+      return cmp !== null && cmp >= 0;
+    }
     case 'in': {
       if (!Array.isArray(targetVal)) {
         return false;
       }
-      const normalizedField = toComparablePrimitive(fieldVal);
-      return targetVal.some(
-        item => toComparablePrimitive(item) === normalizedField,
+      const typedField = toTypedComparable(fieldVal);
+      return targetVal.some(item =>
+        areSameTypedValue(toTypedComparable(item), typedField),
       );
     }
     case 'array-contains': {
       if (!Array.isArray(fieldVal)) {
         return false;
       }
-      const normalizedTarget = toComparablePrimitive(targetVal);
-      return fieldVal.some(
-        item => toComparablePrimitive(item) === normalizedTarget,
+      const typedTarget = toTypedComparable(targetVal);
+      return fieldVal.some(item =>
+        areSameTypedValue(toTypedComparable(item), typedTarget),
       );
     }
     case 'array-contains-any': {
       if (!Array.isArray(fieldVal) || !Array.isArray(targetVal)) {
         return false;
       }
-      const targets = new Set(
-        targetVal.map(item => toComparablePrimitive(item)),
-      );
-      return fieldVal.some(item => targets.has(toComparablePrimitive(item)));
+      const targets = targetVal.map(item => toTypedComparable(item));
+      return fieldVal.some(item => {
+        const typedItem = toTypedComparable(item);
+        return targets.some(target => areSameTypedValue(typedItem, target));
+      });
     }
     default:
       return false;

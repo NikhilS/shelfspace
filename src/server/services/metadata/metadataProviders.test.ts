@@ -1,4 +1,5 @@
 // @vitest-environment node
+import {FieldValue} from 'firebase-admin/firestore';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {z} from 'zod';
 import {
@@ -196,7 +197,7 @@ describe('Metadata Stage Runner, Plugin Specs & Enrichment Write Builder', () =>
       });
       expect(synopsisPatch.detailsUpdate).toEqual({
         synopsis: 'Desert spice saga.',
-        updatedAt: nowIso,
+        updatedAt: FieldValue.serverTimestamp(),
       });
     });
   });

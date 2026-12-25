@@ -217,9 +217,7 @@ describe('EnrichmentService', () => {
     expect(res.processedCount).toBe(0);
     expect(mockBookUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
-        enrichmentStatus: expect.objectContaining({
-          geo: 'unsupported',
-        }) as unknown,
+        'enrichmentStatus.geo': 'unsupported',
       }),
     );
   });
@@ -321,9 +319,7 @@ describe('EnrichmentService', () => {
     expect(mockBookUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         temporalMetadata: {startYear: 1812, endYear: 1812},
-        enrichmentStatus: expect.objectContaining({
-          temporal: 'completed',
-        }) as unknown,
+        'enrichmentStatus.temporal': 'completed',
       }),
     );
   });
@@ -376,9 +372,7 @@ describe('EnrichmentService', () => {
       expect.objectContaining({
         primaryGenre: 'Science Fiction',
         subgenres: ['Space Opera', 'Cyberpunk'],
-        enrichmentStatus: expect.objectContaining({
-          genre: 'completed',
-        }) as unknown,
+        'enrichmentStatus.genre': 'completed',
       }),
     );
   });
@@ -425,17 +419,15 @@ describe('EnrichmentService', () => {
     expect(res.status).toBe('success');
     expect(res.processedCount).toBe(1);
 
-    // Assert that books/{bookId}.update receives bookDetailsMetadata and NOT synopsis
-    const updateCallArg = mockBookUpdate.mock.calls[0][0] as {
-      synopsis?: unknown;
-      bookDetailsMetadata?: unknown;
-      enrichmentStatus: {synopsis?: string};
-    };
+    // Assert that books/{bookId}.update uses dot-notation bookDetailsMetadata & enrichmentStatus (never full-map overwrite)
+    const updateCallArg = mockBookUpdate.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >;
     expect(updateCallArg.synopsis).toBeUndefined();
-    expect(updateCallArg.bookDetailsMetadata).toEqual({
-      hasSynopsis: true,
-    });
-    expect(updateCallArg.enrichmentStatus.synopsis).toBe('completed');
+    expect(updateCallArg['bookDetailsMetadata.hasSynopsis']).toBe(true);
+    expect(updateCallArg['enrichmentStatus.synopsis']).toBe('completed');
+    expect(updateCallArg.updatedAt).toBeDefined();
 
     // Assert that bookDetails receives the full text
     expect(mockBookDetailsSet).toHaveBeenCalledWith(
@@ -491,16 +483,16 @@ describe('EnrichmentService', () => {
     expect(res.status).toBe('success');
     expect(res.processedCount).toBe(1);
 
-    // Assert that books/{bookId}.update does not have raw embedding array
-    const updateCallArg = mockBookUpdate.mock.calls[0][0] as {
-      embedding?: unknown;
-      bookDetailsMetadata?: unknown;
-    };
+    // Assert that books/{bookId}.update uses dot-notation so sibling hasSynopsis flag is untouched
+    const updateCallArg = mockBookUpdate.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >;
     expect(updateCallArg.embedding).toBeUndefined();
-    expect(updateCallArg.bookDetailsMetadata).toEqual({
-      hasSynopsis: true,
-      hasEmbedding: true,
-    });
+    expect(updateCallArg.bookDetailsMetadata).toBeUndefined();
+    expect(updateCallArg['bookDetailsMetadata.hasEmbedding']).toBe(true);
+    expect(updateCallArg['enrichmentStatus.embedding']).toBe('completed');
+    expect(updateCallArg.updatedAt).toBeDefined();
 
     // Assert that bookDetails receives the vectors
     expect(mockBookDetailsSet).toHaveBeenCalledWith(
@@ -701,11 +693,13 @@ describe('EnrichmentService', () => {
         state: {enrichedBook: {series: undefined}},
       },
     ]);
-    // Only the pruned standalone book should receive an 'unsupported' write in Wave 0
+    // Only the pruned standalone book should receive a dot-notation 'unsupported' write in Wave 0
     expect(mockBookUpdate).toHaveBeenCalledTimes(1);
-    expect(mockBookUpdate).toHaveBeenCalledWith({
-      enrichmentStatus: {series: 'unsupported'},
-    });
+    expect(mockBookUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        'enrichmentStatus.series': 'unsupported',
+      }),
+    );
     expect(wave0Progress).toContainEqual({
       bookId: 'b_escalated',
       stage: 'evaluating_decisions',
@@ -753,11 +747,9 @@ describe('EnrichmentService', () => {
         isbn: '978-0-316-12908-4',
         cleanIsbn: '9780316129084',
         publishedDate: '2011',
-        bookDetailsMetadata: {hasSynopsis: true},
-        enrichmentStatus: {
-          series: 'completed',
-          synopsis: 'completed',
-        },
+        'bookDetailsMetadata.hasSynopsis': true,
+        'enrichmentStatus.series': 'completed',
+        'enrichmentStatus.synopsis': 'completed',
       }),
     );
     expect(mockBookDetailsSet).toHaveBeenCalledWith(

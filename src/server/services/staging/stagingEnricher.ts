@@ -476,23 +476,17 @@ export async function enrichStagedBookInputs(
               ) {
                 draft.pageCount = Math.floor(match.pageCount);
               }
-              if (
-                draft.synopsis === undefined &&
-                cleanOptionalText(match.synopsis)
-              ) {
-                draft.synopsis = match.synopsis.trim().slice(0, 50000);
+              const cleanedSynopsis = cleanOptionalText(match.synopsis);
+              if (draft.synopsis === undefined && cleanedSynopsis) {
+                draft.synopsis = cleanedSynopsis.slice(0, 50000);
               }
-              if (
-                draft.series === undefined &&
-                cleanOptionalText(match.series)
-              ) {
-                draft.series = match.series.trim().slice(0, 300);
+              const cleanedSeries = cleanOptionalText(match.series);
+              if (draft.series === undefined && cleanedSeries) {
+                draft.series = cleanedSeries.slice(0, 300);
               }
-              if (
-                draft.primaryGenre === undefined &&
-                cleanOptionalText(match.primaryGenre)
-              ) {
-                draft.primaryGenre = match.primaryGenre.trim().slice(0, 200);
+              const cleanedPrimaryGenre = cleanOptionalText(match.primaryGenre);
+              if (draft.primaryGenre === undefined && cleanedPrimaryGenre) {
+                draft.primaryGenre = cleanedPrimaryGenre.slice(0, 200);
                 if (
                   (!draft.subgenres || draft.subgenres.length === 0) &&
                   Array.isArray(match.subgenres) &&

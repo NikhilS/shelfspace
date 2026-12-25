@@ -1,4 +1,3 @@
-import React from 'react';
 import {MapPin, Globe, X, Compass} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {CartographyCompassIllustration} from '@/components/ui/empty-state-illustrations';

@@ -117,19 +117,22 @@ export async function createOauthClient(
   };
 }
 
-export async function listOauthClients(): Promise<{
+export async function listOauthClients(ownerUid: string): Promise<{
   clients: OauthClientSummary[];
 }> {
   const db = getAdminDb();
   const nowMs = Date.now();
   const [clientsSnap, activeCounts] = await Promise.all([
-    db.collection('oauthClients').get(),
+    db.collection('oauthClients').where('ownerUid', '==', ownerUid).get(),
     countActiveTokensByClient(db, nowMs),
   ]);
 
   const clients: OauthClientSummary[] = [];
   for (const doc of clientsSnap.docs) {
     const parsed = oauthClientDocConverter.fromFirestore(doc.id, doc.data());
+    if (parsed.ownerUid !== ownerUid) {
+      continue;
+    }
     clients.push(
       oauthClientDocConverter.toPublicSummary(
         parsed,
@@ -142,8 +145,22 @@ export async function listOauthClients(): Promise<{
   return {clients};
 }
 
+function assertOauthClientOwnership(
+  client: StoredOauthClientDoc,
+  callerUid: string,
+): void {
+  if (!callerUid || client.ownerUid !== callerUid) {
+    throw new TRPCError({
+      code: 'FORBIDDEN',
+      message:
+        'You do not have permission to manage or authorize this OAuth client.',
+    });
+  }
+}
+
 export async function rotateOauthClientSecret(
   rawClientId: string,
+  callerUid: string,
 ): Promise<RotateOauthClientSecretResult> {
   const clientId = assertSafeDocId(rawClientId, 'clientId');
   const db = getAdminDb();
@@ -160,6 +177,7 @@ export async function rotateOauthClientSecret(
     snap.id,
     snap.data() || {},
   );
+  assertOauthClientOwnership(existing, callerUid);
   const {rawSecret, secretPrefix, salt, secretHash} =
     await generateOauthClientSecret();
   const nowIso = new Date().toISOString();
@@ -195,6 +213,7 @@ export async function rotateOauthClientSecret(
 
 export async function revokeOauthClientTokens(
   rawClientId: string,
+  callerUid: string,
 ): Promise<{revokedCount: number}> {
   const clientId = assertSafeDocId(rawClientId, 'clientId');
   const db = getAdminDb();
@@ -205,6 +224,11 @@ export async function revokeOauthClientTokens(
       message: 'OAuth client not found.',
     });
   }
+  const existing = oauthClientDocConverter.fromFirestore(
+    clientSnap.id,
+    clientSnap.data() || {},
+  );
+  assertOauthClientOwnership(existing, callerUid);
 
   const tokensSnap = await db
     .collection('oauthTokens')
@@ -237,6 +261,7 @@ export async function revokeOauthClientTokens(
 
 export async function deleteOauthClient(
   rawClientId: string,
+  callerUid: string,
 ): Promise<{deleted: true}> {
   const clientId = assertSafeDocId(rawClientId, 'clientId');
   const db = getAdminDb();
@@ -248,6 +273,11 @@ export async function deleteOauthClient(
       message: 'OAuth client not found.',
     });
   }
+  const existing = oauthClientDocConverter.fromFirestore(
+    clientSnap.id,
+    clientSnap.data() || {},
+  );
+  assertOauthClientOwnership(existing, callerUid);
 
   const [tokensSnap, codesSnap] = await Promise.all([
     db.collection('oauthTokens').where('clientId', '==', clientId).get(),
@@ -274,6 +304,7 @@ export async function deleteOauthClient(
 
 export async function getOauthAuthorizeContext(
   rawInput: GetOauthAuthorizeContextInput,
+  callerUid: string,
 ): Promise<OauthAuthorizeContextResult> {
   const input = getOauthAuthorizeContextInputSchema.parse(rawInput);
   const db = getAdminDb();
@@ -289,6 +320,7 @@ export async function getOauthAuthorizeContext(
     snap.id,
     snap.data() || {},
   );
+  assertOauthClientOwnership(client, callerUid);
   if (client.status !== 'active') {
     throw new TRPCError({
       code: 'BAD_REQUEST',
@@ -351,7 +383,7 @@ export async function approveOauthAuthorization(
   nowMs = Date.now(),
 ): Promise<ApproveOauthAuthorizationResult> {
   const input = approveOauthAuthorizationInputSchema.parse(rawInput);
-  const context = await getOauthAuthorizeContext(input);
+  const context = await getOauthAuthorizeContext(input, adminUser.uid);
   const db = getAdminDb();
   const nowIso = new Date(nowMs).toISOString();
   const {rawToken: rawCode, tokenHash: codeHash} =

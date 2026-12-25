@@ -72,7 +72,7 @@ export const geminiRouter = router({
       }),
     )
     .mutation(async ({ctx, input}) => {
-      const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan !== false);
+      const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
       const {extractBooksFromCsv} = await loadGeminiService();
       return await extractBooksFromCsv(input.csvText, {allowAiFallback});
     }),

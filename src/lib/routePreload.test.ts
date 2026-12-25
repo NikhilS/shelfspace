@@ -92,20 +92,29 @@ describe('routePreload bandwidth-aware core preloading', () => {
       connection: {saveData: true},
     });
     const idleSpy = vi.fn();
-    const originalRic = (
-      window as Window & {requestIdleCallback?: typeof idleSpy}
-    ).requestIdleCallback;
-    (
-      window as Window & {requestIdleCallback?: typeof idleSpy}
-    ).requestIdleCallback = idleSpy;
+    const originalDescriptor = Object.getOwnPropertyDescriptor(
+      window,
+      'requestIdleCallback',
+    );
+    Object.defineProperty(window, 'requestIdleCallback', {
+      configurable: true,
+      writable: true,
+      value: idleSpy,
+    });
 
     try {
       preloadCoreRouteChunks();
       expect(idleSpy).not.toHaveBeenCalled();
     } finally {
-      (
-        window as Window & {requestIdleCallback?: typeof idleSpy}
-      ).requestIdleCallback = originalRic;
+      if (originalDescriptor) {
+        Object.defineProperty(
+          window,
+          'requestIdleCallback',
+          originalDescriptor,
+        );
+      } else {
+        Reflect.deleteProperty(window, 'requestIdleCallback');
+      }
     }
   });
 });

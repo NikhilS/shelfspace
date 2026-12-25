@@ -1,6 +1,5 @@
 import {render, screen, fireEvent} from '@testing-library/react';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import React from 'react';
 import {SpruceUpView} from './SpruceUpView';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
@@ -227,5 +226,31 @@ describe('SpruceUpView', () => {
       'aria-selected',
       'true',
     );
+  });
+
+  it('allows non-admin library editors to open Shelf Care and starts zero enrichment jobs on mount', async () => {
+    const {trpc, trpcVanilla} = await import('../lib/trpc');
+    vi.mocked(trpc.auth.getPermissions.useQuery).mockReturnValue({
+      data: {isAppAllowed: true, isAdmin: false, hasAiPlan: false},
+      isLoading: false,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof trpc.auth.getPermissions.useQuery>);
+
+    const queryClient = new QueryClient({
+      defaultOptions: {queries: {retry: false}},
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/library/123/spruce-up']}>
+          <Routes>
+            <Route path="/library/:id/spruce-up" element={<SpruceUpView />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Shelf Care')).toBeInTheDocument();
+    expect(screen.getByText('Complete Book Details')).toBeInTheDocument();
+    expect(trpcVanilla.enrichment.startJob.mutate).not.toHaveBeenCalled();
   });
 });

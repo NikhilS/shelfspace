@@ -29,8 +29,8 @@ import {
   HEAVY_FIELDS,
 } from './bookPartitioner';
 import {
+  bookTombstoneConverter,
   clearBookTombstoneInBatch,
-  stageBookTombstoneInBatch,
 } from './bookTombstoneLedger';
 import {
   assertSafeBookOrStateId,
@@ -51,6 +51,27 @@ export {
   fetchExistingBookDataForSnapshot,
   mergeDuplicates,
 };
+
+function isFirestoreAlreadyExistsError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') {
+    return false;
+  }
+  const code = (err as {code?: unknown}).code;
+  if (code === 6 || code === 'already-exists' || code === 'ALREADY_EXISTS') {
+    return true;
+  }
+  const msg =
+    err instanceof Error
+      ? err.message
+      : typeof (err as {message?: unknown}).message === 'string'
+        ? (err as {message: string}).message
+        : '';
+  return (
+    msg.includes('ALREADY_EXISTS') ||
+    msg.includes('already-exists') ||
+    msg.includes('Document already exists')
+  );
+}
 
 /**
  * Creates a single book and stores heavy metadata (synopsis, embeddings) in bookDetails.
@@ -86,7 +107,9 @@ export async function createBook(
   );
 
   const batch = db.batch();
-  batch.set(bookRef, cleanCore);
+  // Use `batch.create` so duplicate book IDs fail atomically with ALREADY_EXISTS
+  // instead of silently overwriting and double-incrementing `bookCount`.
+  batch.create(bookRef, cleanCore);
   clearBookTombstoneInBatch(batch, libraryRef, bookId);
 
   if (Object.keys(cleanHeavy).length > 0) {
@@ -152,6 +175,12 @@ export async function createBook(
       });
     }
   } catch (err: unknown) {
+    if (isFirestoreAlreadyExistsError(err)) {
+      throw new TRPCError({
+        code: 'CONFLICT',
+        message: `Book '${bookId}' already exists in library '${libraryId}'.`,
+      });
+    }
     const errMsg = formatFirestoreAdminError(err);
     console.error(
       `[BookService.createBook] Error committing create for book '${bookId}':`,
@@ -626,7 +655,8 @@ export async function recordReadSwipeReview(
 
 /**
  * Atomically deletes a book, its heavy metadata sub-record, associated reviews,
- * stages a durable Firestore tombstone, and decrements the library bookCount.
+ * stages a durable Firestore tombstone, and decrements the library bookCount
+ * inside a Firestore transaction checking `bookSnap.exists` to prevent double-decrements.
  */
 export async function deleteBook(
   userId: string,
@@ -639,18 +669,7 @@ export async function deleteBook(
   const libraryRef = db.collection('libraries').doc(libraryId);
   const bookRef = libraryRef.collection('books').doc(bookId);
   const detailRef = libraryRef.collection('bookDetails').doc(bookId);
-
-  const batch = db.batch();
-  batch.delete(bookRef);
-  batch.delete(detailRef);
-  stageBookTombstoneInBatch(batch, libraryRef, libraryId, bookId, {
-    deletedBy: userId || undefined,
-  });
-
-  const reviewsSnap = await bookRef.collection('reviews').get();
-  reviewsSnap.forEach(docSnap => {
-    batch.delete(docSnap.ref);
-  });
+  const tombstoneRef = libraryRef.collection('tombstones').doc(bookId);
 
   const libDeleteUpdate = {
     bookCount: FieldValue.increment(-1),
@@ -665,17 +684,72 @@ export async function deleteBook(
       operation: 'update',
     },
   );
-  batch.update(libraryRef, libDeleteUpdate);
+
+  let existed: boolean;
 
   try {
-    await batch.commit();
-    LibraryMetadataCache.adjustBookCount(libraryId, -1);
-    LibraryMetadataCache.recordDeletedBooks(libraryId, [bookId]);
-    scheduleLibraryHeroEvolution({
-      kind: 'removed',
-      libraryId,
-      bookIds: [bookId],
+    const txResult = await db.runTransaction(async tx => {
+      const [bookSnap, reviewsSnap] = await Promise.all([
+        tx.get(bookRef),
+        tx.get(bookRef.collection('reviews')),
+      ]);
+
+      if (!bookSnap.exists) {
+        return {
+          existed: false,
+          overflowRefs: [] as FirebaseFirestore.DocumentReference[],
+        };
+      }
+
+      const reviewRefs: FirebaseFirestore.DocumentReference[] = [];
+      reviewsSnap.forEach(docSnap => {
+        reviewRefs.push(docSnap.ref);
+      });
+      const inTxReviewRefs = reviewRefs.slice(0, 350);
+      const overflowRefs = reviewRefs.slice(350);
+
+      tx.delete(bookRef);
+      tx.delete(detailRef);
+      const tombstonePayload = bookTombstoneConverter.toFirestoreWrite(
+        libraryId,
+        bookId,
+        {
+          deletedAtMs: Date.now(),
+          deletedBy: userId || undefined,
+        },
+      );
+      tx.set(tombstoneRef, tombstonePayload);
+      for (const revRef of inTxReviewRefs) {
+        tx.delete(revRef);
+      }
+      tx.update(libraryRef, libDeleteUpdate);
+
+      return {existed: true, overflowRefs};
     });
+
+    existed = txResult.existed;
+    const overflowReviewRefs = txResult.overflowRefs;
+
+    if (overflowReviewRefs.length > 0) {
+      const BATCH_LIMIT = 400;
+      for (let i = 0; i < overflowReviewRefs.length; i += BATCH_LIMIT) {
+        const cleanupBatch = db.batch();
+        for (const revRef of overflowReviewRefs.slice(i, i + BATCH_LIMIT)) {
+          cleanupBatch.delete(revRef);
+        }
+        await cleanupBatch.commit();
+      }
+    }
+
+    if (existed) {
+      LibraryMetadataCache.adjustBookCount(libraryId, -1);
+      LibraryMetadataCache.recordDeletedBooks(libraryId, [bookId]);
+      scheduleLibraryHeroEvolution({
+        kind: 'removed',
+        libraryId,
+        bookIds: [bookId],
+      });
+    }
   } catch (err: unknown) {
     const errMsg = formatFirestoreAdminError(err);
     console.error(
@@ -688,5 +762,9 @@ export async function deleteBook(
     });
   }
 
-  return {success: true, id: bookId, libraryBookCountDelta: -1};
+  return {
+    success: true,
+    id: bookId,
+    libraryBookCountDelta: existed ? -1 : 0,
+  };
 }

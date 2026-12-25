@@ -137,10 +137,7 @@ export async function listReviews(
     .get();
 
   const reviews: BookReviewRecord[] = reviewsSnap.docs.map(doc =>
-    reviewDocConverter.fromFirestore(
-      doc.id,
-      (doc.data() || {}) as Record<string, unknown>,
-    ),
+    reviewDocConverter.fromFirestore(doc.id, doc.data() || {}),
   );
 
   return {reviews};

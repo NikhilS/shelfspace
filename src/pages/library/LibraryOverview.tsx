@@ -1,4 +1,4 @@
-import React, {useMemo, useCallback} from 'react';
+import {useMemo, useCallback} from 'react';
 import {motion} from 'motion/react';
 import {Book, Library, type TrackedShelfStatus} from '../../types';
 import {Plus, ArrowRight} from 'lucide-react';

@@ -2,7 +2,7 @@ import type {EnrichmentTier} from '../constants/enrichment';
 import type {CanonicalEnrichmentType} from '../schemas/libraryApi';
 import type {trpc} from '../lib/trpc';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
-import type {Book} from '../types';
+import type {Book, ReadingShelfSummary} from '../types';
 
 export type PerBookJobStage =
   | 'queued'
@@ -52,6 +52,9 @@ export interface SseJobSnapshotPayload {
   completedBooks?: number;
   failedBooks?: number;
   skippedBooks?: number;
+  commitSeq?: number;
+  startedAt?: number;
+  lastError?: string;
   overwrite?: boolean;
   activeWave?: ActiveEnrichmentWave;
   perBookStates?: Record<string, BookJobTelemetry>;
@@ -73,8 +76,11 @@ export interface SseProviderTelemetryPayload {
 
 export interface SseBatchCommittedPayload {
   jobId?: string;
+  commitSeq?: number;
   results?: Array<Record<string, unknown> & {id: string}>;
   completedBooks?: number;
+  failedBooks?: number;
+  skippedBooks?: number;
   totalBooks?: number;
   activeWave?: ActiveEnrichmentWave;
 }
@@ -82,6 +88,14 @@ export interface SseBatchCommittedPayload {
 export interface ParsedSseFrame {
   event: string;
   data: string;
+}
+
+export interface SyncChangesDeltaPayload {
+  upsertedBooks?: Book[];
+  deletedBookIds?: string[];
+  syncCursorMs?: number;
+  nextCursorMs?: number;
+  hasMore?: boolean;
 }
 
 export function parseSseJson<Payload>(raw: unknown): Payload | null {
@@ -134,6 +148,202 @@ export function consumeSseFrames(buffer: string): {
   }
 
   return {frames, remainder};
+}
+
+function mergeLightweightBookPreservingHeavyDetails(
+  existing: Record<string, unknown>,
+  incoming: Book,
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = {
+    ...existing,
+    ...incoming,
+  };
+  // Preserve heavy `/bookDetails` fields when lightweight `syncChanges` records omit them
+  if (incoming.synopsis === undefined && existing.synopsis !== undefined) {
+    merged.synopsis = existing.synopsis;
+  }
+  if (incoming.authorBio === undefined && existing.authorBio !== undefined) {
+    merged.authorBio = existing.authorBio;
+  }
+  if (incoming.embedding === undefined && existing.embedding !== undefined) {
+    merged.embedding = existing.embedding;
+  }
+  if (
+    incoming.clusterCoordinates === undefined &&
+    existing.clusterCoordinates !== undefined
+  ) {
+    merged.clusterCoordinates = existing.clusterCoordinates;
+  }
+  return merged;
+}
+
+/**
+ * Merges authoritative `book.syncChanges` deltas into `useEntityCacheStore`,
+ * `book.list` (preserving >1,000 drained books), `book.get` (preserving cached
+ * `/bookDetails` heavy fields), and `readingTracker.getShelf`.
+ */
+export function applySyncChangesDeltaToCaches(
+  targetLibId: string,
+  delta: SyncChangesDeltaPayload,
+  utils: ReturnType<typeof trpc.useUtils> | null,
+): number {
+  const upserted = Array.isArray(delta.upsertedBooks)
+    ? delta.upsertedBooks
+    : [];
+  const deletedIds = Array.isArray(delta.deletedBookIds)
+    ? delta.deletedBookIds
+    : [];
+
+  if (upserted.length === 0 && deletedIds.length === 0) {
+    return 0;
+  }
+
+  const entityStore = useEntityCacheStore.getState();
+  if (upserted.length > 0) {
+    const normalizedUpserted = upserted.map(book => ({
+      ...book,
+      libraryId: book.libraryId || targetLibId,
+    }));
+    entityStore.upsertBooksDelta(targetLibId, normalizedUpserted);
+  }
+  if (deletedIds.length > 0) {
+    entityStore.removeBooks(targetLibId, deletedIds);
+  }
+
+  const upsertedById = new Map(upserted.map(b => [b.id, b]));
+  const deletedSet = new Set(deletedIds);
+
+  // 1. Patch `book.list` in-place without invalidating/truncating >1,000 drained books
+  if (utils?.book?.list?.setData) {
+    utils.book.list.setData({libraryId: targetLibId}, old => {
+      if (!old || !Array.isArray(old.books)) {
+        return old;
+      }
+      const seenIds = new Set<string>();
+      const nextBooks: typeof old.books = [];
+      for (const existing of old.books) {
+        if (deletedSet.has(existing.id)) {
+          continue;
+        }
+        seenIds.add(existing.id);
+        const incoming = upsertedById.get(existing.id);
+        if (incoming) {
+          nextBooks.push({
+            ...existing,
+            ...(incoming as Partial<typeof existing>),
+            ...(incoming.synopsis === undefined &&
+            existing.synopsis !== undefined
+              ? {synopsis: existing.synopsis}
+              : {}),
+            ...(incoming.authorBio === undefined &&
+            existing.authorBio !== undefined
+              ? {authorBio: existing.authorBio}
+              : {}),
+            ...(incoming.embedding === undefined &&
+            existing.embedding !== undefined
+              ? {embedding: existing.embedding}
+              : {}),
+            ...(incoming.clusterCoordinates === undefined &&
+            existing.clusterCoordinates !== undefined
+              ? {clusterCoordinates: existing.clusterCoordinates}
+              : {}),
+          });
+        } else {
+          nextBooks.push(existing);
+        }
+      }
+      for (const incoming of upserted) {
+        if (!seenIds.has(incoming.id) && !deletedSet.has(incoming.id)) {
+          nextBooks.unshift(incoming as (typeof old.books)[number]);
+        }
+      }
+      return {
+        ...old,
+        books: nextBooks,
+      };
+    });
+  }
+
+  // 2. Patch warm `book.get` cache entries while preserving heavy `/bookDetails` fields
+  if (utils?.book?.get?.setData) {
+    for (const incoming of upserted) {
+      utils.book.get.setData(
+        {libraryId: targetLibId, bookId: incoming.id},
+        old => {
+          if (!old || typeof old !== 'object') {
+            return old;
+          }
+          return mergeLightweightBookPreservingHeavyDetails(
+            old,
+            incoming,
+          ) as typeof old;
+        },
+      );
+    }
+    for (const deletedId of deletedIds) {
+      utils.book.get.setData(
+        {libraryId: targetLibId, bookId: deletedId},
+        undefined,
+      );
+    }
+  }
+
+  // 3. Patch `readingTracker.getShelf({shelf: 'all'})` tracked entries belonging to this library
+  const getShelfSetData = utils?.readingTracker?.getShelf?.setData;
+  if (getShelfSetData && (upserted.length > 0 || deletedIds.length > 0)) {
+    getShelfSetData({shelf: 'all'}, old => {
+      if (!old || typeof old !== 'object') {
+        return old;
+      }
+      const summary = old as ReadingShelfSummary;
+      if (!Array.isArray(summary.items)) {
+        return old;
+      }
+      let touched = false;
+      const nextItems = summary.items.map(item => {
+        if (item.libraryId !== targetLibId) {
+          return item;
+        }
+        const incoming = upsertedById.get(item.id);
+        if (!incoming) {
+          return item;
+        }
+        touched = true;
+        return {
+          ...item,
+          ...(incoming as Partial<typeof item>),
+          // Preserve personal reading-tracker attributes stamped by readingShelfHydrator
+          libraryId: item.libraryId,
+          libraryName: item.libraryName,
+          isVirtual: item.isVirtual,
+          canEnrichBook: item.canEnrichBook,
+          ownershipStatus: item.ownershipStatus,
+          readingStatus: item.readingStatus,
+          ...(item.userRating !== undefined
+            ? {userRating: item.userRating}
+            : {}),
+          ...(item.userReview !== undefined
+            ? {userReview: item.userReview}
+            : {}),
+          ...(incoming.synopsis === undefined && item.synopsis !== undefined
+            ? {synopsis: item.synopsis}
+            : {}),
+          ...(incoming.authorBio === undefined && item.authorBio !== undefined
+            ? {authorBio: item.authorBio}
+            : {}),
+        };
+      });
+      if (!touched) {
+        return old;
+      }
+      return {
+        ...summary,
+        items: nextItems,
+      } as typeof old;
+    });
+  }
+
+  return upserted.length + deletedIds.length;
 }
 
 export function applyBookPatchesToCaches(

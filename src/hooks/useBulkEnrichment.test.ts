@@ -176,6 +176,26 @@ describe('useBulkEnrichment', () => {
       results: [{id: 'b10', temporalMetadata: {startYear: 1920}}],
     });
 
+    vi.mocked(trpcVanilla.book.syncChanges.query).mockResolvedValueOnce({
+      upsertedBooks: [
+        {
+          id: 'b10',
+          title: 'Novel',
+          author: 'Author 1',
+          addedBy: 'user-1',
+          addedAt: '2026-01-01T00:00:00.000Z',
+          temporalMetadata: {
+            startYear: 1920,
+            isNonHistorical: false,
+          },
+        },
+      ],
+      deletedBookIds: [],
+      readingStates: {},
+      syncCursorMs: Date.now(),
+      hasMore: false,
+    });
+
     const {result} = renderHook(() =>
       useBulkEnrichment({
         books,
@@ -206,8 +226,9 @@ describe('useBulkEnrichment', () => {
     );
     expect(
       useEntityCacheStore.getState().booksByKey['lib1:b10']?.temporalMetadata,
-    ).toEqual({startYear: 1920});
-    expect(mockBookListInvalidate).toHaveBeenCalledWith({libraryId: 'lib1'});
+    ).toMatchObject({startYear: 1920});
+    expect(trpcVanilla.book.syncChanges.query).toHaveBeenCalledTimes(1);
+    expect(mockBookListInvalidate).not.toHaveBeenCalled();
   });
 
   it('allows enrichments to be cancelled/stopped via cancelEnrichment', async () => {
@@ -325,6 +346,7 @@ describe('useBulkEnrichment', () => {
       deletedBookIds: [],
       readingStates: {},
       syncCursorMs: Date.now() + 1000,
+      hasMore: false,
     });
 
     const enrichmentClient = trpcVanilla.enrichment as unknown as {
@@ -349,6 +371,7 @@ describe('useBulkEnrichment', () => {
         metadataField: 'genre',
         filterPredicate: b => !b.primaryGenre,
         autoTrigger: false,
+        autoReattach: false,
       }),
     );
 
@@ -423,7 +446,8 @@ describe('useBulkEnrichment', () => {
     });
 
     expect(mockGetJobStatusQuery).toHaveBeenCalledTimes(1);
-    expect(mockBookListInvalidate).toHaveBeenCalledTimes(1);
+    expect(trpcVanilla.book.syncChanges.query).toHaveBeenCalledTimes(2);
+    expect(mockBookListInvalidate).not.toHaveBeenCalled();
     expect(result.current.isBackfilling).toBe(false);
 
     delete enrichmentClient.startJob;
@@ -513,5 +537,120 @@ describe('useBulkEnrichment', () => {
     unmount();
     delete enrichmentClient.getJobStatus;
     vi.unstubAllGlobals();
+  });
+
+  it('defaults to autoTrigger=false and autoReattach=true, and sequences reattach -> autoTrigger cleanly without deadlocking Shelf Care EnrichmentRunner', async () => {
+    const mockGetJobStatusQuery = vi.fn().mockResolvedValue(null);
+    const enrichmentClient = trpcVanilla.enrichment as unknown as {
+      getJobStatus?: {query: typeof mockGetJobStatusQuery};
+    };
+    enrichmentClient.getJobStatus = {query: mockGetJobStatusQuery};
+
+    vi.mocked(trpcVanilla.enrichment.trigger.mutate).mockResolvedValue({
+      status: 'success',
+      enrichmentType: 'geo',
+      processedCount: 1,
+      results: [{id: 'b1'}],
+    });
+    vi.mocked(trpcVanilla.book.syncChanges.query).mockResolvedValue({
+      upsertedBooks: [],
+      deletedBookIds: [],
+      readingStates: {},
+      syncCursorMs: Date.now(),
+      hasMore: false,
+    });
+
+    // Default options: autoTrigger=false (0 writes on mount), autoReattach=true (1 read-only status check)
+    const defaultHook = renderHook(() =>
+      useBulkEnrichment({
+        books: [baseBook],
+        isBooksLoading: false,
+        libraryId: 'lib-default',
+        providerKey: 'geo',
+        metadataField: 'geo',
+        filterPredicate: () => true,
+      }),
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockGetJobStatusQuery).toHaveBeenCalledWith({
+      libraryId: 'lib-default',
+    });
+    expect(trpcVanilla.enrichment.trigger.mutate).not.toHaveBeenCalled();
+    defaultHook.unmount();
+
+    // Explicit opt-in autoTrigger=true + autoReattach=true (Shelf Care EnrichmentRunner):
+    // must fire triggerBackfill immediately once getJobStatus resolves null (no mount deadlock!)
+    mockGetJobStatusQuery.mockClear();
+    const runnerHook = renderHook(() =>
+      useBulkEnrichment({
+        books: [baseBook],
+        isBooksLoading: false,
+        libraryId: 'lib-runner',
+        providerKey: 'geo',
+        metadataField: 'geo',
+        filterPredicate: () => true,
+        autoTrigger: true,
+        autoReattach: true,
+      }),
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockGetJobStatusQuery).toHaveBeenCalledWith({
+      libraryId: 'lib-runner',
+    });
+    expect(trpcVanilla.enrichment.trigger.mutate).toHaveBeenCalledTimes(1);
+    runnerHook.unmount();
+
+    delete enrichmentClient.getJobStatus;
+  });
+
+  it('gates success toast strictly on status=completed (never cancelled or failed) and invokes onCancel on Stop', async () => {
+    const {toast} = await import('sonner');
+    const onCancel = vi.fn();
+    const onComplete = vi.fn();
+
+    let resolveMutate: (val: unknown) => void;
+    vi.mocked(trpcVanilla.enrichment.trigger.mutate).mockReturnValueOnce(
+      new Promise<unknown>(resolve => {
+        resolveMutate = resolve;
+      }) as ReturnType<typeof trpcVanilla.enrichment.trigger.mutate>,
+    );
+
+    const {result} = renderHook(() =>
+      useBulkEnrichment({
+        books: [baseBook],
+        isBooksLoading: false,
+        libraryId: 'lib-cancel',
+        providerKey: 'geo',
+        metadataField: 'geo',
+        filterPredicate: () => true,
+        autoReattach: false,
+        successToastMessage: 'All done!',
+        onCancel,
+        onComplete,
+      }),
+    );
+
+    let p: Promise<void>;
+    act(() => {
+      p = result.current.triggerBackfill();
+    });
+    await act(async () => {
+      await result.current.cancelEnrichment();
+    });
+    resolveMutate!({status: 'success', processedCount: 0, results: []});
+    await act(async () => {
+      await p;
+    });
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledWith('cancelled');
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });

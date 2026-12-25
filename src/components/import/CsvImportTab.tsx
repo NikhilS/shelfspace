@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import {useState} from 'react';
 import {BookDetails} from '../../types';
 import {BulkImport} from './BulkImport';
 import {ExtractedBooksTable} from './ExtractedBooksTable';

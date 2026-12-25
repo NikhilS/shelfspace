@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import {useState} from 'react';
 import {CheckCircle2, Loader2, RefreshCw, Sparkles} from 'lucide-react';
 import {toast} from 'sonner';
 import {trpc} from '../../lib/trpc';

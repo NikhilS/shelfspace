@@ -1,4 +1,4 @@
-import React, {Suspense, lazy} from 'react';
+import {Suspense, lazy} from 'react';
 import {useParams, useNavigate} from 'react-router-dom';
 import {RefreshCw, Plus} from 'lucide-react';
 import {CONSTELLATION_MIN_BOOKS} from '../constants/visualizerDescriptors';
@@ -7,6 +7,7 @@ import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {Button} from '@/components/ui/button';
 import {ConstellationSkyIllustration} from '@/components/ui/empty-state-illustrations';
 import {BookLoader} from '../components/book/BookLoader';
+import {BulkEnrichmentBanner} from '../components/import/BulkEnrichmentBanner';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
 
@@ -33,6 +34,15 @@ export function ConstellationMap() {
     setIncludeWantToRead,
     readAndReadingCount,
     wantToReadCount,
+    canEditEnrichment,
+    hasAiPlan,
+    missingEmbeddingsCount,
+    isEmbeddingBackfilling,
+    embeddingProgress,
+    embeddingInFlightCount,
+    embeddingActiveWave,
+    handleStartEmbeddingEnrichment,
+    cancelEmbeddingEnrichment,
   } = useConstellationData(libraryId);
 
   return (
@@ -73,6 +83,29 @@ export function ConstellationMap() {
           </Button>
         </div>
       </div>
+
+      {/* 2-State Action CTA / Live Progress Banner for Semantic Embeddings */}
+      <BulkEnrichmentBanner
+        isBackfilling={isEmbeddingBackfilling}
+        completed={embeddingProgress.completed}
+        failed={embeddingProgress.failed}
+        total={embeddingProgress.total}
+        activeWave={embeddingActiveWave}
+        title="Indexing Semantic Constellations"
+        description="Computing thematic embeddings for your books..."
+        colorTheme="indigo"
+        className="mb-5"
+        inFlightCount={embeddingInFlightCount}
+        missingCount={missingEmbeddingsCount}
+        missingLabel="semantic embeddings"
+        ctaButtonLabel="Analyze Missing Books"
+        canEdit={canEditEnrichment}
+        hasAiPlan={hasAiPlan}
+        requiresAiPlan={true}
+        isOnline={isOnline}
+        onStartEnrichment={handleStartEmbeddingEnrichment}
+        onCancel={() => void cancelEmbeddingEnrichment()}
+      />
 
       {loading ? (
         <div className="flex flex-col items-center justify-center min-h-[50vh] bg-surface-container rounded-2xl border border-outline-variant p-8">

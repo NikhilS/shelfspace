@@ -1,4 +1,3 @@
-import React from 'react';
 import {BookOpen} from 'lucide-react';
 import {motion} from 'motion/react';
 import {TimelineCluster, formatYear} from './TimelineControls';

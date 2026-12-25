@@ -87,13 +87,15 @@ describe('batchUpsert', () => {
       ],
     });
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       success: true,
       count: 3,
       added: 1,
       updated: 1,
       deleted: 1,
     });
+    expect(result.createdBooks).toHaveLength(1);
+    expect(result.createdBooks?.[0]?.id).toBe('reborn-1');
 
     // Reborn book created and old tombstone cleared
     const reborn = fake.inspectDoc('libraries/lib-1/books/reborn-1');
@@ -255,7 +257,7 @@ describe('batchUpsert', () => {
       ],
     });
 
-    expect(res).toEqual({
+    expect(res).toMatchObject({
       success: true,
       count: 2,
       added: 1,

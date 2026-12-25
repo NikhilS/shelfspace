@@ -10,7 +10,9 @@ import {
   buildJobSnapshot,
   computeUnfinishedBookIdsForJob,
   enrichmentJobConverter,
+  mergeQueuedJobsList,
   persistJobSnapshotToFirestore,
+  type PersistJobResult,
   readLatestStoredJob,
   storedDocToSnapshot,
   tryClaimExpiredRemoteJob,
@@ -23,6 +25,7 @@ import {
   type EnrichmentSseEvent,
   type InternalJobState,
   JOB_LEASE_TTL_MS,
+  type QueuedEnrichmentJobSpec,
 } from './jobTypes';
 
 export interface ActiveEnrichmentJobLeaseSummary {
@@ -63,6 +66,7 @@ export class EnrichmentJobCoordinatorService {
     job.cancelRequested = true;
     job.status = 'cancelled';
     job.pendingQueue = [];
+    job.queuedJobs = [];
     job.activeWave = undefined;
     job.abortController.abort();
     job.updatedAt = Date.now();
@@ -75,6 +79,7 @@ export class EnrichmentJobCoordinatorService {
         entry.stage === 'fetching_catalog' ||
         entry.stage === 'fetching_ai'
       ) {
+        job.completedBookIds.add(bookId);
         job.perBookStates.set(bookId, {
           ...entry,
           stage: 'skipped',
@@ -87,6 +92,7 @@ export class EnrichmentJobCoordinatorService {
   private markJobFencedInMemory(job: InternalJobState): void {
     job.fenced = true;
     job.pendingQueue = [];
+    job.queuedJobs = [];
     job.abortController.abort();
     if (this.jobsByLibrary.get(job.libraryId) === job) {
       this.jobsByLibrary.delete(job.libraryId);
@@ -96,20 +102,30 @@ export class EnrichmentJobCoordinatorService {
   private async persistJobState(
     job: InternalJobState,
     snapshot: EnrichmentJobSnapshot,
-  ): Promise<boolean> {
-    const {fenced} = await persistJobSnapshotToFirestore(snapshot, {
+    options?: {incrementCommitSeq?: boolean; allowCancelOverride?: boolean},
+  ): Promise<PersistJobResult> {
+    const res = await persistJobSnapshotToFirestore(snapshot, {
       ownerUid: job.uid,
       ownerEmail: job.userEmail,
+      knownBookIds: job.bookIds,
       pendingBookIds: computeUnfinishedBookIdsForJob(job),
+      completedBookIds: Array.from(job.completedBookIds),
+      overwriteBookIds: Array.from(job.overwriteBookIds),
+      queuedJobs: job.queuedJobs,
       customGenres: job.customGenres,
       allowAiFallback: job.allowAiFallback,
       verifyLeaseOwnerId: this.workerId,
+      incrementCommitSeq: options?.incrementCommitSeq,
+      stageIndex: job.stageIndex,
+      lastError: job.lastError,
+      allowCancelOverride: options?.allowCancelOverride,
     });
-    if (fenced) {
+    if (res.fenced) {
       this.markJobFencedInMemory(job);
-      return false;
+    } else {
+      job.commitSeq = res.commitSeq;
     }
-    return true;
+    return res;
   }
 
   private async maybeClaimAndResumeStoredJob(
@@ -169,10 +185,16 @@ export class EnrichmentJobCoordinatorService {
       completedBooksBaseline: claimed.completedBooksBaseline,
       failedBooksBaseline: claimed.failedBooksBaseline,
       skippedBooksBaseline: claimed.skippedBooksBaseline,
+      completedBookIds: new Set(claimed.completedBookIds),
+      overwriteBookIds: new Set(claimed.overwriteBookIds),
       pendingQueue: [...claimed.unfinishedBookIds],
+      queuedJobs: [...claimed.queuedJobs],
       overwrite: claimed.claimedDoc.overwrite,
       cancelRequested: false,
       fenced: false,
+      commitSeq: claimed.claimedDoc.commitSeq ?? 0,
+      stageIndex: claimed.claimedDoc.stageIndex ?? 0,
+      lastError: claimed.claimedDoc.lastError,
       leaseOwnerId: this.workerId,
       leaseExpiresAtMs:
         claimed.claimedDoc.leaseExpiresAtMs ?? now + JOB_LEASE_TTL_MS,
@@ -184,6 +206,7 @@ export class EnrichmentJobCoordinatorService {
       perBookStates,
       accumulatedResults: [],
       abortController: new AbortController(),
+      txChain: Promise.resolve(),
     };
 
     this.jobsByLibrary.set(libraryId, resumedJob);
@@ -196,18 +219,55 @@ export class EnrichmentJobCoordinatorService {
     return resumedJob;
   }
 
+  /**
+   * Explicitly attempts to claim and resume an expired remote worker lease for `libraryId`.
+   * Kept separate from read-only `getJobStatus` so viewer status polls never mutate leases.
+   */
+  async claimExpiredJob(
+    libraryId: string,
+  ): Promise<EnrichmentJobSnapshot | null> {
+    const localJob = this.jobsByLibrary.get(libraryId);
+    if (localJob && localJob.status === 'running' && !localJob.fenced) {
+      return buildJobSnapshot(localJob);
+    }
+    const storedJob = await readLatestStoredJob(libraryId);
+    if (!storedJob) {
+      return null;
+    }
+    const resumed = await this.maybeClaimAndResumeStoredJob(
+      libraryId,
+      storedJob,
+    );
+    if (!resumed) {
+      return storedDocToSnapshot(storedJob);
+    }
+    return 'abortController' in resumed ? buildJobSnapshot(resumed) : resumed;
+  }
+
   subscribeToLibrary(
     libraryId: string,
     listener: (event: EnrichmentSseEvent) => void,
   ): () => void {
     const channel = `library:${libraryId}`;
     let lastDeliveredVersion = 0;
+    let lastDeliveredCommitSeq = -1;
 
     const wrappedLocalListener = (event: EnrichmentSseEvent) => {
       if (event.type === 'job:snapshot' || event.type === 'job:completed') {
         lastDeliveredVersion = Math.max(
           lastDeliveredVersion,
           event.payload.updatedAt,
+        );
+        if (typeof event.payload.commitSeq === 'number') {
+          lastDeliveredCommitSeq = Math.max(
+            lastDeliveredCommitSeq,
+            event.payload.commitSeq,
+          );
+        }
+      } else if (event.type === 'batch:committed') {
+        lastDeliveredCommitSeq = Math.max(
+          lastDeliveredCommitSeq,
+          event.payload.commitSeq,
         );
       }
       listener(event);
@@ -225,6 +285,8 @@ export class EnrichmentJobCoordinatorService {
         .orderBy('startedAt', 'desc')
         .limit(1);
 
+      // Keep Firestore onSnapshot active for cross-replica leases (multi-instance Cloud Run),
+      // skipping duplicate delivery only when THIS worker instance owns the active job locally.
       unsubscribeFirestore = jobsQuery.onSnapshot(
         snap => {
           if (snap.empty || snap.docs.length === 0) {
@@ -241,10 +303,21 @@ export class EnrichmentJobCoordinatorService {
               docSnap.id,
               docSnap.data() || {},
             );
-            if (parsed.updatedAtMs <= lastDeliveredVersion) {
+            const parsedSeq = parsed.commitSeq ?? 0;
+            if (
+              parsed.updatedAtMs <= lastDeliveredVersion &&
+              parsedSeq <= lastDeliveredCommitSeq
+            ) {
               return;
             }
-            lastDeliveredVersion = parsed.updatedAtMs;
+            lastDeliveredVersion = Math.max(
+              lastDeliveredVersion,
+              parsed.updatedAtMs,
+            );
+            lastDeliveredCommitSeq = Math.max(
+              lastDeliveredCommitSeq,
+              parsedSeq,
+            );
             const snapshot = storedDocToSnapshot(parsed);
             if (
               snapshot.status === 'completed' ||
@@ -273,6 +346,10 @@ export class EnrichmentJobCoordinatorService {
     };
   }
 
+  /**
+   * Read-only lookup of the latest enrichment job snapshot for a library.
+   * Never mutates Firestore or claims expired leases (safe for viewer polls & SSE boot).
+   */
   async getJobStatus(
     libraryIdOrUid: string,
     _userEmail?: string,
@@ -286,16 +363,6 @@ export class EnrichmentJobCoordinatorService {
 
     const storedJob = await readLatestStoredJob(resolvedLibraryId);
     if (storedJob) {
-      const resumed = await this.maybeClaimAndResumeStoredJob(
-        resolvedLibraryId,
-        storedJob,
-      );
-      if (resumed) {
-        return 'abortController' in resumed
-          ? buildJobSnapshot(resumed)
-          : resumed;
-      }
-
       if (
         localJob &&
         !localJob.fenced &&
@@ -340,7 +407,10 @@ export class EnrichmentJobCoordinatorService {
       customGenres?: string[];
       allowAiFallback?: boolean;
     },
-    options?: {skipAccessCheck?: boolean},
+    options?: {
+      skipAccessCheck?: boolean;
+      initialQueuedJobs?: QueuedEnrichmentJobSpec[];
+    },
   ): Promise<EnrichmentJobSnapshot> {
     const {
       libraryId,
@@ -378,16 +448,34 @@ export class EnrichmentJobCoordinatorService {
         remoteJob.id
       ) {
         if (remoteJob.enrichmentType !== enrichmentType) {
-          await this.cancelJob(
-            uid,
-            userEmail,
-            {libraryId, jobId: remoteJob.id},
-            {skipAccessCheck: true},
+          // Queue different-dimension work behind healthy remote job instead of colliding/cancelling
+          const queuedRemote = await tryMergeBooksIntoHealthyRemoteJob(
+            libraryId,
+            remoteJob.id,
+            [],
+            {
+              queueDifferentDimension: {
+                enrichmentType,
+                bookIds: cleanBookIds,
+                ...(overwrite ? {overwrite: true} : {}),
+                ...(customGenres ? {customGenres} : {}),
+                ...(allowAiFallback !== undefined ? {allowAiFallback} : {}),
+              },
+            },
           );
+          if (queuedRemote) {
+            return storedDocToSnapshot(queuedRemote);
+          }
+
+          // Expired remote lease: claim it (and queue our new dimension after it finishes)
+          const resumed = await this.maybeClaimAndResumeStoredJob(
+            libraryId,
+            remoteJob,
+          );
+          if (resumed && 'abortController' in resumed) {
+            activeLocalJob = resumed;
+          }
         } else {
-          // If another replica holds a healthy, unexpired lease for the same enrichmentType,
-          // merge any new bookIds into that active Firestore job and return its snapshot
-          // instead of spawning a duplicate competing worker loop.
           const mergedHealthyRemote = await tryMergeBooksIntoHealthyRemoteJob(
             libraryId,
             remoteJob.id,
@@ -398,7 +486,6 @@ export class EnrichmentJobCoordinatorService {
             return storedDocToSnapshot(mergedHealthyRemote);
           }
 
-          // Otherwise, if the remote lease expired between read and merge, claim & resume it locally.
           const resumed = await this.maybeClaimAndResumeStoredJob(
             libraryId,
             remoteJob,
@@ -420,18 +507,30 @@ export class EnrichmentJobCoordinatorService {
       !activeLocalJob.fenced
     ) {
       if (activeLocalJob.enrichmentType === enrichmentType) {
-        if (overwrite) {
-          activeLocalJob.overwrite = true;
-        }
         if (allowAiFallback !== undefined) {
           activeLocalJob.allowAiFallback = allowAiFallback;
         }
         const now = Date.now();
         activeLocalJob.leaseExpiresAtMs = now + JOB_LEASE_TTL_MS;
+        const knownPending = new Set(activeLocalJob.pendingQueue);
+        const knownBookIds = new Set(activeLocalJob.bookIds);
         for (const id of cleanBookIds) {
-          if (!activeLocalJob.perBookStates.has(id)) {
-            activeLocalJob.bookIds.push(id);
-            activeLocalJob.pendingQueue.push(id);
+          // Scope overwrite strictly to the newly merged IDs rather than flipping job-wide overwrite
+          if (overwrite) {
+            activeLocalJob.overwriteBookIds.add(id);
+          }
+          if (
+            !activeLocalJob.completedBookIds.has(id) &&
+            !activeLocalJob.perBookStates.has(id)
+          ) {
+            if (!knownBookIds.has(id)) {
+              knownBookIds.add(id);
+              activeLocalJob.bookIds.push(id);
+            }
+            if (!knownPending.has(id)) {
+              knownPending.add(id);
+              activeLocalJob.pendingQueue.push(id);
+            }
             activeLocalJob.perBookStates.set(id, {
               bookId: id,
               stage: 'queued',
@@ -452,12 +551,27 @@ export class EnrichmentJobCoordinatorService {
         });
         return snapshot;
       } else {
-        await this.cancelJob(
-          uid,
-          userEmail,
-          {libraryId, jobId: activeLocalJob.jobId},
-          {skipAccessCheck: true},
+        // Queue multi-dimension job sequentially behind the active library job
+        activeLocalJob.queuedJobs = mergeQueuedJobsList(
+          activeLocalJob.queuedJobs,
+          [
+            {
+              enrichmentType,
+              bookIds: cleanBookIds,
+              ...(overwrite ? {overwrite: true} : {}),
+              ...(customGenres ? {customGenres} : {}),
+              ...(allowAiFallback !== undefined ? {allowAiFallback} : {}),
+            },
+          ],
         );
+        activeLocalJob.updatedAt = Date.now();
+        const snapshot = buildJobSnapshot(activeLocalJob);
+        await this.persistJobState(activeLocalJob, snapshot);
+        this.emitLibraryEvent(libraryId, {
+          type: 'job:snapshot',
+          payload: snapshot,
+        });
+        return snapshot;
       }
     }
 
@@ -484,10 +598,15 @@ export class EnrichmentJobCoordinatorService {
       completedBooksBaseline: 0,
       failedBooksBaseline: 0,
       skippedBooksBaseline: 0,
+      completedBookIds: new Set<string>(),
+      overwriteBookIds: new Set<string>(overwrite ? cleanBookIds : []),
       pendingQueue: [...cleanBookIds],
+      queuedJobs: mergeQueuedJobsList([], options?.initialQueuedJobs),
       overwrite,
       cancelRequested: false,
       fenced: false,
+      commitSeq: 0,
+      stageIndex: 0,
       leaseOwnerId: this.workerId,
       leaseExpiresAtMs: now + JOB_LEASE_TTL_MS,
       customGenres,
@@ -498,9 +617,12 @@ export class EnrichmentJobCoordinatorService {
       perBookStates,
       accumulatedResults: [],
       abortController: new AbortController(),
+      txChain: Promise.resolve(),
     };
 
-    this.jobsByLibrary.set(libraryId, newJob);
+    if (cleanBookIds.length > 0) {
+      this.jobsByLibrary.set(libraryId, newJob);
+    }
     const initialSnapshot = buildJobSnapshot(newJob);
     await this.persistJobState(newJob, initialSnapshot);
     this.emitLibraryEvent(libraryId, {
@@ -550,10 +672,16 @@ export class EnrichmentJobCoordinatorService {
     if (job && !job.fenced && (!jobId || job.jobId === jobId)) {
       if (job.status === 'running' || job.status === 'cancelling') {
         this.markJobCancelledInMemory(job);
+        if (this.jobsByLibrary.get(libraryId) === job) {
+          this.jobsByLibrary.delete(libraryId);
+        }
         const snapshot = buildJobSnapshot(job);
         await persistJobSnapshotToFirestore(snapshot, {
           ownerUid: job.uid,
           ownerEmail: job.userEmail,
+          completedBookIds: Array.from(job.completedBookIds),
+          incrementCommitSeq: true,
+          allowCancelOverride: true,
         });
         this.emitLibraryEvent(libraryId, {
           type: 'job:completed',
@@ -588,6 +716,8 @@ export class EnrichmentJobCoordinatorService {
       await persistJobSnapshotToFirestore(cancelledSnapshot, {
         ownerUid: remoteJob.ownerUid,
         ownerEmail: remoteJob.ownerEmail,
+        incrementCommitSeq: true,
+        allowCancelOverride: true,
       });
       return cancelledSnapshot;
     }
@@ -616,6 +746,10 @@ export class EnrichmentJobCoordinatorService {
     return summaries;
   }
 
+  getTrackedLibraryCountForTesting(): number {
+    return this.jobsByLibrary.size;
+  }
+
   clearLocalJobsForTesting(): void {
     for (const job of this.jobsByLibrary.values()) {
       job.fenced = true;
@@ -634,8 +768,38 @@ export class EnrichmentJobCoordinatorService {
       markJobFencedInMemory: candidate => this.markJobFencedInMemory(candidate),
       markJobCancelledInMemory: candidate =>
         this.markJobCancelledInMemory(candidate),
-      persistJobState: (candidate, snapshot) =>
-        this.persistJobState(candidate, snapshot),
+      persistJobState: (candidate, snapshot, options) =>
+        this.persistJobState(candidate, snapshot, options),
+      onJobTerminal: (finishedJob, nextQueued) => {
+        if (this.jobsByLibrary.get(finishedJob.libraryId) === finishedJob) {
+          this.jobsByLibrary.delete(finishedJob.libraryId);
+        }
+        if (nextQueued.length > 0 && finishedJob.status !== 'cancelled') {
+          const [nextSpec, ...rest] = nextQueued;
+          void this.startJob(
+            finishedJob.uid,
+            finishedJob.userEmail,
+            {
+              libraryId: finishedJob.libraryId,
+              enrichmentType: nextSpec.enrichmentType,
+              bookIds: nextSpec.bookIds,
+              overwrite: nextSpec.overwrite ?? false,
+              customGenres: nextSpec.customGenres,
+              allowAiFallback:
+                nextSpec.allowAiFallback ?? finishedJob.allowAiFallback,
+            },
+            {
+              skipAccessCheck: true,
+              initialQueuedJobs: rest,
+            },
+          ).catch(err => {
+            console.error(
+              `[EnrichmentJobCoordinator] Failed to drain queued ${nextSpec.enrichmentType} job for ${finishedJob.libraryId}:`,
+              err,
+            );
+          });
+        }
+      },
     });
   }
 }

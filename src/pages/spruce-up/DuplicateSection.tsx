@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import {useState} from 'react';
 import {EyeOff, Loader2, Trash2, GitMerge} from 'lucide-react';
 import {Book} from '../../types';
 import {Button} from '@/components/ui/button';

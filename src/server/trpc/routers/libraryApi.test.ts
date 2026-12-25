@@ -111,6 +111,7 @@ describe('libraryApiRouter', () => {
       mockCtx.user,
       'lib-1',
       'owner',
+      {allowAdminOverride: true},
     );
     expect(LibraryService.upsertCollaborator).toHaveBeenCalledWith(
       'user-123',
@@ -175,6 +176,42 @@ describe('libraryApiRouter', () => {
     expect(res).toEqual({
       count: 7,
     });
+
+    // Policy 1: non-admin library editors can also run Shelf Care resetMetadata & allowDuplicateGroup
+    const nonAdminEditorCtx: SecurityContext = {
+      ...mockCtx,
+      user: {uid: 'editor-1', email: 'editor@example.com'},
+      isAdmin: false,
+      allowAdminOverride: false,
+      hasAiPlan: false,
+      libraryAccessCache: new Map(),
+    };
+    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValue({
+      role: 'editor',
+      userId: 'editor-1',
+    });
+    vi.mocked(LibraryService.resetMetadata).mockResolvedValueOnce({count: 3});
+    vi.mocked(LibraryService.allowDuplicateGroup).mockResolvedValueOnce({
+      success: true,
+      id: 'dup-1',
+    });
+    const editorCaller = libraryApiRouter.createCaller({
+      ...nonAdminEditorCtx,
+      libraryAccessCache: new Map(),
+    });
+    await expect(
+      editorCaller.resetMetadata({libraryId: 'lib-1', metadataType: 'series'}),
+    ).resolves.toEqual({count: 3});
+    const editorCallerDup = libraryApiRouter.createCaller({
+      ...nonAdminEditorCtx,
+      libraryAccessCache: new Map(),
+    });
+    await expect(
+      editorCallerDup.allowDuplicateGroup({
+        libraryId: 'lib-1',
+        bookIds: ['b1', 'b2'],
+      }),
+    ).resolves.toEqual({success: true, id: 'dup-1'});
   });
 
   it('calls LibraryService.curateLibraryHero and updateLibrary with heroConfig', async () => {

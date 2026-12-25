@@ -18,7 +18,7 @@ function createSampleBook(overrides: Partial<Book> = {}): Book {
     author: 'Italo Calvino',
     isbn: '978-0-15-645380-6',
     cleanIsbn: '9780156453806',
-    createdAt: '2026-10-01T00:00:00.000Z',
+    addedAt: '2026-10-01T00:00:00.000Z',
     ...overrides,
   };
 }
@@ -28,6 +28,7 @@ function createSampleLibrary(overrides: Partial<Library> = {}): Library {
     id: 'lib-1',
     name: 'Modern Classics',
     ownerId: 'user-1',
+    ownerName: 'Test Owner',
     createdAt: '2026-10-01T00:00:00.000Z',
     ...overrides,
   };
@@ -124,33 +125,40 @@ describe('entityCacheHelpers', () => {
         isCustomPrimary: true,
         coverUrl: 'https://covers.example.com/1.jpg',
         coverUrlRaw: 'http://covers.example.com/1.jpg',
-        coverCandidates: ['https://covers.example.com/1.jpg'],
+        coverCandidates: [
+          {
+            url: 'https://covers.example.com/1.jpg',
+            source: 'open_library',
+          },
+        ],
         synopsis: 'Marco Polo describes imagined cities.',
         authorBio: 'Italian novelist and journalist.',
         embedding: [0.1, 0.2, 0.3],
-        clusterCoordinates: {x: 1, y: 2, z: 0, clusterId: 1},
+        clusterCoordinates: {x: 1, y: 2, clusterId: 1},
         geoMetadata: {
-          primaryLocation: 'Venice, Italy',
-          adminLevel: 'city',
-          confidence: 'high',
-          coordinates: {lat: 45.44, lng: 12.31},
+          locations: [
+            {
+              name: 'Venice, Italy',
+              adminLevel: 'city',
+              coordinates: {lat: 45.44, lng: 12.31},
+            },
+          ],
         },
         temporalMetadata: {
           eraName: '13th Century',
           startYear: 1271,
           endYear: 1295,
-          confidence: 'high',
         },
-        series: {name: 'Standalone', totalVolumes: 1},
+        series: 'Standalone',
         enrichmentStatus: {
-          genre: 'success',
-          coverImage: 'success',
-          synopsis: 'success',
-          authorBio: 'success',
-          embedding: 'success',
-          geo: 'success',
-          temporal: 'success',
-          series: 'success',
+          genre: 'completed',
+          coverImage: 'completed',
+          synopsis: 'completed',
+          authorBio: 'completed',
+          embedding: 'completed',
+          geo: 'completed',
+          temporal: 'completed',
+          series: 'completed',
         },
         fieldSources: {
           genre: 'gemini_decision',
@@ -159,7 +167,7 @@ describe('entityCacheHelpers', () => {
           coverUrl: 'open_library',
           synopsis: 'google_books',
         },
-        skippedProviders: {synopsis: ['open_library']},
+        skippedProviders: ['open_library'],
         missingFlags: [],
         bookDetailsMetadata: {
           hasSynopsis: true,
@@ -313,10 +321,13 @@ describe('entityCacheHelpers', () => {
 
       const shelfItem: TrackedBookItem = {
         id: 'book-1',
-        stateKey: 'book:lib-1:book-1',
         libraryId: 'lib-1',
+        libraryName: 'Modern Classics',
+        isVirtual: false,
+        ownershipStatus: 'owned',
         title: 'Invisible Cities',
         author: 'Italo Calvino',
+        addedAt: '2026-10-01T00:00:00.000Z',
         readingStatus: 'reading',
         updatedAt: '2026-11-15T00:00:00.000Z',
       };

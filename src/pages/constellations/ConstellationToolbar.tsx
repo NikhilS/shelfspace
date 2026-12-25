@@ -1,4 +1,3 @@
-import React from 'react';
 import {Search, X, Layers} from 'lucide-react';
 import {ClusterGeometry} from './types';
 

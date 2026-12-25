@@ -1,4 +1,3 @@
-import express from 'express';
 import path from 'path';
 import fs from 'fs';
 
@@ -16,22 +15,15 @@ import {
   getDefaultBackendModules,
   recordDiagnosticBootLog,
 } from './src/server/createApiApp';
-
-function isMissingStaticAssetRequest(parsedPath: string, ext: string): boolean {
-  if (parsedPath.startsWith('/api/') || parsedPath.startsWith('/trpc')) {
-    return false;
-  }
-  return (
-    ext === '.js' ||
-    ext === '.mjs' ||
-    ext === '.css' ||
-    ext === '.ts' ||
-    ext === '.tsx'
-  );
-}
+import {
+  isMissingStaticAssetRequest,
+  mountProductionStaticRoutes,
+} from './src/server/productionStatic';
 
 async function startServer() {
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
+  const HOST =
+    process.env.HOST || (process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1');
   const isProd = process.env.NODE_ENV === 'production';
   const serverBootId = Date.now().toString(36);
 
@@ -200,69 +192,7 @@ async function startServer() {
     });
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(
-      express.static(distPath, {
-        index: false,
-        setHeaders: (res, filePath) => {
-          if (
-            filePath.endsWith('.html') ||
-            filePath.endsWith('sw.js') ||
-            filePath.endsWith('.webmanifest')
-          ) {
-            res.setHeader(
-              'Cache-Control',
-              'no-store, no-cache, must-revalidate, max-age=0',
-            );
-          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
-            res.setHeader(
-              'Cache-Control',
-              'public, max-age=31536000, immutable',
-            );
-          }
-        },
-      }),
-    );
-    app.get('/{*splat}', (req, res) => {
-      const url = req.originalUrl || req.url;
-      const parsedPath = url.split('?')[0];
-      const ext = path.extname(parsedPath).toLowerCase();
-      if (isMissingStaticAssetRequest(parsedPath, ext)) {
-        console.warn(
-          `[server] Missing production asset requested (${url}); returning 404 stale-asset signal`,
-        );
-        recordDiagnosticBootLog({
-          source: 'server',
-          level: 'STALE_ASSET_404',
-          message: `Missing production asset requested: ${parsedPath}`,
-          url,
-        });
-        res
-          .status(404)
-          .set({
-            'Content-Type': 'text/plain; charset=utf-8',
-            'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
-            'X-Bookish-Stale-Asset': '1',
-          })
-          .send(`Stale or missing asset: ${parsedPath}`);
-        return;
-      }
-      if (
-        parsedPath.startsWith('/api/') ||
-        parsedPath.startsWith('/trpc') ||
-        (ext && ext !== '.html')
-      ) {
-        res.status(404).type('text/plain').send(`Not Found: ${parsedPath}`);
-        return;
-      }
-      if (typeof req.query._cb === 'string' && req.query._cb.length > 0) {
-        res.setHeader('Clear-Site-Data', '"cache"');
-      }
-      res.setHeader(
-        'Cache-Control',
-        'no-store, no-cache, must-revalidate, max-age=0',
-      );
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
+    mountProductionStaticRoutes(app, {distPath, recordDiagnosticBootLog});
   }
 
   let activeServer: ReturnType<typeof app.listen> | null = null;
@@ -284,9 +214,9 @@ async function startServer() {
 
   const listenWithRetry = (retries = 20, delay = 500) => {
     const server = app
-      .listen(PORT, '0.0.0.0', () => {
+      .listen(PORT, HOST, () => {
         activeServer = server;
-        console.log(`[server] Ready and listening on http://localhost:${PORT}`);
+        console.log(`[server] Ready and listening on http://${HOST}:${PORT}`);
 
         // Stagger Vite 8 and tRPC/Firebase Admin warmup after port 3000 is bound
         // so TCP/HTTP readiness probes succeed in <150ms without main-thread starvation.

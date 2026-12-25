@@ -4,7 +4,6 @@ import {
   formatFirestoreAdminError,
   FieldValue,
 } from '../firebaseAdmin';
-import {SUPERADMIN_EMAIL} from '../../../constants/auth';
 import {TRPCError} from '@trpc/server';
 import type {LibraryRole} from '../../auth/types';
 import {AllowlistService} from '../../auth/allowlistService';
@@ -69,13 +68,6 @@ export function evaluateRoleFromLibraryData(
   libData: Record<string, unknown>,
 ): LibraryRole | null {
   const normalizedEmail = userEmail?.toLowerCase().trim();
-  if (
-    normalizedEmail &&
-    normalizedEmail === SUPERADMIN_EMAIL.toLowerCase().trim()
-  ) {
-    return 'owner';
-  }
-
   const ownerId = libData.ownerId as string | undefined;
   const accessMap: Record<string, string> =
     (libData.access as Record<string, string> | undefined) || {};
@@ -99,6 +91,24 @@ export function evaluateRoleFromLibraryData(
   return null;
 }
 
+async function resolveAdminOverridePermission(
+  normalizedEmail: string | undefined,
+  allowAdminOverride: boolean | undefined,
+): Promise<boolean> {
+  if (allowAdminOverride === true) {
+    return true;
+  }
+  if (allowAdminOverride === false || !normalizedEmail) {
+    return false;
+  }
+  try {
+    const perms = await AllowlistService.getPermissions(normalizedEmail);
+    return Boolean(perms?.isAdmin);
+  } catch {
+    return false;
+  }
+}
+
 export function isVirtualLibraryId(libraryId: string): boolean {
   return libraryId.startsWith('virtual_');
 }
@@ -116,6 +126,7 @@ export async function resolveLibraryAccess(
   userEmail: string | undefined,
   libraryId: string,
   requiredRole: LibraryRole = 'viewer',
+  options?: {allowAdminOverride?: boolean},
 ): Promise<ResolvedLibraryAccess> {
   if (!userId) {
     throw new TRPCError({code: 'UNAUTHORIZED', message: 'Not authenticated'});
@@ -123,22 +134,28 @@ export async function resolveLibraryAccess(
   const cleanLibraryId = assertSafeLibraryId(libraryId);
 
   const normalizedEmail = userEmail?.toLowerCase().trim();
-  const isSuperAdmin =
-    normalizedEmail === SUPERADMIN_EMAIL.toLowerCase().trim();
 
   if (isVirtualLibraryId(cleanLibraryId)) {
     const expectedVirtualId = getVirtualLibraryId(userId);
-    if (cleanLibraryId !== expectedVirtualId && !isSuperAdmin) {
-      throw new TRPCError({
-        code: 'FORBIDDEN',
-        message: `Access denied: You do not have permission to access virtual shelf '${cleanLibraryId}'`,
-      });
+    const isSelfVirtual = cleanLibraryId === expectedVirtualId;
+    if (!isSelfVirtual) {
+      const canOverride = await resolveAdminOverridePermission(
+        normalizedEmail,
+        options?.allowAdminOverride,
+      );
+      if (!canOverride) {
+        throw new TRPCError({
+          code: 'FORBIDDEN',
+          message: `Access denied: You do not have permission to access virtual shelf '${cleanLibraryId}'`,
+        });
+      }
     }
 
+    const virtualOwnerId = cleanLibraryId.slice('virtual_'.length);
     let virtualData: Record<string, unknown> = {
       name: 'Personal Reading Shelf',
-      ownerId: cleanLibraryId.slice('virtual_'.length),
-      ownerName: userEmail || 'Reader',
+      ownerId: virtualOwnerId,
+      ownerName: isSelfVirtual ? userEmail || 'Reader' : 'Reader',
       isVirtual: true,
       bookCount: 0,
     };
@@ -151,9 +168,14 @@ export async function resolveLibraryAccess(
         virtualData = parseAndSelfHealLibrarySnapshot(
           cleanLibraryId,
           libSnap.data() || virtualData,
-          userId,
+          virtualOwnerId,
           libRef,
         );
+      } else if (!isSelfVirtual) {
+        throw new TRPCError({
+          code: 'NOT_FOUND',
+          message: `Library '${cleanLibraryId}' not found`,
+        });
       } else {
         const virtualSetPayload = {
           ...virtualData,
@@ -172,7 +194,7 @@ export async function resolveLibraryAccess(
         await libRef.set(virtualSetPayload, {merge: true});
       }
     } catch (err: unknown) {
-      if (err instanceof SchemaValidationError) {
+      if (err instanceof TRPCError || err instanceof SchemaValidationError) {
         throw err;
       }
       const errMsg = formatFirestoreAdminError(err);
@@ -190,15 +212,6 @@ export async function resolveLibraryAccess(
       role: 'owner',
       libraryData: virtualData,
     };
-    const store = accessCaptureStorage.getStore();
-    if (store) {
-      store.access = resolved;
-    }
-    return resolved;
-  }
-
-  if (isSuperAdmin) {
-    const resolved: ResolvedLibraryAccess = {role: 'owner'};
     const store = accessCaptureStorage.getStore();
     if (store) {
       store.access = resolved;
@@ -243,14 +256,13 @@ export async function resolveLibraryAccess(
   }
 
   let userRole = evaluateRoleFromLibraryData(userId, userEmail, libData);
-  if (!userRole && normalizedEmail) {
-    try {
-      const perms = await AllowlistService.getPermissions(normalizedEmail);
-      if (perms?.isAdmin) {
-        userRole = 'owner';
-      }
-    } catch {
-      // Non-fatal if allowlist check is unavailable
+  if (userRole !== 'owner') {
+    const canOverride = await resolveAdminOverridePermission(
+      normalizedEmail,
+      options?.allowAdminOverride,
+    );
+    if (canOverride) {
+      userRole = 'owner';
     }
   }
 
@@ -288,8 +300,15 @@ export async function verifyLibraryAccess(
   userEmail: string | undefined,
   libraryId: string,
   requiredRole: LibraryRole = 'viewer',
+  options?: {allowAdminOverride?: boolean},
 ): Promise<boolean> {
-  await resolveLibraryAccess(userId, userEmail, libraryId, requiredRole);
+  await resolveLibraryAccess(
+    userId,
+    userEmail,
+    libraryId,
+    requiredRole,
+    options,
+  );
   return true;
 }
 

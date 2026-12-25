@@ -1,4 +1,3 @@
-import React from 'react';
 import {useNavigate} from 'react-router-dom';
 import {Book as BookIcon, Star} from 'lucide-react';
 import {toTitleCase} from '../../lib/utils';

@@ -106,5 +106,22 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
     expect(viewerFallback.role).toBe('viewer');
     expect(viewerFallback.canView).toBe(true);
     expect(viewerFallback.canEdit).toBe(false);
+
+    // Interactive platform admin explicitly listed as viewer in access map still resolves owner from server callerRole
+    const elevatedAdmin = getAccessFromLibrary(
+      makeLibrary({
+        callerRole: 'owner',
+        access: {'admin@example.com': 'viewer'},
+      }),
+      'admin-uid',
+      'admin@example.com',
+    );
+    expect(elevatedAdmin).toEqual({
+      role: 'owner',
+      isOwner: true,
+      canEdit: true,
+      canDelete: true,
+      canView: true,
+    });
   });
 });

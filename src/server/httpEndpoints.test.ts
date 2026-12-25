@@ -2,6 +2,9 @@
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
 import http from 'http';
 import type {AddressInfo} from 'net';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import {
   clearDiagnosticBootLogs,
   createApiApp,
@@ -9,6 +12,7 @@ import {
   SELF_DESTROYING_SW,
   type LoadedBackendModules,
 } from './createApiApp';
+import {mountProductionStaticRoutes} from './productionStatic';
 
 interface RunningTestServer {
   baseUrl: string;
@@ -63,6 +67,16 @@ describe('Express HTTP & SSE API endpoints', () => {
     expect(healthRes.status).toBe(200);
     expect(healthRes.headers.get('x-powered-by')).toBeNull();
     expect(healthRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(healthRes.headers.get('x-frame-options')).toBe('DENY');
+    expect(healthRes.headers.get('content-security-policy')).toContain(
+      "frame-ancestors 'none'",
+    );
+    expect(healthRes.headers.get('cross-origin-opener-policy')).toBe(
+      'same-origin-allow-popups',
+    );
+    expect(healthRes.headers.get('permissions-policy')).toContain(
+      'camera=(self)',
+    );
     expect(await healthRes.json()).toEqual({status: 'ok'});
 
     const legacyHealthRes = await fetch(`${running.baseUrl}/health`);
@@ -350,5 +364,137 @@ describe('Express HTTP & SSE API endpoints', () => {
       'trpc-accept': 'application/jsonl',
     });
     expect(slowLaneStreamHeaders['content-encoding']).toBeUndefined();
+  });
+
+  it('blocks /server.cjs.map and /server.cjs in production static routes while serving SPA index.html', async () => {
+    const tmpDist = fs.mkdtempSync(path.join(os.tmpdir(), 'shelfspace-dist-'));
+    try {
+      fs.writeFileSync(
+        path.join(tmpDist, 'index.html'),
+        '<!doctype html><html><body>OK</body></html>',
+      );
+      fs.writeFileSync(
+        path.join(tmpDist, 'server.cjs'),
+        'module.exports = "secret";',
+      );
+      fs.writeFileSync(
+        path.join(tmpDist, 'server.cjs.map'),
+        '{"sourcesContent":["secret"]}',
+      );
+      fs.writeFileSync(
+        path.join(tmpDist, 'bundle.js.map'),
+        '{"sourcesContent":["client-map"]}',
+      );
+
+      const app = createApiApp({isProd: true});
+      mountProductionStaticRoutes(app, {distPath: tmpDist});
+      running = await startTestServer(app);
+
+      const mapRes = await fetch(`${running.baseUrl}/server.cjs.map`);
+      expect(mapRes.status).toBe(404);
+
+      const bundleRes = await fetch(`${running.baseUrl}/server.cjs`);
+      expect(bundleRes.status).toBe(404);
+
+      const anyMapRes = await fetch(`${running.baseUrl}/bundle.js.map`);
+      expect(anyMapRes.status).toBe(404);
+
+      const rootRes = await fetch(`${running.baseUrl}/`);
+      expect(rootRes.status).toBe(200);
+      expect(await rootRes.text()).toContain('OK');
+    } finally {
+      fs.rmSync(tmpDist, {recursive: true, force: true});
+    }
+  });
+
+  it('ignores spoofed X-Forwarded-For on rate limiting when trustProxy is disabled and scopes 15MB JSON limit to exact authenticated routes', async () => {
+    const app = createApiApp({
+      isProd: true,
+      trustProxy: false,
+      clientLogMaxRequestsPerMinute: 1,
+    });
+    running = await startTestServer(app);
+
+    const first = await fetch(`${running.baseUrl}/api/client-log`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': '1.2.3.4',
+      },
+      body: JSON.stringify({message: 'first'}),
+    });
+    expect(first.status).toBe(200);
+
+    // Changing X-Forwarded-For must NOT bypass rate limiter when trustProxy is false
+    const second = await fetch(`${running.baseUrl}/api/client-log`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': '5.6.7.8',
+      },
+      body: JSON.stringify({message: 'second'}),
+    });
+    expect(second.status).toBe(429);
+
+    // Unauthenticated >2MB payload on image upload path must be rejected with 413
+    const oversizedPayload = JSON.stringify({data: 'x'.repeat(2_200_000)});
+    const unauthBig = await fetch(
+      `${running.baseUrl}/trpc/gemini.extractBooksFromImage`,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: oversizedPayload,
+      },
+    );
+    expect(unauthBig.status).toBe(413);
+  });
+
+  it('emits Cache-Control: private and Vary headers on OAuth discovery when APP_URL is unset, and ignores Host poisoning when APP_URL is set', async () => {
+    const prevAppUrl = process.env.APP_URL;
+    try {
+      delete process.env.APP_URL;
+      const app = createApiApp({isProd: false, trustProxy: false});
+      running = await startTestServer(app);
+
+      const devDiscovery = await fetch(
+        `${running.baseUrl}/.well-known/oauth-authorization-server`,
+        {
+          headers: {
+            'X-Forwarded-Host': 'evil.attacker.tld',
+            'X-Forwarded-Proto': 'https',
+          },
+        },
+      );
+      expect(devDiscovery.status).toBe(200);
+      expect(devDiscovery.headers.get('cache-control')).toContain('private');
+      const vary = (devDiscovery.headers.get('vary') || '').toLowerCase();
+      expect(vary).toContain('host');
+      expect(vary).toContain('x-forwarded-host');
+      expect(vary).toContain('x-forwarded-proto');
+      const devBody = (await devDiscovery.json()) as {issuer: string};
+      expect(devBody.issuer).not.toContain('evil.attacker.tld');
+
+      process.env.APP_URL = 'https://bookish.example.org';
+      const prodDiscovery = await fetch(
+        `${running.baseUrl}/.well-known/oauth-authorization-server`,
+        {
+          headers: {
+            'X-Forwarded-Host': 'evil.attacker.tld',
+          },
+        },
+      );
+      expect(prodDiscovery.status).toBe(200);
+      expect(prodDiscovery.headers.get('cache-control')).toContain(
+        'public, max-age=300',
+      );
+      const prodBody = (await prodDiscovery.json()) as {issuer: string};
+      expect(prodBody.issuer).toBe('https://bookish.example.org');
+    } finally {
+      if (prevAppUrl === undefined) {
+        delete process.env.APP_URL;
+      } else {
+        process.env.APP_URL = prevAppUrl;
+      }
+    }
   });
 });

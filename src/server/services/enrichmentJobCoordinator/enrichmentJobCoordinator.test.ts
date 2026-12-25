@@ -224,7 +224,7 @@ describe('EnrichmentJobCoordinatorService', () => {
     expect(triggerSpy.mock.calls[1][2].bookIds).toHaveLength(5);
   });
 
-  it('preempts and cancels a running job when a different enrichmentType is started on the same library', async () => {
+  it('queues a different enrichmentType sequentially behind a running job and drains both without cancelling the first', async () => {
     let firstJobSignal: AbortSignal | undefined;
 
     vi.spyOn(EnrichmentService, 'triggerBatchEnrichment').mockImplementation(
@@ -232,13 +232,21 @@ describe('EnrichmentJobCoordinatorService', () => {
         if (input.enrichmentType === 'coverImage') {
           firstJobSignal = options?.callbacks?.signal;
           await new Promise<void>(resolve => {
-            setTimeout(resolve, 60);
+            setTimeout(resolve, 30);
           });
+          for (const id of input.bookIds) {
+            options?.callbacks?.onBookProgress?.({
+              bookId: id,
+              stage: 'completed',
+              winningProviders: {coverImage: 'open_library'},
+              updatedFields: ['coverUrl'],
+            });
+          }
           return {
             status: 'success',
             enrichmentType: 'coverImage',
-            processedCount: 0,
-            results: [],
+            processedCount: input.bookIds.length,
+            results: input.bookIds.map(id => ({id})),
           };
         }
         for (const id of input.bookIds) {
@@ -262,7 +270,7 @@ describe('EnrichmentJobCoordinatorService', () => {
       'uid_1',
       'user@example.com',
       {
-        libraryId: 'lib_preempt',
+        libraryId: 'lib_queue_dims',
         enrichmentType: 'coverImage',
         bookIds: ['c1', 'c2'],
       },
@@ -271,44 +279,47 @@ describe('EnrichmentJobCoordinatorService', () => {
 
     expect(firstSnap.status).toBe('running');
 
+    const completedTypes: string[] = [];
     const secondCompleted = new Promise<void>(resolve => {
       const unsub = enrichmentJobCoordinator.subscribeToLibrary(
-        'lib_preempt',
+        'lib_queue_dims',
         evt => {
-          if (
-            evt.type === 'job:completed' &&
-            evt.payload.enrichmentType === 'genre'
-          ) {
-            unsub();
-            resolve();
+          if (evt.type === 'job:completed') {
+            completedTypes.push(evt.payload.enrichmentType);
+            if (evt.payload.enrichmentType === 'genre') {
+              unsub();
+              resolve();
+            }
           }
         },
       );
     });
 
-    const secondSnap = await enrichmentJobCoordinator.startJob(
+    const queuedSnap = await enrichmentJobCoordinator.startJob(
       'uid_1',
       'user@example.com',
       {
-        libraryId: 'lib_preempt',
+        libraryId: 'lib_queue_dims',
         enrichmentType: 'genre',
         bookIds: ['g1', 'g2', 'g3'],
       },
       {skipAccessCheck: true},
     );
 
-    expect(firstJobSignal?.aborted).toBe(true);
-    expect(secondSnap.enrichmentType).toBe('genre');
-    expect(secondSnap.totalBooks).toBe(3);
+    expect(firstJobSignal?.aborted).toBeFalsy();
+    expect(queuedSnap.enrichmentType).toBe('coverImage');
+    expect(queuedSnap.queuedCount).toBe(1);
 
     await secondCompleted;
 
+    expect(completedTypes).toEqual(['coverImage', 'genre']);
     const finalSnap =
-      await enrichmentJobCoordinator.getJobStatus('lib_preempt');
-    expect(finalSnap?.jobId).toBe(secondSnap.jobId);
+      await enrichmentJobCoordinator.getJobStatus('lib_queue_dims');
     expect(finalSnap?.enrichmentType).toBe('genre');
     expect(finalSnap?.status).toBe('completed');
     expect(finalSnap?.completedBooks).toBe(3);
+    // Evicted from in-memory map after terminal completion
+    expect(enrichmentJobCoordinator.getTrackedLibraryCountForTesting()).toBe(0);
   });
 
   it('runs a multi-tier Horizontal Wave Sieve (Decision -> Catalog -> Generative) and creates downstream batches strictly from escalated residuals', async () => {
@@ -476,8 +487,12 @@ describe('EnrichmentJobCoordinatorService', () => {
 
     vi.spyOn(EnrichmentService, 'triggerBatchEnrichment').mockImplementation(
       async (uid, _email, input, options) => {
-        // Stall Replica A when it attempts the second micro-batch (b11..b15)
-        if (uid === 'uid_replica_a' && input.bookIds.includes('b11')) {
+        // Stall Replica A once when it attempts the second micro-batch (b11..b15)
+        if (
+          uid === 'uid_replica_a' &&
+          input.bookIds.includes('b11') &&
+          !stallReplicaAOnSecondBatch
+        ) {
           await new Promise<void>(resolve => {
             stallReplicaAOnSecondBatch = resolve;
             options?.callbacks?.signal?.addEventListener(
@@ -515,6 +530,10 @@ describe('EnrichmentJobCoordinatorService', () => {
       },
     );
 
+    const replicaAEvents: EnrichmentSseEvent[] = [];
+    const unsubA = replicaA.subscribeToLibrary('lib_lease_takeover', evt => {
+      replicaAEvents.push(evt);
+    });
     const replicaBEvents: EnrichmentSseEvent[] = [];
     const replicaBCompleted = new Promise<void>(resolve => {
       const unsub = replicaB.subscribeToLibrary('lib_lease_takeover', evt => {
@@ -563,23 +582,36 @@ describe('EnrichmentJobCoordinatorService', () => {
         leaseExpiresAtMs: Date.now() - 5_000,
       });
 
-    // Replica B checks job status -> automatically claims expired lease and resumes remaining 5 books (b11..b15)
-    const claimedStatus = await replicaB.getJobStatus('lib_lease_takeover');
+    // Read-only getJobStatus must NEVER mutate or claim an expired lease
+    const readOnlyStatus = await replicaB.getJobStatus('lib_lease_takeover');
+    expect(readOnlyStatus?.leaseOwnerId).toBe('worker_replica_a');
+
+    // Explicit worker/editor recovery claims the expired lease and resumes remaining 5 books (b11..b15)
+    const claimedStatus = await replicaB.claimExpiredJob('lib_lease_takeover');
     expect(claimedStatus?.status).toBe('running');
     expect(claimedStatus?.leaseOwnerId).toBe('worker_replica_b');
 
-    // Unblock stalled Replica A so we verify lease fencing prevents duplicate execution or clobbering
+    // Unblock stalled Replica A so we verify lease fencing prevents Replica A from committing or emitting completion
     (stallReplicaAOnSecondBatch as (() => void) | null)?.();
 
     await replicaBCompleted;
+    unsubA();
 
     const finalSnap = await replicaB.getJobStatus('lib_lease_takeover');
     expect(finalSnap?.status).toBe('completed');
     expect(finalSnap?.completedBooks).toBe(15);
     expect(finalSnap?.totalBooks).toBe(15);
-    for (const id of allBookIds) {
+    // Batch 1 (b1..b10) was never re-run by Replica B
+    for (const id of allBookIds.slice(0, 10)) {
       expect(processedByBook.get(id)).toBe(1);
     }
+    // Batch 2 (b11..b15) was committed only by Replica B; stalled Replica A was fenced before persisting batch 2
+    expect(
+      replicaAEvents.filter(e => e.type === 'batch:committed'),
+    ).toHaveLength(1);
+    expect(
+      replicaBEvents.filter(e => e.type === 'batch:committed'),
+    ).toHaveLength(1);
 
     replicaA.clearLocalJobsForTesting();
     replicaB.clearLocalJobsForTesting();
@@ -758,7 +790,7 @@ describe('EnrichmentJobCoordinatorService', () => {
       });
     });
 
-    const claimed = await replicaB.getJobStatus('lib_large_610');
+    const claimed = await replicaB.claimExpiredJob('lib_large_610');
     expect(claimed?.completedBooks).toBe(600);
     expect(claimed?.totalBooks).toBe(610);
 
@@ -770,5 +802,216 @@ describe('EnrichmentJobCoordinatorService', () => {
     expect(finalSnap?.totalBooks).toBe(610);
 
     replicaB.clearLocalJobsForTesting();
+  });
+
+  it('re-enters running state on final commit when a remote replica appends late pendingBookIds', async () => {
+    const replicaA = new EnrichmentJobCoordinatorService('worker_late_a');
+    const replicaB = new EnrichmentJobCoordinatorService('worker_late_b');
+
+    let releaseFirstBatch: (() => void) | null = null;
+    const processed: string[] = [];
+
+    vi.spyOn(EnrichmentService, 'triggerBatchEnrichment').mockImplementation(
+      async (_uid, _email, input, options) => {
+        if (input.bookIds.includes('b1') && !releaseFirstBatch) {
+          await new Promise<void>(resolve => {
+            releaseFirstBatch = resolve;
+          });
+        }
+        for (const id of input.bookIds) {
+          processed.push(id);
+          options?.callbacks?.onBookProgress?.({
+            bookId: id,
+            stage: 'completed',
+            winningProviders: {coverImage: 'open_library'},
+            updatedFields: ['coverUrl'],
+          });
+        }
+        return {
+          status: 'success',
+          enrichmentType: 'coverImage',
+          processedCount: input.bookIds.length,
+          results: input.bookIds.map(id => ({id})),
+        };
+      },
+    );
+
+    const completedEvents: EnrichmentSseEvent[] = [];
+    const donePromise = new Promise<void>(resolve => {
+      const unsub = replicaA.subscribeToLibrary('lib_late_merge', evt => {
+        if (evt.type === 'job:completed') {
+          completedEvents.push(evt);
+          unsub();
+          resolve();
+        }
+      });
+    });
+
+    await replicaA.startJob(
+      'uid_1',
+      'reader@example.com',
+      {
+        libraryId: 'lib_late_merge',
+        enrichmentType: 'coverImage',
+        bookIds: ['b1'],
+      },
+      {skipAccessCheck: true},
+    );
+
+    await vi.waitFor(() => {
+      expect(releaseFirstBatch).not.toBeNull();
+    });
+
+    // Remote replica appends b2 into the Firestore job doc right before replicaA completes b1
+    await replicaB.startJob(
+      'uid_1',
+      'reader@example.com',
+      {
+        libraryId: 'lib_late_merge',
+        enrichmentType: 'coverImage',
+        bookIds: ['b2'],
+      },
+      {skipAccessCheck: true},
+    );
+
+    (releaseFirstBatch as (() => void) | null)?.();
+    await donePromise;
+
+    expect(processed).toEqual(['b1', 'b2']);
+    expect(completedEvents).toHaveLength(1);
+    const finalSnap = await replicaA.getJobStatus('lib_late_merge');
+    expect(finalSnap?.status).toBe('completed');
+    expect(finalSnap?.completedBooks).toBe(2);
+    expect(finalSnap?.totalBooks).toBe(2);
+
+    replicaA.clearLocalJobsForTesting();
+    replicaB.clearLocalJobsForTesting();
+  });
+
+  it('persists failed status and lastError when a micro-batch throws', async () => {
+    vi.spyOn(EnrichmentService, 'triggerBatchEnrichment').mockRejectedValue(
+      new Error('Upstream Gemini quota exhausted'),
+    );
+
+    const donePromise = new Promise<EnrichmentSseEvent>(resolve => {
+      const unsub = enrichmentJobCoordinator.subscribeToLibrary(
+        'lib_batch_fail',
+        evt => {
+          if (evt.type === 'job:completed') {
+            unsub();
+            resolve(evt);
+          }
+        },
+      );
+    });
+
+    const started = await enrichmentJobCoordinator.startJob(
+      'uid_1',
+      'reader@example.com',
+      {
+        libraryId: 'lib_batch_fail',
+        enrichmentType: 'geo',
+        bookIds: ['b1', 'b2'],
+      },
+      {skipAccessCheck: true},
+    );
+
+    const terminalEvent = await donePromise;
+    expect(terminalEvent.type).toBe('job:completed');
+    if (terminalEvent.type === 'job:completed') {
+      expect(terminalEvent.payload.status).toBe('failed');
+      expect(terminalEvent.payload.failedBooks).toBe(2);
+      expect(terminalEvent.payload.lastError).toContain('quota exhausted');
+    }
+
+    const persistedSnap = await adminModule
+      .getAdminDb()
+      .collection('libraries')
+      .doc('lib_batch_fail')
+      .collection('jobs')
+      .doc(started.jobId)
+      .get();
+    expect(persistedSnap.data()?.status).toBe('failed');
+    expect(persistedSnap.data()?.lastError).toContain('quota exhausted');
+  });
+
+  it('queues multi-dimension jobs and drains them sequentially when the active job finishes', async () => {
+    let releaseCover: (() => void) | null = null;
+    const ranTypes: string[] = [];
+
+    vi.spyOn(EnrichmentService, 'triggerBatchEnrichment').mockImplementation(
+      async (_uid, _email, input, options) => {
+        const enrichmentType = input.enrichmentType ?? 'coverImage';
+        ranTypes.push(enrichmentType);
+        if (enrichmentType === 'coverImage' && !releaseCover) {
+          await new Promise<void>(resolve => {
+            releaseCover = resolve;
+          });
+        }
+        for (const id of input.bookIds) {
+          options?.callbacks?.onBookProgress?.({
+            bookId: id,
+            stage: 'completed',
+            updatedFields: [enrichmentType],
+          });
+        }
+        return {
+          status: 'success',
+          enrichmentType,
+          processedCount: input.bookIds.length,
+          results: input.bookIds.map(id => ({id})),
+        };
+      },
+    );
+
+    const completedTypes: string[] = [];
+    const allDone = new Promise<void>(resolve => {
+      const unsub = enrichmentJobCoordinator.subscribeToLibrary(
+        'lib_multi_dim',
+        evt => {
+          if (evt.type === 'job:completed') {
+            completedTypes.push(evt.payload.enrichmentType);
+            if (completedTypes.length === 2) {
+              unsub();
+              resolve();
+            }
+          }
+        },
+      );
+    });
+
+    await enrichmentJobCoordinator.startJob(
+      'uid_1',
+      'reader@example.com',
+      {
+        libraryId: 'lib_multi_dim',
+        enrichmentType: 'coverImage',
+        bookIds: ['b1'],
+      },
+      {skipAccessCheck: true},
+    );
+
+    await vi.waitFor(() => {
+      expect(releaseCover).not.toBeNull();
+    });
+
+    // Queue a second dimension while coverImage is still running
+    const queuedSnap = await enrichmentJobCoordinator.startJob(
+      'uid_1',
+      'reader@example.com',
+      {
+        libraryId: 'lib_multi_dim',
+        enrichmentType: 'temporal',
+        bookIds: ['b1'],
+      },
+      {skipAccessCheck: true},
+    );
+    expect(queuedSnap.enrichmentType).toBe('coverImage');
+
+    (releaseCover as (() => void) | null)?.();
+    await allDone;
+
+    expect(ranTypes).toEqual(['coverImage', 'temporal']);
+    expect(completedTypes).toEqual(['coverImage', 'temporal']);
   });
 });

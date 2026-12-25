@@ -1,3 +1,4 @@
+import {FieldValue} from 'firebase-admin/firestore';
 import {
   storedBookDetailsDocSchema,
   storedBookDocSchema,
@@ -18,6 +19,7 @@ import {applyNonDestructiveBonusCatalogPatch} from './bonusCatalogPatcher';
 import type {MetadataPluginSpec} from './pluginSpecs';
 
 export interface PendingEnrichmentWriteOperation {
+  bookId: string;
   type: 'update' | 'set_merge';
   ref: FirebaseFirestore.DocumentReference;
   data: Record<string, unknown>;
@@ -67,6 +69,93 @@ export function isNonEmptyMetadataValue(value: unknown): boolean {
     value !== null &&
     !(typeof value === 'string' && value.trim() === '') &&
     !(Array.isArray(value) && value.length === 0)
+  );
+}
+
+function buildDotNotationEnrichmentUpdate(params: {
+  bookUpdate: Record<string, unknown>;
+  rawDoc: Record<string, unknown>;
+  existingStatus: Record<string, unknown>;
+  existingDetailsMeta: Record<string, unknown>;
+}): Record<string, unknown> {
+  const {bookUpdate, rawDoc, existingStatus, existingDetailsMeta} = params;
+  const mergedBookState: Record<string, unknown> = {
+    ...rawDoc,
+    ...bookUpdate,
+  };
+  const nextStatusMap: Record<string, unknown> = {
+    ...existingStatus,
+    ...((bookUpdate.enrichmentStatus as Record<string, unknown> | undefined) ||
+      {}),
+  };
+  const nextDetailsMetaMap: Record<string, unknown> = {
+    ...existingDetailsMeta,
+    ...((bookUpdate.bookDetailsMetadata as
+      Record<string, unknown> | undefined) || {}),
+  };
+  mergedBookState.enrichmentStatus = nextStatusMap;
+  mergedBookState.bookDetailsMetadata = nextDetailsMetaMap;
+
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(bookUpdate)) {
+    if (key === 'enrichmentStatus' || key === 'bookDetailsMetadata') {
+      continue;
+    }
+    out[key] = val;
+  }
+
+  // Emit only changed or explicitly set map keys using dot-notation so
+  // concurrent enrichment jobs never clobber sibling dimensions.
+  const incomingStatus = bookUpdate.enrichmentStatus as
+    Record<string, unknown> | undefined;
+  if (incomingStatus && typeof incomingStatus === 'object') {
+    for (const [k, v] of Object.entries(incomingStatus)) {
+      if (v !== undefined && existingStatus[k] !== v) {
+        out[`enrichmentStatus.${k}`] = v;
+      }
+    }
+  }
+
+  const incomingDetailsMeta = bookUpdate.bookDetailsMetadata as
+    Record<string, unknown> | undefined;
+  if (incomingDetailsMeta && typeof incomingDetailsMeta === 'object') {
+    for (const [k, v] of Object.entries(incomingDetailsMeta)) {
+      if (v !== undefined && existingDetailsMeta[k] !== v) {
+        out[`bookDetailsMetadata.${k}`] = v;
+      }
+    }
+  }
+
+  const nextGenreLower = computePrimaryGenreLower(mergedBookState.primaryGenre);
+  if (nextGenreLower) {
+    out.primaryGenreLower = nextGenreLower;
+  }
+  out.missingFlags = computeBookMissingFlags(
+    mergedBookState,
+    nextDetailsMetaMap,
+  );
+  out.updatedAt = FieldValue.serverTimestamp();
+  return out;
+}
+
+function isFirestoreNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') {
+    return false;
+  }
+  const code = (err as {code?: unknown}).code;
+  if (code === 5 || code === 'not-found' || code === 'NOT_FOUND') {
+    return true;
+  }
+  const msg =
+    err instanceof Error
+      ? err.message
+      : typeof (err as {message?: unknown}).message === 'string'
+        ? (err as {message: string}).message
+        : '';
+  return (
+    msg.includes('NOT_FOUND') ||
+    msg.includes('No document to update') ||
+    msg.includes('not-found')
   );
 }
 
@@ -147,25 +236,15 @@ export function createEnrichmentWriteCollector(
       nowIso,
     });
 
-    const mergedBookState = {
-      ...rawDoc,
-      ...patch.bookUpdate,
-    };
-    const mergedDetailsMeta = {
-      ...existingDetailsMeta,
-      ...((patch.bookUpdate.bookDetailsMetadata as
-        Record<string, unknown> | undefined) || {}),
-    };
-    const nextGenreLower = computePrimaryGenreLower(
-      mergedBookState.primaryGenre,
-    );
-    const enrichedBookUpdate: Record<string, unknown> = {
-      ...patch.bookUpdate,
-      ...(nextGenreLower ? {primaryGenreLower: nextGenreLower} : {}),
-      missingFlags: computeBookMissingFlags(mergedBookState, mergedDetailsMeta),
-    };
+    const enrichedBookUpdate = buildDotNotationEnrichmentUpdate({
+      bookUpdate: patch.bookUpdate,
+      rawDoc,
+      existingStatus,
+      existingDetailsMeta,
+    });
 
     pendingWrites.push({
+      bookId,
       type: 'update',
       ref: bookRef,
       targetEntity: 'StoredBookDoc',
@@ -175,6 +254,7 @@ export function createEnrichmentWriteCollector(
 
     if (patch.detailsUpdate) {
       pendingWrites.push({
+        bookId,
         type: 'set_merge',
         ref: detailRef,
         targetEntity: 'StoredBookDetailsDoc',
@@ -237,16 +317,25 @@ export function createEnrichmentWriteCollector(
       nowIso,
     });
 
+    const prunedBookUpdate = buildDotNotationEnrichmentUpdate({
+      bookUpdate: patch.bookUpdate,
+      rawDoc,
+      existingStatus,
+      existingDetailsMeta,
+    });
+
     pendingWrites.push({
+      bookId,
       type: 'update',
       ref: bookRef,
       targetEntity: 'StoredBookDoc',
       documentPath: bookDocPath,
-      data: patch.bookUpdate,
+      data: prunedBookUpdate,
     });
 
     if (patch.detailsUpdate) {
       pendingWrites.push({
+        bookId,
         type: 'set_merge',
         ref: detailRef,
         targetEntity: 'StoredBookDetailsDoc',
@@ -311,17 +400,25 @@ export function createEnrichmentWriteCollector(
     });
 
     if (Object.keys(patch.bookUpdate).length > 0) {
+      const unresolvedBookUpdate = buildDotNotationEnrichmentUpdate({
+        bookUpdate: patch.bookUpdate,
+        rawDoc,
+        existingStatus,
+        existingDetailsMeta,
+      });
       pendingWrites.push({
+        bookId,
         type: 'update',
         ref: bookRef,
         targetEntity: 'StoredBookDoc',
         documentPath: bookDocPath,
-        data: patch.bookUpdate,
+        data: unresolvedBookUpdate,
       });
     }
 
     if (patch.detailsUpdate) {
       pendingWrites.push({
+        bookId,
         type: 'set_merge',
         ref: detailRef,
         targetEntity: 'StoredBookDetailsDoc',
@@ -377,6 +474,60 @@ export async function commitPendingEnrichmentWrites(
         writeBatch.set(op.ref, op.data, {merge: true});
       }
     }
-    await writeBatch.commit();
+    try {
+      await writeBatch.commit();
+    } catch (batchErr: unknown) {
+      if (!isFirestoreNotFoundError(batchErr)) {
+        throw batchErr;
+      }
+      // Atomic batch failed because one or more books were deleted mid-enrichment.
+      // Fall back to per-book writes and skip detailRef whenever bookRef is NOT_FOUND.
+      const opsByBookId = new Map<string, PendingEnrichmentWriteOperation[]>();
+      for (const op of chunk) {
+        const list = opsByBookId.get(op.bookId) ?? [];
+        list.push(op);
+        opsByBookId.set(op.bookId, list);
+      }
+
+      const settled = await Promise.allSettled(
+        Array.from(opsByBookId.values()).map(async bookOps => {
+          const coreOps = bookOps.filter(
+            op => op.targetEntity === 'StoredBookDoc',
+          );
+          const detailOps = bookOps.filter(
+            op => op.targetEntity === 'StoredBookDetailsDoc',
+          );
+
+          for (const coreOp of coreOps) {
+            try {
+              if (coreOp.type === 'update') {
+                await coreOp.ref.update(coreOp.data);
+              } else {
+                await coreOp.ref.set(coreOp.data, {merge: true});
+              }
+            } catch (coreErr: unknown) {
+              if (isFirestoreNotFoundError(coreErr)) {
+                return;
+              }
+              throw coreErr;
+            }
+          }
+
+          for (const detailOp of detailOps) {
+            if (detailOp.type === 'update') {
+              await detailOp.ref.update(detailOp.data);
+            } else {
+              await detailOp.ref.set(detailOp.data, {merge: true});
+            }
+          }
+        }),
+      );
+
+      for (const outcome of settled) {
+        if (outcome.status === 'rejected') {
+          throw outcome.reason;
+        }
+      }
+    }
   }
 }

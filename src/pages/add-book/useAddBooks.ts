@@ -10,7 +10,6 @@ import {uploadBase64Image} from '../../lib/storage';
 import {trpc, trpcVanilla} from '../../lib/trpc';
 import {
   commitBookUpsertDelta,
-  invalidateReadingStatusQueries,
   setLibraryPendingStagedCountInCaches,
 } from '../../lib/readingStatusCache';
 import {useAuth} from '../../stores/authStore';
@@ -286,52 +285,52 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
         return validBooksToAdd;
       }
 
-      // Single-pass server ingestion + server-side catalog & metadata hydration
-      await trpcVanilla.book.batchUpsert.mutate({
+      // Single-pass server ingestion + server-side fast-tier catalog & metadata hydration
+      const batchRes = await trpcVanilla.book.batchUpsert.mutate({
         libraryId: effectiveLibraryId,
         operations: preparedOperations,
         enrichOnCreate: true,
       });
 
+      const createdById = new Map(
+        (batchRes.createdBooks ?? []).map(b => [b.id, b]),
+      );
       const nowIso = new Date().toISOString();
       for (const op of preparedOperations) {
+        const hydrated = createdById.get(op.bookId);
         commitBookUpsertDelta(utils, {
           libraryId: effectiveLibraryId,
           book: {
+            ...(hydrated ?? {}),
             id: op.bookId,
             libraryId: effectiveLibraryId,
-            title: op.data.title,
-            author: op.data.author,
-            isbn: op.data.isbn || undefined,
-            coverUrl: op.data.coverUrl || undefined,
-            coverUrlRaw: op.data.coverUrlRaw,
-            spineImageUrl: op.data.spineImageUrl,
-            pageCount: op.data.pageCount,
-            publishedDate: op.data.publishedDate || undefined,
-            primaryGenre: op.data.primaryGenre,
-            subgenres: op.data.subgenres,
-            isCustomPrimary: op.data.isCustomPrimary,
-            series: op.data.series || undefined,
-            synopsis: op.data.synopsis || undefined,
-            authorBio: op.data.authorBio || undefined,
-            format: op.data.format,
-            ownershipStatus: op.data.ownershipStatus,
+            title: hydrated?.title ?? op.data.title,
+            author: hydrated?.author ?? op.data.author,
+            isbn: hydrated?.isbn ?? (op.data.isbn || undefined),
+            coverUrl: hydrated?.coverUrl ?? (op.data.coverUrl || undefined),
+            coverUrlRaw: hydrated?.coverUrlRaw ?? op.data.coverUrlRaw,
+            spineImageUrl: hydrated?.spineImageUrl ?? op.data.spineImageUrl,
+            pageCount: hydrated?.pageCount ?? op.data.pageCount,
+            publishedDate:
+              hydrated?.publishedDate ?? (op.data.publishedDate || undefined),
+            primaryGenre: hydrated?.primaryGenre ?? op.data.primaryGenre,
+            subgenres: hydrated?.subgenres ?? op.data.subgenres,
+            isCustomPrimary:
+              hydrated?.isCustomPrimary ?? op.data.isCustomPrimary,
+            series: hydrated?.series ?? (op.data.series || undefined),
+            synopsis: hydrated?.synopsis ?? (op.data.synopsis || undefined),
+            authorBio: hydrated?.authorBio ?? (op.data.authorBio || undefined),
+            format: hydrated?.format ?? op.data.format,
+            ownershipStatus:
+              hydrated?.ownershipStatus ?? op.data.ownershipStatus,
             readingStatus: op.data.readingStatus ?? 'unset',
-            addedAt: nowIso,
+            addedAt:
+              typeof hydrated?.addedAt === 'string' ? hydrated.addedAt : nowIso,
             updatedAt: nowIso,
           },
           bookCountDelta: 1,
         });
       }
-
-      // Schedule a targeted follow-up refresh to pick up background server-side enrichment
-      // without invalidating daily AI recommendations
-      setTimeout(() => {
-        void invalidateReadingStatusQueries(utils, {
-          libraryId: effectiveLibraryId,
-          includeRecommendations: false,
-        });
-      }, 4500);
 
       triggerHaptics(20);
       const destinationLabel = isReadingMode ? 'reading list' : 'library';

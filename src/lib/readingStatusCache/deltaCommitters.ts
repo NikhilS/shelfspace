@@ -119,7 +119,14 @@ export function commitReadingStatusDeltaInternal(
                 synopsis: resolvedBook.synopsis,
                 format: resolvedBook.format,
                 ownershipStatus: resolvedBook.ownershipStatus,
-                addedAt: resolvedBook.addedAt,
+                addedAt:
+                  typeof resolvedBook.addedAt === 'string'
+                    ? resolvedBook.addedAt
+                    : resolvedBook.addedAt instanceof Date
+                      ? resolvedBook.addedAt.toISOString()
+                      : typeof resolvedBook.addedAt === 'number'
+                        ? new Date(resolvedBook.addedAt).toISOString()
+                        : undefined,
               }
             : undefined,
         isOptimistic: Boolean(options?.isOptimistic),

@@ -183,7 +183,11 @@ export class AllowlistService {
         normalizedEmail,
         errMsg,
       );
-      return {isAppAllowed: false, isAdmin: false, hasAiPlan: false};
+      throw new TRPCError({
+        code: 'SERVICE_UNAVAILABLE',
+        message:
+          'Allowlist verification is temporarily unavailable. Please try again shortly.',
+      });
     }
   }
 
@@ -470,21 +474,27 @@ export class AllowlistService {
     const db = getAdminDb();
     const docRef = db.collection('appSettings/allowlist/users').doc(normalized);
     const snap = await docRef.get();
-    const existingData = snap?.exists
-      ? allowlistDocConverter.fromFirestore(normalized, snap.data() || {})
-      : undefined;
-    const role: AllowlistRole = existingData?.role || 'user';
+    if (!snap || !snap.exists) {
+      throw new TRPCError({
+        code: 'NOT_FOUND',
+        message: `User '${normalized}' is not on the allowlist.`,
+      });
+    }
+    const existingData = allowlistDocConverter.fromFirestore(
+      normalized,
+      snap.data() || {},
+    );
+    const role: AllowlistRole = existingData.role || 'user';
     const isAdmin =
       role === 'admin' || normalized === SUPERADMIN_EMAIL.toLowerCase().trim();
     const effectiveAiPlan = isAdmin ? true : Boolean(hasAiPlan);
 
-    await docRef.set(
+    await docRef.update(
       allowlistDocConverter.toFirestoreWrite(normalized, {
         role,
         hasAiPlan: effectiveAiPlan,
         isCreate: false,
       }),
-      {merge: true},
     );
 
     this.setCache(normalized, {

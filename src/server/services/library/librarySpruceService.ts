@@ -11,6 +11,10 @@ import {TRPCError} from '@trpc/server';
 import {LibraryService} from './index';
 import {LibraryMetadataCache} from './libraryMetadataCache';
 import {scheduleLibraryHeroEvolution} from './libraryHeroCurator';
+import {
+  isTrustedAuditableCoverHost,
+  safeFetchBoundedBytes,
+} from '../network/safeImageFetch';
 import {catalogOrchestrator} from '../catalog';
 import {geminiDecisionProvider, verifyCoverImageWithDecisions} from '../gemini';
 import {
@@ -150,6 +154,78 @@ function doesStoredBookHaveResettableDetail(
  * that currently carry that detail (or recorded enrichment state), stamping fresh
  * `updatedAt` timestamps so warm incremental `book.syncChanges` clients observe the reset.
  */
+const PROVIDERS_FOR_RESET_DIMENSION: Readonly<
+  Record<CanonicalEnrichmentType, readonly string[]>
+> = {
+  genre: [
+    'Open Library',
+    'Google Books',
+    'Gemini',
+    'open_library',
+    'google_books',
+    'gemini',
+    'gemini_decision',
+    'gemini_structured',
+  ],
+  geo: ['Gemini', 'gemini', 'gemini_decision', 'gemini_structured'],
+  temporal: ['Gemini', 'gemini', 'gemini_decision', 'gemini_structured'],
+  synopsis: [
+    'Open Library',
+    'Google Books',
+    'Hardcover',
+    'Penguin Random House',
+    'Gemini',
+    'open_library',
+    'google_books',
+    'gemini',
+  ],
+  authorBio: ['Wikipedia', 'Open Library', 'Gemini', 'wikipedia', 'gemini'],
+  embedding: ['Gemini', 'gemini', 'gemini_embedding'],
+  coverImage: [
+    'Open Library',
+    'Google Books',
+    'Hardcover',
+    'Penguin Random House',
+    'open_library',
+    'google_books',
+  ],
+  series: [
+    'Open Library',
+    'Google Books',
+    'Hardcover',
+    'Gemini',
+    'open_library',
+    'google_books',
+    'gemini',
+  ],
+};
+
+function computeNextSkippedProvidersForReset(
+  existingSkipped: readonly string[] | undefined,
+  metadataType: CanonicalEnrichmentType,
+): {changed: boolean; value: unknown} {
+  if (!Array.isArray(existingSkipped) || existingSkipped.length === 0) {
+    return {changed: false, value: undefined};
+  }
+  const removable = new Set(
+    (PROVIDERS_FOR_RESET_DIMENSION[metadataType] ?? []).map(p =>
+      p.toLowerCase(),
+    ),
+  );
+  const remaining = existingSkipped.filter(
+    (provider): provider is string =>
+      typeof provider === 'string' &&
+      !removable.has(provider.trim().toLowerCase()),
+  );
+  if (remaining.length === existingSkipped.length) {
+    return {changed: false, value: undefined};
+  }
+  if (remaining.length === 0) {
+    return {changed: true, value: FieldValue.delete()};
+  }
+  return {changed: true, value: remaining};
+}
+
 export async function resetMetadata(
   userId: string,
   userEmail: string | undefined,
@@ -199,7 +275,6 @@ export async function resetMetadata(
         missingFlags: FieldValue.arrayUnion('geo'),
         'enrichmentStatus.geo': FieldValue.delete(),
         'fieldSources.geo': FieldValue.delete(),
-        skippedProviders: FieldValue.delete(),
         updatedAt: serverTs,
       };
     } else if (metadataType === 'temporal') {
@@ -208,7 +283,6 @@ export async function resetMetadata(
         missingFlags: FieldValue.arrayUnion('temporal'),
         'enrichmentStatus.temporal': FieldValue.delete(),
         'fieldSources.temporal': FieldValue.delete(),
-        skippedProviders: FieldValue.delete(),
         updatedAt: serverTs,
       };
     } else if (metadataType === 'synopsis') {
@@ -216,7 +290,6 @@ export async function resetMetadata(
         missingFlags: FieldValue.arrayUnion('synopsis'),
         'enrichmentStatus.synopsis': FieldValue.delete(),
         'fieldSources.synopsis': FieldValue.delete(),
-        skippedProviders: FieldValue.delete(),
         'bookDetailsMetadata.hasSynopsis': false,
         updatedAt: serverTs,
       };
@@ -229,7 +302,6 @@ export async function resetMetadata(
         missingFlags: FieldValue.arrayUnion('authorBio'),
         'enrichmentStatus.authorBio': FieldValue.delete(),
         'fieldSources.authorBio': FieldValue.delete(),
-        skippedProviders: FieldValue.delete(),
         'bookDetailsMetadata.hasAuthorBio': false,
         updatedAt: serverTs,
       };
@@ -242,7 +314,6 @@ export async function resetMetadata(
         missingFlags: FieldValue.arrayUnion('embedding'),
         'enrichmentStatus.embedding': FieldValue.delete(),
         'fieldSources.embedding': FieldValue.delete(),
-        skippedProviders: FieldValue.delete(),
         'bookDetailsMetadata.hasEmbedding': false,
         'bookDetailsMetadata.hasClusterCoordinates': false,
         updatedAt: serverTs,
@@ -261,7 +332,6 @@ export async function resetMetadata(
         'enrichmentStatus.coverImage': FieldValue.delete(),
         'fieldSources.coverImage': FieldValue.delete(),
         'fieldSources.coverUrl': FieldValue.delete(),
-        skippedProviders: FieldValue.delete(),
         updatedAt: serverTs,
       };
     } else if (metadataType === 'series') {
@@ -270,7 +340,6 @@ export async function resetMetadata(
         missingFlags: FieldValue.arrayUnion('series'),
         'enrichmentStatus.series': FieldValue.delete(),
         'fieldSources.series': FieldValue.delete(),
-        skippedProviders: FieldValue.delete(),
         updatedAt: serverTs,
       };
     } else {
@@ -312,7 +381,14 @@ export async function resetMetadata(
         continue;
       }
 
-      batch.update(doc.ref, deletePayload);
+      const skippedUpdate = computeNextSkippedProvidersForReset(
+        parsedBook.skippedProviders,
+        metadataType,
+      );
+      const bookDeletePayload = skippedUpdate.changed
+        ? {...deletePayload, skippedProviders: skippedUpdate.value}
+        : deletePayload;
+      batch.update(doc.ref, bookDeletePayload);
       count++;
       totalReset++;
 
@@ -367,15 +443,7 @@ export interface AuditPlaceholderCoversResult {
 }
 
 export function isAuditableCoverUrl(url?: unknown): url is string {
-  if (typeof url !== 'string' || !url.startsWith('http')) {
-    return false;
-  }
-  return (
-    url.includes('books.google.com') ||
-    url.includes('books.googleusercontent.com') ||
-    url.includes('images.randomhouse.com') ||
-    url.includes('covers.openlibrary.org')
-  );
+  return typeof url === 'string' && isTrustedAuditableCoverHost(url);
 }
 
 /**
@@ -492,21 +560,24 @@ export async function auditPlaceholderCovers(
       await Promise.all(
         passedUrls.map(async url => {
           try {
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 4000);
-            const res = await fetch(url, {signal: controller.signal});
-            clearTimeout(timer);
-            if (!res.ok) {
+            const fetched = await safeFetchBoundedBytes(url, {
+              method: 'GET',
+              timeoutMs: 4000,
+              maxBytes: 2_000_000,
+            });
+            if (
+              !fetched.response.ok ||
+              fetched.exceededLimit ||
+              fetched.bytes.byteLength === 0
+            ) {
               return;
             }
             const mimeType =
-              res.headers.get('content-type')?.split(';')[0]?.trim() ||
-              'image/jpeg';
-            const arrayBuf = await res.arrayBuffer();
-            if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > 2_000_000) {
-              return;
-            }
-            const imageBase64 = Buffer.from(arrayBuf).toString('base64');
+              fetched.response.headers
+                .get('content-type')
+                ?.split(';')[0]
+                ?.trim() || 'image/jpeg';
+            const imageBase64 = Buffer.from(fetched.bytes).toString('base64');
             const ctxBook = urlBookContext.get(url) ?? {title: 'Unknown Book'};
             const verdict = await verifyCoverImageWithDecisions({
               imageBase64,
@@ -528,7 +599,7 @@ export async function auditPlaceholderCovers(
     let batch = db.batch();
     let batchCount = 0;
     const clearedBookIds: string[] = [];
-    const nowIso = new Date().toISOString();
+    const serverTs = FieldValue.serverTimestamp();
 
     for (const item of candidateBooks) {
       const primaryInvalid =
@@ -549,7 +620,7 @@ export async function auditPlaceholderCovers(
           coverUrlRaw: FieldValue.delete(),
           missingFlags: FieldValue.arrayUnion('coverImage'),
           'enrichmentStatus.coverImage': FieldValue.delete(),
-          updatedAt: nowIso,
+          updatedAt: serverTs,
         };
         validateFirestoreWritePayload(
           storedBookDocSchema.partial(),
@@ -575,7 +646,7 @@ export async function auditPlaceholderCovers(
         const docId = item.doc.id || (item.doc.ref as {id?: string})?.id || '';
         const clearRawPayload = {
           coverUrlRaw: FieldValue.delete(),
-          updatedAt: nowIso,
+          updatedAt: serverTs,
         };
         validateFirestoreWritePayload(
           storedBookDocSchema.partial(),
@@ -649,7 +720,7 @@ export async function listAllowedDuplicates(
         allowedDuplicateConverter.fromFirestore(
           libraryId,
           d.id || 'dup_group',
-          (d.data() || {}) as Record<string, unknown>,
+          d.data() || {},
         ).bookIds,
     );
 

@@ -1,4 +1,3 @@
-import React from 'react';
 import {render, screen, fireEvent, waitFor} from '@testing-library/react';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {ResetMetadataSection} from './ResetMetadataSection';
@@ -17,9 +16,20 @@ vi.mock('sonner', () => ({
 }));
 
 const mockUseOnlineStatus = vi.fn(() => true);
+const mockUseAppPermissions = vi.fn(() => ({
+  isAppAllowed: true,
+  isAdmin: false,
+  hasAiPlan: true,
+  isLoadingPermissions: false,
+  refetchPermissions: vi.fn(),
+}));
 
 vi.mock('../../hooks/useOnlineStatus', () => ({
   useOnlineStatus: () => mockUseOnlineStatus(),
+}));
+
+vi.mock('../../hooks/useAppPermissions', () => ({
+  useAppPermissions: () => mockUseAppPermissions(),
 }));
 
 const mockInvalidateBookList = vi.fn();

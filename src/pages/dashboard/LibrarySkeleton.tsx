@@ -1,5 +1,3 @@
-import React from 'react';
-
 export function LibrarySkeleton() {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-7">

@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import {useState} from 'react';
 import {BookDetails} from '../../types';
 import {CoverCamera} from '../../components/import/CoverCamera';
 import {CoverGalleryPicker} from '../../components/book/CoverGalleryPicker';

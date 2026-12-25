@@ -86,6 +86,7 @@ describe('enrichmentApiRouter', () => {
       mockCtx.user,
       'lib-1',
       'editor',
+      {allowAdminOverride: true},
     );
     expect(EnrichmentService.triggerBatchEnrichment).toHaveBeenCalledWith(
       'user-123',

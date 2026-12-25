@@ -27,46 +27,81 @@ export interface OauthAuthorizationServerMetadata {
   service_documentation: string;
 }
 
+export interface ResolvedPublicBaseUrl {
+  baseUrl: string;
+  fromConfiguredAppUrl: boolean;
+}
+
+const PLACEHOLDER_APP_URL_MARKERS = new Set([
+  'my_app_url',
+  '<app_url>',
+  'https://my_app_url',
+  'http://my_app_url',
+]);
+
 /**
- * Resolves the canonical public base URL of this book(ish) instance from
- * `APP_URL` or forwarded reverse-proxy headers (`X-Forwarded-Proto` / `X-Forwarded-Host`).
+ * Validates `APP_URL` as a canonical HTTP(S) origin, rejecting placeholder strings such as `MY_APP_URL`.
  */
-export function resolvePublicBaseUrl(req: express.Request): string {
-  const forwardedHostRaw = req.headers['x-forwarded-host'];
-  const rawHost =
-    (typeof forwardedHostRaw === 'string'
-      ? forwardedHostRaw.split(',')[0].trim()
-      : '') ||
-    req.get('host') ||
-    '';
-  const safeHost = rawHost.replace(/[^A-Za-z0-9.:[\]-]/g, '');
+export function parseValidatedAppUrl(
+  rawValue: string | undefined,
+): string | null {
+  const trimmed = (rawValue || '').trim();
+  if (!trimmed || PLACEHOLDER_APP_URL_MARKERS.has(trimmed.toLowerCase())) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    if (!parsed.hostname || parsed.hostname.toLowerCase() === 'my_app_url') {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves the canonical public base URL of this book(ish) instance, preferring validated `APP_URL`
+ * first to prevent Host-header cache poisoning, and falling back to Express 5 `req.host` / `req.protocol`
+ * (which strictly honor `app.set('trust proxy', ...)`) only when `APP_URL` is unset.
+ */
+export function resolvePublicBaseUrlWithSource(
+  req: express.Request,
+): ResolvedPublicBaseUrl {
+  const configuredOrigin = parseValidatedAppUrl(process.env.APP_URL);
+  if (configuredOrigin) {
+    return {baseUrl: configuredOrigin, fromConfiguredAppUrl: true};
+  }
+
+  // Express 5 `req.host` (unlike `req.get('host')`) respects `trust proxy` and includes port.
+  const expressHost = typeof req.host === 'string' ? req.host.trim() : '';
+  const safeHost = expressHost.replace(/[^A-Za-z0-9.:[\]-]/g, '');
 
   if (safeHost) {
-    const forwardedProtoRaw = req.headers['x-forwarded-proto'];
-    const forwardedProto =
-      typeof forwardedProtoRaw === 'string'
-        ? forwardedProtoRaw.split(',')[0].trim().toLowerCase()
-        : '';
     const protocol =
-      forwardedProto === 'https' || forwardedProto === 'http'
-        ? forwardedProto
-        : req.protocol || 'https';
-    return `${protocol}://${safeHost}`;
+      req.protocol === 'https' || req.protocol === 'http'
+        ? req.protocol
+        : 'http';
+    return {
+      baseUrl: `${protocol}://${safeHost}`,
+      fromConfiguredAppUrl: false,
+    };
   }
 
-  const configuredAppUrl = (process.env.APP_URL || '').trim();
-  if (configuredAppUrl) {
-    try {
-      const parsed = new URL(configuredAppUrl);
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-        return parsed.origin;
-      }
-    } catch {
-      // Fall back to localhost below
-    }
-  }
+  return {
+    baseUrl: 'http://localhost:3000',
+    fromConfiguredAppUrl: false,
+  };
+}
 
-  return 'http://localhost:3000';
+/**
+ * Convenience wrapper returning only the canonical base URL string.
+ */
+export function resolvePublicBaseUrl(req: express.Request): string {
+  return resolvePublicBaseUrlWithSource(req).baseUrl;
 }
 
 /**

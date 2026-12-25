@@ -1,3 +1,4 @@
+import {FieldValue} from 'firebase-admin/firestore';
 import {describe, expect, it} from 'vitest';
 import {
   storedBookDetailsDocSchema,
@@ -141,7 +142,7 @@ describe('bonusCatalogPatcher', () => {
     expect(patch.detailsUpdate).toEqual({
       synopsis:
         'Paul Atreides navigates desert ecology and imperial intrigue on Arrakis.',
-      updatedAt: nowIso,
+      updatedAt: FieldValue.serverTimestamp(),
     });
 
     const bookValidation = validateFirestoreWritePayload(

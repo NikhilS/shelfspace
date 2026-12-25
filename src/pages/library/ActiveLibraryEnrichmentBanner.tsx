@@ -1,4 +1,4 @@
-import React, {useCallback} from 'react';
+import {useCallback} from 'react';
 import {Link} from 'react-router-dom';
 import {Loader2, Square, Wand2} from 'lucide-react';
 import {Button} from '@/components/ui/button';
@@ -12,7 +12,6 @@ interface ActiveLibraryEnrichmentBannerProps {
   libraryId: string;
   books: Book[];
   canEdit: boolean;
-  isAdmin: boolean;
 }
 
 function formatWaveLabel(tier: EnrichmentTier): string {
@@ -34,7 +33,6 @@ export function ActiveLibraryEnrichmentBanner({
   libraryId,
   books,
   canEdit,
-  isAdmin,
 }: ActiveLibraryEnrichmentBannerProps) {
   const neverAutoFilter = useCallback(() => false, []);
 
@@ -111,7 +109,7 @@ export function ActiveLibraryEnrichmentBanner({
 
           <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto shrink-0">
             <EnrichmentNotifyButton />
-            {isAdmin && canEdit && (
+            {canEdit && (
               <Link
                 to={`/library/${libraryId}/spruce-up`}
                 className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-xs font-sans font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface transition-colors whitespace-nowrap"

@@ -1,4 +1,4 @@
-import {useState, useEffect, useRef} from 'react';
+import {useState, useEffect, useRef, useMemo, useCallback} from 'react';
 import {
   CrossClusterBridge,
   optimalKMeans,
@@ -6,9 +6,16 @@ import {
   isLegacyIslandLayout,
 } from '../lib/clustering';
 import {trpc, trpcVanilla} from '../lib/trpc';
-import {useCollectionScope} from './useCollectionScope';
+import {
+  buildEnrichmentLibraryQueue,
+  useCollectionScope,
+} from './useCollectionScope';
 import {useAppPermissions} from './useAppPermissions';
-import {BookDetails, BookDetailsMetadata} from '../types';
+import {
+  type EnrichmentTerminalStatus,
+  useBulkEnrichment,
+} from './useBulkEnrichment';
+import {Book, BookDetails, BookDetailsMetadata} from '../types';
 import {
   assembleScatterPoints,
   buildFallbackClusterTheme,
@@ -24,6 +31,7 @@ export interface BookDoc extends Omit<
   id: string;
   libraryId?: string;
   libraryName?: string;
+  canEnrichBook?: boolean;
   isbn?: string;
   coverUrl?: string;
   publishedDate?: string;
@@ -68,11 +76,12 @@ export function useConstellationData(libraryId: string | undefined) {
     setIncludeWantToRead,
     readAndReadingCount,
     wantToReadCount,
+    refetchShelf,
   } = useCollectionScope(libraryId);
   const {hasAiPlan} = useAppPermissions();
   const canRunAiEnrichment = Boolean((canEdit || isReadingMode) && hasAiPlan);
 
-  const [, setBooks] = useState<BookDoc[]>([]);
+  const [hydratedBooks, setHydratedBooks] = useState<BookDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [progress, setProgress] = useState<string>('Loading books...');
   const [plotData, setPlotData] = useState<ScatterPoint[]>([]);
@@ -84,10 +93,144 @@ export function useConstellationData(libraryId: string | undefined) {
     CrossClusterBridge[]
   >([]);
   const [reclusterTrigger, setReclusterTrigger] = useState(0);
+  const [drainQueue, setDrainQueue] = useState<string[]>([]);
   const activeWorkerRef = useRef<Worker | null>(null);
 
   const generateClusterThemesMutation =
     trpc.gemini.generateClusterThemes.useMutation();
+  const generateClusterThemesRef = useRef(generateClusterThemesMutation);
+  generateClusterThemesRef.current = generateClusterThemesMutation;
+
+  // Missing-embedding predicate evaluates hydrated `/bookDetails` embeddings when loaded,
+  // falling back to lightweight `bookDetailsMetadata.hasEmbedding` before hydration finishes.
+  const filterMissingEmbeddingPredicate = useCallback(
+    (b: Book) =>
+      !b.embedding?.length && b.bookDetailsMetadata?.hasEmbedding !== true,
+    [],
+  );
+
+  const booksForEnrichmentQueue: Book[] = useMemo(() => {
+    if (hydratedBooks.length > 0) {
+      return hydratedBooks as unknown as Book[];
+    }
+    return libraryBooks;
+  }, [hydratedBooks, libraryBooks]);
+
+  const embeddingQueueSummary = useMemo(
+    () =>
+      buildEnrichmentLibraryQueue({
+        books: booksForEnrichmentQueue,
+        isReadingMode,
+        libraryId,
+        canEdit,
+        canonicalType: 'embedding',
+        filterPredicate: filterMissingEmbeddingPredicate,
+      }),
+    [
+      booksForEnrichmentQueue,
+      isReadingMode,
+      libraryId,
+      canEdit,
+      filterMissingEmbeddingPredicate,
+    ],
+  );
+
+  const isDrainingQueue = drainQueue.length > 0;
+  const targetEnrichmentLibId = libraryId
+    ? libraryId
+    : drainQueue[0] || embeddingQueueSummary.librariesQueue[0]?.libraryId;
+
+  const enrichmentScopedBooks = useMemo(() => {
+    if (libraryId) {
+      return booksForEnrichmentQueue;
+    }
+    if (!targetEnrichmentLibId) {
+      return [];
+    }
+    return booksForEnrichmentQueue.filter(
+      b => b.libraryId === targetEnrichmentLibId && b.canEnrichBook === true,
+    );
+  }, [libraryId, booksForEnrichmentQueue, targetEnrichmentLibId]);
+
+  const effectiveCanEditEnrichment = isReadingMode
+    ? embeddingQueueSummary.hasEnrichableBooks
+    : canEdit;
+
+  const handleEmbeddingComplete = useCallback(
+    (status?: EnrichmentTerminalStatus) => {
+      if (isReadingMode) {
+        void refetchShelf();
+      }
+      if (status === 'completed') {
+        setDrainQueue(prev => {
+          const remaining = prev.length > 1 ? prev.slice(1) : [];
+          if (remaining.length === 0) {
+            // Re-hydrate `getBookDetailsChunk`, re-run UMAP + AI themes, and persist clusterCoordinates
+            setReclusterTrigger(t => t + 1);
+          }
+          return remaining;
+        });
+      } else {
+        setDrainQueue([]);
+      }
+    },
+    [isReadingMode, refetchShelf],
+  );
+
+  const handleEmbeddingCancel = useCallback(() => {
+    setDrainQueue([]);
+  }, []);
+
+  const {
+    isBackfilling: isEmbeddingBackfilling,
+    progress: embeddingProgress,
+    inFlightCount: embeddingInFlightCount,
+    activeWave: embeddingActiveWave,
+    triggerBackfill: triggerEmbeddingBackfill,
+    cancelEnrichment: cancelEmbeddingEnrichment,
+  } = useBulkEnrichment({
+    books: enrichmentScopedBooks,
+    isBooksLoading: isBooksLoading || loading,
+    libraryId: targetEnrichmentLibId,
+    providerKey: 'embedding',
+    metadataField: 'embedding',
+    filterPredicate: filterMissingEmbeddingPredicate,
+    autoTrigger: isDrainingQueue,
+    autoReattach: true,
+    canEdit: Boolean(effectiveCanEditEnrichment && hasAiPlan),
+    successToastMessage: 'Semantic embeddings updated for your constellation!',
+    errorToastMessage: 'Could not generate semantic embeddings for some books.',
+    onComplete: handleEmbeddingComplete,
+    onCancel: handleEmbeddingCancel,
+  });
+
+  const handleStartEmbeddingEnrichment = useCallback(() => {
+    if (!effectiveCanEditEnrichment || !hasAiPlan) {
+      return;
+    }
+    if (!isReadingMode) {
+      void triggerEmbeddingBackfill();
+      return;
+    }
+    const libIds = embeddingQueueSummary.librariesQueue.map(
+      entry => entry.libraryId,
+    );
+    if (libIds.length === 0) {
+      return;
+    }
+    if (libIds.length === 1 && libIds[0] === targetEnrichmentLibId) {
+      void triggerEmbeddingBackfill();
+      return;
+    }
+    setDrainQueue(libIds);
+  }, [
+    effectiveCanEditEnrichment,
+    hasAiPlan,
+    isReadingMode,
+    embeddingQueueSummary.librariesQueue,
+    targetEnrichmentLibId,
+    triggerEmbeddingBackfill,
+  ]);
 
   useEffect(() => {
     let isMounted = true;
@@ -104,7 +247,7 @@ export function useConstellationData(libraryId: string | undefined) {
       }
 
       if (!libraryBooks || libraryBooks.length < 3) {
-        setBooks([]);
+        setHydratedBooks([]);
         setPlotData([]);
         setProgress(
           'Constellations connect books with kindred themes. Track or add at least 3 books to chart your literary sky.',
@@ -154,7 +297,6 @@ export function useConstellationData(libraryId: string | undefined) {
             if (res?.details) {
               for (const [id, data] of Object.entries(res.details)) {
                 detailsMap.set(`${targetLibId}:${id}`, data);
-                detailsMap.set(id, data);
               }
             }
 
@@ -170,10 +312,7 @@ export function useConstellationData(libraryId: string | undefined) {
         const allBooks: BookDoc[] = [];
         libraryBooks.forEach(b => {
           const targetLibId = b.libraryId || libraryId || '';
-          const detail =
-            detailsMap.get(`${targetLibId}:${b.id}`) ||
-            detailsMap.get(b.id) ||
-            {};
+          const detail = detailsMap.get(`${targetLibId}:${b.id}`) || {};
           const merged = {
             ...b,
             ...detail,
@@ -186,185 +325,128 @@ export function useConstellationData(libraryId: string | undefined) {
         if (!isMounted) {
           return;
         }
-        setBooks(allBooks);
+        setHydratedBooks(allBooks);
 
-        if (allBooks.length < 3) {
-          setPlotData([]);
-          setProgress(
-            'Constellations connect books with kindred themes. Track or add at least 3 books to chart your literary sky.',
-          );
-          setLoading(false);
-          return;
-        }
+        // Strictly evaluate saved coordinates over `embeddedBooks` so adding 1 un-embedded book
+        // never breaks <50ms cached rendering for the already-embedded collection.
+        const embeddedBooks = allBooks.filter(
+          b => Array.isArray(b.embedding) && b.embedding.length > 0,
+        );
 
-        const {minK} = getOptimalClusterBounds(allBooks.length);
-        const savedClusterIds = new Set(
-          allBooks
-            .map(b => b.clusterCoordinates?.clusterId)
-            .filter(
-              (cid): cid is number => typeof cid === 'number' && cid >= 0,
-            ),
-        );
-        const hasSavedTheses = allBooks.some(b =>
-          Boolean(b.clusterCoordinates?.clusterThesis?.trim()),
-        );
-        const hasEnoughEmbeddings =
-          allBooks.filter(b => b.embedding && b.embedding.length > 0).length >=
-          3;
-        const everyBookHasSavedCoords = allBooks.every(
+        const savedCoordBooks = allBooks.filter(
           b =>
             b.clusterCoordinates &&
             typeof b.clusterCoordinates.x === 'number' &&
             typeof b.clusterCoordinates.y === 'number' &&
             typeof b.clusterCoordinates.clusterId === 'number',
         );
-        const savedLayoutHasIslandMoats =
-          everyBookHasSavedCoords &&
-          hasEnoughEmbeddings &&
-          isLegacyIslandLayout(
-            allBooks.map(b => ({
-              x: b.clusterCoordinates!.x,
-              y: b.clusterCoordinates!.y,
-            })),
-            allBooks.map(b => b.clusterCoordinates!.clusterId ?? 0),
-          );
-        const isSavedLayoutUpToDate =
-          savedClusterIds.size >= minK &&
-          !savedLayoutHasIslandMoats &&
-          (!canRunAiEnrichment || hasSavedTheses);
 
-        const allHaveSavedClusters =
+        const candidateSavedBooks =
+          embeddedBooks.length >= 3 ? embeddedBooks : savedCoordBooks;
+
+        if (
+          candidateSavedBooks.length >= 3 &&
           !isReadingMode &&
-          reclusterTrigger === 0 &&
-          (isSavedLayoutUpToDate ||
-            (!hasEnoughEmbeddings && !canRunAiEnrichment)) &&
-          everyBookHasSavedCoords;
+          reclusterTrigger === 0
+        ) {
+          const everyCandidateHasSavedCoords = candidateSavedBooks.every(
+            b =>
+              b.clusterCoordinates &&
+              typeof b.clusterCoordinates.x === 'number' &&
+              typeof b.clusterCoordinates.y === 'number' &&
+              typeof b.clusterCoordinates.clusterId === 'number',
+          );
+          const {minK} = getOptimalClusterBounds(candidateSavedBooks.length);
+          const savedClusterIds = new Set(
+            candidateSavedBooks
+              .map(b => b.clusterCoordinates?.clusterId)
+              .filter(
+                (cid): cid is number => typeof cid === 'number' && cid >= 0,
+              ),
+          );
+          const savedLayoutHasIslandMoats =
+            everyCandidateHasSavedCoords &&
+            embeddedBooks.length >= 3 &&
+            isLegacyIslandLayout(
+              candidateSavedBooks.map(b => ({
+                x: b.clusterCoordinates!.x,
+                y: b.clusterCoordinates!.y,
+              })),
+              candidateSavedBooks.map(
+                b => b.clusterCoordinates!.clusterId ?? 0,
+              ),
+            );
+          const isSavedLayoutUpToDate =
+            everyCandidateHasSavedCoords &&
+            savedClusterIds.size >= minK &&
+            !savedLayoutHasIslandMoats;
 
-        if (allHaveSavedClusters) {
-          const cachedNames: Record<number, string> = {};
-          const cachedTheses: Record<number, string> = {};
-          const groupedByCid: Record<number, BookDoc[]> = {};
+          if (isSavedLayoutUpToDate) {
+            const cachedNames: Record<number, string> = {};
+            const cachedTheses: Record<number, string> = {};
+            const groupedByCid: Record<number, BookDoc[]> = {};
 
-          const rawItems = allBooks.map(book => {
-            const coords = book.clusterCoordinates!;
-            const cid = coords.clusterId ?? 0;
-            if (coords.clusterName) {
-              cachedNames[cid] = coords.clusterName;
-            }
-            if (coords.clusterThesis) {
-              cachedTheses[cid] = coords.clusterThesis;
-            }
-            if (cid >= 0) {
-              if (!groupedByCid[cid]) {
-                groupedByCid[cid] = [];
+            const rawItems = candidateSavedBooks.map(book => {
+              const coords = book.clusterCoordinates!;
+              const cid = coords.clusterId ?? 0;
+              if (coords.clusterName) {
+                cachedNames[cid] = coords.clusterName;
               }
-              groupedByCid[cid].push(book);
-            }
-            return {
-              rawX: coords.x,
-              rawY: coords.y,
-              book,
-              clusterId: cid,
-            };
-          });
+              if (coords.clusterThesis) {
+                cachedTheses[cid] = coords.clusterThesis;
+              }
+              if (cid >= 0) {
+                if (!groupedByCid[cid]) {
+                  groupedByCid[cid] = [];
+                }
+                groupedByCid[cid].push(book);
+              }
+              return {
+                rawX: coords.x,
+                rawY: coords.y,
+                book,
+                clusterId: cid,
+              };
+            });
 
-          for (const [cidStr, members] of Object.entries(groupedByCid)) {
-            const cid = Number(cidStr);
-            if (!cachedTheses[cid]) {
-              cachedTheses[cid] = buildFallbackClusterTheme(
-                cid,
-                members,
-              ).thesis;
+            for (const [cidStr, members] of Object.entries(groupedByCid)) {
+              const cid = Number(cidStr);
+              if (!cachedNames[cid] || !cachedTheses[cid]) {
+                const fallback = buildFallbackClusterTheme(cid, members);
+                if (!cachedNames[cid]) {
+                  cachedNames[cid] = fallback.name;
+                }
+                if (!cachedTheses[cid]) {
+                  cachedTheses[cid] = fallback.thesis;
+                }
+              }
             }
-          }
 
-          if (Object.keys(cachedNames).length > 0 && isMounted) {
-            const {points: cachedPlotData, bridges: cachedBridges} =
-              await runConstellationWorkerGeometryOnly(
-                rawItems,
-                activeWorkerRef,
-              );
-            if (!isMounted) {
+            if (Object.keys(cachedNames).length > 0 && isMounted) {
+              const {points: cachedPlotData, bridges: cachedBridges} =
+                await runConstellationWorkerGeometryOnly(
+                  rawItems,
+                  activeWorkerRef,
+                );
+              if (!isMounted) {
+                return;
+              }
+              setClusterNames(cachedNames);
+              setClusterTheses(cachedTheses);
+              setCrossClusterBridges(cachedBridges);
+              setPlotData(cachedPlotData);
+              setLoading(false);
               return;
             }
-            setClusterNames(cachedNames);
-            setClusterTheses(cachedTheses);
-            setCrossClusterBridges(cachedBridges);
-            setPlotData(cachedPlotData);
-            setLoading(false);
-            return;
           }
         }
 
-        const toEmbed = allBooks.filter(
-          b => !b.embedding || b.embedding.length === 0,
-        );
-
-        if (toEmbed.length > 0 && canRunAiEnrichment) {
+        // Mount is strictly read-only: NEVER trigger `enrichment.trigger` on mount!
+        // Missing embeddings are surfaced via the 2-state BulkEnrichmentBanner CTA.
+        if (embeddedBooks.length < 3) {
+          setPlotData([]);
           setProgress(
-            `Generating AI embeddings for ${toEmbed.length} books on server...`,
-          );
-
-          const toEmbedByLib = new Map<string, BookDoc[]>();
-          for (const b of toEmbed) {
-            const targetLibId = b.libraryId || libraryId;
-            if (!targetLibId) {
-              continue;
-            }
-            const list = toEmbedByLib.get(targetLibId) || [];
-            list.push(b);
-            toEmbedByLib.set(targetLibId, list);
-          }
-
-          await Promise.all(
-            Array.from(toEmbedByLib.entries()).map(
-              async ([targetLibId, booksGroup]) => {
-                try {
-                  const enrichBatchSize = 100;
-                  for (let i = 0; i < booksGroup.length; i += enrichBatchSize) {
-                    const enrichSlice = booksGroup.slice(
-                      i,
-                      i + enrichBatchSize,
-                    );
-                    await trpcVanilla.enrichment.trigger.mutate({
-                      libraryId: targetLibId,
-                      enrichmentType: 'embedding',
-                      bookIds: enrichSlice.map(b => b.id),
-                      overwrite: false,
-                    });
-                  }
-
-                  for (let i = 0; i < booksGroup.length; i += chunkSize) {
-                    const detailSlice = booksGroup.slice(i, i + chunkSize);
-                    const refreshedDetails =
-                      await trpcVanilla.book.getBookDetailsChunk.mutate({
-                        libraryId: targetLibId,
-                        bookIds: detailSlice.map(b => b.id),
-                      });
-
-                    if (refreshedDetails?.details) {
-                      for (const b of detailSlice) {
-                        const detail = refreshedDetails.details[b.id];
-                        if (detail?.embedding) {
-                          b.embedding = detail.embedding;
-                        }
-                      }
-                    }
-                  }
-                } catch {
-                  // Ignore enrichment errors on read-only shared libraries
-                }
-              },
-            ),
-          );
-        }
-
-        const validBooks = allBooks.filter(
-          b => b.embedding && b.embedding.length > 0,
-        );
-        if (validBooks.length < 3) {
-          setProgress(
-            'We need at least 3 analyzed books to chart your constellations.',
+            'At least 3 semantically indexed books are needed to chart constellations. Use the banner above to analyze missing books.',
           );
           setLoading(false);
           return;
@@ -375,12 +457,12 @@ export function useConstellationData(libraryId: string | undefined) {
           Math.max(
             5,
             Math.min(
-              validBooks.length - 1,
-              Math.round(Math.sqrt(validBooks.length) * 1.35),
+              embeddedBooks.length - 1,
+              Math.round(Math.sqrt(embeddedBooks.length) * 1.35),
             ),
           ),
         );
-        const embeddingData = validBooks.map(b => b.embedding as number[]);
+        const embeddingData = embeddedBooks.map(b => b.embedding as number[]);
         const umapSeed = 42 + reclusterTrigger * 97;
 
         setProgress(
@@ -400,7 +482,7 @@ export function useConstellationData(libraryId: string | undefined) {
             ? workerResult.labels
             : optimalKMeans(fittings, umapSeed, embeddingData).labels;
 
-        const rawItems = validBooks.map((book, idx) => ({
+        const rawItems = embeddedBooks.map((book, idx) => ({
           rawX: fittings[idx][0],
           rawY: fittings[idx][1],
           book,
@@ -414,7 +496,6 @@ export function useConstellationData(libraryId: string | undefined) {
             softMemberships: workerResult.softMemberships,
           });
 
-        setProgress('Synthesizing constellation themes with AI...');
         const groupedClusters: Record<number, BookDoc[]> = {};
         const groupedPoints: Record<number, ScatterPoint[]> = {};
         newPlotData.forEach(p => {
@@ -437,15 +518,20 @@ export function useConstellationData(libraryId: string | undefined) {
           };
         });
 
+        // Explicit user action (`reclusterTrigger > 0`, e.g. Refresh Map or post-enrichment completion)
+        // synthesizes AI themes and persists `clusterCoordinates`; initial mount stays 100% read-only.
+        const isExplicitRecluster = reclusterTrigger > 0;
         const resolvedNames: Record<number, string> = {};
         const resolvedTheses: Record<number, string> = {};
+
         if (clusterArray.length > 0) {
-          if (canRunAiEnrichment) {
+          if (isExplicitRecluster && canRunAiEnrichment) {
             setProgress('Synthesizing constellation themes with AI...');
             try {
-              const aiThemes = await generateClusterThemesMutation.mutateAsync({
-                clusters: clusterArray,
-              });
+              const aiThemes =
+                await generateClusterThemesRef.current.mutateAsync({
+                  clusters: clusterArray,
+                });
               for (const [idStr, info] of Object.entries(aiThemes)) {
                 const cid = Number(idStr);
                 if (info?.name) {
@@ -477,7 +563,7 @@ export function useConstellationData(libraryId: string | undefined) {
           }
         }
 
-        if (canEdit && libraryId && !isReadingMode) {
+        if (isExplicitRecluster && canEdit && libraryId && !isReadingMode) {
           try {
             const validOps = newPlotData
               .filter(
@@ -593,5 +679,16 @@ export function useConstellationData(libraryId: string | undefined) {
     setIncludeWantToRead,
     readAndReadingCount,
     wantToReadCount,
+    // Action Banner / Enrichment props
+    canEditEnrichment: effectiveCanEditEnrichment,
+    hasAiPlan,
+    missingEmbeddingsCount:
+      isBooksLoading || loading ? 0 : embeddingQueueSummary.totalMissingCount,
+    isEmbeddingBackfilling,
+    embeddingProgress,
+    embeddingInFlightCount,
+    embeddingActiveWave,
+    handleStartEmbeddingEnrichment,
+    cancelEmbeddingEnrichment,
   };
 }

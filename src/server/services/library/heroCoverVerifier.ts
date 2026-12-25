@@ -1,4 +1,5 @@
 import type {LibraryHeroStyle} from '../../../schemas/libraryApi';
+import {safeFetchBoundedBytes} from '../network/safeImageFetch';
 
 export const MAX_HERO_ITEMS = 24;
 export const MAX_SPINE_HERO_ITEMS = 36;
@@ -359,34 +360,35 @@ export async function verifyHighQualityCoverUrl(
   }
 
   const timeoutMs = options?.timeoutMs ?? 2400;
+  const maxHeaderBytes = 65_536;
 
-  const fetchBoundedBytes = async (useRange: boolean): Promise<Response> => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const headers: Record<string, string> = {
-        Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-      };
-      if (useRange) {
-        headers.Range = 'bytes=0-65535';
-      }
-      return await fetch(url, {
-        method: 'GET',
-        headers,
-        redirect: 'follow',
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timer);
+  const fetchBoundedBytes = async (useRange: boolean) => {
+    const headers: Record<string, string> = {
+      Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+    };
+    if (useRange) {
+      headers.Range = 'bytes=0-65535';
     }
+    return await safeFetchBoundedBytes(url, {
+      method: 'GET',
+      headers,
+      timeoutMs,
+      maxBytes: maxHeaderBytes,
+      stopAtMaxBytes: true,
+    });
   };
 
   try {
-    let res = await fetchBoundedBytes(true);
-    if (res.status === 416 || res.status === 400 || res.status === 501) {
-      res = await fetchBoundedBytes(false);
+    let fetched = await fetchBoundedBytes(true);
+    if (
+      fetched.response.status === 416 ||
+      fetched.response.status === 400 ||
+      fetched.response.status === 501
+    ) {
+      fetched = await fetchBoundedBytes(false);
     }
 
+    const res = fetched.response;
     if (!res.ok) {
       setCachedCoverVerdict(url, false);
       return false;
@@ -402,8 +404,7 @@ export async function verifyHighQualityCoverUrl(
       return false;
     }
 
-    const arrayBuf = await res.arrayBuffer();
-    const bytes = new Uint8Array(arrayBuf);
+    const bytes = fetched.bytes;
     const totalBytes = parseTotalByteLength(res, bytes.byteLength);
 
     if (

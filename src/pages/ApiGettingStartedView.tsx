@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import {useMemo, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {motion} from 'motion/react';
 import {ArrowRight, Check, Copy, ExternalLink, FileText} from 'lucide-react';

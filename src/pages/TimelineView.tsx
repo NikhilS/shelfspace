@@ -1,10 +1,17 @@
-import React, {useState, useMemo, useCallback, useEffect, useRef} from 'react';
+import {useState, useMemo, useCallback, useEffect, useRef} from 'react';
 import {useParams} from 'react-router-dom';
 import {Waves} from 'lucide-react';
 import {ChronicleSundialIllustration} from '@/components/ui/empty-state-illustrations';
-import {useCollectionScope} from '../hooks/useCollectionScope';
+import {
+  buildEnrichmentLibraryQueue,
+  useCollectionScope,
+} from '../hooks/useCollectionScope';
 import {useAppPermissions} from '../hooks/useAppPermissions';
-import {useBulkEnrichment} from '../hooks/useBulkEnrichment';
+import {useOnlineStatus} from '../hooks/useOnlineStatus';
+import {
+  type EnrichmentTerminalStatus,
+  useBulkEnrichment,
+} from '../hooks/useBulkEnrichment';
 import {BulkEnrichmentBanner} from '../components/import/BulkEnrichmentBanner';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
@@ -46,6 +53,8 @@ export function TimelineView() {
     refetchShelf,
   } = useCollectionScope(libraryId);
   const {hasAiPlan} = useAppPermissions();
+  const isOnline = useOnlineStatus();
+  const [drainQueue, setDrainQueue] = useState<string[]>([]);
 
   const [zoomLevel, setZoomLevel] = useState<1 | 5 | 20>(1);
   const [selectedPreset, setSelectedPreset] = useState<string>('all');
@@ -88,18 +97,23 @@ export function TimelineView() {
     [],
   );
 
-  const targetEnrichmentLibId = useMemo(() => {
-    if (libraryId) {
-      return libraryId;
-    }
-    const missing = books.find(
-      b =>
-        b.libraryId &&
-        b.enrichmentStatus?.temporal !== 'unsupported' &&
-        filterTemporalPredicate(b),
-    );
-    return missing?.libraryId;
-  }, [libraryId, books, filterTemporalPredicate]);
+  const temporalQueueSummary = useMemo(
+    () =>
+      buildEnrichmentLibraryQueue({
+        books,
+        isReadingMode,
+        libraryId,
+        canEdit,
+        canonicalType: 'temporal',
+        filterPredicate: filterTemporalPredicate,
+      }),
+    [books, isReadingMode, libraryId, canEdit, filterTemporalPredicate],
+  );
+
+  const isDrainingQueue = drainQueue.length > 0;
+  const targetEnrichmentLibId = libraryId
+    ? libraryId
+    : drainQueue[0] || temporalQueueSummary.librariesQueue[0]?.libraryId;
 
   const enrichmentScopedBooks = useMemo(() => {
     if (libraryId) {
@@ -108,13 +122,40 @@ export function TimelineView() {
     if (!targetEnrichmentLibId) {
       return [];
     }
-    return books.filter(b => b.libraryId === targetEnrichmentLibId);
+    return books.filter(
+      b => b.libraryId === targetEnrichmentLibId && b.canEnrichBook === true,
+    );
   }, [libraryId, books, targetEnrichmentLibId]);
+
+  const effectiveCanEditEnrichment = isReadingMode
+    ? temporalQueueSummary.hasEnrichableBooks
+    : canEdit;
+
+  const handleEnrichmentComplete = useCallback(
+    (status?: EnrichmentTerminalStatus) => {
+      if (isReadingMode) {
+        void refetchShelf();
+      }
+      if (status === 'completed') {
+        setDrainQueue(prev => (prev.length > 1 ? prev.slice(1) : []));
+      } else {
+        setDrainQueue([]);
+      }
+    },
+    [isReadingMode, refetchShelf],
+  );
+
+  const handleEnrichmentCancel = useCallback(() => {
+    setDrainQueue([]);
+  }, []);
 
   const {
     isBackfilling,
     progress: backfillProgress,
     inFlightCount,
+    activeWave,
+    triggerBackfill,
+    cancelEnrichment,
   } = useBulkEnrichment({
     books: enrichmentScopedBooks,
     isBooksLoading,
@@ -122,11 +163,43 @@ export function TimelineView() {
     providerKey: 'temporal',
     metadataField: 'temporal',
     filterPredicate: filterTemporalPredicate,
-    canEdit: Boolean(canEdit && hasAiPlan),
+    autoTrigger: isDrainingQueue,
+    autoReattach: true,
+    canEdit: Boolean(effectiveCanEditEnrichment && hasAiPlan),
     successToastMessage: 'Historical temporal analysis complete!',
     errorToastMessage: 'Analysis backfill failed',
-    onComplete: isReadingMode ? () => void refetchShelf() : undefined,
+    onComplete: handleEnrichmentComplete,
+    onCancel: handleEnrichmentCancel,
   });
+
+  const handleStartEnrichment = useCallback(() => {
+    if (!effectiveCanEditEnrichment || !hasAiPlan || !isOnline) {
+      return;
+    }
+    if (!isReadingMode) {
+      void triggerBackfill();
+      return;
+    }
+    const libIds = temporalQueueSummary.librariesQueue.map(
+      entry => entry.libraryId,
+    );
+    if (libIds.length === 0) {
+      return;
+    }
+    if (libIds.length === 1 && libIds[0] === targetEnrichmentLibId) {
+      void triggerBackfill();
+      return;
+    }
+    setDrainQueue(libIds);
+  }, [
+    effectiveCanEditEnrichment,
+    hasAiPlan,
+    isOnline,
+    isReadingMode,
+    temporalQueueSummary.librariesQueue,
+    targetEnrichmentLibId,
+    triggerBackfill,
+  ]);
 
   const handlePresetSelect = (presetId: string) => {
     setSelectedPreset(presetId);
@@ -289,17 +362,29 @@ export function TimelineView() {
         </div>
       </div>
 
-      {/* Backfilling and Sync progress loader indicator */}
+      {/* 2-State Action CTA / Live Progress Banner */}
       <BulkEnrichmentBanner
         isBackfilling={isBackfilling}
         completed={backfillProgress.completed}
         failed={backfillProgress.failed}
         total={backfillProgress.total}
+        activeWave={activeWave}
         title="Scanning Literary Chronologies"
         description="Mapping historical eras..."
         colorTheme="indigo"
         className="ml-1 mb-5"
         inFlightCount={inFlightCount}
+        missingCount={
+          isBooksLoading ? 0 : temporalQueueSummary.totalMissingCount
+        }
+        missingLabel="historical eras"
+        ctaButtonLabel="Map Historical Eras"
+        canEdit={effectiveCanEditEnrichment}
+        hasAiPlan={hasAiPlan}
+        requiresAiPlan={true}
+        isOnline={isOnline}
+        onStartEnrichment={handleStartEnrichment}
+        onCancel={() => void cancelEnrichment()}
       />
 
       {/* 2. Interactive Century Scrubber & Hydrographic Minimap Bar */}

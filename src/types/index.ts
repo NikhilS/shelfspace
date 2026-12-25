@@ -160,6 +160,7 @@ export interface Book extends Omit<
   libraryId?: string;
   libraryName?: string;
   isVirtual?: boolean;
+  canEnrichBook?: boolean;
   readingStatus?: ReadingStatusValue;
   userRating?: number;
   readStatusReviewedAt?: string | null;

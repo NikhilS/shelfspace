@@ -61,9 +61,11 @@ export function sanitizeLogField(input: unknown, maxLength = 1000): string {
 
 /**
  * Standard HTTP security response headers middleware.
+ * Uses popup/Maps/inline-boot/blob-worker-safe CSP directives while enforcing clickjacking
+ * protection (`frame-ancestors 'none'`, `X-Frame-Options: DENY`), HSTS on HTTPS, and Permissions-Policy.
  */
 export function securityHeadersMiddleware(
-  _req: express.Request,
+  req: express.Request,
   res: express.Response,
   next: express.NextFunction,
 ): void {
@@ -71,11 +73,27 @@ export function securityHeadersMiddleware(
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader(
+    'Content-Security-Policy',
+    "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+  );
+  res.setHeader(
+    'Permissions-Policy',
+    'camera=(self), microphone=(), geolocation=()',
+  );
+  if (req.secure || req.protocol === 'https') {
+    res.setHeader(
+      'Strict-Transport-Security',
+      'max-age=31536000; includeSubDomains',
+    );
+  }
   next();
 }
 
 /**
- * Extracts a stable caller identifier for rate limiting (authenticated UID or client IP).
+ * Extracts a stable caller identifier for rate limiting (authenticated UID or Express trust-proxy `req.ip`).
+ * Never trusts unvalidated raw `X-Forwarded-For` headers directly.
  */
 export function resolveCallerRateLimitKey(
   req: express.Request,
@@ -86,15 +104,57 @@ export function resolveCallerRateLimitKey(
     return `${keyPrefix}:uid:${authedUser.uid}`;
   }
 
-  const forwarded = req.headers?.['x-forwarded-for'];
-  const forwardedIp =
-    typeof forwarded === 'string'
-      ? forwarded.split(',')[0].trim()
-      : Array.isArray(forwarded)
-        ? forwarded[0]
-        : undefined;
-  const ip = forwardedIp || req.ip || req.socket?.remoteAddress || 'unknown';
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
   return `${keyPrefix}:ip:${ip}`;
+}
+
+export interface KeyedRateLimiter {
+  consume(
+    key: string,
+    res?: express.Response,
+  ): {allowed: boolean; remaining: number; retryAfterSeconds?: number};
+}
+
+/**
+ * Keyed sliding-window rate limiter for post-authentication UID / OAuth client quotas.
+ */
+export function createKeyedRateLimiter(
+  options: RateLimitOptions,
+): KeyedRateLimiter {
+  const {windowMs, maxRequests, keyPrefix = 'krl'} = options;
+  const buckets = new Map<string, RateLimitBucket>();
+
+  return {
+    consume(rawKey: string, res?: express.Response) {
+      const now = Date.now();
+      if (buckets.size > 5000) {
+        for (const [k, b] of buckets.entries()) {
+          if (b.resetAt <= now) {
+            buckets.delete(k);
+          }
+        }
+      }
+      const key = `${keyPrefix}:${rawKey}`;
+      let bucket = buckets.get(key);
+      if (!bucket || bucket.resetAt <= now) {
+        bucket = {count: 0, resetAt: now + windowMs};
+        buckets.set(key, bucket);
+      }
+      bucket.count += 1;
+      const remaining = Math.max(0, maxRequests - bucket.count);
+      res?.setHeader('X-RateLimit-Limit', String(maxRequests));
+      res?.setHeader('X-RateLimit-Remaining', String(remaining));
+      if (bucket.count > maxRequests) {
+        const retryAfterSeconds = Math.max(
+          1,
+          Math.ceil((bucket.resetAt - now) / 1000),
+        );
+        res?.setHeader('Retry-After', String(retryAfterSeconds));
+        return {allowed: false, remaining: 0, retryAfterSeconds};
+      }
+      return {allowed: true, remaining};
+    },
+  };
 }
 
 /**

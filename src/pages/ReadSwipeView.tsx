@@ -1,4 +1,3 @@
-import React from 'react';
 import {useParams} from 'react-router-dom';
 import {AnimatePresence, motion} from 'motion/react';
 import {ArrowLeft, ArrowRight} from 'lucide-react';

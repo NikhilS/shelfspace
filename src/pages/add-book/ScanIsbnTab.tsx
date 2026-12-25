@@ -1,4 +1,4 @@
-import React, {useState, useRef, useMemo} from 'react';
+import {useState, useRef, useMemo} from 'react';
 import {BookDetails} from '../../types';
 import {trpcVanilla} from '../../lib/trpc';
 import {BarcodeScanner} from '../../components/import/BarcodeScanner';

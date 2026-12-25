@@ -10,8 +10,8 @@ import {OauthService} from '../../services/oauth';
 import {adminProcedure, router} from '../trpc';
 
 export const oauthApiRouter = router({
-  listClients: adminProcedure.query(async () => {
-    return await OauthService.listClients();
+  listClients: adminProcedure.query(async ({ctx}) => {
+    return await OauthService.listClients(ctx.user.uid);
   }),
 
   createClient: adminProcedure
@@ -22,26 +22,32 @@ export const oauthApiRouter = router({
 
   rotateClientSecret: adminProcedure
     .input(rotateOauthClientSecretInputSchema)
-    .mutation(async ({input}) => {
-      return await OauthService.rotateClientSecret(input.clientId);
+    .mutation(async ({ctx, input}) => {
+      return await OauthService.rotateClientSecret(
+        input.clientId,
+        ctx.user.uid,
+      );
     }),
 
   revokeClientTokens: adminProcedure
     .input(revokeOauthClientTokensInputSchema)
-    .mutation(async ({input}) => {
-      return await OauthService.revokeClientTokens(input.clientId);
+    .mutation(async ({ctx, input}) => {
+      return await OauthService.revokeClientTokens(
+        input.clientId,
+        ctx.user.uid,
+      );
     }),
 
   deleteClient: adminProcedure
     .input(deleteOauthClientInputSchema)
-    .mutation(async ({input}) => {
-      return await OauthService.deleteClient(input.clientId);
+    .mutation(async ({ctx, input}) => {
+      return await OauthService.deleteClient(input.clientId, ctx.user.uid);
     }),
 
   getAuthorizeContext: adminProcedure
     .input(getOauthAuthorizeContextInputSchema)
-    .query(async ({input}) => {
-      return await OauthService.getAuthorizeContext(input);
+    .query(async ({ctx, input}) => {
+      return await OauthService.getAuthorizeContext(input, ctx.user.uid);
     }),
 
   approveAuthorization: adminProcedure

@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import {useMemo, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {BookOpen, Check, Copy, Download, FileJson} from 'lucide-react';
 import {toast} from 'sonner';
@@ -19,7 +19,7 @@ export function PublicApiQuickstartCard() {
     const allLibs = librariesData?.libraries ?? [];
     const userEmail = (user?.email || '').trim().toLowerCase();
     return allLibs.filter(lib => {
-      if (lib.isVirtual) {
+      if (lib.id.startsWith('virtual_')) {
         return false;
       }
       if (user?.uid && lib.ownerId === user.uid) {

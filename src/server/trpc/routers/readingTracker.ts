@@ -77,6 +77,7 @@ export const readingTrackerRouter = router({
   getRecommendations: protectedProcedure
     .input(getRecommendationsInputSchema)
     .query(async ({ctx, input}) => {
+      const allowAi = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
       const {RecommendationService} = await loadRecommendationsModule();
       return await RecommendationService.getRecommendationsForUser(
         ctx.user.uid,
@@ -85,7 +86,7 @@ export const readingTrackerRouter = router({
           filter: input?.filter ?? 'all',
           mood: input?.mood ?? 'balanced',
           limit: input?.limit ?? 12,
-          includeAi: input?.includeAi ?? true,
+          includeAi: Boolean(input?.includeAi ?? true) && allowAi,
           refreshSeed: input?.refreshSeed ?? 0,
           ...(ctx.requestLoaders ? {requestLoaders: ctx.requestLoaders} : {}),
         },

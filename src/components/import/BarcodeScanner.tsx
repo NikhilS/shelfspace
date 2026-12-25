@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {useZxing} from 'react-zxing';
 import {Flashlight, ZoomIn} from 'lucide-react';
 import {useScreenWakeLock} from '../../hooks/useScreenWakeLock';

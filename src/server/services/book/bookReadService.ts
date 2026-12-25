@@ -233,6 +233,7 @@ export interface ReadingStateSyncOverlay {
 export interface SyncBookChangesOptions {
   sinceUpdatedAtMs: number;
   knownCount?: number;
+  exactCursor?: boolean;
   prefetchedLibraryData?: Record<string, unknown>;
 }
 
@@ -242,13 +243,46 @@ export interface SyncBookChangesResult {
   activeBookIds?: string[];
   readingStates: Record<string, ReadingStateSyncOverlay>;
   syncCursorMs: number;
+  hasMore: boolean;
+  nextCursorMs?: number;
   totalCount?: number;
+}
+
+function extractUpdatedAtMs(rawUpdatedAt: unknown): number | undefined {
+  if (rawUpdatedAt === null || rawUpdatedAt === undefined) {
+    return undefined;
+  }
+  if (typeof rawUpdatedAt === 'number' && Number.isFinite(rawUpdatedAt)) {
+    return rawUpdatedAt;
+  }
+  if (typeof rawUpdatedAt === 'string') {
+    const parsed = Date.parse(rawUpdatedAt);
+    return Number.isNaN(parsed) ? undefined : parsed;
+  }
+  if (rawUpdatedAt instanceof Date) {
+    return rawUpdatedAt.getTime();
+  }
+  if (typeof rawUpdatedAt === 'object') {
+    const ts = rawUpdatedAt as {
+      toMillis?: () => number;
+      seconds?: number;
+      _seconds?: number;
+    };
+    if (typeof ts.toMillis === 'function') {
+      return ts.toMillis();
+    }
+    const secs = ts.seconds ?? ts._seconds;
+    if (typeof secs === 'number') {
+      return secs * 1000;
+    }
+  }
+  return undefined;
 }
 
 /**
  * Incrementally synchronizes warm client library caches by fetching only book documents
- * modified after `sinceUpdatedAtMs`, overlaying the caller's personal reading states,
- * and reconciling hard-deleted book IDs via durable Firestore tombstones across all replicas.
+ * modified after `sinceUpdatedAtMs` (with cursor pagination past 500 docs), overlaying the
+ * caller's personal reading states, and reconciling hard-deleted book IDs via durable tombstones.
  */
 export async function syncChanges(
   userId: string,
@@ -257,10 +291,13 @@ export async function syncChanges(
 ): Promise<SyncBookChangesResult> {
   const db = getAdminDb();
   const syncCursorMs = Date.now();
+  const SYNC_PAGE_LIMIT = 500;
   const rawSinceMs = Number.isFinite(options.sinceUpdatedAtMs)
     ? Math.floor(options.sinceUpdatedAtMs)
     : 0;
-  const effectiveSinceMs = Math.max(0, rawSinceMs - 2000);
+  const effectiveSinceMs = options.exactCursor
+    ? Math.max(0, rawSinceMs)
+    : Math.max(0, rawSinceMs - 2000);
   const libraryRef = db.collection('libraries').doc(libraryId);
   const booksCol = libraryRef.collection('books');
 
@@ -274,12 +311,30 @@ export async function syncChanges(
 
   const [changedSnap, readingStatesMap, firestoreTombstoneIds] =
     await Promise.all([
-      booksCol.where('updatedAt', '>', cutoffValue).limit(500).get(),
+      booksCol
+        .where('updatedAt', '>', cutoffValue)
+        .orderBy('updatedAt', 'asc')
+        .limit(SYNC_PAGE_LIMIT + 1)
+        .get(),
       fetchUserReadingStatesProjection(db, userId),
       queryDeletedBookIdsSince(libraryRef, libraryId, effectiveSinceMs),
     ]);
 
-  const changedDocs = changedSnap.docs;
+  const hasMore = changedSnap.docs.length > SYNC_PAGE_LIMIT;
+  const changedDocs = hasMore
+    ? changedSnap.docs.slice(0, SYNC_PAGE_LIMIT)
+    : changedSnap.docs;
+
+  let nextCursorMs: number | undefined;
+  if (hasMore && changedDocs.length > 0) {
+    const lastDocRaw = (changedDocs[changedDocs.length - 1].data() ||
+      {}) as Record<string, unknown>;
+    const lastDocMs = extractUpdatedAtMs(lastDocRaw.updatedAt);
+    nextCursorMs = Math.max(
+      effectiveSinceMs + 1,
+      lastDocMs !== undefined ? lastDocMs : effectiveSinceMs + 1,
+    );
+  }
 
   const upsertedBooks: Book[] = changedDocs.map(doc => {
     const raw = (doc.data() || {}) as Record<string, unknown>;
@@ -322,20 +377,28 @@ export async function syncChanges(
     new Set([...firestoreTombstoneIds, ...l1Tombstones]),
   );
 
-  const prefetchedCount =
-    typeof options.prefetchedLibraryData?.bookCount === 'number'
-      ? options.prefetchedLibraryData.bookCount
-      : undefined;
-
+  // Read live library bookCount (never stale L1 LibraryMetadataCache) only when
+  // knownCount is provided on the final page, and only scan activeBookIds if the
+  // client holds more books than exist even after applying tombstones (missed deletes).
+  let liveBookCount: number | undefined;
   let activeBookIds: string[] | undefined;
-  if (
-    typeof options.knownCount === 'number' &&
-    typeof prefetchedCount === 'number' &&
-    options.knownCount + upsertedBooks.length - deletedBookIds.length !==
-      prefetchedCount
-  ) {
-    const idSnap = await booksCol.select().get();
-    activeBookIds = idSnap.docs.map(d => d.id);
+  if (!hasMore && typeof options.knownCount === 'number') {
+    const liveLibSnap = await libraryRef.get();
+    const liveLibData = liveLibSnap.exists
+      ? ((liveLibSnap.data() || {}) as Record<string, unknown>)
+      : undefined;
+    if (typeof liveLibData?.bookCount === 'number') {
+      liveBookCount = liveLibData.bookCount;
+    }
+    if (
+      typeof liveBookCount === 'number' &&
+      options.knownCount > liveBookCount + deletedBookIds.length
+    ) {
+      const idSnap = await booksCol.select().get();
+      activeBookIds = idSnap.docs.map(d => d.id);
+    }
+  } else if (typeof options.prefetchedLibraryData?.bookCount === 'number') {
+    liveBookCount = options.prefetchedLibraryData.bookCount;
   }
 
   return {
@@ -344,8 +407,10 @@ export async function syncChanges(
     ...(activeBookIds ? {activeBookIds} : {}),
     readingStates,
     syncCursorMs,
-    ...(typeof prefetchedCount === 'number'
-      ? {totalCount: activeBookIds ? activeBookIds.length : prefetchedCount}
+    hasMore,
+    ...(nextCursorMs !== undefined ? {nextCursorMs} : {}),
+    ...(typeof liveBookCount === 'number'
+      ? {totalCount: activeBookIds ? activeBookIds.length : liveBookCount}
       : {}),
   };
 }

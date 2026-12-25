@@ -3,15 +3,10 @@ import {toast} from 'sonner';
 import {Book} from '../types';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {useAuth} from '../stores/authStore';
-import {useEntityCacheStore} from '../stores/entityCacheStore';
 import {auth} from '../firebase';
 import {findEnrichmentDescriptor} from '../constants/enrichmentDescriptors';
 import {CanonicalEnrichmentType} from '../schemas/libraryApi';
 import {notifyEnrichmentJobCompleted} from '../lib/enrichmentNotifications';
-import {
-  emitDiagnosticsEvent,
-  isDiagnosticsSinkActive,
-} from '../lib/diagnosticsSink';
 import {
   type ActiveEnrichmentWave,
   applyBookPatchesToCaches,
@@ -19,20 +14,23 @@ import {
   type BulkEnrichmentProgress,
   consumeSseFrames,
   type ParsedSseFrame,
-  parseSseJson,
   type PerBookJobStage,
   type ProviderTelemetrySummary,
-  type SseBatchCommittedPayload,
-  type SseBookProgressPayload,
   type SseJobSnapshotPayload,
-  type SseProviderTelemetryPayload,
 } from './bulkEnrichmentHelpers';
+import {
+  dispatchEnrichmentSseFrame,
+  drainSyncChangesPages,
+  type EnrichmentTerminalStatus,
+  streamEnrichmentSseConnection,
+} from '../lib/bulkEnrichmentSync';
 
 export {
   type ActiveEnrichmentWave,
   type BookJobTelemetry,
   type BulkEnrichmentProgress,
   consumeSseFrames,
+  type EnrichmentTerminalStatus,
   type PerBookJobStage,
   type ProviderTelemetrySummary,
 };
@@ -53,8 +51,13 @@ export interface UseBulkEnrichmentOptions {
   customGenres?: string[];
   successToastMessage?: string;
   errorToastMessage?: string;
-  onComplete?: () => void;
+  onComplete?: (status?: EnrichmentTerminalStatus) => void;
+  onCancel?: () => void;
 }
+
+const MAX_SSE_RECONNECT_ATTEMPTS = 5;
+const SSE_RECONNECT_BASE_DELAY_MS = 1000;
+const SSE_RECONNECT_MAX_DELAY_MS = 15_000;
 
 export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
   const {
@@ -66,25 +69,28 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
     filterPredicate,
     overwrite = false,
     ignoreUnsupportedStatus = false,
-    autoTrigger = true,
-    autoReattach,
+    autoTrigger = false,
+    autoReattach = true,
     reattachAnyType = false,
     canEdit = true,
     customGenres,
     successToastMessage,
     errorToastMessage,
     onComplete,
+    onCancel,
   } = options;
 
-  const shouldAutoReattach = autoReattach ?? autoTrigger;
-
   const {user} = useAuth();
+  const userId = user?.uid;
   const utils = trpc.useUtils();
   const utilsRef = useRef(utils);
   utilsRef.current = utils;
 
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
 
   const successToastRef = useRef(successToastMessage);
   successToastRef.current = successToastMessage;
@@ -136,82 +142,200 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
   const [activeWave, setActiveWave] = useState<ActiveEnrichmentWave | null>(
     null,
   );
+  // State-backed settlement token avoids the mount-time reattach → autoTrigger ref deadlock
+  const [reattachSettledKey, setReattachSettledKey] = useState<string | null>(
+    null,
+  );
 
   const isRunningRef = useRef(false);
   const cancelledRef = useRef(false);
+  const prevLibraryIdRef = useRef<string | null | undefined>(libraryId);
+  const activeLibraryIdRef = useRef<string | null | undefined>(libraryId);
+  activeLibraryIdRef.current = libraryId;
   const autoTriggeredForLibRef = useRef<string | null>(null);
   const reattachCheckedKeyRef = useRef<string | null>(null);
-  const isCheckingReattachRef = useRef(false);
   const streamAbortControllerRef = useRef<AbortController | null>(null);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isSseConnectedRef = useRef(false);
   const lastPatchedCompletedCountRef = useRef(0);
+  const lastSyncedCommitSeqRef = useRef(0);
   const lastDeltaSyncMsRef = useRef(0);
   const isPullingDeltaRef = useRef(false);
+  const pendingDeltaPullRef = useRef<{
+    targetLibId: string;
+    targetCommitSeq?: number;
+  } | null>(null);
+
+  const clearReconnectTimer = useCallback(() => {
+    if (reconnectTimerRef.current !== null) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+  }, []);
 
   const closeStreamConnection = useCallback(() => {
+    clearReconnectTimer();
     isSseConnectedRef.current = false;
     if (streamAbortControllerRef.current) {
       streamAbortControllerRef.current.abort();
       streamAbortControllerRef.current = null;
     }
-  }, []);
+  }, [clearReconnectTimer]);
 
-  const reconcileCrossReplicaDelta = useCallback(
-    async (targetLibId: string) => {
-      if (isPullingDeltaRef.current || cancelledRef.current) {
-        return;
+  /**
+   * Authoritative cursor-loop delta pull from `book.syncChanges`.
+   * Drains all pages while `hasMore === true` and advances watermarks ONLY
+   * after the query succeeds, avoiding `book.list.invalidate()` storms that
+   * would truncate >1,000 drained books.
+   */
+  const pullSyncChangesDelta = useCallback(
+    async (
+      targetLibId: string,
+      options?: {
+        targetCommitSeq?: number;
+        fallbackInvalidateOnFailure?: boolean;
+      },
+    ): Promise<boolean> => {
+      if (activeLibraryIdRef.current !== targetLibId) {
+        return false;
       }
+      if (isPullingDeltaRef.current) {
+        pendingDeltaPullRef.current = {
+          targetLibId,
+          targetCommitSeq: Math.max(
+            pendingDeltaPullRef.current?.targetCommitSeq ?? 0,
+            options?.targetCommitSeq ?? 0,
+          ),
+        };
+        return false;
+      }
+
       isPullingDeltaRef.current = true;
       try {
-        const syncQuery = trpcVanilla.book?.syncChanges?.query;
-        if (syncQuery) {
-          const sinceUpdatedAtMs = Math.max(
-            0,
-            lastDeltaSyncMsRef.current - 5_000,
-          );
-          const delta = await syncQuery({
-            libraryId: targetLibId,
-            sinceUpdatedAtMs,
-          });
-          if (
-            typeof delta?.syncCursorMs === 'number' &&
-            delta.syncCursorMs > 0
-          ) {
-            lastDeltaSyncMsRef.current = delta.syncCursorMs;
-          }
-          const upserted = Array.isArray(delta?.upsertedBooks)
-            ? delta.upsertedBooks
-            : [];
-          if (upserted.length > 0) {
-            useEntityCacheStore
-              .getState()
-              .upsertBooksDelta(targetLibId, upserted);
-            const upsertedById = new Map(upserted.map(b => [b.id, b]));
-            utilsRef.current?.book?.list?.setData(
-              {libraryId: targetLibId},
-              old => {
-                if (!old || !Array.isArray(old.books)) {
-                  return old;
-                }
-                return {
-                  ...old,
-                  books: old.books.map(b => upsertedById.get(b.id) ?? b),
-                };
-              },
-            );
-            return;
-          }
-        }
-        await utilsRef.current?.book?.list?.invalidate({
-          libraryId: targetLibId,
+        const result = await drainSyncChangesPages({
+          targetLibId,
+          lastDeltaSyncMs: lastDeltaSyncMsRef.current,
+          isStillActiveLibrary: () =>
+            activeLibraryIdRef.current === targetLibId,
+          utils: utilsRef.current,
+          fallbackInvalidateOnFailure: options?.fallbackInvalidateOnFailure,
         });
-      } catch {
-        void utilsRef.current?.book?.list?.invalidate({libraryId: targetLibId});
+        if (!result.ok) {
+          return false;
+        }
+        // Advance watermarks strictly AFTER all pages succeed
+        if (result.highestCursorMs > lastDeltaSyncMsRef.current) {
+          lastDeltaSyncMsRef.current = result.highestCursorMs;
+        }
+        if (
+          typeof options?.targetCommitSeq === 'number' &&
+          options.targetCommitSeq > lastSyncedCommitSeqRef.current
+        ) {
+          lastSyncedCommitSeqRef.current = options.targetCommitSeq;
+        }
+        return true;
       } finally {
         isPullingDeltaRef.current = false;
+        const queued = pendingDeltaPullRef.current;
+        pendingDeltaPullRef.current = null;
+        if (
+          queued &&
+          queued.targetLibId === activeLibraryIdRef.current &&
+          (!queued.targetCommitSeq ||
+            queued.targetCommitSeq > lastSyncedCommitSeqRef.current)
+        ) {
+          void pullSyncChangesDelta(queued.targetLibId, {
+            targetCommitSeq: queued.targetCommitSeq,
+          });
+        }
       }
     },
     [],
+  );
+
+  const applySnapshotToUiState = useCallback(
+    (
+      snap: SseJobSnapshotPayload,
+      options?: {mergePerBookStates?: boolean; updateJobId?: boolean},
+    ) => {
+      if (options?.updateJobId) {
+        setActiveJobId(snap.jobId || null);
+      }
+      if (snap.enrichmentType) {
+        setActiveEnrichmentType(snap.enrichmentType);
+      }
+      setActiveWave(snap.activeWave ?? null);
+      if (snap.perBookStates) {
+        if (options?.mergePerBookStates) {
+          setPerBookStates(prev => ({...prev, ...snap.perBookStates}));
+        } else {
+          setPerBookStates(snap.perBookStates);
+        }
+      }
+      if (snap.providerTelemetry) {
+        setProviderTelemetry(snap.providerTelemetry);
+        setInFlightCount(snap.providerTelemetry.totalInFlight ?? 0);
+      }
+      if (typeof snap.totalBooks === 'number' && snap.totalBooks > 0) {
+        setProgress({
+          completed: snap.completedBooks || 0,
+          failed: (snap.failedBooks || 0) + (snap.skippedBooks || 0),
+          total: snap.totalBooks,
+        });
+      }
+    },
+    [],
+  );
+
+  const settleTerminalJob = useCallback(
+    (
+      targetLibId: string,
+      status: EnrichmentTerminalStatus,
+      meta: {
+        jobId: string;
+        enrichmentType: CanonicalEnrichmentType;
+        completedCount: number;
+        totalCount: number;
+        commitSeq?: number;
+        lastError?: string;
+      },
+    ) => {
+      isRunningRef.current = false;
+      setIsBackfilling(false);
+      setInFlightCount(0);
+      setActiveWave(null);
+      closeStreamConnection();
+
+      void pullSyncChangesDelta(targetLibId, {
+        targetCommitSeq: meta.commitSeq,
+        fallbackInvalidateOnFailure: true,
+      });
+
+      // Gate success toast and push notification strictly on `status === 'completed'`
+      if (status === 'completed') {
+        if (successToastRef.current) {
+          toast.success(successToastRef.current);
+        }
+        void notifyEnrichmentJobCompleted({
+          jobId: meta.jobId,
+          libraryId: targetLibId,
+          enrichmentLabel: findEnrichmentDescriptor(meta.enrichmentType)?.label,
+          completedCount: meta.completedCount,
+          totalCount: meta.totalCount,
+        });
+      } else if (status === 'failed') {
+        const message = meta.lastError || errorToastRef.current;
+        if (message) {
+          toast.error(message);
+        }
+      }
+
+      if (status === 'cancelled') {
+        onCancelRef.current?.();
+      }
+      onCompleteRef.current?.(status);
+    },
+    [closeStreamConnection, pullSyncChangesDelta],
   );
 
   const handleSseFrame = useCallback(
@@ -219,237 +343,56 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
       frame: ParsedSseFrame,
       targetLibId: string,
       expectedJobId?: string,
-    ): boolean => {
-      if (isDiagnosticsSinkActive()) {
-        emitDiagnosticsEvent({
-          type: 'sse:event',
-          stream: 'enrichment',
-          libraryId: targetLibId,
-          eventType: frame.event,
-          timestampMs: Date.now(),
-        });
-      }
-      if (frame.event === 'job:snapshot') {
-        try {
-          const snap = parseSseJson<SseJobSnapshotPayload>(frame.data);
-          if (!snap) {
-            return false;
-          }
-          if (expectedJobId && snap.jobId && snap.jobId !== expectedJobId) {
-            return false;
-          }
-          setActiveJobId(snap.jobId || null);
-          if (snap.enrichmentType) {
-            setActiveEnrichmentType(snap.enrichmentType);
-          }
-          setActiveWave(snap.activeWave ?? null);
-          if (snap.perBookStates) {
-            setPerBookStates(snap.perBookStates);
-          }
-          if (snap.providerTelemetry) {
-            setProviderTelemetry(snap.providerTelemetry);
-            setInFlightCount(snap.providerTelemetry.totalInFlight || 0);
-          }
-          if (typeof snap.totalBooks === 'number' && snap.totalBooks > 0) {
-            setProgress({
-              completed: snap.completedBooks || 0,
-              failed: (snap.failedBooks || 0) + (snap.skippedBooks || 0),
-              total: snap.totalBooks,
-            });
-          }
-          if (snap.status === 'running' || snap.status === 'cancelling') {
-            isRunningRef.current = true;
-            setIsBackfilling(true);
-            const snapCompleted = snap.completedBooks || 0;
-            if (snapCompleted > lastPatchedCompletedCountRef.current) {
-              lastPatchedCompletedCountRef.current = snapCompleted;
-              void reconcileCrossReplicaDelta(targetLibId);
-            }
-          } else if (
-            snap.status === 'completed' ||
-            snap.status === 'cancelled' ||
-            snap.status === 'failed'
-          ) {
-            isRunningRef.current = false;
-            setIsBackfilling(false);
-            setInFlightCount(0);
-            setActiveWave(null);
-            void reconcileCrossReplicaDelta(targetLibId);
-            void utilsRef.current?.book?.list?.invalidate({
-              libraryId: targetLibId,
-            });
-            if (snap.status === 'completed') {
-              if (successToastRef.current) {
-                toast.success(successToastRef.current);
-              }
-              void notifyEnrichmentJobCompleted({
-                jobId: snap.jobId || expectedJobId || `${targetLibId}:done`,
-                libraryId: targetLibId,
-                enrichmentLabel: findEnrichmentDescriptor(
-                  snap.enrichmentType ?? canonicalType,
-                )?.label,
-                completedCount: snap.completedBooks || 0,
-                totalCount: snap.totalBooks || 0,
-              });
-            }
-            onCompleteRef.current?.();
-            closeStreamConnection();
-            return true;
-          }
-        } catch {
-          // Ignore malformed SSE payload
-        }
-        return false;
-      }
-
-      if (frame.event === 'book:progress') {
-        try {
-          const data = parseSseJson<SseBookProgressPayload>(frame.data);
-          if (!data) {
-            return false;
-          }
-          if (expectedJobId && data.jobId && data.jobId !== expectedJobId) {
-            return false;
-          }
-          const bookEntry = data.book;
-          if (bookEntry?.bookId) {
-            setPerBookStates(prev => ({
-              ...prev,
-              [bookEntry.bookId]: bookEntry,
-            }));
-          }
-          if (typeof data.totalBooks === 'number') {
-            setProgress({
-              completed: data.completedBooks || 0,
-              failed: (data.failedBooks || 0) + (data.skippedBooks || 0),
-              total: data.totalBooks,
-            });
-          }
-        } catch {
-          // Ignore malformed SSE payload
-        }
-        return false;
-      }
-
-      if (frame.event === 'provider:telemetry') {
-        try {
-          const data = parseSseJson<SseProviderTelemetryPayload>(frame.data);
-          if (data?.telemetry) {
-            setProviderTelemetry(data.telemetry);
-            setInFlightCount(data.telemetry.totalInFlight || 0);
-          }
-        } catch {
-          // Ignore malformed SSE payload
-        }
-        return false;
-      }
-
-      if (frame.event === 'batch:committed') {
-        let patchedInPlace = false;
-        try {
-          const data = parseSseJson<SseBatchCommittedPayload>(frame.data);
-          if (!data) {
-            return false;
-          }
-          if (expectedJobId && data.jobId && data.jobId !== expectedJobId) {
-            return false;
-          }
-          if (data.activeWave) {
-            setActiveWave(data.activeWave);
-          }
-          if (typeof data.completedBooks === 'number') {
-            lastPatchedCompletedCountRef.current = Math.max(
-              lastPatchedCompletedCountRef.current,
-              data.completedBooks,
-            );
-          }
-          const results = Array.isArray(data.results) ? data.results : [];
-          if (results.length > 0) {
-            patchedInPlace = applyBookPatchesToCaches(
-              targetLibId,
-              results,
-              utilsRef.current,
-            );
-          }
-        } catch {
-          // Ignore malformed SSE payload
-        }
-        if (!patchedInPlace) {
-          void utilsRef.current?.book?.list?.invalidate({
-            libraryId: targetLibId,
-          });
-        }
-        return false;
-      }
-
-      if (frame.event === 'job:completed') {
-        let completedJobId = expectedJobId || `${targetLibId}:done`;
-        let completedType: CanonicalEnrichmentType = canonicalType;
-        let completedBooksCount = 0;
-        let totalBooksCount = 0;
-        try {
-          const snap = parseSseJson<SseJobSnapshotPayload>(frame.data);
-          if (snap) {
-            if (expectedJobId && snap.jobId && snap.jobId !== expectedJobId) {
-              return false;
-            }
-            if (snap.jobId) {
-              completedJobId = snap.jobId;
-            }
-            if (snap.enrichmentType) {
-              completedType = snap.enrichmentType;
-            }
-            if (snap.perBookStates) {
-              setPerBookStates(snap.perBookStates);
-            }
-            if (snap.providerTelemetry) {
-              setProviderTelemetry(snap.providerTelemetry);
-            }
-            if (typeof snap.totalBooks === 'number') {
-              completedBooksCount = snap.completedBooks || 0;
-              totalBooksCount = snap.totalBooks;
-              setProgress({
-                completed: completedBooksCount,
-                failed: (snap.failedBooks || 0) + (snap.skippedBooks || 0),
-                total: totalBooksCount,
-              });
-            }
-          }
-        } catch {
-          // Ignore parse error
-        }
-        isRunningRef.current = false;
-        setIsBackfilling(false);
-        setInFlightCount(0);
-        setActiveWave(null);
-        void reconcileCrossReplicaDelta(targetLibId);
-        void utilsRef.current?.book?.list?.invalidate({
-          libraryId: targetLibId,
-        });
-        if (successToastRef.current) {
-          toast.success(successToastRef.current);
-        }
-        void notifyEnrichmentJobCompleted({
-          jobId: completedJobId,
-          libraryId: targetLibId,
-          enrichmentLabel: findEnrichmentDescriptor(completedType)?.label,
-          completedCount: completedBooksCount,
-          totalCount: totalBooksCount,
-        });
-        onCompleteRef.current?.();
-        closeStreamConnection();
-        return true;
-      }
-
-      return false;
-    },
-    [canonicalType, closeStreamConnection, reconcileCrossReplicaDelta],
+    ): boolean =>
+      dispatchEnrichmentSseFrame(frame, {
+        targetLibId,
+        expectedJobId,
+        canonicalType,
+        isStillActiveLibrary: () => activeLibraryIdRef.current === targetLibId,
+        utils: utilsRef.current,
+        getLastPatchedCompletedCount: () =>
+          lastPatchedCompletedCountRef.current,
+        setLastPatchedCompletedCount: count => {
+          lastPatchedCompletedCountRef.current = count;
+        },
+        getLastSyncedCommitSeq: () => lastSyncedCommitSeqRef.current,
+        markRunning: () => {
+          isRunningRef.current = true;
+          setIsBackfilling(true);
+        },
+        applySnapshotToUiState,
+        setPerBookStateEntry: entry => {
+          setPerBookStates(prev => ({...prev, [entry.bookId]: entry}));
+        },
+        setPerBookStatesMap: setPerBookStates,
+        setProviderTelemetry,
+        setInFlightCount,
+        setActiveWave,
+        setProgress,
+        pullSyncChangesDelta: (libId, opts) => {
+          void pullSyncChangesDelta(libId, opts);
+        },
+        settleTerminalJob,
+      }),
+    [
+      applySnapshotToUiState,
+      canonicalType,
+      pullSyncChangesDelta,
+      settleTerminalJob,
+    ],
   );
 
   const connectSseStream = useCallback(
-    async (targetLibId: string, expectedJobId?: string) => {
+    async (targetLibId: string, expectedJobId?: string, attempt = 0) => {
       if (typeof fetch !== 'function') {
         isSseConnectedRef.current = false;
+        return;
+      }
+      if (
+        cancelledRef.current ||
+        activeLibraryIdRef.current !== targetLibId ||
+        !isRunningRef.current
+      ) {
         return;
       }
       closeStreamConnection();
@@ -457,75 +400,77 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
       const abortController = new AbortController();
       streamAbortControllerRef.current = abortController;
 
+      const scheduleReconnect = () => {
+        if (
+          abortController.signal.aborted ||
+          cancelledRef.current ||
+          !isRunningRef.current ||
+          activeLibraryIdRef.current !== targetLibId ||
+          attempt >= MAX_SSE_RECONNECT_ATTEMPTS
+        ) {
+          return;
+        }
+        const delayMs = Math.min(
+          SSE_RECONNECT_MAX_DELAY_MS,
+          SSE_RECONNECT_BASE_DELAY_MS * Math.pow(2, attempt),
+        );
+        clearReconnectTimer();
+        reconnectTimerRef.current = setTimeout(() => {
+          reconnectTimerRef.current = null;
+          void connectSseStream(targetLibId, expectedJobId, attempt + 1);
+        }, delayMs);
+      };
+
       try {
-        const token =
-          (await (
-            auth as {currentUser?: {getIdToken?: () => Promise<string>}}
-          )?.currentUser?.getIdToken?.()) || '';
-        if (!token || cancelledRef.current || abortController.signal.aborted) {
-          isSseConnectedRef.current = false;
-          return;
-        }
-
-        const url = `/api/enrichment/stream?libraryId=${encodeURIComponent(
+        const outcome = await streamEnrichmentSseConnection({
           targetLibId,
-        )}`;
-        const response = await fetch(url, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'text/event-stream',
-          },
+          canonicalType,
+          forceRefreshToken: attempt > 0,
           signal: abortController.signal,
+          isStillActiveLibrary: () =>
+            !cancelledRef.current && activeLibraryIdRef.current === targetLibId,
+          onConnected: () => {
+            isSseConnectedRef.current = true;
+          },
+          onFrame: frame => handleSseFrame(frame, targetLibId, expectedJobId),
         });
-
-        if (!response.ok || !response.body) {
-          isSseConnectedRef.current = false;
-          return;
-        }
-
-        isSseConnectedRef.current = true;
-        if (isDiagnosticsSinkActive()) {
-          emitDiagnosticsEvent({
-            type: 'sse:event',
-            stream: 'enrichment',
-            libraryId: targetLibId,
-            eventType: `stream:connected:${canonicalType}`,
-            timestampMs: Date.now(),
-          });
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-
-        while (!abortController.signal.aborted) {
-          const {done, value} = await reader.read();
-          if (done) {
-            break;
-          }
-          buffer += decoder.decode(value, {stream: true});
-          const {frames, remainder} = consumeSseFrames(buffer);
-          buffer = remainder;
-          for (const frame of frames) {
-            const reachedTerminal = handleSseFrame(
-              frame,
-              targetLibId,
-              expectedJobId,
-            );
-            if (reachedTerminal) {
-              return;
-            }
-          }
-        }
-
         isSseConnectedRef.current = false;
+        if (!outcome.reachedTerminal && outcome.shouldRetry) {
+          scheduleReconnect();
+        }
       } catch {
         isSseConnectedRef.current = false;
+        scheduleReconnect();
       }
     },
-    [closeStreamConnection, canonicalType, handleSseFrame],
+    [clearReconnectTimer, closeStreamConnection, canonicalType, handleSseFrame],
   );
+
+  // Clean reset whenever libraryId actually changes so stale job telemetry never leaks across shelves
+  useEffect(() => {
+    if (prevLibraryIdRef.current === libraryId) {
+      return;
+    }
+    prevLibraryIdRef.current = libraryId;
+    closeStreamConnection();
+    isRunningRef.current = false;
+    cancelledRef.current = false;
+    autoTriggeredForLibRef.current = null;
+    reattachCheckedKeyRef.current = null;
+    lastPatchedCompletedCountRef.current = 0;
+    lastSyncedCommitSeqRef.current = 0;
+    lastDeltaSyncMsRef.current = 0;
+    pendingDeltaPullRef.current = null;
+    setIsBackfilling(false);
+    setActiveJobId(null);
+    setActiveEnrichmentType(canonicalType);
+    setActiveWave(null);
+    setInFlightCount(0);
+    setPerBookStates({});
+    setProviderTelemetry(null);
+    setProgress({completed: 0, failed: 0, total: 0});
+    setReattachSettledKey(null);
+  }, [libraryId, closeStreamConnection, canonicalType]);
 
   const cancelEnrichment = useCallback(async () => {
     cancelledRef.current = true;
@@ -545,13 +490,20 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
         // Ignore cancellation errors
       }
     }
-  }, [libraryId, activeJobId, closeStreamConnection]);
+
+    if (libraryId) {
+      void pullSyncChangesDelta(libraryId);
+    }
+
+    onCancelRef.current?.();
+    onCompleteRef.current?.('cancelled');
+  }, [libraryId, activeJobId, closeStreamConnection, pullSyncChangesDelta]);
 
   const triggerBackfill = useCallback(async () => {
     if (isRunningRef.current) {
       return;
     }
-    if (!user || !libraryId || !canEdit) {
+    if (!userId || !libraryId || !canEdit) {
       return;
     }
     if (booksToBackfill.length === 0) {
@@ -570,6 +522,7 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
     isRunningRef.current = true;
     setActiveEnrichmentType(canonicalType);
     lastPatchedCompletedCountRef.current = 0;
+    lastSyncedCommitSeqRef.current = 0;
     lastDeltaSyncMsRef.current = now;
     setIsBackfilling(true);
     setInFlightCount(Math.min(bookIds.length, 5));
@@ -609,49 +562,31 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
           customGenres,
         });
 
-        if (cancelledRef.current) {
+        if (cancelledRef.current || activeLibraryIdRef.current !== libraryId) {
           return;
         }
 
         isRunningRef.current = true;
         setIsBackfilling(true);
-        setActiveJobId(snap.jobId);
-        if (snap.enrichmentType) {
-          setActiveEnrichmentType(snap.enrichmentType);
-        }
-        setActiveWave(snap.activeWave ?? null);
         lastPatchedCompletedCountRef.current = snap.completedBooks || 0;
-        if (snap.perBookStates) {
-          setPerBookStates(prev => ({...prev, ...snap.perBookStates}));
-        }
-        if (snap.providerTelemetry) {
-          setProviderTelemetry(snap.providerTelemetry);
-          setInFlightCount(snap.providerTelemetry.totalInFlight ?? 0);
-        }
-        if (typeof snap.totalBooks === 'number' && snap.totalBooks > 0) {
-          setProgress({
-            completed: snap.completedBooks || 0,
-            failed: (snap.failedBooks || 0) + (snap.skippedBooks || 0),
-            total: snap.totalBooks,
-          });
-        }
+        applySnapshotToUiState(snap as SseJobSnapshotPayload, {
+          mergePerBookStates: true,
+          updateJobId: true,
+        });
 
         if (
           snap.status === 'completed' ||
           snap.status === 'cancelled' ||
           snap.status === 'failed'
         ) {
-          closeStreamConnection();
-          isRunningRef.current = false;
-          setIsBackfilling(false);
-          setInFlightCount(0);
-          setActiveWave(null);
-          await reconcileCrossReplicaDelta(libraryId);
-          await utilsRef.current?.book?.list?.invalidate({libraryId});
-          if (successToastRef.current) {
-            toast.success(successToastRef.current);
-          }
-          onCompleteRef.current?.();
+          settleTerminalJob(libraryId, snap.status, {
+            jobId: snap.jobId,
+            enrichmentType: snap.enrichmentType ?? canonicalType,
+            completedCount: snap.completedBooks || 0,
+            totalCount: snap.totalBooks || 0,
+            commitSeq: (snap as SseJobSnapshotPayload).commitSeq,
+            lastError: (snap as SseJobSnapshotPayload).lastError,
+          });
         } else {
           void connectSseStream(libraryId, snap.jobId);
         }
@@ -665,7 +600,7 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
           customGenres,
         });
 
-        if (cancelledRef.current) {
+        if (cancelledRef.current || activeLibraryIdRef.current !== libraryId) {
           return;
         }
 
@@ -678,7 +613,9 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
           applyBookPatchesToCaches(libraryId, results, utilsRef.current);
         }
 
-        await utilsRef.current?.book?.list?.invalidate({libraryId});
+        await pullSyncChangesDelta(libraryId, {
+          fallbackInvalidateOnFailure: true,
+        });
 
         const completedCount = response?.processedCount ?? results.length;
         const failedCount = Math.max(0, bookIds.length - completedCount);
@@ -708,7 +645,7 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
         if (successToastRef.current) {
           toast.success(successToastRef.current);
         }
-        onCompleteRef.current?.();
+        onCompleteRef.current?.('completed');
       }
     } catch {
       closeStreamConnection();
@@ -719,46 +656,63 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
         if (errorToastRef.current) {
           toast.error(errorToastRef.current);
         }
+        onCompleteRef.current?.('failed');
       }
     }
   }, [
-    user,
+    userId,
     libraryId,
     canEdit,
     booksToBackfill,
     canonicalType,
     overwrite,
     customGenres,
+    applySnapshotToUiState,
     connectSseStream,
     closeStreamConnection,
-    reconcileCrossReplicaDelta,
+    pullSyncChangesDelta,
+    settleTerminalJob,
   ]);
 
   // Mount-time discovery & automatic reattachment to active server enrichment jobs
+  // Emits state (`reattachSettledKey`) upon completion so `autoTrigger` can sequence cleanly without deadlocking.
   useEffect(() => {
-    if (!shouldAutoReattach || !libraryId || !user) {
+    const checkKey = libraryId
+      ? `${libraryId}:${reattachAnyType ? '*' : canonicalType}`
+      : null;
+
+    if (!libraryId || !userId || !checkKey) {
       return;
     }
+
+    if (!autoReattach) {
+      setReattachSettledKey(checkKey);
+      return;
+    }
+
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setReattachSettledKey(checkKey);
       return;
     }
+
     if (isRunningRef.current) {
+      setReattachSettledKey(checkKey);
       return;
     }
 
     const enrichmentClient = trpcVanilla.enrichment;
     if (!enrichmentClient?.getJobStatus?.query) {
+      setReattachSettledKey(checkKey);
       return;
     }
 
-    const checkKey = `${libraryId}:${reattachAnyType ? '*' : canonicalType}`;
     if (reattachCheckedKeyRef.current === checkKey) {
       return;
     }
     reattachCheckedKeyRef.current = checkKey;
-    isCheckingReattachRef.current = true;
 
     let isMounted = true;
+    let settled = false;
     void (async () => {
       try {
         const snap = await enrichmentClient.getJobStatus.query({libraryId});
@@ -780,44 +734,43 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
         isRunningRef.current = true;
         autoTriggeredForLibRef.current = `${libraryId}:${canonicalType}`;
         lastPatchedCompletedCountRef.current = snap.completedBooks || 0;
-        lastDeltaSyncMsRef.current = Date.now();
+        lastSyncedCommitSeqRef.current =
+          (snap as SseJobSnapshotPayload).commitSeq || 0;
+        lastDeltaSyncMsRef.current =
+          typeof (snap as SseJobSnapshotPayload).startedAt === 'number'
+            ? Math.max(
+                0,
+                ((snap as SseJobSnapshotPayload).startedAt as number) - 5_000,
+              )
+            : Date.now();
         setIsBackfilling(true);
-        setActiveJobId(snap.jobId || null);
-        if (snap.enrichmentType) {
-          setActiveEnrichmentType(snap.enrichmentType);
-        }
-        setActiveWave(snap.activeWave ?? null);
-        if (snap.perBookStates) {
-          setPerBookStates(snap.perBookStates);
-        }
-        if (snap.providerTelemetry) {
-          setProviderTelemetry(snap.providerTelemetry);
-          setInFlightCount(snap.providerTelemetry.totalInFlight ?? 0);
-        }
-        if (typeof snap.totalBooks === 'number' && snap.totalBooks > 0) {
-          setProgress({
-            completed: snap.completedBooks || 0,
-            failed: (snap.failedBooks || 0) + (snap.skippedBooks || 0),
-            total: snap.totalBooks,
-          });
-        }
+        applySnapshotToUiState(snap as SseJobSnapshotPayload, {
+          updateJobId: true,
+        });
         void connectSseStream(libraryId, snap.jobId);
       } catch {
         // Ignore transient status lookup failures on mount
       } finally {
-        isCheckingReattachRef.current = false;
+        settled = true;
+        if (isMounted) {
+          setReattachSettledKey(checkKey);
+        }
       }
     })();
 
     return () => {
       isMounted = false;
+      if (!settled && reattachCheckedKeyRef.current === checkKey) {
+        reattachCheckedKeyRef.current = null;
+      }
     };
   }, [
-    shouldAutoReattach,
+    autoReattach,
     libraryId,
-    user,
+    userId,
     reattachAnyType,
     canonicalType,
+    applySnapshotToUiState,
     connectSseStream,
   ]);
 
@@ -844,60 +797,38 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
         if (!snap || (activeJobId && snap.jobId !== activeJobId)) {
           return;
         }
-
-        if (snap.enrichmentType) {
-          setActiveEnrichmentType(snap.enrichmentType);
-        }
-        setActiveWave(snap.activeWave ?? null);
-        if (snap.perBookStates) {
-          setPerBookStates(snap.perBookStates);
-        }
-        if (snap.providerTelemetry) {
-          setProviderTelemetry(snap.providerTelemetry);
-          setInFlightCount(snap.providerTelemetry.totalInFlight ?? 0);
-        }
-        if (typeof snap.totalBooks === 'number' && snap.totalBooks > 0) {
-          setProgress({
-            completed: snap.completedBooks || 0,
-            failed: (snap.failedBooks || 0) + (snap.skippedBooks || 0),
-            total: snap.totalBooks,
-          });
-        }
+        const typedSnap = snap as SseJobSnapshotPayload;
+        applySnapshotToUiState(typedSnap);
+        const polledCommitSeq =
+          typeof typedSnap.commitSeq === 'number' ? typedSnap.commitSeq : 0;
         const polledCompleted = snap.completedBooks || 0;
         if (
           (snap.status === 'running' || snap.status === 'cancelling') &&
-          polledCompleted > lastPatchedCompletedCountRef.current
+          ((polledCommitSeq > 0 &&
+            polledCommitSeq > lastSyncedCommitSeqRef.current) ||
+            polledCompleted > lastPatchedCompletedCountRef.current)
         ) {
-          lastPatchedCompletedCountRef.current = polledCompleted;
-          void reconcileCrossReplicaDelta(libraryId);
+          lastPatchedCompletedCountRef.current = Math.max(
+            lastPatchedCompletedCountRef.current,
+            polledCompleted,
+          );
+          void pullSyncChangesDelta(libraryId, {
+            targetCommitSeq: polledCommitSeq || undefined,
+          });
         }
         if (
           snap.status === 'completed' ||
           snap.status === 'cancelled' ||
           snap.status === 'failed'
         ) {
-          isRunningRef.current = false;
-          setIsBackfilling(false);
-          setInFlightCount(0);
-          setActiveWave(null);
-          closeStreamConnection();
-          void reconcileCrossReplicaDelta(libraryId);
-          void utilsRef.current?.book?.list?.invalidate({libraryId});
-          if (snap.status === 'completed') {
-            if (successToastRef.current) {
-              toast.success(successToastRef.current);
-            }
-            void notifyEnrichmentJobCompleted({
-              jobId: snap.jobId || activeJobId,
-              libraryId,
-              enrichmentLabel: findEnrichmentDescriptor(
-                snap.enrichmentType ?? canonicalType,
-              )?.label,
-              completedCount: snap.completedBooks || 0,
-              totalCount: snap.totalBooks || 0,
-            });
-          }
-          onCompleteRef.current?.();
+          settleTerminalJob(libraryId, snap.status, {
+            jobId: snap.jobId || activeJobId,
+            enrichmentType: snap.enrichmentType ?? canonicalType,
+            completedCount: snap.completedBooks || 0,
+            totalCount: snap.totalBooks || 0,
+            commitSeq: typedSnap.commitSeq,
+            lastError: typedSnap.lastError,
+          });
         }
       } catch {
         // Ignore transient poll errors
@@ -934,18 +865,26 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
     libraryId,
     activeJobId,
     canonicalType,
-    closeStreamConnection,
-    reconcileCrossReplicaDelta,
+    applySnapshotToUiState,
+    pullSyncChangesDelta,
+    settleTerminalJob,
   ]);
 
+  // Explicit autoTrigger runs ONLY when opted-in (e.g. Shelf Care EnrichmentRunner or
+  // user-initiated Reading Mode queue draining), and ONLY after reattach check settles.
   useEffect(() => {
     if (!autoTrigger) {
+      autoTriggeredForLibRef.current = null;
       return;
     }
-    if (isBooksLoading || !libraryId || !user || !canEdit) {
+    if (isBooksLoading || !libraryId || !userId || !canEdit) {
       return;
     }
-    if (isRunningRef.current || isCheckingReattachRef.current) {
+    const expectedCheckKey = `${libraryId}:${reattachAnyType ? '*' : canonicalType}`;
+    if (autoReattach && reattachSettledKey !== expectedCheckKey) {
+      return;
+    }
+    if (isRunningRef.current) {
       return;
     }
     if (booksToBackfill.length === 0) {
@@ -961,9 +900,12 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
     void triggerBackfill();
   }, [
     autoTrigger,
+    autoReattach,
+    reattachAnyType,
+    reattachSettledKey,
     isBooksLoading,
     libraryId,
-    user,
+    userId,
     canEdit,
     booksToBackfill.length,
     canonicalType,

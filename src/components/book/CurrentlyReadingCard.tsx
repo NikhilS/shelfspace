@@ -1,4 +1,4 @@
-import React, {useState, useRef, useMemo, useLayoutEffect} from 'react';
+import {useState, useRef, useMemo, useLayoutEffect} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {
   CheckCircle2,

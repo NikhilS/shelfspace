@@ -7,6 +7,7 @@ export interface TrackedBookItem extends Book {
   libraryId: string;
   libraryName: string;
   isVirtual: boolean;
+  canEnrichBook?: boolean;
   ownershipStatus: 'owned' | 'unowned';
   readingStatus: TrackedShelfStatus;
   userRating?: number;

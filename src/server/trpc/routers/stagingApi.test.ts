@@ -70,6 +70,7 @@ describe('stagingApiRouter', () => {
       editorCtx.user,
       'lib-1',
       'editor',
+      {allowAdminOverride: false},
     );
     expect(StagingService.stageBooks).toHaveBeenCalledWith(
       'editor-uid',

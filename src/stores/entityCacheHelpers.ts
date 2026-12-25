@@ -643,13 +643,14 @@ export function reconcileUnreadBooksWithLocalMutations(
       override.status === 'want_to_read' ||
       override.status === 'unset'
     ) {
+      const nextReadingStatus = override.status;
       const idx = nextUnread.findIndex(
         item =>
           item.id === override.bookId && item.libraryId === override.libraryId,
       );
-      if (idx !== -1 && nextUnread[idx].readingStatus !== override.status) {
+      if (idx !== -1 && nextUnread[idx].readingStatus !== nextReadingStatus) {
         nextUnread = nextUnread.map((item, i) =>
-          i === idx ? {...item, readingStatus: override.status} : item,
+          i === idx ? {...item, readingStatus: nextReadingStatus} : item,
         );
       }
     }

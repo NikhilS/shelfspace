@@ -1,4 +1,3 @@
-import React from 'react';
 import {MapPin, ChevronRight, BookOpen, X} from 'lucide-react';
 import {Badge} from '@/components/ui/badge';
 import {CartographyCompassIllustration} from '@/components/ui/empty-state-illustrations';

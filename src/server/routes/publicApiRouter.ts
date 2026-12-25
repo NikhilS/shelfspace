@@ -13,22 +13,35 @@ import {OauthProtocolError, OauthService} from '../services/oauth';
 import {
   buildOauthAuthorizationServerMetadata,
   buildPublicStagingOpenApiSpec,
-  resolvePublicBaseUrl,
+  resolvePublicBaseUrlWithSource,
 } from './openapiSpec';
 
 const API_DISCOVERY_LINK_HEADER =
   '</api/v1/openapi.json>; rel="service-desc", </api/v1/guide.md>; rel="service-doc"; type="text/markdown"';
 
+function applyPublicDiscoveryHeaders(
+  res: express.Response,
+  fromConfiguredAppUrl: boolean,
+): void {
+  res.vary('Host');
+  res.vary('X-Forwarded-Host');
+  res.vary('X-Forwarded-Proto');
+  res.setHeader(
+    'Cache-Control',
+    fromConfiguredAppUrl ? 'public, max-age=300' : 'private, max-age=60',
+  );
+  res.setHeader('Link', API_DISCOVERY_LINK_HEADER);
+}
+
 function sendPublicMarkdownGuide(
   req: express.Request,
   res: express.Response,
 ): void {
-  const baseUrl = resolvePublicBaseUrl(req);
+  const {baseUrl, fromConfiguredAppUrl} = resolvePublicBaseUrlWithSource(req);
+  applyPublicDiscoveryHeaders(res, fromConfiguredAppUrl);
   res
     .status(200)
-    .set('Cache-Control', 'public, max-age=300')
     .set('Content-Type', 'text/markdown; charset=utf-8')
-    .set('Link', API_DISCOVERY_LINK_HEADER)
     .send(buildPublicApiMarkdownGuide(baseUrl));
 }
 
@@ -106,6 +119,7 @@ const TRPC_HTTP_STATUS_BY_CODE: Partial<Record<TRPCError['code'], number>> = {
   PAYLOAD_TOO_LARGE: 413,
   UNPROCESSABLE_CONTENT: 422,
   TOO_MANY_REQUESTS: 429,
+  SERVICE_UNAVAILABLE: 503,
 };
 
 function mapTrpcErrorToHttpStatus(code: TRPCError['code']): number {
@@ -142,12 +156,9 @@ export function createPublicApiRouter(
   });
 
   router.get('/.well-known/oauth-authorization-server', (req, res) => {
-    const baseUrl = resolvePublicBaseUrl(req);
-    res
-      .status(200)
-      .set('Cache-Control', 'public, max-age=300')
-      .set('Link', API_DISCOVERY_LINK_HEADER)
-      .json(buildOauthAuthorizationServerMetadata(baseUrl));
+    const {baseUrl, fromConfiguredAppUrl} = resolvePublicBaseUrlWithSource(req);
+    applyPublicDiscoveryHeaders(res, fromConfiguredAppUrl);
+    res.status(200).json(buildOauthAuthorizationServerMetadata(baseUrl));
   });
 
   router.get('/llms.txt', (req, res) => {
@@ -178,12 +189,9 @@ export function createPublicApiRouter(
   });
 
   router.get('/api/v1/openapi.json', (req, res) => {
-    const baseUrl = resolvePublicBaseUrl(req);
-    res
-      .status(200)
-      .set('Cache-Control', 'public, max-age=300')
-      .set('Link', API_DISCOVERY_LINK_HEADER)
-      .json(buildPublicStagingOpenApiSpec(baseUrl));
+    const {baseUrl, fromConfiguredAppUrl} = resolvePublicBaseUrlWithSource(req);
+    applyPublicDiscoveryHeaders(res, fromConfiguredAppUrl);
+    res.status(200).json(buildPublicStagingOpenApiSpec(baseUrl));
   });
 
   router.post('/api/oauth/token', oauthEndpointIpLimiter, (req, res, next) => {
@@ -336,6 +344,14 @@ export function createPublicApiRouter(
         res.status(400).json({
           error: 'invalid_request',
           error_description: 'Invalid libraryId path parameter.',
+        });
+        return;
+      }
+      if (parsedLibraryId.data.startsWith('virtual_')) {
+        res.status(403).json({
+          error: 'forbidden',
+          error_description:
+            'Virtual reading shelves cannot be targeted by public staging APIs.',
         });
         return;
       }

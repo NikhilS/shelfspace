@@ -1,4 +1,3 @@
-import React from 'react';
 import {motion} from 'motion/react';
 import {Sliders, Compass} from 'lucide-react';
 import {Book} from '../../types';

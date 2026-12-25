@@ -1,4 +1,3 @@
-import React from 'react';
 import {BookOpen, BookmarkPlus, Check} from 'lucide-react';
 
 interface ReadingScopeToggleProps {

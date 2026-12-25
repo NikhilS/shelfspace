@@ -30,12 +30,23 @@ export class PermissionService {
     user: AuthUser | null,
     libraryId: string,
     requiredRole: LibraryRole = 'viewer',
+    options?: {allowAdminOverride?: boolean},
   ): Promise<boolean | {role: string; userId: string}> {
     if (!user || !user.uid) {
       throw new TRPCError({
         code: 'UNAUTHORIZED',
         message: 'Not authenticated',
       });
+    }
+
+    if (options) {
+      return LibraryService.verifyLibraryAccess(
+        user.uid,
+        user.email,
+        libraryId,
+        requiredRole,
+        options,
+      );
     }
 
     return LibraryService.verifyLibraryAccess(

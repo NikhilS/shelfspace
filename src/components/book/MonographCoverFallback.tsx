@@ -1,4 +1,3 @@
-import React from 'react';
 import {Book as BookIcon} from 'lucide-react';
 import {cn, toTitleCase} from '@/lib/utils';
 

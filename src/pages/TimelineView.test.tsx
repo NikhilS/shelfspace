@@ -1,5 +1,4 @@
-import React from 'react';
-import {describe, it, expect, vi} from 'vitest';
+import {beforeEach, describe, it, expect, vi} from 'vitest';
 import {render, screen, fireEvent} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {TimelineView} from './TimelineView';
@@ -62,54 +61,73 @@ vi.mock('../lib/trpc', () => ({
   trpcVanilla: {
     book: {
       updateStatus: {mutate: vi.fn()},
+      syncChanges: {
+        query: vi.fn().mockResolvedValue({
+          upsertedBooks: [],
+          deletedBookIds: [],
+          readingStates: {},
+          syncCursorMs: Date.now(),
+          hasMore: false,
+        }),
+      },
+    },
+    enrichment: {
+      trigger: {mutate: vi.fn()},
+      startJob: {mutate: vi.fn()},
+      getJobStatus: {query: vi.fn().mockResolvedValue(null)},
+      cancelJob: {mutate: vi.fn()},
     },
   },
 }));
 
-vi.mock('../hooks/useLibraryData', () => ({
-  useLibraryData: () => ({
-    books: [
-      {
-        id: 'b1',
-        title: 'Meditations',
-        author: 'Marcus Aurelius',
-        libraryId: 'lib-1',
-        temporalMetadata: {
-          startYear: 161,
-          endYear: 180,
-          eraName: 'Roman Empire',
-          rationale: 'Written during the Marcomannic Wars.',
-          confidence: 'high',
-          isNonHistorical: false,
-        },
-      },
-      {
-        id: 'b2',
-        title: 'Neuromancer',
-        author: 'William Gibson',
-        libraryId: 'lib-1',
-        temporalMetadata: {
-          isNonHistorical: true,
-          confidence: 'high',
-          rationale: 'Fictional cyberpunk setting.',
-        },
-      },
-    ],
-    isBooksLoading: false,
-  }),
-}));
+const mockUseLibraryData = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => unknown>(),
+);
 
-vi.mock('../hooks/useBulkEnrichment', () => ({
-  useBulkEnrichment: () => ({
-    isBackfilling: false,
-    progress: {completed: 0, failed: 0, total: 0},
-    inFlightCount: 0,
-    retryFailed: vi.fn(),
-    startBulkEnrichment: vi.fn(),
-  }),
+vi.mock('../hooks/useLibraryData', () => ({
+  useLibraryData: (...args: unknown[]) => mockUseLibraryData(...args),
 }));
 
 describe('TimelineView', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUseLibraryData.mockReturnValue({
+      library: {
+        id: 'lib-1',
+        name: 'Chronicle Shelf',
+        ownerId: 'u1',
+        callerRole: 'owner',
+      },
+      books: [
+        {
+          id: 'b1',
+          title: 'Meditations',
+          author: 'Marcus Aurelius',
+          libraryId: 'lib-1',
+          temporalMetadata: {
+            startYear: 161,
+            endYear: 180,
+            eraName: 'Roman Empire',
+            rationale: 'Written during the Marcomannic Wars.',
+            confidence: 'high',
+            isNonHistorical: false,
+          },
+        },
+        {
+          id: 'b2',
+          title: 'Neuromancer',
+          author: 'William Gibson',
+          libraryId: 'lib-1',
+          temporalMetadata: {
+            isNonHistorical: true,
+            confidence: 'high',
+            rationale: 'Fictional cyberpunk setting.',
+          },
+        },
+      ],
+      isBooksLoading: false,
+    });
+  });
   it('renders the D3 + HTML5 Canvas meandering river timeline view with century scrubber, riverbank docks, and presets', () => {
     render(
       <MemoryRouter initialEntries={['/library/lib-1/timeline']}>
@@ -173,5 +191,52 @@ describe('TimelineView', () => {
     expect(
       screen.getByText(/Follow your reading life through history/i),
     ).toBeInTheDocument();
+  });
+
+  it('performs zero mount-time enrichment writes when books lack temporalMetadata and renders the 2-state CTA banner', async () => {
+    const {trpcVanilla} = await import('../lib/trpc');
+    mockUseLibraryData.mockReturnValue({
+      library: {
+        id: 'lib-1',
+        name: 'Chronicle Shelf',
+        ownerId: 'u1',
+        callerRole: 'owner',
+      },
+      books: [
+        {
+          id: 'b-missing-era',
+          title: 'Undated Chronicle',
+          author: 'Author Y',
+          libraryId: 'lib-1',
+        },
+      ],
+      isBooksLoading: false,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/library/lib-1/timeline']}>
+        <Routes>
+          <Route path="/library/:id/timeline" element={<TimelineView />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(trpcVanilla.enrichment.startJob.mutate).not.toHaveBeenCalled();
+    expect(trpcVanilla.enrichment.trigger.mutate).not.toHaveBeenCalled();
+    expect(
+      screen.getByTestId('bulk-enrichment-cta-banner'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('1 book is missing historical eras'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('bulk-enrichment-start-btn'));
+    expect(trpcVanilla.enrichment.trigger.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        libraryId: 'lib-1',
+        enrichmentType: 'temporal',
+        bookIds: ['b-missing-era'],
+      }),
+    );
   });
 });

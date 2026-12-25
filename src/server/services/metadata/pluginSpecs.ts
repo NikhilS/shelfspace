@@ -1,3 +1,4 @@
+import {FieldValue} from 'firebase-admin/firestore';
 import type {z} from 'zod';
 import {computeBookSearchTokens} from '../../../lib/duplicateDetection';
 import type {
@@ -151,13 +152,7 @@ const BUILT_IN_PLUGIN_SPECS: Readonly<
     statusKey: 'synopsis',
     needsSynopsis: false,
     supportsHybridAiFallback: true,
-    toPersistencePatch({
-      book,
-      value,
-      existingStatus,
-      existingDetailsMeta,
-      nowIso,
-    }) {
+    toPersistencePatch({book, value, existingStatus, existingDetailsMeta}) {
       const nextDetailsMeta = {
         ...existingDetailsMeta,
         hasSynopsis: true,
@@ -172,7 +167,7 @@ const BUILT_IN_PLUGIN_SPECS: Readonly<
         },
         detailsUpdate: {
           synopsis: value,
-          updatedAt: nowIso,
+          updatedAt: FieldValue.serverTimestamp(),
         },
         resultPreview: {
           id: book.id,
@@ -185,13 +180,7 @@ const BUILT_IN_PLUGIN_SPECS: Readonly<
     statusKey: 'authorBio',
     needsSynopsis: false,
     supportsHybridAiFallback: true,
-    toPersistencePatch({
-      book,
-      value,
-      existingStatus,
-      existingDetailsMeta,
-      nowIso,
-    }) {
+    toPersistencePatch({book, value, existingStatus, existingDetailsMeta}) {
       const nextDetailsMeta = {
         ...existingDetailsMeta,
         hasAuthorBio: true,
@@ -206,7 +195,7 @@ const BUILT_IN_PLUGIN_SPECS: Readonly<
         },
         detailsUpdate: {
           authorBio: value,
-          updatedAt: nowIso,
+          updatedAt: FieldValue.serverTimestamp(),
         },
         resultPreview: {
           id: book.id,
@@ -219,13 +208,7 @@ const BUILT_IN_PLUGIN_SPECS: Readonly<
     statusKey: 'embedding',
     needsSynopsis: true,
     supportsHybridAiFallback: false,
-    toPersistencePatch({
-      book,
-      value,
-      existingStatus,
-      existingDetailsMeta,
-      nowIso,
-    }) {
+    toPersistencePatch({book, value, existingStatus, existingDetailsMeta}) {
       const nextDetailsMeta = {
         ...existingDetailsMeta,
         hasEmbedding: true,
@@ -240,7 +223,7 @@ const BUILT_IN_PLUGIN_SPECS: Readonly<
         },
         detailsUpdate: {
           embedding: value,
-          updatedAt: nowIso,
+          updatedAt: FieldValue.serverTimestamp(),
         },
         resultPreview: {
           id: book.id,

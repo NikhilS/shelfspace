@@ -1,4 +1,3 @@
-import React from 'react';
 import {useAuth} from '../stores/authStore';
 import {Link, Navigate} from 'react-router-dom';
 import {motion} from 'motion/react';

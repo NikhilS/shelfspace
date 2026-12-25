@@ -1,5 +1,6 @@
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
 import {createFakeFirestore} from '../../testing/fakeFirestore';
+import {safeImageFetchInternals} from '../network/safeImageFetch';
 import {
   clearCoverQualityCacheForTests,
   deriveBookAccentHex,
@@ -140,6 +141,9 @@ describe('libraryHeroCurator', () => {
 
   describe('verifyHighQualityCoverUrl', () => {
     it('accepts a valid 300x450 raster cover and rejects 9103-byte placeholders, tiny thumbnails, and HTML responses', async () => {
+      vi.spyOn(safeImageFetchInternals, 'resolveHostIps').mockResolvedValue([
+        '93.184.216.34',
+      ]);
       const fetchSpy = vi
         .spyOn(globalThis, 'fetch')
         .mockImplementation(async input => {

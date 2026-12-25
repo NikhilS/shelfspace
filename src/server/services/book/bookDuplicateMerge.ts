@@ -9,7 +9,7 @@ import {
   validateFirestoreWritePayload,
 } from '../../../schemas/common';
 import {storedLibraryDocSchema} from '../../../schemas/libraryApi';
-import type {UserReadingState} from '../../../types';
+import type {StoredBookDoc, UserReadingState} from '../../../types';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
 import {scheduleLibraryHeroEvolution} from '../library/libraryHeroCurator';
 import {LibraryMetadataCache} from '../library/libraryMetadataCache';
@@ -19,7 +19,7 @@ import {
   bookDocConverter,
 } from './bookPartitioner';
 import {reviewDocConverter} from './bookReviewService';
-import {stageBookTombstoneInBatch} from './bookTombstoneLedger';
+import {bookTombstoneConverter} from './bookTombstoneLedger';
 import {assertSafeDocId} from './bookWriteIds';
 import {
   buildReadingStateUpsertPayload,
@@ -28,12 +28,17 @@ import {
   normalizeReadingStateDoc,
 } from './readingStateLedger';
 
+interface MemberReadingStateRecord {
+  key: string;
+  state: Partial<UserReadingState>;
+}
+
 /**
  * Atomically merges a duplicate book group into a single survivor book:
- * 1. Migrates any `reviews` subcollection documents from duplicate books onto the survivor.
- * 2. Updates `books/{survivorBookId}` and `bookDetails/{survivorBookId}` with the user-selected `mergedFields`.
- * 3. Migrates/updates the caller's `/users/{userId}/readingStates` entry onto `book:<libraryId>:<survivorBookId>`.
- * 4. Deletes all `duplicateBookIds` (plus their `bookDetails` and `reviews`), stages durable tombstones, and decrements `bookCount`.
+ * 1. Runs survivor + duplicate existence verification, review migration, duplicate deletion,
+ *    tombstone staging, and `bookCount` decrement inside a Firestore transaction.
+ * 2. Reconciles readingStates for ALL collaborators (via `collectionGroup('readingStates')`)
+ *    as well as the calling user's `book:` and `ext:` keys onto `book:<libraryId>:<survivorBookId>`.
  */
 export async function mergeDuplicates(
   userId: string,
@@ -68,221 +73,123 @@ export async function mergeDuplicates(
   const libraryRef = db.collection('libraries').doc(libraryId);
   const booksCol = libraryRef.collection('books');
   const detailsCol = libraryRef.collection('bookDetails');
-
-  const allBookIds = [survivorBookId, ...cleanDupIds];
-  const bookRefs = allBookIds.map(id => booksCol.doc(id));
-  const bookDocs = await db.getAll(...bookRefs);
-
-  const survivorSnap = bookDocs[0];
-  if (!survivorSnap?.exists) {
-    throw new TRPCError({
-      code: 'NOT_FOUND',
-      message: `Survivor book '${survivorBookId}' not found in library '${libraryId}'`,
-    });
-  }
-
-  const survivorData = bookDocConverter.fromFirestore(
-    survivorBookId,
-    survivorSnap.data() || {},
-    `/libraries/${libraryId}/books/${survivorBookId}`,
-  );
-
-  const combinedUpdates: Record<string, unknown> = {
-    ...mergedFields,
-  };
-
-  const {coreUpdates, heavyUpdates} = BookPartitioner.partitionUpdatePayload(
-    combinedUpdates,
-    FieldValue.serverTimestamp(),
-    {
-      existingBook: survivorData,
-    },
-  );
-
-  const BATCH_LIMIT = 400;
-  let batch = db.batch();
-  let batchOps = 0;
-
-  const commitBatchIfNeeded = async (force = false) => {
-    if (batchOps >= BATCH_LIMIT || (force && batchOps > 0)) {
-      await batch.commit();
-      batch = db.batch();
-      batchOps = 0;
-    }
-  };
-
   const survivorBookRef = booksCol.doc(survivorBookId);
   const survivorDetailRef = detailsCol.doc(survivorBookId);
 
-  const cleanCoreUpdates = Object.fromEntries(
-    Object.entries(coreUpdates).filter(([, v]) => v !== undefined),
-  );
-  const nestedMeta: Record<string, unknown> =
-    cleanCoreUpdates.bookDetailsMetadata &&
-    typeof cleanCoreUpdates.bookDetailsMetadata === 'object'
-      ? {...(cleanCoreUpdates.bookDetailsMetadata as Record<string, unknown>)}
-      : {};
-  for (const k of Object.keys(cleanCoreUpdates)) {
-    if (k.startsWith('bookDetailsMetadata.')) {
-      const subKey = k.slice('bookDetailsMetadata.'.length);
-      nestedMeta[subKey] = cleanCoreUpdates[k];
-      delete cleanCoreUpdates[k];
-    }
-  }
-  if (Object.keys(nestedMeta).length > 0) {
-    cleanCoreUpdates.bookDetailsMetadata = nestedMeta;
-  }
+  let deletedCount: number;
 
-  batch.set(survivorBookRef, cleanCoreUpdates, {merge: true});
-  batchOps++;
-
-  if (Object.keys(heavyUpdates).length > 0) {
-    const cleanHeavy = Object.fromEntries(
-      Object.entries(heavyUpdates).filter(([, v]) => v !== undefined),
-    );
-    batch.set(
-      survivorDetailRef,
-      bookDetailsDocConverter.toFirestoreWrite(
-        survivorBookId,
-        {
-          ...cleanHeavy,
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        'update',
-        `/libraries/${libraryId}/bookDetails/${survivorBookId}`,
-      ),
-      {merge: true},
-    );
-    batchOps++;
-  }
-
-  if (userId) {
-    const readingStatesCol = getReadingStatesCollection(db, userId);
-    if (readingStatesCol) {
-      const candidateStateKeys = new Set<string>();
-      candidateStateKeys.add(
-        computeReadingStateKey({
-          libraryId,
-          isbn: survivorData.isbn,
-          cleanIsbn: survivorData.cleanIsbn,
-          bookId: survivorBookId,
-        }),
+  try {
+    const txOutcome = await db.runTransaction(async tx => {
+      // Phase 1: ALL transactional reads before any writes
+      const allBookIds = [survivorBookId, ...cleanDupIds];
+      const bookSnaps = await Promise.all(
+        allBookIds.map(id => tx.get(booksCol.doc(id))),
       );
-      if (survivorData.cleanIsbn) {
-        candidateStateKeys.add(`ext:${survivorData.cleanIsbn}`);
+      const dupReviewSnaps = await Promise.all(
+        cleanDupIds.map(dupId =>
+          tx.get(booksCol.doc(dupId).collection('reviews')),
+        ),
+      );
+
+      const survivorSnap = bookSnaps[0];
+      if (!survivorSnap.exists) {
+        throw new TRPCError({
+          code: 'NOT_FOUND',
+          message: `Survivor book '${survivorBookId}' not found in library '${libraryId}'`,
+        });
       }
+
+      const survivorData = bookDocConverter.fromFirestore(
+        survivorBookId,
+        survivorSnap.data() || {},
+        `/libraries/${libraryId}/books/${survivorBookId}`,
+      );
+
+      const {coreUpdates, heavyUpdates} =
+        BookPartitioner.partitionUpdatePayload(
+          {...mergedFields},
+          FieldValue.serverTimestamp(),
+          {existingBook: survivorData},
+        );
+
+      const cleanCoreUpdates = Object.fromEntries(
+        Object.entries(coreUpdates).filter(([, v]) => v !== undefined),
+      );
+
+      const snapshotCore: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(cleanCoreUpdates)) {
+        if (k.includes('.') || isFirestoreFieldValueSentinel(v)) {
+          continue;
+        }
+        snapshotCore[k] = v;
+      }
+
+      const existingDupEntries: Array<{
+        dupId: string;
+        cleanIsbn?: string;
+        reviewDocs: Array<{
+          id: string;
+          data: () => Record<string, unknown> | undefined;
+          ref: FirebaseFirestore.DocumentReference;
+        }>;
+      }> = [];
 
       for (let i = 0; i < cleanDupIds.length; i++) {
-        const dupId = cleanDupIds[i];
-        const dupSnap = bookDocs[i + 1];
-        candidateStateKeys.add(`book:${libraryId}:${dupId}`);
-        if (dupSnap?.exists) {
-          const dupRaw = (dupSnap.data() || {}) as Record<string, unknown>;
-          if (typeof dupRaw.cleanIsbn === 'string' && dupRaw.cleanIsbn) {
-            candidateStateKeys.add(`ext:${dupRaw.cleanIsbn}`);
-          }
+        const dupSnap = bookSnaps[i + 1];
+        if (!dupSnap.exists) {
+          continue;
         }
-      }
-
-      const foundStates: Array<{
-        key: string;
-        state: Partial<UserReadingState>;
-      }> = [];
-      for (const key of candidateStateKeys) {
-        const stateSnap = await readingStatesCol.doc(key).get();
-        if (stateSnap.exists) {
-          const parsed = normalizeReadingStateDoc(
-            stateSnap.id || key,
-            stateSnap.data() || {},
-            userId,
-          );
-          foundStates.push({key, state: parsed});
-        }
-      }
-
-      if (foundStates.length > 0) {
-        const cleanSurvivorCoreForSnapshot: Record<string, unknown> = {};
-        for (const [k, v] of Object.entries(cleanCoreUpdates)) {
-          if (k === 'bookDetailsMetadata' || isFirestoreFieldValueSentinel(v)) {
-            continue;
-          }
-          cleanSurvivorCoreForSnapshot[k] = v;
-        }
-
-        const primaryState =
-          foundStates.find(s => s.state.status && s.state.status !== 'unset')
-            ?.state || foundStates[0].state;
-        const ratedState =
-          foundStates.find(s => typeof s.state.rating === 'number')?.state ||
-          primaryState;
-
-        const mergedSurvivorSnapshotSource: Record<string, unknown> = {
-          ...(primaryState.bookSnapshot || {}),
-          ...(survivorData as unknown as Record<string, unknown>),
-          ...cleanSurvivorCoreForSnapshot,
-        };
-
-        const {stateKey: targetStateKey, payload: statePayload} =
-          buildReadingStateUpsertPayload({
-            userId,
-            bookId: survivorBookId,
-            libraryId,
-            isbn:
-              typeof mergedSurvivorSnapshotSource.isbn === 'string'
-                ? mergedSurvivorSnapshotSource.isbn
-                : undefined,
-            cleanIsbn:
-              typeof mergedSurvivorSnapshotSource.cleanIsbn === 'string'
-                ? mergedSurvivorSnapshotSource.cleanIsbn
-                : undefined,
-            status: primaryState.status,
-            rating: ratedState.rating,
-            reviewText: ratedState.reviewText,
-            reviewedAt: ratedState.reviewedAt,
-            readStatusReviewedAt: primaryState.readStatusReviewedAt,
-            bookData:
-              typeof mergedSurvivorSnapshotSource.title === 'string'
-                ? mergedSurvivorSnapshotSource
-                : undefined,
-          });
-
-        batch.set(readingStatesCol.doc(targetStateKey), statePayload, {
-          merge: true,
-        });
-        batchOps++;
-
-        for (const {key} of foundStates) {
-          if (key !== targetStateKey) {
-            batch.delete(readingStatesCol.doc(key));
-            batchOps++;
-          }
-        }
-      }
-    }
-  }
-
-  const dupReviewSnaps = await Promise.all(
-    cleanDupIds.map(dupId => booksCol.doc(dupId).collection('reviews').get()),
-  );
-
-  let deletedCount = 0;
-  try {
-    for (let i = 0; i < cleanDupIds.length; i++) {
-      const dupId = cleanDupIds[i];
-      const dupBookRef = booksCol.doc(dupId);
-      const dupDetailRef = detailsCol.doc(dupId);
-
-      const reviewsSnap = dupReviewSnaps[i];
-      if (reviewsSnap) {
+        const dupRaw = (dupSnap.data() || {}) as Record<string, unknown>;
         const reviewDocs: Array<{
           id: string;
           data: () => Record<string, unknown> | undefined;
           ref: FirebaseFirestore.DocumentReference;
         }> = [];
-        reviewsSnap.forEach(reviewDoc => {
-          reviewDocs.push(reviewDoc);
+        dupReviewSnaps[i]?.forEach(docSnap => {
+          reviewDocs.push(docSnap);
         });
-        for (const reviewDoc of reviewDocs) {
+        existingDupEntries.push({
+          dupId: cleanDupIds[i],
+          cleanIsbn:
+            typeof dupRaw.cleanIsbn === 'string' && dupRaw.cleanIsbn
+              ? dupRaw.cleanIsbn
+              : undefined,
+          reviewDocs,
+        });
+      }
+
+      // Phase 2: ALL transactional writes (dot-notation `update` preserves sibling maps!)
+      tx.update(survivorBookRef, cleanCoreUpdates);
+
+      if (Object.keys(heavyUpdates).length > 0) {
+        const cleanHeavy = Object.fromEntries(
+          Object.entries(heavyUpdates).filter(([, v]) => v !== undefined),
+        );
+        tx.set(
+          survivorDetailRef,
+          bookDetailsDocConverter.toFirestoreWrite(
+            survivorBookId,
+            {
+              ...cleanHeavy,
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            'update',
+            `/libraries/${libraryId}/bookDetails/${survivorBookId}`,
+          ),
+          {merge: true},
+        );
+      }
+
+      const overflowReviews: Array<{
+        targetRef: FirebaseFirestore.DocumentReference;
+        sourceRef: FirebaseFirestore.DocumentReference;
+        payload: Record<string, unknown>;
+      }> = [];
+      let txReviewOps = 0;
+      const MAX_IN_TX_REVIEW_MIGRATIONS = 150;
+
+      for (const entry of existingDupEntries) {
+        for (const reviewDoc of entry.reviewDocs) {
           const targetReviewRef = survivorBookRef
             .collection('reviews')
             .doc(reviewDoc.id);
@@ -299,52 +206,115 @@ export async function mergeDuplicates(
               operation: 'upsert',
             },
           );
-          batch.set(targetReviewRef, validatedReview, {merge: true});
-          batch.delete(reviewDoc.ref);
-          batchOps += 2;
-          await commitBatchIfNeeded();
+          if (txReviewOps < MAX_IN_TX_REVIEW_MIGRATIONS) {
+            tx.set(targetReviewRef, validatedReview, {merge: true});
+            tx.delete(reviewDoc.ref);
+            txReviewOps++;
+          } else {
+            overflowReviews.push({
+              targetRef: targetReviewRef,
+              sourceRef: reviewDoc.ref,
+              payload: validatedReview,
+            });
+          }
         }
+
+        tx.delete(booksCol.doc(entry.dupId));
+        tx.delete(detailsCol.doc(entry.dupId));
+        const tombstonePayload = bookTombstoneConverter.toFirestoreWrite(
+          libraryId,
+          entry.dupId,
+          {
+            deletedAtMs: Date.now(),
+            deletedBy: userId || undefined,
+          },
+        );
+        tx.set(
+          libraryRef.collection('tombstones').doc(entry.dupId),
+          tombstonePayload,
+        );
       }
 
-      batch.delete(dupBookRef);
-      batch.delete(dupDetailRef);
-      stageBookTombstoneInBatch(batch, libraryRef, libraryId, dupId, {
-        deletedBy: userId || undefined,
-      });
-      batchOps += 3;
-      deletedCount++;
-      await commitBatchIfNeeded();
+      const txDeletedCount = existingDupEntries.length;
+      const libMergeUpdate: Record<string, unknown> = {
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      if (txDeletedCount > 0) {
+        libMergeUpdate.bookCount = FieldValue.increment(-txDeletedCount);
+      }
+      validateFirestoreWritePayload(
+        storedLibraryDocSchema.partial(),
+        libMergeUpdate,
+        {
+          entity: 'StoredLibraryDoc',
+          documentPath: `/libraries/${libraryId}`,
+          operation: 'update',
+        },
+      );
+      tx.update(libraryRef, libMergeUpdate);
+
+      return {
+        survivorData,
+        snapshotCore,
+        deletedDupIds: existingDupEntries.map(e => e.dupId),
+        dupCleanIsbns: existingDupEntries
+          .map(e => e.cleanIsbn)
+          .filter((isbn): isbn is string => Boolean(isbn)),
+        overflowReviews,
+      };
+    });
+
+    const {
+      survivorData: survivorDataForStates,
+      snapshotCore: cleanCoreForSnapshot,
+      deletedDupIds,
+      dupCleanIsbns,
+      overflowReviews: overflowReviewMigrations,
+    } = txOutcome;
+    deletedCount = deletedDupIds.length;
+
+    if (overflowReviewMigrations.length > 0) {
+      const BATCH_LIMIT = 200;
+      for (let i = 0; i < overflowReviewMigrations.length; i += BATCH_LIMIT) {
+        const revBatch = db.batch();
+        for (const item of overflowReviewMigrations.slice(i, i + BATCH_LIMIT)) {
+          revBatch.set(item.targetRef, item.payload, {merge: true});
+          revBatch.delete(item.sourceRef);
+        }
+        await revBatch.commit();
+      }
     }
 
-    const libMergeUpdate = {
-      bookCount: FieldValue.increment(-deletedCount),
-      updatedAt: FieldValue.serverTimestamp(),
-    };
-    validateFirestoreWritePayload(
-      storedLibraryDocSchema.partial(),
-      libMergeUpdate,
-      {
-        entity: 'StoredLibraryDoc',
-        documentPath: `/libraries/${libraryId}`,
-        operation: 'update',
-      },
-    );
-    batch.update(libraryRef, libMergeUpdate);
-    batchOps++;
+    // Reconcile readingStates for ALL collaborators via `collectionGroup('readingStates')`
+    // plus the caller's own `book:` / `ext:` candidate keys.
+    if (survivorDataForStates) {
+      await reconcileCollaboratorReadingStates({
+        db,
+        callerUserId: userId,
+        libraryId,
+        survivorBookId,
+        survivorData: survivorDataForStates,
+        cleanCoreForSnapshot,
+        duplicateBookIds: cleanDupIds,
+        dupCleanIsbns,
+      });
+    }
 
-    await commitBatchIfNeeded(true);
-    if (deletedCount > 0) {
-      LibraryMetadataCache.adjustBookCount(libraryId, -deletedCount);
-      LibraryMetadataCache.recordDeletedBooks(libraryId, cleanDupIds);
+    if (deletedDupIds.length > 0) {
+      LibraryMetadataCache.adjustBookCount(libraryId, -deletedDupIds.length);
+      LibraryMetadataCache.recordDeletedBooks(libraryId, deletedDupIds);
       scheduleLibraryHeroEvolution({
         kind: 'removed',
         libraryId,
-        bookIds: cleanDupIds,
+        bookIds: deletedDupIds,
       });
     } else {
       LibraryMetadataCache.invalidate(libraryId);
     }
   } catch (err: unknown) {
+    if (err instanceof TRPCError) {
+      throw err;
+    }
     const errMsg = formatFirestoreAdminError(err);
     console.error('[BookService.mergeDuplicates] Error merging books:', errMsg);
     throw new TRPCError({
@@ -358,4 +328,194 @@ export async function mergeDuplicates(
     survivorBookId,
     deletedCount,
   };
+}
+
+async function reconcileCollaboratorReadingStates(params: {
+  db: FirebaseFirestore.Firestore;
+  callerUserId: string;
+  libraryId: string;
+  survivorBookId: string;
+  survivorData: StoredBookDoc;
+  cleanCoreForSnapshot: Record<string, unknown>;
+  duplicateBookIds: string[];
+  dupCleanIsbns: string[];
+}): Promise<void> {
+  const {
+    db,
+    callerUserId,
+    libraryId,
+    survivorBookId,
+    survivorData,
+    cleanCoreForSnapshot,
+    duplicateBookIds,
+    dupCleanIsbns,
+  } = params;
+
+  const statesByUserId = new Map<
+    string,
+    Map<string, Partial<UserReadingState>>
+  >();
+  const recordState = (
+    memberUid: string,
+    key: string,
+    state: Partial<UserReadingState>,
+  ) => {
+    let userMap = statesByUserId.get(memberUid);
+    if (!userMap) {
+      userMap = new Map();
+      statesByUserId.set(memberUid, userMap);
+    }
+    userMap.set(key, state);
+  };
+
+  // 1. Discover ALL collaborators' readingStates referencing any duplicate book in this library
+  const IN_CHUNK_SIZE = 30;
+  for (let i = 0; i < duplicateBookIds.length; i += IN_CHUNK_SIZE) {
+    const dupChunk = duplicateBookIds.slice(i, i + IN_CHUNK_SIZE);
+    if (dupChunk.length === 0) {
+      continue;
+    }
+    const groupSnap = await db
+      .collectionGroup('readingStates')
+      .where('libraryId', '==', libraryId)
+      .where('bookId', 'in', dupChunk)
+      .get();
+
+    groupSnap.forEach(docSnap => {
+      const raw = (docSnap.data() || {}) as Record<string, unknown>;
+      const parentUserId =
+        docSnap.ref.parent.parent?.id ||
+        (typeof raw.userId === 'string' ? raw.userId : '');
+      if (!parentUserId) {
+        return;
+      }
+      const parsed = normalizeReadingStateDoc(docSnap.id, raw, parentUserId);
+      recordState(parentUserId, docSnap.id, parsed);
+    });
+  }
+
+  // 2. Also include the caller and any discovered collaborator's survivor & ext:ISBN state keys
+  const memberUids = new Set<string>(statesByUserId.keys());
+  if (callerUserId) {
+    memberUids.add(callerUserId);
+  }
+
+  const candidateKeys = new Set<string>([
+    computeReadingStateKey({
+      libraryId,
+      isbn: survivorData.isbn,
+      cleanIsbn: survivorData.cleanIsbn,
+      bookId: survivorBookId,
+    }),
+  ]);
+  if (survivorData.cleanIsbn) {
+    candidateKeys.add(`ext:${survivorData.cleanIsbn}`);
+  }
+  for (const dupId of duplicateBookIds) {
+    candidateKeys.add(`book:${libraryId}:${dupId}`);
+  }
+  for (const dupIsbn of dupCleanIsbns) {
+    candidateKeys.add(`ext:${dupIsbn}`);
+  }
+
+  await Promise.all(
+    Array.from(memberUids).map(async memberUid => {
+      const col = getReadingStatesCollection(db, memberUid);
+      if (!col) {
+        return;
+      }
+      const refs = Array.from(candidateKeys).map(key => col.doc(key));
+      if (refs.length === 0) {
+        return;
+      }
+      const snaps = await db.getAll(...refs);
+      for (const snap of snaps) {
+        if (!snap?.exists) {
+          continue;
+        }
+        const parsed = normalizeReadingStateDoc(
+          snap.id,
+          snap.data() || {},
+          memberUid,
+        );
+        recordState(memberUid, snap.id, parsed);
+      }
+    }),
+  );
+
+  // 3. Batch-write consolidated survivor readingStates and delete superseded duplicate keys
+  const BATCH_LIMIT = 400;
+  let batch = db.batch();
+  let batchOps = 0;
+
+  for (const [memberUid, stateMap] of statesByUserId.entries()) {
+    const foundStates: MemberReadingStateRecord[] = Array.from(
+      stateMap.entries(),
+    ).map(([key, state]) => ({key, state}));
+    if (foundStates.length === 0) {
+      continue;
+    }
+
+    const col = getReadingStatesCollection(db, memberUid);
+    if (!col) {
+      continue;
+    }
+
+    const primaryState =
+      foundStates.find(s => s.state.status && s.state.status !== 'unset')
+        ?.state || foundStates[0].state;
+    const ratedState =
+      foundStates.find(s => typeof s.state.rating === 'number')?.state ||
+      primaryState;
+
+    const mergedSurvivorSnapshotSource: Record<string, unknown> = {
+      ...(primaryState.bookSnapshot || {}),
+      ...(survivorData as unknown as Record<string, unknown>),
+      ...cleanCoreForSnapshot,
+    };
+
+    const {stateKey: targetStateKey, payload: statePayload} =
+      buildReadingStateUpsertPayload({
+        userId: memberUid,
+        bookId: survivorBookId,
+        libraryId,
+        isbn:
+          typeof mergedSurvivorSnapshotSource.isbn === 'string'
+            ? mergedSurvivorSnapshotSource.isbn
+            : undefined,
+        cleanIsbn:
+          typeof mergedSurvivorSnapshotSource.cleanIsbn === 'string'
+            ? mergedSurvivorSnapshotSource.cleanIsbn
+            : undefined,
+        status: primaryState.status,
+        rating: ratedState.rating,
+        reviewText: ratedState.reviewText,
+        reviewedAt: ratedState.reviewedAt,
+        readStatusReviewedAt: primaryState.readStatusReviewedAt,
+        bookData:
+          typeof mergedSurvivorSnapshotSource.title === 'string'
+            ? mergedSurvivorSnapshotSource
+            : undefined,
+      });
+
+    batch.set(col.doc(targetStateKey), statePayload, {merge: true});
+    batchOps++;
+
+    for (const {key} of foundStates) {
+      if (key !== targetStateKey) {
+        batch.delete(col.doc(key));
+        batchOps++;
+      }
+    }
+
+    if (batchOps >= BATCH_LIMIT) {
+      await batch.commit();
+      batch = db.batch();
+      batchOps = 0;
+    }
+  }
+
+  if (batchOps > 0) {
+    await batch.commit();
+  }
 }

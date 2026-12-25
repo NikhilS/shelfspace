@@ -13,6 +13,7 @@ import {
   resetClientQueryCaches,
   setActivePersistenceUid,
 } from '../lib/queryClient';
+import {clearCachedAppPermissions} from '../hooks/useAppPermissions';
 import {trpcVanilla} from '../lib/trpc';
 import {useAuthStore, AuthState} from '../stores/authStore';
 
@@ -154,6 +155,7 @@ export function initAuthListener(): () => void {
               );
               clearAuthShellSnapshot();
               clearCachedIdToken();
+              clearCachedAppPermissions();
               setActivePersistenceUid(null);
               markLiveAuthResolved();
               if (previousUid) {
@@ -171,6 +173,7 @@ export function initAuthListener(): () => void {
             }
 
             if (previousUid && previousUid !== currentUser.uid) {
+              clearCachedAppPermissions();
               void resetClientQueryCaches(previousUid);
             }
 
@@ -209,6 +212,7 @@ export function initAuthListener(): () => void {
             console.info('[auth] No active user session (unauthenticated).');
             clearAuthShellSnapshot();
             clearCachedIdToken();
+            clearCachedAppPermissions();
             setActivePersistenceUid(null);
             markLiveAuthResolved();
             if (previousUid) {

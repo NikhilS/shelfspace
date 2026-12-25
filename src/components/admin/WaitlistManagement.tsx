@@ -1,4 +1,4 @@
-import React, {useState, useMemo} from 'react';
+import {useState, useMemo} from 'react';
 import {trpc} from '../../lib/trpc';
 import {Button} from '../ui/button';
 import {Input} from '../ui/input';

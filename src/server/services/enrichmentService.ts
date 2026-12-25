@@ -15,6 +15,7 @@ import type {
   StageEscalationState,
 } from '../../types/metadata';
 import {
+  BookPartitioner,
   bookDetailsDocConverter,
   bookDocConverter,
 } from './book/bookPartitioner';
@@ -81,6 +82,7 @@ export interface TriggerBatchEnrichmentOptions {
   skipAccessCheck?: boolean;
   stageIndex?: number;
   priorEscalations?: ReadonlyMap<string, StageEscalationState>;
+  overwriteBookIds?: ReadonlySet<string>;
   callbacks?: BatchEnrichmentCallbacks;
 }
 
@@ -304,6 +306,27 @@ export class EnrichmentService {
         const title =
           typeof rawDoc.title === 'string' ? rawDoc.title.trim() : '';
         if (!title) {
+          callbacks?.onBookProgress?.({
+            bookId,
+            stage: 'skipped',
+          });
+          continue;
+        }
+
+        // Enforce per-book `overwrite: false` against live Firestore book state
+        // on initial wave / direct calls so already-populated fields are never clobbered.
+        const isInitialWave =
+          options?.stageIndex === undefined || options.stageIndex === 0;
+        const allowBookOverwrite =
+          Boolean(input.overwrite) ||
+          Boolean(options?.overwriteBookIds?.has(bookId));
+        if (
+          isInitialWave &&
+          !allowBookOverwrite &&
+          descriptor.isPresent(
+            BookPartitioner.mergeBookAndDetails(bookId, parsedBook),
+          )
+        ) {
           callbacks?.onBookProgress?.({
             bookId,
             stage: 'skipped',

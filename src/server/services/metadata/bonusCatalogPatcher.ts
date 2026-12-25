@@ -1,3 +1,4 @@
+import {FieldValue} from 'firebase-admin/firestore';
 import {
   computeBookSearchTokens,
   normalizeIsbnForDedupe,
@@ -322,7 +323,6 @@ export function applyNonDestructiveBonusCatalogPatch(
     bonusCatalog,
     existingStatus,
     existingDetailsMeta,
-    nowIso,
   } = params;
 
   if (!bonusCatalog) {
@@ -447,7 +447,7 @@ export function applyNonDestructiveBonusCatalogPatch(
       detailsUpdate = {
         ...(detailsUpdate ?? {}),
         synopsis: cleanSynopsis,
-        updatedAt: nowIso,
+        updatedAt: FieldValue.serverTimestamp(),
       };
       nextDetailsMeta.hasSynopsis = true;
       bookUpdate.bookDetailsMetadata = nextDetailsMeta;

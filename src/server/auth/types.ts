@@ -39,8 +39,10 @@ export interface SecurityContext {
   req: express.Request;
   res: express.Response;
   user: AuthUser | null;
+  authSource?: 'firebase' | 'oauth';
   isAppAllowed: boolean;
   isAdmin: boolean;
+  allowAdminOverride?: boolean;
   hasAiPlan?: boolean;
   authDurationMs?: number;
   libraryId?: string;

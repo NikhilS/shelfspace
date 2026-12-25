@@ -1,4 +1,3 @@
-import {TRPCError} from '@trpc/server';
 import {z} from 'zod';
 import {router, protectedProcedure, libraryProcedure} from '../trpc';
 import {LibraryService} from '../../services/library';
@@ -25,18 +24,21 @@ export const libraryApiRouter = router({
         scopes.includes('owned') &&
         scopes.includes('shared') &&
         !scopes.includes('all');
+      const allowAdminOverride =
+        ctx.allowAdminOverride ??
+        Boolean(ctx.isAdmin && ctx.authSource !== 'oauth');
       if (ctx.requestLoaders && isDefaultOwnedShared) {
         return await ctx.requestLoaders.getUserLibraries(
           ctx.user.uid,
           ctx.user.email,
-          ctx.isAdmin,
+          allowAdminOverride,
         );
       }
       return await LibraryService.getUserLibraries(
         ctx.user.uid,
         ctx.user.email,
         scopes,
-        ctx.isAdmin,
+        allowAdminOverride,
       );
     }),
 
@@ -174,13 +176,7 @@ export const libraryApiRouter = router({
         bookIds: z.array(safeIdSchema).min(2).max(100),
       }),
     )
-    .mutation(async ({ctx, input}) => {
-      if (!ctx.isAdmin) {
-        throw new TRPCError({
-          code: 'FORBIDDEN',
-          message: 'Administrator access is required for Shelf Care.',
-        });
-      }
+    .mutation(async ({input}) => {
       return await LibraryService.allowDuplicateGroup(
         input.libraryId,
         input.bookIds,
@@ -190,12 +186,6 @@ export const libraryApiRouter = router({
   resetMetadata: libraryProcedure('editor')
     .input(libraryResetMetadataSchema)
     .mutation(async ({ctx, input}) => {
-      if (!ctx.isAdmin) {
-        throw new TRPCError({
-          code: 'FORBIDDEN',
-          message: 'Administrator access is required for Shelf Care.',
-        });
-      }
       return await LibraryService.resetMetadata(
         ctx.user.uid,
         ctx.user.email,

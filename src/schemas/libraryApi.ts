@@ -181,7 +181,26 @@ export const storedEnrichmentJobDocSchema = z
     skippedBooks: z.number().int().nonnegative(),
     overwrite: z.boolean(),
     cancelRequested: z.boolean().optional(),
+    commitSeq: z.number().int().nonnegative().optional(),
+    stageIndex: z.number().int().nonnegative().optional(),
+    lastError: z.string().max(500).optional(),
     pendingBookIds: z.array(safeIdSchema).max(5000).optional(),
+    completedBookIds: z.array(safeIdSchema).max(5000).optional(),
+    overwriteBookIds: z.array(safeIdSchema).max(5000).optional(),
+    queuedJobs: z
+      .array(
+        z
+          .object({
+            enrichmentType: canonicalEnrichmentTypeEnum,
+            bookIds: z.array(safeIdSchema).max(5000),
+            overwrite: z.boolean().optional(),
+            customGenres: z.array(z.string().max(200)).max(100).optional(),
+            allowAiFallback: z.boolean().optional(),
+          })
+          .strict(),
+      )
+      .max(16)
+      .optional(),
     customGenres: z.array(z.string().max(200)).max(100).optional(),
     allowAiFallback: z.boolean().optional(),
     activeWave: storedActiveEnrichmentWaveSchema.optional(),

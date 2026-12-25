@@ -116,11 +116,17 @@ describe('useAppPermissions auth gating, localStorage caching, and superadmin sh
       window.localStorage.getItem(
         'bookish_app_permissions_editor@example.com',
       ) || '{}',
-    ) as {isAppAllowed?: boolean; isAdmin?: boolean; hasAiPlan?: boolean};
-    expect(stored).toEqual({
+    ) as {
+      isAppAllowed?: boolean;
+      isAdmin?: boolean;
+      hasAiPlan?: boolean;
+      updatedAtMs?: number;
+    };
+    expect(stored).toMatchObject({
       isAppAllowed: true,
       isAdmin: true,
       hasAiPlan: true,
     });
+    expect(typeof stored.updatedAtMs).toBe('number');
   });
 });

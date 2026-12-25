@@ -1,157 +1,156 @@
-import {FieldPath, FieldValue} from 'firebase-admin/firestore';
-import {describe, expect, it} from 'vitest';
-import {createFakeFirestore} from './fakeFirestore';
+import {describe, it, expect} from 'vitest';
+import {createFakeFirestore, createFakeTimestamp} from './fakeFirestore';
 
-describe('FakeFirestore In-Memory Engine (src/server/testing/fakeFirestore.ts)', () => {
-  it('supports CRUD, nested subcollections, FieldValue sentinels, and getAll', async () => {
-    const {db} = createFakeFirestore();
-    const libRef = db.collection('libraries').doc('lib-1');
-    await libRef.set({
-      name: 'Main Archive',
-      bookCount: 1,
-      collaboratorEmails: ['ada@example.com'],
-      updatedAt: FieldValue.serverTimestamp(),
+describe('FakeFirestore spec fidelity', () => {
+  it('supports create() on doc, batch, and transaction and rejects ALREADY_EXISTS atomically', async () => {
+    const {fake} = createFakeFirestore();
+    const docRef = fake.collection('libraries').doc('lib-1');
+
+    await docRef.create({name: 'Shelf A'});
+    await expect(docRef.create({name: 'Shelf B'})).rejects.toThrow(
+      /6 ALREADY_EXISTS/,
+    );
+    expect(fake.inspectDoc('libraries/lib-1')).toEqual({name: 'Shelf A'});
+
+    // Atomic batch rollback when op #2 fails with ALREADY_EXISTS
+    const batch = fake.batch();
+    batch.set(fake.collection('libraries').doc('lib-2'), {name: 'New'});
+    batch.create(docRef, {name: 'Duplicate'});
+    await expect(batch.commit()).rejects.toThrow(/6 ALREADY_EXISTS/);
+    expect(fake.inspectDoc('libraries/lib-2')).toBeUndefined();
+
+    // Transaction create() works for new docs and fails for existing
+    await fake.runTransaction(async tx => {
+      tx.create(fake.collection('libraries').doc('lib-3'), {name: 'Tx Shelf'});
     });
-
-    await libRef.update({
-      bookCount: FieldValue.increment(2),
-      collaboratorEmails: FieldValue.arrayUnion('charles@example.com'),
-      'access.ada@example_com': 'editor',
-    });
-
-    const bookRef = libRef.collection('books').doc('b-1');
-    await bookRef.set({
-      title: 'Analytical Engine',
-      primaryGenreLower: 'science',
-      missingFlags: ['geo', 'synopsis'],
-      tempField: 'remove-me',
-    });
-    await bookRef.update({
-      tempField: FieldValue.delete(),
-    });
-
-    const [libSnap, bookSnap] = await db.getAll(libRef, bookRef);
-    expect(libSnap.exists).toBe(true);
-    expect(libSnap.data()?.bookCount).toBe(3);
-    expect(libSnap.data()?.collaboratorEmails).toEqual([
-      'ada@example.com',
-      'charles@example.com',
-    ]);
-    const updatedAtVal = libSnap.data()?.updatedAt as
-      {toDate?: unknown} | undefined;
-    expect(typeof updatedAtVal?.toDate).toBe('function');
-
-    expect(bookSnap.exists).toBe(true);
-    expect(bookSnap.data()?.tempField).toBeUndefined();
-    expect(bookSnap.data()?.primaryGenreLower).toBe('science');
+    expect(fake.inspectDoc('libraries/lib-3')).toEqual({name: 'Tx Shelf'});
   });
 
-  it('supports array-contains, FieldPath, orderBy, startAfter cursor pagination, select projection, and count', async () => {
-    const {db} = createFakeFirestore();
-    const booksCol = db
-      .collection('libraries')
-      .doc('lib-1')
-      .collection('books');
+  it('rolls back entire batch atomically when any update targets a missing doc', async () => {
+    const {fake} = createFakeFirestore();
+    fake.seedDoc('libraries/lib-1/books/b1', {title: 'Existing'});
 
-    await booksCol.doc('b-1').set({
-      title: 'Alpha',
-      addedAt: '2026-01-01T00:00:00.000Z',
-      missingFlags: ['geo', 'coverImage'],
-      heavyIgnored: 'large-text',
+    const batch = fake.batch();
+    batch.update(fake.doc('libraries/lib-1/books/b1'), {title: 'Mutated'});
+    batch.set(fake.doc('libraries/lib-1/books/b2'), {title: 'New'});
+    batch.update(fake.doc('libraries/lib-1/books/missing'), {title: 'Boom'});
+
+    await expect(batch.commit()).rejects.toThrow(/5 NOT_FOUND/);
+    expect(fake.inspectDoc('libraries/lib-1/books/b1')).toEqual({
+      title: 'Existing',
     });
-    await booksCol.doc('b-2').set({
-      title: 'Beta',
-      addedAt: '2026-01-02T00:00:00.000Z',
-      missingFlags: ['geo'],
-      heavyIgnored: 'large-text',
-    });
-    await booksCol.doc('b-3').set({
-      title: 'Gamma',
-      addedAt: '2026-01-03T00:00:00.000Z',
-      missingFlags: ['synopsis'],
-      heavyIgnored: 'large-text',
-    });
-
-    const countSnap = await booksCol
-      .where('missingFlags', 'array-contains', 'geo')
-      .count()
-      .get();
-    expect(countSnap.data().count).toBe(2);
-
-    const page1 = await booksCol
-      .where('missingFlags', 'array-contains', 'geo')
-      .orderBy('addedAt', 'desc')
-      .limit(1)
-      .select('title')
-      .get();
-
-    expect(page1.docs).toHaveLength(1);
-    expect(page1.docs[0].id).toBe('b-2');
-    expect(page1.docs[0].data()).toEqual({title: 'Beta'});
-
-    const cursorDoc = await booksCol.doc('b-2').get();
-    const page2 = await booksCol
-      .where('missingFlags', 'array-contains', 'geo')
-      .orderBy('addedAt', 'desc')
-      .startAfter(cursorDoc)
-      .limit(2)
-      .get();
-
-    expect(page2.docs.map(d => d.id)).toEqual(['b-1']);
-
-    // Verify FieldPath nested lookup
-    await db
-      .collection('libraries')
-      .doc('lib-shared')
-      .set({
-        name: 'Shared',
-        access: {'reader@example.com': 'viewer'},
-      });
-
-    const sharedSnap = await db
-      .collection('libraries')
-      .where(new FieldPath('access', 'reader@example.com'), 'in', [
-        'viewer',
-        'editor',
-      ])
-      .get();
-    expect(sharedSnap.docs.map(d => d.id)).toEqual(['lib-shared']);
+    expect(fake.inspectDoc('libraries/lib-1/books/b2')).toBeUndefined();
   });
 
-  it('supports atomic batches, transactions, and real-time onSnapshot notifications', async () => {
-    const {db} = createFakeFirestore();
-    const jobRef = db
-      .collection('libraries')
-      .doc('lib-1')
-      .collection('jobs')
-      .doc('job-1');
+  it('enforces the 500-operation Firestore batch limit', async () => {
+    const {fake} = createFakeFirestore();
+    const batch = fake.batch();
+    for (let i = 0; i < 501; i++) {
+      batch.set(fake.doc(`items/doc-${i}`), {idx: i});
+    }
+    await expect(batch.commit()).rejects.toThrow(/maximum 500 writes/i);
+    expect(fake.inspectDoc('items/doc-0')).toBeUndefined();
+  });
 
-    const observedStatuses: string[] = [];
-    const unsubscribe = jobRef.onSnapshot(snap => {
-      if (snap.exists) {
-        observedStatuses.push(String(snap.data()?.status));
-      }
-    });
+  it('enforces transaction read-before-write ordering', async () => {
+    const {fake} = createFakeFirestore();
+    fake.seedDoc('counters/c1', {count: 1});
 
-    const batch = db.batch();
-    batch.set(jobRef, {status: 'running', completedBooks: 0});
-    await batch.commit();
+    await expect(
+      fake.runTransaction(async tx => {
+        tx.update(fake.doc('counters/c1'), {count: 2});
+        await tx.get(fake.doc('counters/c1'));
+      }),
+    ).rejects.toThrow(/all reads to be executed before all writes/i);
+  });
 
-    await db.runTransaction(async tx => {
-      const current = await tx.get(jobRef);
-      const prevCompleted = Number(current.data()?.completedBooks || 0);
-      tx.update(jobRef, {
-        status: 'completed',
-        completedBooks: prevCompleted + 5,
+  it('detects concurrent transaction write conflicts and retries atomically', async () => {
+    const {fake} = createFakeFirestore();
+    fake.seedDoc('counters/c1', {count: 0});
+
+    let attempts = 0;
+    const increment = async (): Promise<void> => {
+      await fake.runTransaction(async tx => {
+        attempts += 1;
+        const snap = await tx.get(fake.doc('counters/c1'));
+        // Yield a microtask so both concurrent transactions read the same initial version
+        await Promise.resolve();
+        const data = 'data' in snap ? snap.data() : undefined;
+        const current = typeof data?.count === 'number' ? data.count : 0;
+        tx.update(fake.doc('counters/c1'), {count: current + 1});
       });
+    };
+
+    await Promise.all([increment(), increment()]);
+    expect(fake.inspectDoc('counters/c1')).toEqual({count: 2});
+    expect(attempts).toBeGreaterThanOrEqual(3);
+  });
+
+  it('supports collectionGroup queries and parent references', async () => {
+    const {fake} = createFakeFirestore();
+    fake.seedDoc('users/u1/readingStates/book:lib1:b1', {
+      libraryId: 'lib1',
+      bookId: 'b1',
+      status: 'reading',
+    });
+    fake.seedDoc('users/u2/readingStates/book:lib1:b1', {
+      libraryId: 'lib1',
+      bookId: 'b1',
+      status: 'finished',
+    });
+    fake.seedDoc('users/u2/readingStates/book:lib2:b9', {
+      libraryId: 'lib2',
+      bookId: 'b9',
+      status: 'reading',
     });
 
-    await new Promise<void>(resolve => {
-      setTimeout(resolve, 10);
-    });
-    unsubscribe();
+    const snap = await fake
+      .collectionGroup('readingStates')
+      .where('libraryId', '==', 'lib1')
+      .where('bookId', '==', 'b1')
+      .get();
 
-    expect(observedStatuses).toContain('running');
-    expect(observedStatuses).toContain('completed');
+    expect(snap.size).toBe(2);
+    const parentUserIds = snap.docs.map(d => d.ref.parent.parent?.id).sort();
+    expect(parentUserIds).toEqual(['u1', 'u2']);
+  });
+
+  it('enforces type-disjoint Timestamp vs ISO-string range comparisons', async () => {
+    const {fake} = createFakeFirestore();
+    const cutoffMs = Date.parse('2026-06-01T00:00:00.000Z');
+    const afterMs = Date.parse('2026-06-02T00:00:00.000Z');
+
+    fake.seedDoc('libraries/lib-1/books/ts-book', {
+      title: 'Timestamp Book',
+      updatedAt: createFakeTimestamp(afterMs),
+    });
+    fake.seedDoc('libraries/lib-1/books/str-book', {
+      title: 'String Book',
+      updatedAt: '2026-06-02T00:00:00.000Z',
+    });
+
+    const snap = await fake
+      .collection('libraries/lib-1/books')
+      .where('updatedAt', '>', createFakeTimestamp(cutoffMs))
+      .get();
+
+    expect(snap.docs.map(d => d.id)).toEqual(['ts-book']);
+  });
+
+  it('treats dot-keys literally on set({merge: true}) and as nested paths on update()', async () => {
+    const {fake} = createFakeFirestore();
+    fake.seedDoc('libraries/lib-1/books/b1', {
+      enrichmentStatus: {genre: 'completed'},
+    });
+
+    await fake.doc('libraries/lib-1/books/b1').update({
+      'enrichmentStatus.geo': 'completed',
+    });
+    expect(fake.inspectDoc('libraries/lib-1/books/b1')).toEqual({
+      enrichmentStatus: {genre: 'completed', geo: 'completed'},
+    });
+
+    await fake.doc('libraries/lib-1/books/b2').set({'a.b': 1}, {merge: true});
+    expect(fake.inspectDoc('libraries/lib-1/books/b2')).toEqual({'a.b': 1});
   });
 });

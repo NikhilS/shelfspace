@@ -63,7 +63,7 @@ describe('OauthService', () => {
     expect(typeof storedDoc?.clientSecretSalt).toBe('string');
 
     // Public list summary must never expose clientSecretHash or clientSecretSalt
-    const listed = await OauthService.listClients();
+    const listed = await OauthService.listClients(ADMIN_USER.uid);
     expect(listed.clients).toHaveLength(1);
     expect(listed.clients[0]?.id).toBe(created.client.id);
     expect('clientSecretHash' in (listed.clients[0] ?? {})).toBe(false);
@@ -165,15 +165,18 @@ describe('OauthService', () => {
 
     // Mismatched redirect_uri is rejected before rendering consent
     await expect(
-      OauthService.getAuthorizeContext({
-        clientId: client.id,
-        redirectUri: 'https://evil.example.com/callback',
-        responseType: 'code',
-        scope: 'staging:write',
-        state: 'state-123',
-        codeChallenge,
-        codeChallengeMethod: 'S256',
-      }),
+      OauthService.getAuthorizeContext(
+        {
+          clientId: client.id,
+          redirectUri: 'https://evil.example.com/callback',
+          responseType: 'code',
+          scope: 'staging:write',
+          state: 'state-123',
+          codeChallenge,
+          codeChallengeMethod: 'S256',
+        },
+        ADMIN_USER.uid,
+      ),
     ).rejects.toThrow(/redirect_uri/);
 
     const approved = await OauthService.approveAuthorization(
@@ -298,7 +301,10 @@ describe('OauthService', () => {
     });
 
     // Rotate secret -> old secret is immediately rejected, new secret works
-    const rotatedSecret = await OauthService.rotateClientSecret(client.id);
+    const rotatedSecret = await OauthService.rotateClientSecret(
+      client.id,
+      ADMIN_USER.uid,
+    );
     expect(rotatedSecret.clientSecret).not.toBe(clientSecret);
 
     await expect(
@@ -353,12 +359,15 @@ describe('OauthService', () => {
     ).rejects.toMatchObject({error: 'invalid_token', statusCode: 401});
 
     // Revoke all client tokens
-    const revokedAll = await OauthService.revokeClientTokens(client.id);
+    const revokedAll = await OauthService.revokeClientTokens(
+      client.id,
+      ADMIN_USER.uid,
+    );
     expect(revokedAll.revokedCount).toBe(1);
 
     // Delete client cleans up client and token documents
-    await OauthService.deleteClient(client.id);
-    const afterDelete = await OauthService.listClients();
+    await OauthService.deleteClient(client.id, ADMIN_USER.uid);
+    const afterDelete = await OauthService.listClients(ADMIN_USER.uid);
     expect(afterDelete.clients).toHaveLength(0);
   });
 });

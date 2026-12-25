@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import {useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {Plus, ArrowRight, Play} from 'lucide-react';
 import {toTitleCase} from '../../lib/utils';

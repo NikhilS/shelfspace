@@ -1,4 +1,3 @@
-import React from 'react';
 import {User, Users, Shield, Check} from 'lucide-react';
 import {LibraryScope} from '../../schemas/libraryApi';
 

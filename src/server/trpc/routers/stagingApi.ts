@@ -14,7 +14,7 @@ export const stagingApiRouter = router({
   stageBooks: libraryProcedure('editor')
     .input(stageBooksInputSchema)
     .mutation(async ({ctx, input}) => {
-      const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan !== false);
+      const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
       const userName =
         ctx.user.displayName || ctx.user.name || ctx.user.email || undefined;
       return await StagingService.stageBooks(
@@ -40,7 +40,7 @@ export const stagingApiRouter = router({
   approve: libraryProcedure('editor')
     .input(approveStagedBooksInputSchema)
     .mutation(async ({ctx, input}) => {
-      const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan !== false);
+      const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
       return await StagingService.approveStagedBooks(ctx.user.uid, input, {
         allowAiFallback,
       });

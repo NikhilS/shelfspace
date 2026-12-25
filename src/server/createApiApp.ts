@@ -2,6 +2,7 @@ import express from 'express';
 import compression from 'compression';
 import path from 'path';
 import {
+  createKeyedRateLimiter,
   createRateLimiter,
   redactUrlForLog,
   sanitizeLogField,
@@ -21,6 +22,7 @@ export interface LoadedBackendModules {
 
 export interface CreateApiAppOptions {
   isProd?: boolean;
+  trustProxy?: boolean | number | string | string[];
   loadBackendModules?: () => Promise<LoadedBackendModules>;
   sseMaxConcurrentPerUser?: number;
   clientLogMaxRequestsPerMinute?: number;
@@ -165,6 +167,10 @@ export function createApiApp(
   const sseHeartbeatIntervalMs = options.sseHeartbeatIntervalMs ?? 15_000;
 
   app.disable('x-powered-by');
+  app.set(
+    'trust proxy',
+    options.trustProxy ?? (process.env.K_SERVICE ? 1 : 'loopback'),
+  );
   app.use(securityHeadersMiddleware);
 
   // Unauthenticated health check endpoints MUST be defined before any auth middleware
@@ -221,14 +227,33 @@ export function createApiApp(
     }),
   );
 
-  // Scoped 15MB parser for base64 image upload / vision endpoints, 2MB default for all other routes
+  // Scoped 15MB parser strictly for exact authenticated image-upload / vision tRPC mutations;
+  // all other routes (including unauthenticated requests) stay capped at 2MB.
+  const IMAGE_UPLOAD_TRPC_PROCS = new Set([
+    'gemini.extractBooksFromImage',
+    'library.uploadImage',
+  ]);
+  const isExactImageUploadRequest = (req: express.Request): boolean => {
+    if (req.method !== 'POST' || !req.headers.authorization) {
+      return false;
+    }
+    if (!req.path.startsWith('/trpc/')) {
+      return false;
+    }
+    const procs = req.path
+      .slice('/trpc/'.length)
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean);
+    return (
+      procs.length > 0 && procs.every(proc => IMAGE_UPLOAD_TRPC_PROCS.has(proc))
+    );
+  };
+
   const imageUploadJsonParser = express.json({limit: '15mb'});
   const defaultJsonParser = express.json({limit: '2mb'});
   app.use((req, res, next) => {
-    if (
-      req.path.includes('extractBooksFromImage') ||
-      req.path.includes('uploadImage')
-    ) {
+    if (isExactImageUploadRequest(req)) {
       imageUploadJsonParser(req, res, next);
       return;
     }
@@ -288,6 +313,11 @@ export function createApiApp(
     windowMs: 60_000,
     maxRequests: options.sseMaxRequestsPerMinute ?? 30,
     keyPrefix: 'sse',
+  });
+  const sseUidRateLimiter = createKeyedRateLimiter({
+    windowMs: 60_000,
+    maxRequests: options.sseMaxRequestsPerMinute ?? 30,
+    keyPrefix: 'sse-uid',
   });
   const sseConcurrencyTracker = new SseConcurrencyTracker(
     options.sseMaxConcurrentPerUser ?? 5,
@@ -397,7 +427,28 @@ export function createApiApp(
         return;
       }
 
-      const perms = await AllowlistService.getPermissions(user.email);
+      const uidQuota = sseUidRateLimiter.consume(user.uid, res);
+      if (!uidQuota.allowed) {
+        res.status(429).json({
+          error: 'Too Many Requests: Rate limit exceeded',
+          retryAfterSeconds: uidQuota.retryAfterSeconds,
+        });
+        return;
+      }
+
+      let perms: {isAppAllowed: boolean; isAdmin: boolean; hasAiPlan?: boolean};
+      try {
+        perms = await AllowlistService.getPermissions(user.email);
+      } catch (permErr) {
+        console.error(
+          '[SSE] Allowlist lookup temporarily unavailable:',
+          permErr,
+        );
+        res.status(503).json({
+          error: 'Service Unavailable: Allowlist verification unavailable',
+        });
+        return;
+      }
       if (!perms.isAppAllowed) {
         res.status(403).json({error: 'Forbidden: User not on allowlist'});
         return;
@@ -409,6 +460,7 @@ export function createApiApp(
           user.email,
           libraryId,
           'viewer',
+          {allowAdminOverride: Boolean(perms.isAdmin)},
         );
       } catch {
         res.status(403).json({error: 'Forbidden'});
@@ -471,7 +523,21 @@ export function createApiApp(
           );
         };
 
-        // Immediately emit current durable job snapshot if one exists
+        // Subscribe BEFORE reading initial snapshot so events emitted while `getJobStatus`
+        // is in flight are buffered and flushed in strict order (closing the subscribe-after-snapshot gap).
+        const bufferedEvents: Array<{type: string; payload: unknown}> = [];
+        let initialSnapshotSent = false;
+        unsubscribe = enrichmentJobCoordinator.subscribeToLibrary(
+          libraryId,
+          event => {
+            if (!initialSnapshotSent) {
+              bufferedEvents.push(event);
+              return;
+            }
+            writeEvent(event.type, event.payload);
+          },
+        );
+
         const initialSnapshot =
           await enrichmentJobCoordinator.getJobStatus(libraryId);
         if (closed || res.writableEnded) {
@@ -481,13 +547,11 @@ export function createApiApp(
         if (initialSnapshot) {
           writeEvent('job:snapshot', initialSnapshot);
         }
-
-        unsubscribe = enrichmentJobCoordinator.subscribeToLibrary(
-          libraryId,
-          event => {
-            writeEvent(event.type, event.payload);
-          },
-        );
+        initialSnapshotSent = true;
+        for (const buffered of bufferedEvents) {
+          writeEvent(buffered.type, buffered.payload);
+        }
+        bufferedEvents.length = 0;
 
         if (closed || res.writableEnded) {
           cleanupStream();

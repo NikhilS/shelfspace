@@ -9,6 +9,27 @@ interface CachedPermissions {
   isAppAllowed: boolean;
   isAdmin: boolean;
   hasAiPlan?: boolean;
+  updatedAtMs?: number;
+}
+
+export function clearCachedAppPermissions(): void {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return;
+  }
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(PERMISSIONS_CACHE_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage removal errors
+  }
 }
 
 function readCachedPermissions(
@@ -36,6 +57,11 @@ function readCachedPermissions(
           typeof parsed.hasAiPlan === 'boolean'
             ? parsed.hasAiPlan
             : parsed.isAdmin,
+        updatedAtMs:
+          typeof parsed.updatedAtMs === 'number' &&
+          Number.isFinite(parsed.updatedAtMs)
+            ? parsed.updatedAtMs
+            : 0,
       };
     }
   } catch {
@@ -84,6 +110,7 @@ export function useAppPermissions() {
             },
           }
         : undefined,
+    initialDataUpdatedAt: cached?.isAppAllowed ? (cached.updatedAtMs ?? 0) : 0,
     staleTime: 1000 * 60 * 5,
   });
 
@@ -97,6 +124,7 @@ export function useAppPermissions() {
         isAppAllowed: data.isAppAllowed,
         isAdmin: Boolean(data.isAdmin),
         hasAiPlan: Boolean(data.isAdmin || data.hasAiPlan),
+        updatedAtMs: Date.now(),
       });
     }
   }, [email, data]);

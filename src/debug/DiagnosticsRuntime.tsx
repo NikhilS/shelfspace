@@ -1,4 +1,4 @@
-import React, {Suspense, lazy, useEffect} from 'react';
+import {Suspense, lazy, useEffect} from 'react';
 import {attachDiagnosticsSink} from '../lib/diagnosticsSink';
 import {useDebug} from '../stores/debugStore';
 import {DiagnosticsPillPopover} from './DiagnosticsPillPopover';

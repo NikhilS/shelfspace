@@ -1,11 +1,4 @@
-import React, {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
+import {Suspense, lazy, useCallback, useEffect, useMemo, useState} from 'react';
 import {motion} from 'motion/react';
 import {useAuth} from '../stores/authStore';
 import {useAppStore} from '../stores/appStore';

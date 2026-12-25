@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import {useState} from 'react';
 import {Images, Loader2, Check, Sparkles} from 'lucide-react';
 import {trpcVanilla} from '../../lib/trpc';
 import type {CoverCandidate} from '../../types';

@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import {useMemo, useState} from 'react';
 import {motion} from 'motion/react';
 import {Check, Copy} from 'lucide-react';
 import {Button} from '@/components/ui/button';

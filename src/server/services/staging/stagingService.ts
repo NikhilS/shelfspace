@@ -24,7 +24,6 @@ import {
   assertNonVirtualLibrary,
   buildValidatedLibraryPendingCountUpdate,
   loadLibraryDuplicatePool,
-  syncLibraryPendingStagedCount,
   type ApproveStagedBooksResult,
   type ClearResolvedStagedBooksResult,
   type ListStagedBooksResult,
@@ -116,138 +115,187 @@ export async function stageBooks(
       },
     );
 
-    const runningComparisonPool: DuplicateComparisonCandidate[] = [
-      ...liveCandidates,
-      ...allStagedDocs
-        .filter(d => d.status === 'pending')
-        .map(buildDuplicateComparisonCandidateFromStagedBook),
-    ];
-
     const baseMs = Date.now();
-    const newlyCreatedDocs: StoredStagedBookDoc[] = [];
 
-    const BATCH_LIMIT = 400;
-    let batch = db.batch();
-    let batchOps = 0;
+    // Commit staged drafts, external-ID dedupe checks, and `pendingStagedCount` atomically
+    // inside a Firestore transaction (after network enrichment finishes outside the tx).
+    const txOutcome = await db.runTransaction(async tx => {
+      const [libSnap, liveStagedSnap] = await Promise.all([
+        tx.get(libRef),
+        tx.get(stagedCol),
+      ]);
+      if (!libSnap.exists) {
+        throw new TRPCError({
+          code: 'NOT_FOUND',
+          message: `Library '${libraryId}' not found`,
+        });
+      }
 
-    for (let i = 0; i < enrichedDrafts.length; i++) {
-      const draft = enrichedDrafts[i];
-      const rawItem = itemsToCreate[i].rawItem;
-      const docRef = rawItem.id
-        ? stagedCol.doc(assertSafeDocId(rawItem.id, 'stagedBookId'))
-        : stagedCol.doc();
-      const docId = docRef.id;
-      const timestampIso = new Date(baseMs + i).toISOString();
+      const txAllStagedDocs: StoredStagedBookDoc[] = [];
+      const txExistingByExternalId = new Map<string, StoredStagedBookDoc>();
+      let txLivePendingCount = 0;
 
-      const duplicateMatch = matchStagedCandidateDuplicate(
-        {
-          excludeStagedId: docId,
+      liveStagedSnap.forEach(docSnap => {
+        const parsed = stagedBookDocConverter.fromFirestore(
+          docSnap.id,
+          docSnap.data() || {},
+          `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
+        );
+        txAllStagedDocs.push(parsed);
+        if (parsed.status === 'pending') {
+          txLivePendingCount++;
+        }
+        if (parsed.sourceExternalId) {
+          txExistingByExternalId.set(parsed.sourceExternalId, parsed);
+        }
+      });
+
+      const runningComparisonPool: DuplicateComparisonCandidate[] = [
+        ...liveCandidates,
+        ...txAllStagedDocs
+          .filter(d => d.status === 'pending')
+          .map(buildDuplicateComparisonCandidateFromStagedBook),
+      ];
+
+      const txCreatedDocs: StoredStagedBookDoc[] = [];
+      const txDedupedDocs: StoredStagedBookDoc[] = [];
+      let txDeduplicatedDelta = 0;
+
+      for (let i = 0; i < enrichedDrafts.length; i++) {
+        const draft = enrichedDrafts[i];
+        const rawItem = itemsToCreate[i].rawItem;
+        const extId = rawItem.sourceExternalId?.trim();
+        if (extId) {
+          const existingInTx = txExistingByExternalId.get(extId);
+          if (existingInTx) {
+            txDedupedDocs.push(existingInTx);
+            txDeduplicatedDelta++;
+            continue;
+          }
+        }
+
+        const docRef = rawItem.id
+          ? stagedCol.doc(assertSafeDocId(rawItem.id, 'stagedBookId'))
+          : stagedCol.doc();
+        const docId = docRef.id;
+        const timestampIso = new Date(baseMs + i).toISOString();
+
+        const duplicateMatch = matchStagedCandidateDuplicate(
+          {
+            excludeStagedId: docId,
+            title: draft.title,
+            author: draft.author,
+            isbn: draft.isbn,
+            cleanIsbn: draft.cleanIsbn,
+            dedupeKey: draft.dedupeKey,
+          },
+          runningComparisonPool,
+        );
+
+        const docPayload: StoredStagedBookDoc = {
+          id: docId,
           title: draft.title,
           author: draft.author,
-          isbn: draft.isbn,
-          cleanIsbn: draft.cleanIsbn,
-          dedupeKey: draft.dedupeKey,
-        },
-        runningComparisonPool,
-      );
+          ...(draft.isbn ? {isbn: draft.isbn} : {}),
+          ...(draft.cleanIsbn ? {cleanIsbn: draft.cleanIsbn} : {}),
+          ...(draft.dedupeKey ? {dedupeKey: draft.dedupeKey} : {}),
+          ...(draft.coverUrl ? {coverUrl: draft.coverUrl} : {}),
+          ...(draft.coverUrlRaw ? {coverUrlRaw: draft.coverUrlRaw} : {}),
+          ...(draft.spineImageUrl ? {spineImageUrl: draft.spineImageUrl} : {}),
+          ...(draft.pageCount ? {pageCount: draft.pageCount} : {}),
+          ...(draft.publishedDate ? {publishedDate: draft.publishedDate} : {}),
+          ...(draft.primaryGenre !== undefined
+            ? {primaryGenre: draft.primaryGenre}
+            : {}),
+          ...(draft.subgenres && draft.subgenres.length > 0
+            ? {subgenres: draft.subgenres}
+            : {}),
+          ...(draft.isCustomPrimary !== undefined
+            ? {isCustomPrimary: draft.isCustomPrimary}
+            : {}),
+          ...(draft.series !== undefined ? {series: draft.series} : {}),
+          ...(draft.format ? {format: draft.format} : {}),
+          ...(draft.synopsis !== undefined ? {synopsis: draft.synopsis} : {}),
+          ...(draft.authorBio !== undefined
+            ? {authorBio: draft.authorBio}
+            : {}),
+          ...(draft.geoMetadata !== undefined
+            ? {geoMetadata: draft.geoMetadata}
+            : {}),
+          ...(draft.temporalMetadata !== undefined
+            ? {temporalMetadata: draft.temporalMetadata}
+            : {}),
+          ...(draft.coverCandidates
+            ? {coverCandidates: draft.coverCandidates}
+            : {}),
+          ...(draft.sources ? {sources: draft.sources} : {}),
+          ...(draft.fieldSources ? {fieldSources: draft.fieldSources} : {}),
+          ...(draft.skippedProviders
+            ? {skippedProviders: draft.skippedProviders}
+            : {}),
+          ...(draft.targetReadingStatus && draft.targetReadingStatus !== 'unset'
+            ? {targetReadingStatus: draft.targetReadingStatus}
+            : {}),
+          status: 'pending',
+          source: input.source,
+          ...(draft.sourceLabel ? {sourceLabel: draft.sourceLabel} : {}),
+          ...(extId ? {sourceExternalId: extId} : {}),
+          enrichmentStatus: draft.enrichmentStatus,
+          ...(duplicateMatch ? {duplicateMatch} : {}),
+          stagedByUid: userId,
+          ...(userName && userName.trim().length > 0
+            ? {stagedByName: userName.trim().slice(0, 200)}
+            : {}),
+          createdAt: timestampIso,
+          updatedAt: timestampIso,
+        };
 
-      const docPayload: StoredStagedBookDoc = {
-        id: docId,
-        title: draft.title,
-        author: draft.author,
-        ...(draft.isbn ? {isbn: draft.isbn} : {}),
-        ...(draft.cleanIsbn ? {cleanIsbn: draft.cleanIsbn} : {}),
-        ...(draft.dedupeKey ? {dedupeKey: draft.dedupeKey} : {}),
-        ...(draft.coverUrl ? {coverUrl: draft.coverUrl} : {}),
-        ...(draft.coverUrlRaw ? {coverUrlRaw: draft.coverUrlRaw} : {}),
-        ...(draft.spineImageUrl ? {spineImageUrl: draft.spineImageUrl} : {}),
-        ...(draft.pageCount ? {pageCount: draft.pageCount} : {}),
-        ...(draft.publishedDate ? {publishedDate: draft.publishedDate} : {}),
-        ...(draft.primaryGenre !== undefined
-          ? {primaryGenre: draft.primaryGenre}
-          : {}),
-        ...(draft.subgenres && draft.subgenres.length > 0
-          ? {subgenres: draft.subgenres}
-          : {}),
-        ...(draft.isCustomPrimary !== undefined
-          ? {isCustomPrimary: draft.isCustomPrimary}
-          : {}),
-        ...(draft.series !== undefined ? {series: draft.series} : {}),
-        ...(draft.format ? {format: draft.format} : {}),
-        ...(draft.synopsis !== undefined ? {synopsis: draft.synopsis} : {}),
-        ...(draft.authorBio !== undefined ? {authorBio: draft.authorBio} : {}),
-        ...(draft.geoMetadata !== undefined
-          ? {geoMetadata: draft.geoMetadata}
-          : {}),
-        ...(draft.temporalMetadata !== undefined
-          ? {temporalMetadata: draft.temporalMetadata}
-          : {}),
-        ...(draft.coverCandidates
-          ? {coverCandidates: draft.coverCandidates}
-          : {}),
-        ...(draft.sources ? {sources: draft.sources} : {}),
-        ...(draft.fieldSources ? {fieldSources: draft.fieldSources} : {}),
-        ...(draft.skippedProviders
-          ? {skippedProviders: draft.skippedProviders}
-          : {}),
-        ...(draft.targetReadingStatus && draft.targetReadingStatus !== 'unset'
-          ? {targetReadingStatus: draft.targetReadingStatus}
-          : {}),
-        status: 'pending',
-        source: input.source,
-        ...(draft.sourceLabel ? {sourceLabel: draft.sourceLabel} : {}),
-        ...(rawItem.sourceExternalId
-          ? {sourceExternalId: rawItem.sourceExternalId.trim()}
-          : {}),
-        enrichmentStatus: draft.enrichmentStatus,
-        ...(duplicateMatch ? {duplicateMatch} : {}),
-        stagedByUid: userId,
-        ...(userName && userName.trim().length > 0
-          ? {stagedByName: userName.trim().slice(0, 200)}
-          : {}),
-        createdAt: timestampIso,
-        updatedAt: timestampIso,
-      };
+        const validatedWrite = stagedBookDocConverter.toFirestoreWrite(
+          docId,
+          docPayload,
+          'create',
+          `/libraries/${libraryId}/stagedBooks/${docId}`,
+        );
 
-      const validatedWrite = stagedBookDocConverter.toFirestoreWrite(
-        docId,
-        docPayload,
-        'create',
-        `/libraries/${libraryId}/stagedBooks/${docId}`,
-      );
-
-      batch.set(docRef, validatedWrite);
-      batchOps++;
-
-      newlyCreatedDocs.push(docPayload);
-      runningComparisonPool.push(
-        buildDuplicateComparisonCandidateFromStagedBook(docPayload),
-      );
-
-      if (batchOps >= BATCH_LIMIT) {
-        await batch.commit();
-        batch = db.batch();
-        batchOps = 0;
+        tx.create(docRef, validatedWrite);
+        txCreatedDocs.push(docPayload);
+        if (extId) {
+          txExistingByExternalId.set(extId, docPayload);
+        }
+        runningComparisonPool.push(
+          buildDuplicateComparisonCandidateFromStagedBook(docPayload),
+        );
       }
-    }
 
-    const nextPendingCount = pendingCount + newlyCreatedDocs.length;
-    batch.update(
-      libRef,
-      buildValidatedLibraryPendingCountUpdate(libraryId, nextPendingCount),
+      const nextPending = txLivePendingCount + txCreatedDocs.length;
+      if (txCreatedDocs.length > 0) {
+        tx.update(
+          libRef,
+          buildValidatedLibraryPendingCountUpdate(libraryId, nextPending),
+        );
+      }
+
+      return {
+        createdDocs: txCreatedDocs,
+        dedupedDocs: txDedupedDocs,
+        deduplicatedDelta: txDeduplicatedDelta,
+        nextPendingCount: nextPending,
+      };
+    });
+
+    LibraryMetadataCache.setPendingStagedCount(
+      libraryId,
+      txOutcome.nextPendingCount,
     );
-    batchOps++;
-
-    if (batchOps > 0) {
-      await batch.commit();
-    }
-
-    LibraryMetadataCache.setPendingStagedCount(libraryId, nextPendingCount);
 
     return {
-      staged: [...newlyCreatedDocs, ...returnedDocs],
-      deduplicatedCount,
-      pendingStagedCount: nextPendingCount,
+      staged: [
+        ...txOutcome.createdDocs,
+        ...txOutcome.dedupedDocs,
+        ...returnedDocs,
+      ],
+      deduplicatedCount: deduplicatedCount + txOutcome.deduplicatedDelta,
+      pendingStagedCount: txOutcome.nextPendingCount,
     };
   } catch (err: unknown) {
     if (err instanceof TRPCError) {
@@ -263,8 +311,8 @@ export async function stageBooks(
 }
 
 /**
- * Lists staged books for a library, refreshing duplicate warnings on pending items
- * against live library books and self-reconciling `pendingStagedCount` if needed.
+ * Lists staged books for a library (strictly read-only), computing live duplicate
+ * warnings against library books without mutating Firestore.
  */
 export async function listStagedBooks(
   _userId: string,
@@ -343,15 +391,6 @@ export async function listStagedBooks(
       } else if (doc.status === 'rejected') {
         counts.rejected++;
       }
-    }
-
-    const libRaw = (libSnap.data() || {}) as Record<string, unknown>;
-    const storedPendingCount =
-      typeof libRaw.pendingStagedCount === 'number'
-        ? Math.floor(libRaw.pendingStagedCount)
-        : 0;
-    if (storedPendingCount !== counts.pending) {
-      await syncLibraryPendingStagedCount(db, libraryId, counts.pending);
     }
 
     const filtered =

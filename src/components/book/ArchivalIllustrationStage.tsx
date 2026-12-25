@@ -1,4 +1,4 @@
-import React, {useId} from 'react';
+import {useId} from 'react';
 import {CartographerStudyScene} from './archival-illustration/CartographerStudyScene';
 import {ConservatoryLampScene} from './archival-illustration/ConservatoryLampScene';
 import {MezzanineGalleryScene} from './archival-illustration/MezzanineGalleryScene';

@@ -142,7 +142,7 @@ export async function searchUnifiedCatalog(
               matchesSearchCriteria(
                 bookDocConverter.fromFirestore(
                   docSnap.id,
-                  (docSnap.data() || {}) as Record<string, unknown>,
+                  docSnap.data() || {},
                   `/libraries/${libMeta.id}/books/${docSnap.id}`,
                 ),
               ),
@@ -159,7 +159,7 @@ export async function searchUnifiedCatalog(
               matchesSearchCriteria(
                 bookDocConverter.fromFirestore(
                   docSnap.id,
-                  (docSnap.data() || {}) as Record<string, unknown>,
+                  docSnap.data() || {},
                   `/libraries/${libMeta.id}/books/${docSnap.id}`,
                 ),
               ),

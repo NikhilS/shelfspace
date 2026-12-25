@@ -65,6 +65,7 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
         mockUserCtx.user,
         'lib-1',
         'editor',
+        {allowAdminOverride: false},
       );
       expect(BookService.createBook).toHaveBeenCalledWith('user-456', {
         libraryId: 'lib-1',
@@ -216,6 +217,7 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
         mockUserCtx.user,
         'lib-1',
         'viewer',
+        {allowAdminOverride: false},
       );
       expect(res.title).toBe('Snow Crash');
     });
@@ -253,6 +255,7 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
         mockUserCtx.user,
         'lib-1',
         'viewer',
+        {allowAdminOverride: false},
       );
       expect(BookService.listBooks).toHaveBeenCalledWith('user-456', 'lib-1', {
         libraryId: 'lib-1',
@@ -289,6 +292,7 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
         mockUserCtx.user,
         'lib-1',
         'viewer',
+        {allowAdminOverride: false},
       );
       expect(BookService.addReview).toHaveBeenCalledWith(
         'user-456',
@@ -360,6 +364,7 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
         mockUserCtx.user,
         'lib-1',
         'viewer',
+        {allowAdminOverride: false},
       );
       expect(BookService.updateBookStatus).toHaveBeenCalledWith(
         'user-456',

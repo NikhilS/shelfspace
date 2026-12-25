@@ -10,9 +10,11 @@ import {
   createFakeTimestamp,
   extractFieldSegments,
   type FakeTimestamp,
+  getCollectionIdFromDocPath,
   getCollectionPathFromDocPath,
   getDocIdFromPath,
   getNestedValue,
+  getParentDocPathFromCollectionPath,
   matchesWhereClause,
   normalizePath,
   normalizeUpdateArgs,
@@ -23,6 +25,22 @@ import {
 } from './fakeFirestoreHelpers';
 
 export {createFakeTimestamp, type FakeTimestamp};
+
+const MAX_FIRESTORE_BATCH_OPS = 500;
+const DEFAULT_MAX_TRANSACTION_ATTEMPTS = 5;
+
+interface FirestoreCodedError extends Error {
+  code: number;
+}
+
+function createFirestoreError(
+  code: number,
+  message: string,
+): FirestoreCodedError {
+  const err = new Error(message) as FirestoreCodedError;
+  err.code = code;
+  return err;
+}
 
 export class FakeDocumentSnapshot {
   readonly id: string;
@@ -85,6 +103,13 @@ export class FakeDocumentReference {
     this.id = getDocIdFromPath(this.path);
   }
 
+  get parent(): FakeCollectionReference {
+    return new FakeCollectionReference(
+      this.store,
+      getCollectionPathFromDocPath(this.path),
+    );
+  }
+
   collection(subcollectionName: string): FakeCollectionReference {
     return new FakeCollectionReference(
       this.store,
@@ -94,6 +119,10 @@ export class FakeDocumentReference {
 
   async get(): Promise<FakeDocumentSnapshot> {
     return this.store.readDocSnapshot(this);
+  }
+
+  async create(data: Record<string, unknown>): Promise<void> {
+    this.store.createDoc(this.path, data);
   }
 
   async set(
@@ -145,6 +174,7 @@ export class FakeQuery {
       limitCount: options?.limitCount,
       startAfterValues: options?.startAfterValues,
       selectedFields: options?.selectedFields,
+      isCollectionGroup: Boolean(options?.isCollectionGroup),
     };
   }
 
@@ -234,6 +264,13 @@ export class FakeCollectionReference extends FakeQuery {
     this.id = getDocIdFromPath(this.path);
   }
 
+  get parent(): FakeDocumentReference | null {
+    const parentDocPath = getParentDocPathFromCollectionPath(this.path);
+    return parentDocPath
+      ? new FakeDocumentReference(this.store, parentDocPath)
+      : null;
+  }
+
   doc(docId?: string): FakeDocumentReference {
     const resolvedId =
       docId && docId.trim().length > 0 ? docId.trim() : this.store.nextAutoId();
@@ -248,6 +285,11 @@ export class FakeCollectionReference extends FakeQuery {
 }
 
 type QueuedWriteOp =
+  | {
+      kind: 'create';
+      path: string;
+      data: Record<string, unknown>;
+    }
   | {
       kind: 'set';
       path: string;
@@ -270,6 +312,15 @@ export class FakeWriteBatch {
 
   constructor(store: FakeFirestore) {
     this.store = store;
+  }
+
+  create(ref: FakeDocumentReference, data: Record<string, unknown>): this {
+    this.ops.push({
+      kind: 'create',
+      path: ref.path,
+      data,
+    });
+    return this;
   }
 
   set(
@@ -315,24 +366,62 @@ export class FakeWriteBatch {
 export class FakeTransaction {
   private readonly store: FakeFirestore;
   private readonly ops: QueuedWriteOp[] = [];
+  private readonly readVersions = new Map<string, number>();
+  private hasWritten = false;
 
   constructor(store: FakeFirestore) {
     this.store = store;
   }
 
+  private assertCanRead(): void {
+    if (this.hasWritten) {
+      throw createFirestoreError(
+        3,
+        'Firestore transactions require all reads to be executed before all writes.',
+      );
+    }
+  }
+
+  private recordReadPath(path: string): void {
+    const normalized = normalizePath(path);
+    if (!this.readVersions.has(normalized)) {
+      this.readVersions.set(normalized, this.store.getDocVersion(normalized));
+    }
+  }
+
   async get(
     refOrQuery: FakeDocumentReference | FakeQuery,
   ): Promise<FakeDocumentSnapshot | FakeQuerySnapshot> {
+    this.assertCanRead();
     if (refOrQuery instanceof FakeDocumentReference) {
+      this.recordReadPath(refOrQuery.path);
       return refOrQuery.get();
     }
-    return refOrQuery.get();
+    const snap = await refOrQuery.get();
+    for (const doc of snap.docs) {
+      this.recordReadPath(doc.ref.path);
+    }
+    return snap;
   }
 
   async getAll(
     ...refs: FakeDocumentReference[]
   ): Promise<FakeDocumentSnapshot[]> {
+    this.assertCanRead();
+    for (const ref of refs) {
+      this.recordReadPath(ref.path);
+    }
     return this.store.getAll(...refs);
+  }
+
+  create(ref: FakeDocumentReference, data: Record<string, unknown>): this {
+    this.hasWritten = true;
+    this.ops.push({
+      kind: 'create',
+      path: ref.path,
+      data,
+    });
+    return this;
   }
 
   set(
@@ -340,6 +429,7 @@ export class FakeTransaction {
     data: Record<string, unknown>,
     options?: {merge?: boolean},
   ): this {
+    this.hasWritten = true;
     this.ops.push({
       kind: 'set',
       path: ref.path,
@@ -354,6 +444,7 @@ export class FakeTransaction {
     dataOrField: unknown,
     ...moreFieldsAndValues: unknown[]
   ): this {
+    this.hasWritten = true;
     this.ops.push({
       kind: 'update',
       path: ref.path,
@@ -363,11 +454,21 @@ export class FakeTransaction {
   }
 
   delete(ref: FakeDocumentReference): this {
+    this.hasWritten = true;
     this.ops.push({
       kind: 'delete',
       path: ref.path,
     });
     return this;
+  }
+
+  hasReadConflicts(): boolean {
+    for (const [path, recordedVersion] of this.readVersions.entries()) {
+      if (this.store.getDocVersion(path) !== recordedVersion) {
+        return true;
+      }
+    }
+    return false;
   }
 
   flush(): void {
@@ -388,9 +489,18 @@ interface QueryListenerEntry {
 
 export class FakeFirestore {
   private readonly docs = new Map<string, Record<string, unknown>>();
+  private readonly docVersions = new Map<string, number>();
   private readonly docListeners = new Set<DocListenerEntry>();
   private readonly queryListeners = new Set<QueryListenerEntry>();
   private autoIdCounter = 0;
+
+  getDocVersion(rawPath: string): number {
+    return this.docVersions.get(normalizePath(rawPath)) ?? 0;
+  }
+
+  private bumpDocVersion(path: string): void {
+    this.docVersions.set(path, (this.docVersions.get(path) ?? 0) + 1);
+  }
 
   nextAutoId(): string {
     this.autoIdCounter += 1;
@@ -399,6 +509,10 @@ export class FakeFirestore {
 
   collection(collectionPath: string): FakeCollectionReference {
     return new FakeCollectionReference(this, collectionPath);
+  }
+
+  collectionGroup(collectionId: string): FakeQuery {
+    return new FakeQuery(this, collectionId, {isCollectionGroup: true});
   }
 
   doc(docPath: string): FakeDocumentReference {
@@ -417,11 +531,31 @@ export class FakeFirestore {
 
   async runTransaction<Result>(
     updateFunction: (transaction: FakeTransaction) => Promise<Result>,
+    options?: {maxAttempts?: number},
   ): Promise<Result> {
-    const tx = new FakeTransaction(this);
-    const result = await updateFunction(tx);
-    tx.flush();
-    return result;
+    const maxAttempts = Math.max(
+      1,
+      options?.maxAttempts ?? DEFAULT_MAX_TRANSACTION_ATTEMPTS,
+    );
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const tx = new FakeTransaction(this);
+      const result = await updateFunction(tx);
+      if (tx.hasReadConflicts()) {
+        if (attempt === maxAttempts) {
+          throw createFirestoreError(
+            10,
+            '10 ABORTED: Transaction contention exceeded max attempts.',
+          );
+        }
+        continue;
+      }
+      tx.flush();
+      return result;
+    }
+    throw createFirestoreError(
+      10,
+      '10 ABORTED: Transaction contention exceeded max attempts.',
+    );
   }
 
   readDocSnapshot(ref: FakeDocumentReference): FakeDocumentSnapshot {
@@ -439,6 +573,18 @@ export class FakeFirestore {
 
   clearAll(): void {
     this.docs.clear();
+    this.docVersions.clear();
+  }
+
+  createDoc(rawPath: string, incomingData: Record<string, unknown>): void {
+    const path = normalizePath(rawPath);
+    if (this.docs.has(path)) {
+      throw createFirestoreError(
+        6,
+        `6 ALREADY_EXISTS: Document already exists: ${path}`,
+      );
+    }
+    this.writeDoc(path, incomingData, false, false);
   }
 
   writeDoc(
@@ -450,7 +596,10 @@ export class FakeFirestore {
     const path = normalizePath(rawPath);
     const existing = this.docs.get(path);
     if (requireExisting && !existing) {
-      throw new Error(`5 NOT_FOUND: No document to update: ${path}`);
+      throw createFirestoreError(
+        5,
+        `5 NOT_FOUND: No document to update: ${path}`,
+      );
     }
 
     const nextDoc: Record<string, unknown> =
@@ -459,36 +608,69 @@ export class FakeFirestore {
     for (const [key, val] of Object.entries(incomingData)) {
       if (requireExisting && key.includes('.')) {
         setBySegments(nextDoc, key.split('.').filter(Boolean), val, false);
-      } else if (merge && key.includes('.')) {
-        setBySegments(nextDoc, key.split('.').filter(Boolean), val, true);
       } else {
         setBySegments(nextDoc, [key], val, merge && !requireExisting);
       }
     }
 
     this.docs.set(path, nextDoc);
+    this.bumpDocVersion(path);
     this.notifyListeners(new Set([path]));
   }
 
   deleteDoc(rawPath: string): void {
     const path = normalizePath(rawPath);
-    if (this.docs.delete(path)) {
+    const existed = this.docs.delete(path);
+    this.bumpDocVersion(path);
+    if (existed) {
       this.notifyListeners(new Set([path]));
     }
   }
 
   commitBatchOps(ops: QueuedWriteOp[]): void {
-    const touchedPaths = new Set<string>();
+    if (ops.length > MAX_FIRESTORE_BATCH_OPS) {
+      throw createFirestoreError(
+        3,
+        `3 INVALID_ARGUMENT: maximum ${MAX_FIRESTORE_BATCH_OPS} writes allowed per request (received ${ops.length})`,
+      );
+    }
+
+    // Phase 1: Atomic pre-commit validation across all operations without mutating live store.
+    const stagedDocs = new Map<string, Record<string, unknown> | undefined>();
+    const readStaged = (path: string): Record<string, unknown> | undefined => {
+      if (stagedDocs.has(path)) {
+        return stagedDocs.get(path);
+      }
+      const live = this.docs.get(path);
+      return live ? cloneValue(live) : undefined;
+    };
+
     for (const op of ops) {
       const path = normalizePath(op.path);
-      touchedPaths.add(path);
+      const existing = readStaged(path);
       if (op.kind === 'delete') {
-        this.docs.delete(path);
+        stagedDocs.set(path, undefined);
         continue;
       }
-      const existing = this.docs.get(path);
+      if (op.kind === 'create') {
+        if (existing) {
+          throw createFirestoreError(
+            6,
+            `6 ALREADY_EXISTS: Document already exists: ${path}`,
+          );
+        }
+        const nextDoc: Record<string, unknown> = {};
+        for (const [key, val] of Object.entries(op.data)) {
+          setBySegments(nextDoc, [key], val, false);
+        }
+        stagedDocs.set(path, nextDoc);
+        continue;
+      }
       if (op.kind === 'update' && !existing) {
-        throw new Error(`5 NOT_FOUND: No document to update: ${path}`);
+        throw createFirestoreError(
+          5,
+          `5 NOT_FOUND: No document to update: ${path}`,
+        );
       }
       const isMerge = op.kind === 'update' || op.merge;
       const nextDoc: Record<string, unknown> =
@@ -497,13 +679,23 @@ export class FakeFirestore {
       for (const [key, val] of Object.entries(op.data)) {
         if (op.kind === 'update' && key.includes('.')) {
           setBySegments(nextDoc, key.split('.').filter(Boolean), val, false);
-        } else if (isMerge && key.includes('.')) {
-          setBySegments(nextDoc, key.split('.').filter(Boolean), val, true);
         } else {
           setBySegments(nextDoc, [key], val, op.kind === 'set' && op.merge);
         }
       }
-      this.docs.set(path, nextDoc);
+      stagedDocs.set(path, nextDoc);
+    }
+
+    // Phase 2: All operations validated — commit atomically.
+    const touchedPaths = new Set<string>();
+    for (const [path, stagedVal] of stagedDocs.entries()) {
+      touchedPaths.add(path);
+      if (stagedVal === undefined) {
+        this.docs.delete(path);
+      } else {
+        this.docs.set(path, stagedVal);
+      }
+      this.bumpDocVersion(path);
     }
 
     if (touchedPaths.size > 0) {
@@ -523,7 +715,10 @@ export class FakeFirestore {
     }> = [];
 
     for (const [docPath, data] of this.docs.entries()) {
-      if (getCollectionPathFromDocPath(docPath) !== targetCollectionPath) {
+      const matchesCollection = options.isCollectionGroup
+        ? getCollectionIdFromDocPath(docPath) === targetCollectionPath
+        : getCollectionPathFromDocPath(docPath) === targetCollectionPath;
+      if (!matchesCollection) {
         continue;
       }
       const docId = getDocIdFromPath(docPath);
@@ -651,8 +846,10 @@ export class FakeFirestore {
 
   private notifyListeners(touchedDocPaths: Set<string>): void {
     const touchedCollections = new Set<string>();
+    const touchedCollectionIds = new Set<string>();
     for (const p of touchedDocPaths) {
       touchedCollections.add(getCollectionPathFromDocPath(p));
+      touchedCollectionIds.add(getCollectionIdFromDocPath(p));
     }
 
     for (const entry of this.docListeners) {
@@ -667,7 +864,10 @@ export class FakeFirestore {
     }
 
     for (const entry of this.queryListeners) {
-      if (touchedCollections.has(entry.collectionPath)) {
+      const shouldNotify = entry.options.isCollectionGroup
+        ? touchedCollectionIds.has(entry.collectionPath)
+        : touchedCollections.has(entry.collectionPath);
+      if (shouldNotify) {
         const snap = this.executeQuery(entry.collectionPath, entry.options);
         queueMicrotask(() => {
           if (this.queryListeners.has(entry)) {

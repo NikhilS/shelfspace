@@ -1,9 +1,16 @@
-import React, {useState, useMemo, useCallback} from 'react';
+import {useState, useMemo, useCallback} from 'react';
 import {motion} from 'motion/react';
 import {useParams, useNavigate} from 'react-router-dom';
-import {useCollectionScope} from '../hooks/useCollectionScope';
+import {
+  buildEnrichmentLibraryQueue,
+  useCollectionScope,
+} from '../hooks/useCollectionScope';
 import {useAppPermissions} from '../hooks/useAppPermissions';
-import {useBulkEnrichment} from '../hooks/useBulkEnrichment';
+import {useOnlineStatus} from '../hooks/useOnlineStatus';
+import {
+  type EnrichmentTerminalStatus,
+  useBulkEnrichment,
+} from '../hooks/useBulkEnrichment';
 import {BulkEnrichmentBanner} from '../components/import/BulkEnrichmentBanner';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
@@ -53,6 +60,8 @@ export function WorldMap() {
     refetchShelf,
   } = useCollectionScope(libraryId);
   const {hasAiPlan} = useAppPermissions();
+  const isOnline = useOnlineStatus();
+  const [drainQueue, setDrainQueue] = useState<string[]>([]);
 
   // Map settings and presentation controls
   const [zoom, setZoom] = useState<number>(1.5);
@@ -73,21 +82,26 @@ export function WorldMap() {
   const [isNonEarthExpanded, setIsNonEarthExpanded] = useState(false);
   const [showApiSetupModal, setShowApiSetupModal] = useState(false);
 
-  // 2. Scan and check for books needing automated backfill enrichment via our unified hook
+  // 2. Scan missing geo metadata without triggering mount-time enrichment writes
   const filterGeoPredicate = useCallback((b: Book) => !b.geoMetadata, []);
 
-  const targetEnrichmentLibId = useMemo(() => {
-    if (libraryId) {
-      return libraryId;
-    }
-    const missing = books.find(
-      b =>
-        b.libraryId &&
-        b.enrichmentStatus?.geo !== 'unsupported' &&
-        filterGeoPredicate(b),
-    );
-    return missing?.libraryId;
-  }, [libraryId, books, filterGeoPredicate]);
+  const geoQueueSummary = useMemo(
+    () =>
+      buildEnrichmentLibraryQueue({
+        books,
+        isReadingMode,
+        libraryId,
+        canEdit,
+        canonicalType: 'geo',
+        filterPredicate: filterGeoPredicate,
+      }),
+    [books, isReadingMode, libraryId, canEdit, filterGeoPredicate],
+  );
+
+  const isDrainingQueue = drainQueue.length > 0;
+  const targetEnrichmentLibId = libraryId
+    ? libraryId
+    : drainQueue[0] || geoQueueSummary.librariesQueue[0]?.libraryId;
 
   const enrichmentScopedBooks = useMemo(() => {
     if (libraryId) {
@@ -96,13 +110,40 @@ export function WorldMap() {
     if (!targetEnrichmentLibId) {
       return [];
     }
-    return books.filter(b => b.libraryId === targetEnrichmentLibId);
+    return books.filter(
+      b => b.libraryId === targetEnrichmentLibId && b.canEnrichBook === true,
+    );
   }, [libraryId, books, targetEnrichmentLibId]);
+
+  const effectiveCanEditEnrichment = isReadingMode
+    ? geoQueueSummary.hasEnrichableBooks
+    : canEdit;
+
+  const handleEnrichmentComplete = useCallback(
+    (status?: EnrichmentTerminalStatus) => {
+      if (isReadingMode) {
+        void refetchShelf();
+      }
+      if (status === 'completed') {
+        setDrainQueue(prev => (prev.length > 1 ? prev.slice(1) : []));
+      } else {
+        setDrainQueue([]);
+      }
+    },
+    [isReadingMode, refetchShelf],
+  );
+
+  const handleEnrichmentCancel = useCallback(() => {
+    setDrainQueue([]);
+  }, []);
 
   const {
     isBackfilling,
     progress: backfillProgress,
     inFlightCount,
+    activeWave,
+    triggerBackfill,
+    cancelEnrichment,
   } = useBulkEnrichment({
     books: enrichmentScopedBooks,
     isBooksLoading,
@@ -110,13 +151,43 @@ export function WorldMap() {
     providerKey: 'geo',
     metadataField: 'geo',
     filterPredicate: filterGeoPredicate,
-    canEdit: Boolean(canEdit && hasAiPlan),
+    autoTrigger: isDrainingQueue,
+    autoReattach: true,
+    canEdit: Boolean(effectiveCanEditEnrichment && hasAiPlan),
     successToastMessage:
       'Successfully backfilled literary settings map references!',
     errorToastMessage:
       'Gaps were found in geocoding; some settings could not be loaded.',
-    onComplete: isReadingMode ? () => void refetchShelf() : undefined,
+    onComplete: handleEnrichmentComplete,
+    onCancel: handleEnrichmentCancel,
   });
+
+  const handleStartEnrichment = useCallback(() => {
+    if (!effectiveCanEditEnrichment || !hasAiPlan || !isOnline) {
+      return;
+    }
+    if (!isReadingMode) {
+      void triggerBackfill();
+      return;
+    }
+    const libIds = geoQueueSummary.librariesQueue.map(entry => entry.libraryId);
+    if (libIds.length === 0) {
+      return;
+    }
+    if (libIds.length === 1 && libIds[0] === targetEnrichmentLibId) {
+      void triggerBackfill();
+      return;
+    }
+    setDrainQueue(libIds);
+  }, [
+    effectiveCanEditEnrichment,
+    hasAiPlan,
+    isOnline,
+    isReadingMode,
+    geoQueueSummary.librariesQueue,
+    targetEnrichmentLibId,
+    triggerBackfill,
+  ]);
 
   // 3. Process books into flat mapping location pins
   const flattenedPins = useMemo(() => extractLocationPins(books), [books]);
@@ -259,12 +330,13 @@ export function WorldMap() {
         </div>
       </div>
 
-      {/* Backfilling and Sync progress loader indicator */}
+      {/* 2-State Action CTA / Live Progress Banner */}
       <BulkEnrichmentBanner
         isBackfilling={isBackfilling}
         completed={backfillProgress.completed}
         failed={backfillProgress.failed}
         total={backfillProgress.total}
+        activeWave={activeWave}
         title="Scanning Literary Geographies"
         description={
           isReadingMode
@@ -274,6 +346,15 @@ export function WorldMap() {
         colorTheme="teal"
         className="ml-1 mb-5"
         inFlightCount={inFlightCount}
+        missingCount={isBooksLoading ? 0 : geoQueueSummary.totalMissingCount}
+        missingLabel="literary settings"
+        ctaButtonLabel="Map Missing Settings"
+        canEdit={effectiveCanEditEnrichment}
+        hasAiPlan={hasAiPlan}
+        requiresAiPlan={true}
+        isOnline={isOnline}
+        onStartEnrichment={handleStartEnrichment}
+        onCancel={() => void cancelEnrichment()}
       />
 
       {/* Map filters and control panel */}

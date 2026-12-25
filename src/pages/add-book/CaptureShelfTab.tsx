@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import {useState} from 'react';
 import {Sparkles} from 'lucide-react';
 import {BookDetails} from '../../types';
 import {CameraScanner} from '../../components/import/CameraScanner';

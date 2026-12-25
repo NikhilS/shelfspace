@@ -1,4 +1,4 @@
-import React, {useState, useEffect, useRef, useCallback} from 'react';
+import {useState, useEffect, useRef, useCallback} from 'react';
 import {useParams, useNavigate, useLocation} from 'react-router-dom';
 import {BookContent} from './book-details/BookContent';
 import {

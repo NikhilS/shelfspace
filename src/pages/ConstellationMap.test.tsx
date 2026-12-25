@@ -1,7 +1,6 @@
-import React from 'react';
-import {describe, it, expect, vi} from 'vitest';
-import {render, screen, fireEvent} from '@testing-library/react';
-import {MemoryRouter} from 'react-router-dom';
+import {beforeEach, describe, it, expect, vi} from 'vitest';
+import {render, screen, fireEvent, waitFor} from '@testing-library/react';
+import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {ConstellationMap} from './ConstellationMap';
 import {ConstellationChart} from './constellations/ConstellationChart';
 import {computeSemanticLod} from './constellations/types';
@@ -19,11 +18,15 @@ vi.mock('../stores/authStore', () => ({
   useAuth: () => ({user: {uid: 'u1'}, logOut: vi.fn()}),
 }));
 
+const mockUseLibraryData = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => unknown>(),
+);
+const mockGenerateClusterThemesMutateAsync = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<Record<string, unknown>>>(),
+);
+
 vi.mock('../hooks/useLibraryData', () => ({
-  useLibraryData: () => ({
-    books: [],
-    isBooksLoading: true,
-  }),
+  useLibraryData: (...args: unknown[]) => mockUseLibraryData(...args),
 }));
 
 vi.mock('../lib/trpc', () => ({
@@ -68,7 +71,8 @@ vi.mock('../lib/trpc', () => ({
     gemini: {
       generateClusterThemes: {
         useMutation: () => ({
-          mutateAsync: vi.fn().mockResolvedValue({}),
+          mutateAsync: (...args: unknown[]) =>
+            mockGenerateClusterThemesMutateAsync(...args),
         }),
       },
     },
@@ -81,6 +85,21 @@ vi.mock('../lib/trpc', () => ({
       batchUpsert: {
         mutate: vi.fn().mockResolvedValue({}),
       },
+      syncChanges: {
+        query: vi.fn().mockResolvedValue({
+          upsertedBooks: [],
+          deletedBookIds: [],
+          readingStates: {},
+          syncCursorMs: Date.now(),
+          hasMore: false,
+        }),
+      },
+    },
+    enrichment: {
+      trigger: {mutate: vi.fn()},
+      startJob: {mutate: vi.fn()},
+      getJobStatus: {query: vi.fn().mockResolvedValue(null)},
+      cancelJob: {mutate: vi.fn()},
     },
   },
 }));
@@ -90,6 +109,15 @@ vi.mock('../firebase', () => ({
 }));
 
 describe('ConstellationMap & Celestial Math Engine', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGenerateClusterThemesMutateAsync.mockResolvedValue({});
+    mockUseLibraryData.mockReturnValue({
+      books: [],
+      isBooksLoading: true,
+    });
+  });
+
   it('renders loading state initially', () => {
     const {container} = render(
       <MemoryRouter>
@@ -286,5 +314,122 @@ describe('ConstellationMap & Celestial Math Engine', () => {
       'Constellation Map Semantic Overlay',
     );
     expect(semanticOverlay.parentElement?.contains(inspector)).toBe(false);
+  });
+
+  it('renders saved coordinates over embeddedBooks on mount with zero mount writes (no enrichment, AI themes, or batchUpsert) and shows CTA banner for 1 un-embedded book', async () => {
+    const {trpcVanilla} = await import('../lib/trpc');
+    mockUseLibraryData.mockReturnValue({
+      library: {
+        id: 'lib-sky',
+        name: 'Celestial Library',
+        ownerId: 'u1',
+        callerRole: 'owner',
+      },
+      books: [
+        {
+          id: 'e1',
+          libraryId: 'lib-sky',
+          title: 'Dune',
+          author: 'Frank Herbert',
+          bookDetailsMetadata: {
+            hasEmbedding: true,
+            hasClusterCoordinates: true,
+          },
+        },
+        {
+          id: 'e2',
+          libraryId: 'lib-sky',
+          title: 'Hyperion',
+          author: 'Dan Simmons',
+          bookDetailsMetadata: {
+            hasEmbedding: true,
+            hasClusterCoordinates: true,
+          },
+        },
+        {
+          id: 'e3',
+          libraryId: 'lib-sky',
+          title: 'The Name of the Rose',
+          author: 'Umberto Eco',
+          bookDetailsMetadata: {
+            hasEmbedding: true,
+            hasClusterCoordinates: true,
+          },
+        },
+        {
+          id: 'u1-unembedded',
+          libraryId: 'lib-sky',
+          title: 'Brand New Arrival',
+          author: 'New Author',
+          bookDetailsMetadata: {
+            hasEmbedding: false,
+            hasClusterCoordinates: false,
+          },
+        },
+      ],
+      isBooksLoading: false,
+    });
+
+    vi.mocked(trpcVanilla.book.getBookDetailsChunk.mutate).mockResolvedValue({
+      details: {
+        e1: {
+          embedding: [1, 0, 0],
+          clusterCoordinates: {
+            x: -30,
+            y: -20,
+            clusterId: 0,
+            clusterName: 'Galactic Empires',
+            clusterThesis: 'Vast worlds and interstellar politics.',
+          },
+        },
+        e2: {
+          embedding: [0.95, 0.05, 0],
+          clusterCoordinates: {
+            x: -20,
+            y: -15,
+            clusterId: 0,
+            clusterName: 'Galactic Empires',
+            clusterThesis: 'Vast worlds and interstellar politics.',
+          },
+        },
+        e3: {
+          embedding: [0, 1, 0],
+          clusterCoordinates: {
+            x: 35,
+            y: 25,
+            clusterId: 1,
+            clusterName: 'Monastic Mysteries',
+            clusterThesis: 'Scholarly riddles in quiet cloisters.',
+          },
+        },
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/library/lib-sky/constellations']}>
+        <Routes>
+          <Route
+            path="/library/:id/constellations"
+            element={<ConstellationMap />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId('bulk-enrichment-cta-banner'),
+      ).toBeInTheDocument();
+    });
+
+    expect(
+      screen.getByText('1 book is missing semantic embeddings'),
+    ).toBeInTheDocument();
+
+    // Policy 5: ZERO mount-time writes/enrichment RPCs!
+    expect(trpcVanilla.enrichment.trigger.mutate).not.toHaveBeenCalled();
+    expect(trpcVanilla.enrichment.startJob.mutate).not.toHaveBeenCalled();
+    expect(mockGenerateClusterThemesMutateAsync).not.toHaveBeenCalled();
+    expect(trpcVanilla.book.batchUpsert.mutate).not.toHaveBeenCalled();
   });
 });

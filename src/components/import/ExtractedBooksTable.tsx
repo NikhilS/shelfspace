@@ -1,4 +1,4 @@
-import React, {useState, useRef, useEffect} from 'react';
+import {useState, useRef, useEffect} from 'react';
 import {BookPlus, Loader2, X} from 'lucide-react';
 import {
   toTitleCase,

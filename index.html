@@ -292,7 +292,7 @@
           if (
             typeof window !== 'undefined' &&
             window.location &&
-            (window.location.hostname.indexOf('ais-dev-') === 0 || window.self !== window.top)
+            window.location.hostname.indexOf('ais-dev-') === 0
           ) {
             clearServiceWorkersAndCaches();
           }

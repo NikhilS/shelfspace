@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import {useMemo, useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {
   Dialog,
@@ -15,9 +15,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {RotateCcw, CheckCircle2, Loader2} from 'lucide-react';
+import {RotateCcw, CheckCircle2, Loader2, AlertTriangle} from 'lucide-react';
 import {toast} from 'sonner';
-import {findEnrichmentDescriptor} from '../../constants/enrichmentDescriptors';
+import {
+  findEnrichmentDescriptor,
+  requiresAiPlanForEnrichment,
+} from '../../constants/enrichmentDescriptors';
+import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {trpc, trpcVanilla} from '../../lib/trpc';
 import {useEntityCacheStore} from '../../stores/entityCacheStore';
@@ -113,6 +117,7 @@ export function ResetMetadataSection({
 }: ResetMetadataSectionProps) {
   const utils = trpc.useUtils();
   const isOnline = useOnlineStatus();
+  const {hasAiPlan} = useAppPermissions();
 
   const [selectedType, setSelectedType] =
     useState<CanonicalEnrichmentType>('genre');
@@ -126,6 +131,8 @@ export function ResetMetadataSection({
   const currentOption =
     RESETTABLE_METADATA_OPTIONS.find(opt => opt.id === selectedType) ||
     RESETTABLE_METADATA_OPTIONS[0];
+  const isAiOnlyWithoutPlan =
+    !hasAiPlan && requiresAiPlanForEnrichment(selectedType);
 
   const affectedCount = useMemo(() => {
     if (!books) {
@@ -228,6 +235,21 @@ export function ResetMetadataSection({
           <p className="text-xs text-on-surface-variant/80 mt-2 font-sans leading-relaxed max-w-xl">
             {currentOption.description}
           </p>
+          {isAiOnlyWithoutPlan && (
+            <div
+              role="note"
+              data-testid="reset-metadata-ai-plan-warning"
+              className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 max-w-xl"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <span>
+                <strong>AI Plan required to re-enrich:</strong> Your account
+                does not have an active AI Plan, so clearing{' '}
+                {currentOption.shortLabel} cannot be automatically refilled
+                afterward.
+              </span>
+            </div>
+          )}
           {books !== undefined && affectedCount !== undefined && (
             <p
               data-testid="reset-metadata-affected-count"
@@ -296,8 +318,9 @@ export function ResetMetadataSection({
                   in this library?
                 </p>
                 <p className="text-xs text-on-surface-variant">
-                  This cannot be undone automatically, though you can fill these
-                  details back in from the Missing Details tab afterwards.
+                  {isAiOnlyWithoutPlan
+                    ? 'Warning: Your account does not have an active AI Plan. Once cleared, this AI-only category cannot be automatically re-enriched unless an administrator enables an AI Plan.'
+                    : 'This cannot be undone automatically, though you can fill these details back in from the Missing Details tab afterwards.'}
                 </p>
               </div>
             </DialogDescription>

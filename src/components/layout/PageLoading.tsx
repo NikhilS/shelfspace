@@ -1,4 +1,3 @@
-import React from 'react';
 import {BookLoader} from '../book/BookLoader';
 
 interface PageLoadingProps {

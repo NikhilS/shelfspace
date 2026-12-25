@@ -94,7 +94,7 @@ export const bookApiRouter = router({
   batchUpsert: libraryProcedure('editor')
     .input(bookBatchUpsertSchema)
     .mutation(async ({ctx, input}) => {
-      const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan !== false);
+      const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
       return await BookService.batchUpsert(
         ctx.user.uid,
         input,
@@ -154,6 +154,7 @@ export const bookApiRouter = router({
         libraryId: safeIdSchema,
         sinceUpdatedAtMs: z.number().int().min(0),
         knownCount: z.number().int().min(0).optional(),
+        exactCursor: z.boolean().optional(),
       }),
     )
     .query(async ({ctx, input}) => {
@@ -161,6 +162,9 @@ export const bookApiRouter = router({
         sinceUpdatedAtMs: input.sinceUpdatedAtMs,
         ...(input.knownCount !== undefined
           ? {knownCount: input.knownCount}
+          : {}),
+        ...(input.exactCursor !== undefined
+          ? {exactCursor: input.exactCursor}
           : {}),
         ...(ctx.libraryData ? {prefetchedLibraryData: ctx.libraryData} : {}),
       });

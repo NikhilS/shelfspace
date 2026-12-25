@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run compile
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Run unit and integration test suite
+        run: npm test
+
+      - name: Build client and isolated server bundle
+        run: npm run build
+
+      - name: Assert no server bundle or sourcemap inside dist/
+        run: |
+          test ! -f dist/server.cjs
+          test ! -f dist/server.cjs.map
+          test -f build/server.cjs
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev

@@ -1,11 +1,15 @@
+import {TRPCError} from '@trpc/server';
 import {FieldValue} from 'firebase-admin/firestore';
-import type {BookBatchUpsertInput} from '../../../schemas/book';
+import {
+  storedBookDocSchema,
+  type BookBatchUpsertInput,
+} from '../../../schemas/book';
 import {
   isFirestoreFieldValueSentinel,
   validateFirestoreWritePayload,
 } from '../../../schemas/common';
 import {storedLibraryDocSchema} from '../../../schemas/libraryApi';
-import type {ReadingStatusValue} from '../../../types';
+import type {Book, ReadingStatusValue} from '../../../types';
 import {getAdminDb} from '../firebaseAdmin';
 import {scheduleLibraryHeroEvolution} from '../library/libraryHeroCurator';
 import {LibraryMetadataCache} from '../library/libraryMetadataCache';
@@ -20,8 +24,11 @@ import {
   fetchExistingBookDataForSnapshot,
 } from './bookWriteIds';
 import {
+  persistBackgroundOnCreateUpdates,
+  type BatchInputOperation,
+} from './bookBatchBackgroundPersist';
+import {
   buildReadingStateUpsertPayload,
-  computeReadingStateKey,
   getReadingStatesCollection,
 } from './readingStateLedger';
 
@@ -30,170 +37,9 @@ interface NormalizedBatchOperation {
   bookId: string;
   coreData?: Record<string, unknown>;
   heavyData?: Record<string, unknown>;
+  rawData?: Record<string, unknown>;
   readingStatus?: ReadingStatusValue;
   merge?: boolean;
-}
-
-type BatchInputOperation = NonNullable<
-  BookBatchUpsertInput['operations']
->[number];
-
-async function persistBackgroundOnCreateUpdates(params: {
-  db: FirebaseFirestore.Firestore;
-  libraryId: string;
-  userId: string;
-  enrichedMap: Map<string, Record<string, unknown>>;
-  opById: Map<string, BatchInputOperation>;
-}): Promise<void> {
-  const {db, libraryId, userId, enrichedMap, opById} = params;
-  const BG_BATCH_LIMIT = 400;
-  let bgBatch = db.batch();
-  let bgOps = 0;
-  const isVirtualLib = libraryId.startsWith('virtual_');
-  const readingStatesCol = userId
-    ? getReadingStatesCollection(db, userId)
-    : undefined;
-  const libraryRef = db.collection('libraries').doc(libraryId);
-
-  for (const [bookId, patch] of enrichedMap.entries()) {
-    if (!patch || Object.keys(patch).length === 0) {
-      continue;
-    }
-    const targetOp = opById.get(bookId);
-    const baseData = (targetOp?.data || {}) as Record<string, unknown>;
-    const {coreUpdates, heavyUpdates} = BookPartitioner.partitionUpdatePayload(
-      patch,
-      FieldValue.serverTimestamp(),
-      {
-        existingBook: {
-          title:
-            typeof baseData.title === 'string' ? baseData.title : undefined,
-          author:
-            typeof baseData.author === 'string'
-              ? baseData.author
-              : 'Unknown Author',
-          isbn: typeof baseData.isbn === 'string' ? baseData.isbn : undefined,
-          series:
-            typeof baseData.series === 'string' ? baseData.series : undefined,
-        },
-      },
-    );
-    const bRef = libraryRef.collection('books').doc(bookId);
-    const dRef = libraryRef.collection('bookDetails').doc(bookId);
-
-    const cleanCoreUpdates = Object.fromEntries(
-      Object.entries(coreUpdates).filter(([, v]) => v !== undefined),
-    );
-    if (Object.keys(cleanCoreUpdates).length > 0) {
-      const nestedMeta: Record<string, unknown> = {};
-      for (const k of Object.keys(cleanCoreUpdates)) {
-        if (k.startsWith('bookDetailsMetadata.')) {
-          const subKey = k.slice('bookDetailsMetadata.'.length);
-          nestedMeta[subKey] = cleanCoreUpdates[k];
-          delete cleanCoreUpdates[k];
-        }
-      }
-      if (Object.keys(nestedMeta).length > 0) {
-        cleanCoreUpdates.bookDetailsMetadata = nestedMeta;
-      }
-      bgBatch.set(bRef, cleanCoreUpdates, {merge: true});
-      bgOps++;
-    }
-
-    if (Object.keys(heavyUpdates).length > 0) {
-      const cleanHeavyUpdates = Object.fromEntries(
-        Object.entries(heavyUpdates).filter(([, v]) => v !== undefined),
-      );
-      bgBatch.set(
-        dRef,
-        bookDetailsDocConverter.toFirestoreWrite(
-          bookId,
-          {
-            ...cleanHeavyUpdates,
-            updatedAt: FieldValue.serverTimestamp(),
-          },
-          'update',
-          `/libraries/${libraryId}/bookDetails/${bookId}`,
-        ),
-        {merge: true},
-      );
-      bgOps++;
-    }
-
-    const opStatus =
-      (typeof baseData.readingStatus === 'string'
-        ? (baseData.readingStatus as ReadingStatusValue)
-        : undefined) ?? (isVirtualLib ? 'want_to_read' : undefined);
-    if (userId && readingStatesCol && opStatus && opStatus !== 'unset') {
-      const oldStateKey = computeReadingStateKey({
-        libraryId,
-        isbn: typeof baseData.isbn === 'string' ? baseData.isbn : undefined,
-        cleanIsbn:
-          typeof baseData.cleanIsbn === 'string'
-            ? baseData.cleanIsbn
-            : undefined,
-        bookId,
-      });
-      const mergedBookData: Record<string, unknown> = {
-        ...baseData,
-        ...patch,
-        ownershipStatus:
-          baseData.ownershipStatus || (isVirtualLib ? 'unowned' : 'owned'),
-      };
-      const {stateKey: newStateKey, payload: statePayload} =
-        buildReadingStateUpsertPayload({
-          userId,
-          bookId,
-          libraryId,
-          isbn:
-            typeof mergedBookData.isbn === 'string'
-              ? mergedBookData.isbn
-              : undefined,
-          cleanIsbn:
-            typeof mergedBookData.cleanIsbn === 'string'
-              ? mergedBookData.cleanIsbn
-              : undefined,
-          status: opStatus,
-          bookData:
-            typeof mergedBookData.title === 'string'
-              ? mergedBookData
-              : undefined,
-        });
-      bgBatch.set(readingStatesCol.doc(newStateKey), statePayload, {
-        merge: true,
-      });
-      bgOps++;
-      if (oldStateKey !== newStateKey) {
-        bgBatch.delete(readingStatesCol.doc(oldStateKey));
-        bgOps++;
-      }
-    }
-
-    if (bgOps >= BG_BATCH_LIMIT) {
-      await bgBatch.commit();
-      bgBatch = db.batch();
-      bgOps = 0;
-    }
-  }
-  if (bgOps > 0) {
-    await bgBatch.commit();
-  }
-  const enrichedCoverBookIds: string[] = [];
-  for (const [bookId, patch] of enrichedMap.entries()) {
-    if (
-      (typeof patch?.coverUrl === 'string' && patch.coverUrl.length > 0) ||
-      Array.isArray(patch?.embedding)
-    ) {
-      enrichedCoverBookIds.push(bookId);
-    }
-  }
-  if (enrichedCoverBookIds.length > 0) {
-    scheduleLibraryHeroEvolution({
-      kind: 'added',
-      libraryId,
-      bookIds: enrichedCoverBookIds,
-    });
-  }
 }
 
 /**
@@ -210,6 +56,7 @@ export async function batchUpsert(
   added: number;
   updated: number;
   deleted: number;
+  createdBooks?: Book[];
 }> {
   const libraryId = assertSafeDocId(input.libraryId, 'libraryId');
 
@@ -497,6 +344,7 @@ export async function batchUpsert(
           coreData: coreUpdates,
           heavyData:
             Object.keys(heavyUpdates).length > 0 ? heavyUpdates : undefined,
+          rawData,
           ...(readingStatus ? {readingStatus} : {}),
           merge: op.merge,
         });
@@ -534,6 +382,10 @@ export async function batchUpsert(
           ...(readingStatus ? {readingStatus} : {}),
         });
       } else {
+        const raw: Record<string, unknown> = {...b};
+        delete raw.action;
+        delete raw.operation;
+        delete raw.bookId;
         const {cleanCore, cleanHeavy} = BookPartitioner.partitionCreatePayload(
           b,
           bookId,
@@ -547,6 +399,7 @@ export async function batchUpsert(
           coreData: cleanCore,
           heavyData:
             Object.keys(cleanHeavy).length > 0 ? cleanHeavy : undefined,
+          rawData: raw,
           ...(readingStatus ? {readingStatus} : {}),
           merge: action === 'upsert',
         });
@@ -602,11 +455,43 @@ export async function batchUpsert(
     );
   }
 
+  // Pre-fetch existence for `delete` and `set` (both merge and overwrite) ops so
+  // `added`/`updated`/`deleted` counts and `bookCount` deltas stay exact, and so
+  // `set(..., {merge: true})` on a missing ID never writes a schema-incomplete partial doc.
+  const existenceCheckIds = Array.from(
+    new Set(
+      ops
+        .filter(op => op.type === 'delete' || op.type === 'set')
+        .map(op => op.bookId),
+    ),
+  );
+  const existingBooksById = new Map<string, Record<string, unknown>>();
+  if (existenceCheckIds.length > 0) {
+    const EXISTENCE_CHUNK = 250;
+    for (let i = 0; i < existenceCheckIds.length; i += EXISTENCE_CHUNK) {
+      const sliceIds = existenceCheckIds.slice(i, i + EXISTENCE_CHUNK);
+      const refs = sliceIds.map(id => libraryRef.collection('books').doc(id));
+      const snaps = await db.getAll(...refs);
+      for (let idx = 0; idx < snaps.length; idx++) {
+        const snap = snaps[idx];
+        if (snap?.exists) {
+          existingBooksById.set(sliceIds[idx], snap.data() || {});
+        }
+      }
+    }
+  }
+
+  const createdBookOps: NormalizedBatchOperation[] = [];
+  const actuallyDeletedBookIds: string[] = [];
+
   for (const op of ops) {
     const bookRef = libraryRef.collection('books').doc(op.bookId);
     const detailRef = libraryRef.collection('bookDetails').doc(op.bookId);
 
     if (op.type === 'delete') {
+      if (!existingBooksById.has(op.bookId)) {
+        continue;
+      }
       currentBatch.delete(bookRef);
       currentBatch.delete(detailRef);
       stageBookTombstoneInBatch(
@@ -620,6 +505,7 @@ export async function batchUpsert(
       );
       currentBatchOps += 3;
       deletedCount++;
+      actuallyDeletedBookIds.push(op.bookId);
 
       const reviewsSnap = reviewsByDeletedBookId.get(op.bookId);
       if (reviewsSnap) {
@@ -648,10 +534,28 @@ export async function batchUpsert(
       cleanCore.addedAt = cleanCore.addedAt || FieldValue.serverTimestamp();
       cleanCore.updatedAt = FieldValue.serverTimestamp();
 
-      currentBatch.set(bookRef, cleanCore);
+      // Re-validate final payload AFTER setting `id`/`addedBy`/`addedAt`/`updatedAt`
+      validateFirestoreWritePayload(storedBookDocSchema, cleanCore, {
+        entity: 'StoredBookDoc',
+        documentPath: `/libraries/${libraryId}/books/${op.bookId}`,
+        operation: 'create',
+      });
+
+      const existedBefore =
+        op.type === 'set' && existingBooksById.has(op.bookId);
+      if (op.type === 'create') {
+        currentBatch.create(bookRef, cleanCore);
+      } else {
+        currentBatch.set(bookRef, cleanCore);
+      }
       clearBookTombstoneInBatch(currentBatch, libraryRef, op.bookId);
       currentBatchOps += 2;
-      addedCount++;
+      if (existedBefore) {
+        updatedCount++;
+      } else {
+        addedCount++;
+        createdBookOps.push(op);
+      }
 
       if (op.heavyData && Object.keys(op.heavyData).length > 0) {
         const cleanHeavy = Object.fromEntries(
@@ -673,32 +577,122 @@ export async function batchUpsert(
         );
         currentBatchOps++;
       }
+    } else if (op.type === 'set' && op.merge) {
+      const existingRaw = existingBooksById.get(op.bookId);
+      if (!existingRaw) {
+        // Missing doc: allow full create ONLY if payload contains a valid `title`;
+        // reject partial merge updates on non-existent docs rather than writing schema-corrupt docs.
+        const rawCandidate = op.rawData || op.coreData || {};
+        const hasTitle =
+          typeof rawCandidate.title === 'string' &&
+          rawCandidate.title.trim().length > 0;
+        if (!hasTitle) {
+          throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: `Cannot merge partial update into missing book '${op.bookId}' without a title.`,
+          });
+        }
+        const isVirtualLib = libraryId.startsWith('virtual_');
+        const {cleanCore, cleanHeavy} = BookPartitioner.partitionCreatePayload(
+          {
+            ...rawCandidate,
+            ownershipStatus:
+              rawCandidate.ownershipStatus ||
+              (isVirtualLib ? 'unowned' : 'owned'),
+          },
+          op.bookId,
+          userId,
+          FieldValue.serverTimestamp(),
+        );
+        validateFirestoreWritePayload(storedBookDocSchema, cleanCore, {
+          entity: 'StoredBookDoc',
+          documentPath: `/libraries/${libraryId}/books/${op.bookId}`,
+          operation: 'create',
+        });
+        currentBatch.create(bookRef, cleanCore);
+        clearBookTombstoneInBatch(currentBatch, libraryRef, op.bookId);
+        currentBatchOps += 2;
+        addedCount++;
+        createdBookOps.push({
+          ...op,
+          coreData: cleanCore,
+          heavyData:
+            Object.keys(cleanHeavy).length > 0 ? cleanHeavy : undefined,
+        });
+
+        if (Object.keys(cleanHeavy).length > 0) {
+          currentBatch.set(
+            detailRef,
+            bookDetailsDocConverter.toFirestoreWrite(
+              op.bookId,
+              {
+                ...cleanHeavy,
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              'create',
+              `/libraries/${libraryId}/bookDetails/${op.bookId}`,
+            ),
+          );
+          currentBatchOps++;
+        }
+      } else {
+        // Existing doc: partition as dot-notation update so sibling map keys
+        // (e.g., `bookDetailsMetadata.*`, `enrichmentStatus.*`) and `addedAt` are preserved.
+        const updateSource = op.rawData
+          ? (() => {
+              const copy: Record<string, unknown> = {...op.rawData};
+              delete copy.id;
+              delete copy.addedAt;
+              delete copy.addedBy;
+              return copy;
+            })()
+          : op.coreData || {};
+        const {coreUpdates, heavyUpdates} = op.rawData
+          ? BookPartitioner.partitionUpdatePayload(
+              updateSource,
+              FieldValue.serverTimestamp(),
+              {callerUserId: userId, existingBook: existingRaw},
+            )
+          : {
+              coreUpdates: op.coreData || {},
+              heavyUpdates: op.heavyData || {},
+            };
+        const cleanUpdates = Object.fromEntries(
+          Object.entries(coreUpdates).filter(([, v]) => v !== undefined),
+        );
+        cleanUpdates.updatedAt = FieldValue.serverTimestamp();
+        currentBatch.update(bookRef, cleanUpdates);
+        currentBatchOps++;
+        updatedCount++;
+
+        const effectiveHeavy =
+          Object.keys(heavyUpdates).length > 0 ? heavyUpdates : op.heavyData;
+        if (effectiveHeavy && Object.keys(effectiveHeavy).length > 0) {
+          const cleanHeavy = Object.fromEntries(
+            Object.entries(effectiveHeavy).filter(([, v]) => v !== undefined),
+          );
+          currentBatch.set(
+            detailRef,
+            bookDetailsDocConverter.toFirestoreWrite(
+              op.bookId,
+              {
+                ...cleanHeavy,
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              'update',
+              `/libraries/${libraryId}/bookDetails/${op.bookId}`,
+            ),
+            {merge: true},
+          );
+          currentBatchOps++;
+        }
+      }
     } else {
       const cleanUpdates = Object.fromEntries(
         Object.entries(op.coreData || {}).filter(([, v]) => v !== undefined),
       );
       cleanUpdates.updatedAt = FieldValue.serverTimestamp();
-
-      if (op.merge) {
-        const nestedMeta: Record<string, unknown> =
-          cleanUpdates.bookDetailsMetadata &&
-          typeof cleanUpdates.bookDetailsMetadata === 'object'
-            ? {...(cleanUpdates.bookDetailsMetadata as Record<string, unknown>)}
-            : {};
-        for (const k of Object.keys(cleanUpdates)) {
-          if (k.startsWith('bookDetailsMetadata.')) {
-            const subKey = k.slice('bookDetailsMetadata.'.length);
-            nestedMeta[subKey] = cleanUpdates[k];
-            delete cleanUpdates[k];
-          }
-        }
-        if (Object.keys(nestedMeta).length > 0) {
-          cleanUpdates.bookDetailsMetadata = nestedMeta;
-        }
-        currentBatch.set(bookRef, cleanUpdates, {merge: true});
-      } else {
-        currentBatch.update(bookRef, cleanUpdates);
-      }
+      currentBatch.update(bookRef, cleanUpdates);
       currentBatchOps++;
       updatedCount++;
 
@@ -798,13 +792,12 @@ export async function batchUpsert(
   } else if (ops.length > 0) {
     LibraryMetadataCache.invalidate(libraryId);
   }
-  if (deleteOps.length > 0) {
-    const deletedBookIds = deleteOps.map(op => op.bookId);
-    LibraryMetadataCache.recordDeletedBooks(libraryId, deletedBookIds);
+  if (actuallyDeletedBookIds.length > 0) {
+    LibraryMetadataCache.recordDeletedBooks(libraryId, actuallyDeletedBookIds);
     scheduleLibraryHeroEvolution({
       kind: 'removed',
       libraryId,
-      bookIds: deletedBookIds,
+      bookIds: actuallyDeletedBookIds,
     });
   }
 
@@ -824,11 +817,30 @@ export async function batchUpsert(
     });
   }
 
+  const nowIso = new Date().toISOString();
+  const createdBooks: Book[] = createdBookOps.map(op => {
+    const merged = BookPartitioner.mergeBookAndDetails(
+      op.bookId,
+      {
+        ...(op.coreData || {}),
+        addedAt: nowIso,
+        updatedAt: nowIso,
+      },
+      op.heavyData,
+    );
+    return {
+      ...merged,
+      libraryId,
+      ...(op.readingStatus ? {readingStatus: op.readingStatus} : {}),
+    };
+  });
+
   return {
     success: true,
     count: ops.length,
     added: addedCount,
     updated: updatedCount,
     deleted: deletedCount,
+    ...(createdBooks.length > 0 ? {createdBooks} : {}),
   };
 }

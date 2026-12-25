@@ -114,6 +114,7 @@ describe('tRPC Security Procedures', () => {
       {uid: 'u1', email: 'user@example.com'},
       'lib_abc',
       'viewer',
+      {allowAdminOverride: false},
     );
   });
 

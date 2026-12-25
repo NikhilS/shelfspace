@@ -61,130 +61,191 @@ export async function approveStagedBooks(
     const libRef = db.collection('libraries').doc(libraryId);
     const stagedCol = libRef.collection('stagedBooks');
 
-    const stagedSnap = await stagedCol.get();
-    const allStagedDocs: StoredStagedBookDoc[] = [];
-    stagedSnap.forEach(docSnap => {
-      allStagedDocs.push(
-        stagedBookDocConverter.fromFirestore(
-          docSnap.id,
-          docSnap.data() || {},
-          `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
-        ),
+    // Phase 1: Atomically claim ONLY still-pending staged drafts inside a Firestore transaction
+    // so concurrent approvers can never promote the same staged draft twice or drift `pendingStagedCount`.
+    const nowIso = new Date().toISOString();
+    const claimResult = await db.runTransaction(async tx => {
+      const stagedSnap = await tx.get(stagedCol);
+      const allStagedDocs: StoredStagedBookDoc[] = [];
+      stagedSnap.forEach(docSnap => {
+        allStagedDocs.push(
+          stagedBookDocConverter.fromFirestore(
+            docSnap.id,
+            docSnap.data() || {},
+            `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
+          ),
+        );
+      });
+
+      const pendingTargets = allStagedDocs.filter(
+        doc => targetIdSet.has(doc.id) && doc.status === 'pending',
       );
+      const currentPendingTotal = allStagedDocs.filter(
+        doc => doc.status === 'pending',
+      ).length;
+
+      if (pendingTargets.length === 0) {
+        return {
+          claimedTargets: [] as Array<{
+            original: StoredStagedBookDoc;
+            prepared: StoredStagedBookDoc;
+            promotedBookId: string;
+          }>,
+          nextPendingCount: currentPendingTotal,
+        };
+      }
+
+      const claimedTargets = pendingTargets.map(doc => {
+        const override = input.overridesById?.[doc.id];
+        const prepared = override
+          ? applyEditableFieldsToStagedDoc(doc, override, nowIso)
+          : doc;
+        const promotedBookId = libRef.collection('books').doc().id;
+        return {original: doc, prepared, promotedBookId};
+      });
+
+      const nextPendingCount = Math.max(
+        0,
+        currentPendingTotal - claimedTargets.length,
+      );
+
+      for (const {prepared, promotedBookId} of claimedTargets) {
+        const approvedDoc: StoredStagedBookDoc = {
+          ...prepared,
+          status: 'approved',
+          resolvedByUid: userId,
+          resolvedAt: nowIso,
+          promotedBookId,
+          updatedAt: nowIso,
+        };
+        delete approvedDoc.duplicateMatch;
+
+        const validatedWrite = stagedBookDocConverter.toFirestoreWrite(
+          prepared.id,
+          approvedDoc,
+          'create',
+          `/libraries/${libraryId}/stagedBooks/${prepared.id}`,
+        );
+        tx.set(stagedCol.doc(prepared.id), validatedWrite);
+      }
+
+      tx.update(
+        libRef,
+        buildValidatedLibraryPendingCountUpdate(libraryId, nextPendingCount),
+      );
+
+      return {claimedTargets, nextPendingCount};
     });
 
-    const pendingTargets = allStagedDocs.filter(
-      doc => targetIdSet.has(doc.id) && doc.status === 'pending',
-    );
-    const currentPendingTotal = allStagedDocs.filter(
-      doc => doc.status === 'pending',
-    ).length;
-
-    if (pendingTargets.length === 0) {
+    if (claimResult.claimedTargets.length === 0) {
       return {
         approvedIds: [],
         promotedBooks: [],
-        pendingStagedCount: currentPendingTotal,
+        pendingStagedCount: claimResult.nextPendingCount,
       };
     }
 
-    const nowIso = new Date().toISOString();
-    const preparedTargets = pendingTargets.map(doc => {
-      const override = input.overridesById?.[doc.id];
-      return override
-        ? applyEditableFieldsToStagedDoc(doc, override, nowIso)
-        : doc;
-    });
+    const operations = claimResult.claimedTargets.map(
+      ({prepared: staged, promotedBookId}) => {
+        const createData: Record<string, unknown> = {
+          id: promotedBookId,
+          title: staged.title,
+          author: staged.author,
+          ...(staged.isbn ? {isbn: staged.isbn} : {}),
+          ...(staged.coverUrl ? {coverUrl: staged.coverUrl} : {}),
+          ...(staged.coverUrlRaw ? {coverUrlRaw: staged.coverUrlRaw} : {}),
+          ...(staged.spineImageUrl
+            ? {spineImageUrl: staged.spineImageUrl}
+            : {}),
+          ...(staged.pageCount ? {pageCount: staged.pageCount} : {}),
+          ...(staged.publishedDate
+            ? {publishedDate: staged.publishedDate}
+            : {}),
+          ...(staged.primaryGenre ? {primaryGenre: staged.primaryGenre} : {}),
+          ...(staged.subgenres && staged.subgenres.length > 0
+            ? {subgenres: staged.subgenres}
+            : {}),
+          ...(staged.isCustomPrimary !== undefined
+            ? {isCustomPrimary: staged.isCustomPrimary}
+            : {}),
+          ...(staged.series ? {series: staged.series} : {}),
+          ...(staged.format ? {format: staged.format} : {}),
+          ...(staged.synopsis ? {synopsis: staged.synopsis} : {}),
+          ...(staged.authorBio ? {authorBio: staged.authorBio} : {}),
+          ...(staged.geoMetadata ? {geoMetadata: staged.geoMetadata} : {}),
+          ...(staged.temporalMetadata
+            ? {temporalMetadata: staged.temporalMetadata}
+            : {}),
+          ...(staged.targetReadingStatus &&
+          staged.targetReadingStatus !== 'unset'
+            ? {readingStatus: staged.targetReadingStatus}
+            : {}),
+        };
 
-    const allocatedBookIds = preparedTargets.map(
-      () => libRef.collection('books').doc().id,
-    );
-
-    const operations = preparedTargets.map((staged, idx) => {
-      const promotedBookId = allocatedBookIds[idx];
-      const createData: Record<string, unknown> = {
-        id: promotedBookId,
-        title: staged.title,
-        author: staged.author,
-        ...(staged.isbn ? {isbn: staged.isbn} : {}),
-        ...(staged.coverUrl ? {coverUrl: staged.coverUrl} : {}),
-        ...(staged.coverUrlRaw ? {coverUrlRaw: staged.coverUrlRaw} : {}),
-        ...(staged.spineImageUrl ? {spineImageUrl: staged.spineImageUrl} : {}),
-        ...(staged.pageCount ? {pageCount: staged.pageCount} : {}),
-        ...(staged.publishedDate ? {publishedDate: staged.publishedDate} : {}),
-        ...(staged.primaryGenre ? {primaryGenre: staged.primaryGenre} : {}),
-        ...(staged.subgenres && staged.subgenres.length > 0
-          ? {subgenres: staged.subgenres}
-          : {}),
-        ...(staged.isCustomPrimary !== undefined
-          ? {isCustomPrimary: staged.isCustomPrimary}
-          : {}),
-        ...(staged.series ? {series: staged.series} : {}),
-        ...(staged.format ? {format: staged.format} : {}),
-        ...(staged.synopsis ? {synopsis: staged.synopsis} : {}),
-        ...(staged.authorBio ? {authorBio: staged.authorBio} : {}),
-        ...(staged.geoMetadata ? {geoMetadata: staged.geoMetadata} : {}),
-        ...(staged.temporalMetadata
-          ? {temporalMetadata: staged.temporalMetadata}
-          : {}),
-        ...(staged.targetReadingStatus && staged.targetReadingStatus !== 'unset'
-          ? {readingStatus: staged.targetReadingStatus}
-          : {}),
-      };
-
-      return {
-        type: 'create' as const,
-        bookId: promotedBookId,
-        data: createData,
-      };
-    });
-
-    await BookService.batchUpsert(
-      userId,
-      {
-        libraryId,
-        operations,
-        enrichOnCreate: true,
+        return {
+          type: 'create' as const,
+          bookId: promotedBookId,
+          data: createData,
+        };
       },
-      {allowAiFallback: options?.allowAiFallback},
     );
 
-    const nextPendingCount = Math.max(
-      0,
-      currentPendingTotal - preparedTargets.length,
-    );
-
-    const batch = db.batch();
-    for (let i = 0; i < preparedTargets.length; i++) {
-      const staged = preparedTargets[i];
-      const promotedBookId = allocatedBookIds[i];
-      const approvedDoc: StoredStagedBookDoc = {
-        ...staged,
-        status: 'approved',
-        resolvedByUid: userId,
-        resolvedAt: nowIso,
-        promotedBookId,
-        updatedAt: nowIso,
-      };
-      delete approvedDoc.duplicateMatch;
-
-      const validatedWrite = stagedBookDocConverter.toFirestoreWrite(
-        staged.id,
-        approvedDoc,
-        'create',
-        `/libraries/${libraryId}/stagedBooks/${staged.id}`,
+    // Phase 2: Promote claimed drafts into live `/books` outside the Firestore tx
+    // (if promotion fails, restore the claimed drafts to `'pending'` in a compensating tx).
+    try {
+      await BookService.batchUpsert(
+        userId,
+        {
+          libraryId,
+          operations,
+          enrichOnCreate: true,
+        },
+        {allowAiFallback: options?.allowAiFallback},
       );
-      batch.set(stagedCol.doc(staged.id), validatedWrite);
+    } catch (promoteErr: unknown) {
+      await db
+        .runTransaction(async rollbackTx => {
+          const currentStagedSnap = await rollbackTx.get(stagedCol);
+          let currentPending = 0;
+          currentStagedSnap.forEach(docSnap => {
+            const parsed = stagedBookDocConverter.fromFirestore(
+              docSnap.id,
+              docSnap.data() || {},
+              `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
+            );
+            if (parsed.status === 'pending') {
+              currentPending++;
+            }
+          });
+          for (const {original} of claimResult.claimedTargets) {
+            const restored = stagedBookDocConverter.toFirestoreWrite(
+              original.id,
+              original,
+              'create',
+              `/libraries/${libraryId}/stagedBooks/${original.id}`,
+            );
+            rollbackTx.set(stagedCol.doc(original.id), restored);
+          }
+          rollbackTx.update(
+            libRef,
+            buildValidatedLibraryPendingCountUpdate(
+              libraryId,
+              currentPending + claimResult.claimedTargets.length,
+            ),
+          );
+        })
+        .catch(() => undefined);
+      throw promoteErr;
     }
 
-    batch.update(
-      libRef,
-      buildValidatedLibraryPendingCountUpdate(libraryId, nextPendingCount),
+    LibraryMetadataCache.setPendingStagedCount(
+      libraryId,
+      claimResult.nextPendingCount,
     );
-    await batch.commit();
 
-    LibraryMetadataCache.setPendingStagedCount(libraryId, nextPendingCount);
-
+    const allocatedBookIds = claimResult.claimedTargets.map(
+      t => t.promotedBookId,
+    );
     const promotedBooksResults = await Promise.all(
       allocatedBookIds.map(bookId =>
         BookService.getBook(userId, libraryId, bookId).catch(() => null),
@@ -195,9 +256,9 @@ export async function approveStagedBooks(
     );
 
     return {
-      approvedIds: preparedTargets.map(d => d.id),
+      approvedIds: claimResult.claimedTargets.map(t => t.prepared.id),
       promotedBooks,
-      pendingStagedCount: nextPendingCount,
+      pendingStagedCount: claimResult.nextPendingCount,
     };
   } catch (err: unknown) {
     if (err instanceof TRPCError) {
@@ -238,67 +299,77 @@ export async function rejectStagedBooks(
     const libRef = db.collection('libraries').doc(libraryId);
     const stagedCol = libRef.collection('stagedBooks');
 
-    const stagedSnap = await stagedCol.get();
-    const allStagedDocs: StoredStagedBookDoc[] = [];
-    stagedSnap.forEach(docSnap => {
-      allStagedDocs.push(
-        stagedBookDocConverter.fromFirestore(
-          docSnap.id,
-          docSnap.data() || {},
-          `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
-        ),
+    const nowIso = new Date().toISOString();
+    const txResult = await db.runTransaction(async tx => {
+      const stagedSnap = await tx.get(stagedCol);
+      const allStagedDocs: StoredStagedBookDoc[] = [];
+      stagedSnap.forEach(docSnap => {
+        allStagedDocs.push(
+          stagedBookDocConverter.fromFirestore(
+            docSnap.id,
+            docSnap.data() || {},
+            `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
+          ),
+        );
+      });
+
+      const pendingTargets = allStagedDocs.filter(
+        doc => targetIdSet.has(doc.id) && doc.status === 'pending',
       );
+      const currentPendingTotal = allStagedDocs.filter(
+        doc => doc.status === 'pending',
+      ).length;
+
+      if (pendingTargets.length === 0) {
+        return {
+          rejectedIds: [] as string[],
+          nextPendingCount: currentPendingTotal,
+        };
+      }
+
+      const nextPendingCount = Math.max(
+        0,
+        currentPendingTotal - pendingTargets.length,
+      );
+
+      for (const staged of pendingTargets) {
+        const rejectedDoc: StoredStagedBookDoc = {
+          ...staged,
+          status: 'rejected',
+          resolvedByUid: userId,
+          resolvedAt: nowIso,
+          updatedAt: nowIso,
+        };
+        const validatedWrite = stagedBookDocConverter.toFirestoreWrite(
+          staged.id,
+          rejectedDoc,
+          'create',
+          `/libraries/${libraryId}/stagedBooks/${staged.id}`,
+        );
+        tx.set(stagedCol.doc(staged.id), validatedWrite);
+      }
+
+      tx.update(
+        libRef,
+        buildValidatedLibraryPendingCountUpdate(libraryId, nextPendingCount),
+      );
+
+      return {
+        rejectedIds: pendingTargets.map(d => d.id),
+        nextPendingCount,
+      };
     });
 
-    const pendingTargets = allStagedDocs.filter(
-      doc => targetIdSet.has(doc.id) && doc.status === 'pending',
-    );
-    const currentPendingTotal = allStagedDocs.filter(
-      doc => doc.status === 'pending',
-    ).length;
-
-    if (pendingTargets.length === 0) {
-      return {
-        rejectedIds: [],
-        pendingStagedCount: currentPendingTotal,
-      };
-    }
-
-    const nowIso = new Date().toISOString();
-    const nextPendingCount = Math.max(
-      0,
-      currentPendingTotal - pendingTargets.length,
-    );
-
-    const batch = db.batch();
-    for (const staged of pendingTargets) {
-      const rejectedDoc: StoredStagedBookDoc = {
-        ...staged,
-        status: 'rejected',
-        resolvedByUid: userId,
-        resolvedAt: nowIso,
-        updatedAt: nowIso,
-      };
-      const validatedWrite = stagedBookDocConverter.toFirestoreWrite(
-        staged.id,
-        rejectedDoc,
-        'create',
-        `/libraries/${libraryId}/stagedBooks/${staged.id}`,
+    if (txResult.rejectedIds.length > 0) {
+      LibraryMetadataCache.setPendingStagedCount(
+        libraryId,
+        txResult.nextPendingCount,
       );
-      batch.set(stagedCol.doc(staged.id), validatedWrite);
     }
-
-    batch.update(
-      libRef,
-      buildValidatedLibraryPendingCountUpdate(libraryId, nextPendingCount),
-    );
-    await batch.commit();
-
-    LibraryMetadataCache.setPendingStagedCount(libraryId, nextPendingCount);
 
     return {
-      rejectedIds: pendingTargets.map(d => d.id),
-      pendingStagedCount: nextPendingCount,
+      rejectedIds: txResult.rejectedIds,
+      pendingStagedCount: txResult.nextPendingCount,
     };
   } catch (err: unknown) {
     if (err instanceof TRPCError) {
@@ -338,77 +409,101 @@ export async function restoreStagedBooks(
     const libRef = db.collection('libraries').doc(libraryId);
     const stagedCol = libRef.collection('stagedBooks');
 
-    const {liveCandidates, allStagedDocs, pendingCount} =
-      await loadLibraryDuplicatePool(db, libraryId);
-
-    const rejectedTargets = allStagedDocs.filter(
-      doc => targetIdSet.has(doc.id) && doc.status === 'rejected',
-    );
-    if (rejectedTargets.length === 0) {
-      return {
-        restoredIds: [],
-        pendingStagedCount: pendingCount,
-      };
-    }
+    const {liveCandidates} = await loadLibraryDuplicatePool(db, libraryId);
 
     const nowIso = new Date().toISOString();
-    const nextPendingCount = pendingCount + rejectedTargets.length;
-    const runningPool: DuplicateComparisonCandidate[] = [
-      ...liveCandidates,
-      ...allStagedDocs
-        .filter(d => d.status === 'pending')
-        .map(buildDuplicateComparisonCandidateFromStagedBook),
-    ];
+    const txResult = await db.runTransaction(async tx => {
+      const stagedSnap = await tx.get(stagedCol);
+      const allStagedDocs: StoredStagedBookDoc[] = [];
+      stagedSnap.forEach(docSnap => {
+        allStagedDocs.push(
+          stagedBookDocConverter.fromFirestore(
+            docSnap.id,
+            docSnap.data() || {},
+            `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
+          ),
+        );
+      });
 
-    const batch = db.batch();
-    for (const staged of rejectedTargets) {
-      const duplicateMatch = matchStagedCandidateDuplicate(
-        {
-          excludeStagedId: staged.id,
-          title: staged.title,
-          author: staged.author,
-          isbn: staged.isbn,
-          cleanIsbn: staged.cleanIsbn,
-          dedupeKey: staged.dedupeKey,
-        },
-        runningPool,
+      const pendingCount = allStagedDocs.filter(
+        d => d.status === 'pending',
+      ).length;
+      const rejectedTargets = allStagedDocs.filter(
+        doc => targetIdSet.has(doc.id) && doc.status === 'rejected',
       );
-      const restoredDoc: StoredStagedBookDoc = {
-        ...staged,
-        status: 'pending',
-        updatedAt: nowIso,
-        ...(duplicateMatch ? {duplicateMatch} : {}),
-      };
-      delete restoredDoc.resolvedAt;
-      delete restoredDoc.resolvedByUid;
-      delete restoredDoc.promotedBookId;
-      if (!duplicateMatch) {
-        delete restoredDoc.duplicateMatch;
+      if (rejectedTargets.length === 0) {
+        return {
+          restoredIds: [] as string[],
+          nextPendingCount: pendingCount,
+        };
       }
 
-      const validatedWrite = stagedBookDocConverter.toFirestoreWrite(
-        staged.id,
-        restoredDoc,
-        'create',
-        `/libraries/${libraryId}/stagedBooks/${staged.id}`,
+      const nextPendingCount = pendingCount + rejectedTargets.length;
+      const runningPool: DuplicateComparisonCandidate[] = [
+        ...liveCandidates,
+        ...allStagedDocs
+          .filter(d => d.status === 'pending')
+          .map(buildDuplicateComparisonCandidateFromStagedBook),
+      ];
+
+      for (const staged of rejectedTargets) {
+        const duplicateMatch = matchStagedCandidateDuplicate(
+          {
+            excludeStagedId: staged.id,
+            title: staged.title,
+            author: staged.author,
+            isbn: staged.isbn,
+            cleanIsbn: staged.cleanIsbn,
+            dedupeKey: staged.dedupeKey,
+          },
+          runningPool,
+        );
+        const restoredDoc: StoredStagedBookDoc = {
+          ...staged,
+          status: 'pending',
+          updatedAt: nowIso,
+          ...(duplicateMatch ? {duplicateMatch} : {}),
+        };
+        delete restoredDoc.resolvedAt;
+        delete restoredDoc.resolvedByUid;
+        delete restoredDoc.promotedBookId;
+        if (!duplicateMatch) {
+          delete restoredDoc.duplicateMatch;
+        }
+
+        const validatedWrite = stagedBookDocConverter.toFirestoreWrite(
+          staged.id,
+          restoredDoc,
+          'create',
+          `/libraries/${libraryId}/stagedBooks/${staged.id}`,
+        );
+        tx.set(stagedCol.doc(staged.id), validatedWrite);
+        runningPool.push(
+          buildDuplicateComparisonCandidateFromStagedBook(restoredDoc),
+        );
+      }
+
+      tx.update(
+        libRef,
+        buildValidatedLibraryPendingCountUpdate(libraryId, nextPendingCount),
       );
-      batch.set(stagedCol.doc(staged.id), validatedWrite);
-      runningPool.push(
-        buildDuplicateComparisonCandidateFromStagedBook(restoredDoc),
+
+      return {
+        restoredIds: rejectedTargets.map(d => d.id),
+        nextPendingCount,
+      };
+    });
+
+    if (txResult.restoredIds.length > 0) {
+      LibraryMetadataCache.setPendingStagedCount(
+        libraryId,
+        txResult.nextPendingCount,
       );
     }
 
-    batch.update(
-      libRef,
-      buildValidatedLibraryPendingCountUpdate(libraryId, nextPendingCount),
-    );
-    await batch.commit();
-
-    LibraryMetadataCache.setPendingStagedCount(libraryId, nextPendingCount);
-
     return {
-      restoredIds: rejectedTargets.map(d => d.id),
-      pendingStagedCount: nextPendingCount,
+      restoredIds: txResult.restoredIds,
+      pendingStagedCount: txResult.nextPendingCount,
     };
   } catch (err: unknown) {
     if (err instanceof TRPCError) {

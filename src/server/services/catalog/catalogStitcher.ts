@@ -6,11 +6,12 @@ import {
   normalizeText,
   normalizeTitle,
 } from '../../../lib/utils';
+import {type CatalogSourceProvider, type ProviderBookHit} from './types';
 import {
-  type CatalogSourceProvider,
-  type ProviderBookHit,
-  fetchWithProviderTimeout,
-} from './types';
+  isGoogleBooksCoverHost,
+  isTrustedAuditableCoverHost,
+  safeFetchBoundedBytes,
+} from '../network/safeImageFetch';
 
 export const GOOGLE_BOOKS_PLACEHOLDER_BYTE_LENGTH = 9103;
 
@@ -73,13 +74,8 @@ export async function verifyCatalogCoverUrl(
     return cached.value;
   }
 
-  const isGoogleBooksCover =
-    url.includes('books.google.com') ||
-    url.includes('books.googleusercontent.com');
-  const needsVerification =
-    isGoogleBooksCover ||
-    url.includes('images.randomhouse.com') ||
-    url.includes('covers.openlibrary.org');
+  const isGoogleBooksCover = isGoogleBooksCoverHost(url);
+  const needsVerification = isTrustedAuditableCoverHost(url);
 
   if (!needsVerification) {
     coverValidityCache.set(url, {
@@ -90,14 +86,13 @@ export async function verifyCatalogCoverUrl(
   }
 
   try {
-    const response = await fetchWithProviderTimeout(
-      url,
-      {
-        method: 'HEAD',
-        signal,
-      },
-      1800,
-    );
+    const headFetched = await safeFetchBoundedBytes(url, {
+      method: 'HEAD',
+      timeoutMs: 1800,
+      maxBytes: 0,
+      signal,
+    });
+    const response = headFetched.response;
     if (!response.ok) {
       coverValidityCache.set(url, {
         value: false,
@@ -118,14 +113,14 @@ export async function verifyCatalogCoverUrl(
         return false;
       }
     } else if (isGoogleBooksCover) {
-      const getResponse = await fetchWithProviderTimeout(
-        url,
-        {
-          method: 'GET',
-          signal,
-        },
-        2200,
-      );
+      const getFetched = await safeFetchBoundedBytes(url, {
+        method: 'GET',
+        timeoutMs: 2200,
+        maxBytes: 65_536,
+        stopAtMaxBytes: true,
+        signal,
+      });
+      const getResponse = getFetched.response;
       if (!getResponse.ok) {
         coverValidityCache.set(url, {
           value: false,
@@ -146,9 +141,8 @@ export async function verifyCatalogCoverUrl(
         });
         return false;
       }
-      if (!getLengthHeader && typeof getResponse.arrayBuffer === 'function') {
-        const buf = await getResponse.arrayBuffer();
-        if (isPlaceholderCoverByteSize(buf.byteLength)) {
+      if (!getLengthHeader && !getFetched.truncated) {
+        if (isPlaceholderCoverByteSize(getFetched.bytes.byteLength)) {
           coverValidityCache.set(url, {
             value: false,
             expiresAt: Date.now() + coverValidityTtlMs,

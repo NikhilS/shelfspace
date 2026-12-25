@@ -21,16 +21,134 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
   });
 
   describe('verifyLibraryAccess', () => {
-    it('grants access immediately to SUPERADMIN_EMAIL without reading Firestore', async () => {
-      const colSpy = vi.spyOn(fake, 'collection');
-      const result = await LibraryService.verifyLibraryAccess(
+    it('always reads Firestore for admins (404 on missing ID) and resolves interactive admin override even when listed as viewer', async () => {
+      await expect(
+        LibraryService.verifyLibraryAccess(
+          'admin_uid',
+          'nikhil.singhal@gmail.com',
+          'missing_lib',
+          'owner',
+        ),
+      ).rejects.toMatchObject({code: 'NOT_FOUND'});
+
+      fake.seedDoc('libraries/private_lib', {
+        name: 'Private Shelf',
+        ownerId: 'alice_uid',
+        ownerName: 'Alice',
+        access: {
+          'alice@example.com': 'owner',
+          'nikhil.singhal@gmail.com': 'viewer',
+        },
+        collaboratorEmails: ['alice@example.com', 'nikhil.singhal@gmail.com'],
+      });
+
+      // Interactive admin override elevates even when listed as viewer
+      await expect(
+        LibraryService.verifyLibraryAccess(
+          'admin_uid',
+          'nikhil.singhal@gmail.com',
+          'private_lib',
+          'owner',
+          {allowAdminOverride: true},
+        ),
+      ).resolves.toBe(true);
+
+      // OAuth mode (allowAdminOverride: false) strictly respects explicit viewer role (403 on editor)
+      await expect(
+        LibraryService.verifyLibraryAccess(
+          'admin_uid',
+          'nikhil.singhal@gmail.com',
+          'private_lib',
+          'editor',
+          {allowAdminOverride: false},
+        ),
+      ).rejects.toMatchObject({code: 'FORBIDDEN'});
+
+      // Test with L1 LibraryMetadataCache explicitly enabled (parity with production)
+      LibraryMetadataCache.setEnabledForTests(true);
+      try {
+        fake.seedDoc('libraries/uninvited_lib', {
+          name: 'Uninvited Private Shelf',
+          ownerId: 'bob_uid',
+          ownerName: 'Bob',
+          access: {'bob@example.com': 'owner'},
+          collaboratorEmails: ['bob@example.com'],
+        });
+        await expect(
+          LibraryService.verifyLibraryAccess(
+            'admin_uid',
+            'nikhil.singhal@gmail.com',
+            'uninvited_lib',
+            'owner',
+            {allowAdminOverride: true},
+          ),
+        ).resolves.toBe(true);
+        // Cached doc must still reject OAuth / non-override caller
+        await expect(
+          LibraryService.verifyLibraryAccess(
+            'admin_uid',
+            'nikhil.singhal@gmail.com',
+            'uninvited_lib',
+            'viewer',
+            {allowAdminOverride: false},
+          ),
+        ).rejects.toMatchObject({code: 'FORBIDDEN'});
+      } finally {
+        LibraryMetadataCache.setEnabledForTests(false);
+        LibraryMetadataCache.clear();
+      }
+    });
+
+    it('preserves Shared ownershipType while elevating interactive admins and never injects support admins into library.access on updateLibrary', async () => {
+      fake.seedDoc('libraries/shared_lib', {
+        name: 'Book Club',
+        ownerId: 'alice_uid',
+        ownerName: 'Alice',
+        access: {
+          'alice@example.com': 'owner',
+          'admin@example.com': 'viewer',
+        },
+        collaboratorEmails: ['alice@example.com', 'admin@example.com'],
+      });
+
+      const listedInteractive = await LibraryService.getUserLibraries(
         'admin_uid',
-        'nikhil.singhal@gmail.com',
-        'any_lib',
-        'owner',
+        'admin@example.com',
+        ['owned', 'shared'],
+        true,
       );
-      expect(result).toBe(true);
-      expect(colSpy).not.toHaveBeenCalled();
+      expect(listedInteractive.libraries).toHaveLength(1);
+      expect(listedInteractive.libraries[0]?.callerRole).toBe('owner');
+      expect(listedInteractive.libraries[0]?.ownershipType).toBe('shared');
+
+      const listedOauth = await LibraryService.getUserLibraries(
+        'admin_uid',
+        'admin@example.com',
+        ['owned', 'shared'],
+        false,
+      );
+      expect(listedOauth.libraries).toHaveLength(1);
+      expect(listedOauth.libraries[0]?.callerRole).toBe('viewer');
+      expect(listedOauth.libraries[0]?.ownershipType).toBe('shared');
+
+      // Support admin updating access map on Alice's library must not inject themselves
+      await LibraryService.updateLibrary(
+        'admin_uid',
+        'admin@example.com',
+        'shared_lib',
+        {
+          access: {
+            'alice@example.com': 'owner',
+            'charlie@example.com': 'editor',
+          },
+        },
+        {skipAccessCheck: true, callerRole: 'owner'},
+      );
+      const updatedDoc = (await fake.doc('libraries/shared_lib').get()).data();
+      expect(updatedDoc?.access).toEqual({
+        'alice@example.com': 'owner',
+        'charlie@example.com': 'editor',
+      });
     });
 
     it('throws INTERNAL_SERVER_ERROR when Firestore throws PERMISSION_DENIED', async () => {

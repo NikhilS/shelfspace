@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import {useState} from 'react';
 import {toast} from 'sonner';
 import {StarRating} from '@/components/ui/star-rating';
 import {Review} from './useBook';

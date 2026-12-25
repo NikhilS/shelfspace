@@ -94,8 +94,9 @@ export function BookContent({
     isEnrichingSynopsis,
     isEnrichingBio,
     triggerManualEnrichment,
+    triggerMissingDetails,
     handleGenerateInsight,
-  } = useBookInsights(libraryId, book, canEdit, isActive);
+  } = useBookInsights(libraryId, book, canEdit);
 
   const [isEditingDetails, setIsEditingDetails] = useState(false);
   const [isSynopsisExpanded, setIsSynopsisExpanded] = useState(false);
@@ -195,6 +196,31 @@ export function BookContent({
       </div>
     );
   }
+
+  const isMissingSynopsis = Boolean(
+    book &&
+    !book.synopsis &&
+    !book.bookDetailsMetadata?.hasSynopsis &&
+    book.enrichmentStatus?.synopsis !== 'unsupported',
+  );
+  const isMissingAuthorBio = Boolean(
+    book &&
+    !book.authorBio &&
+    !book.bookDetailsMetadata?.hasAuthorBio &&
+    book.author &&
+    book.author !== 'Unknown Author' &&
+    book.enrichmentStatus?.authorBio !== 'unsupported',
+  );
+  const showMissingDetailsBanner = Boolean(
+    canEdit && (isMissingSynopsis || isMissingAuthorBio),
+  );
+  const isEnrichingAnyDetails = isEnrichingSynopsis || isEnrichingBio;
+  const missingDetailsLabel =
+    isMissingSynopsis && isMissingAuthorBio
+      ? 'synopsis and author biography'
+      : isMissingSynopsis
+        ? 'synopsis'
+        : 'author biography';
 
   return (
     <div
@@ -385,6 +411,51 @@ export function BookContent({
             updateBookOptimistically={updateBookOptimistically}
             updateReadingStatus={updateReadingStatus}
           />
+
+          {/* Explicit 1-Click Missing Details CTA Banner (Zero Mount Writes) */}
+          {showMissingDetailsBanner && (
+            <div
+              data-testid="book-missing-details-banner"
+              className="bento-card bg-surface-container-low px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 swiper-no-swiping"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-tertiary/12 border border-tertiary/25 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-3.5 h-3.5 text-tertiary" />
+                </div>
+                <p className="text-xs sm:text-sm font-sans text-on-surface-variant leading-snug">
+                  This record is missing a{' '}
+                  <span className="font-medium text-on-surface">
+                    {missingDetailsLabel}
+                  </span>
+                  .
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!isOnline || isEnrichingAnyDetails}
+                title={!isOnline ? 'Unavailable while offline' : undefined}
+                onClick={() => isOnline && void triggerMissingDetails()}
+                data-testid="book-fetch-missing-details-btn"
+                className="gap-1.5 h-8 px-3 text-xs font-sans font-semibold shrink-0 cursor-pointer"
+              >
+                {isEnrichingAnyDetails ? (
+                  <>
+                    <Loader2 className="animate-spin w-3.5 h-3.5" />
+                    <span>Fetching details...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-3.5 h-3.5 text-tertiary" />
+                    <span>
+                      {hasAiPlan ? 'Enrich Missing Details' : 'Fetch Details'}
+                    </span>
+                  </>
+                )}
+              </Button>
+            </div>
+          )}
 
           {/* Editorial Synopsis Spread */}
           <section className="bento-card p-5 sm:p-6">

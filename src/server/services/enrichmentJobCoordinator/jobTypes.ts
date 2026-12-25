@@ -5,6 +5,8 @@ import type {ProviderTelemetrySummary} from '../scheduler/globalProviderGovernor
 
 export const JOB_LEASE_TTL_MS = 45_000;
 export const JOB_HEARTBEAT_INTERVAL_MS = 15_000;
+export const SSE_PROGRESS_THROTTLE_MS = 300;
+export const SSE_TELEMETRY_DEBOUNCE_MS = 300;
 
 export type EnrichmentJobStatus =
   'idle' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
@@ -25,6 +27,14 @@ export interface ActiveEnrichmentWave {
   remainingInWave: number;
 }
 
+export interface QueuedEnrichmentJobSpec {
+  enrichmentType: CanonicalEnrichmentType;
+  bookIds: string[];
+  overwrite?: boolean;
+  customGenres?: string[];
+  allowAiFallback?: boolean;
+}
+
 export interface EnrichmentJobSnapshot {
   jobId: string;
   libraryId: string;
@@ -36,6 +46,10 @@ export interface EnrichmentJobSnapshot {
   skippedBooks: number;
   overwrite: boolean;
   cancelRequested?: boolean;
+  commitSeq?: number;
+  stageIndex?: number;
+  lastError?: string;
+  queuedCount?: number;
   leaseOwnerId?: string;
   leaseExpiresAtMs?: number;
   startedAt: number;
@@ -75,6 +89,7 @@ export type EnrichmentSseEvent =
         jobId: string;
         libraryId: string;
         enrichmentType: CanonicalEnrichmentType;
+        commitSeq: number;
         results: Array<Record<string, unknown>>;
         completedBooks: number;
         failedBooks: number;
@@ -100,10 +115,16 @@ export interface InternalJobState {
   completedBooksBaseline: number;
   failedBooksBaseline: number;
   skippedBooksBaseline: number;
+  completedBookIds: Set<string>;
+  overwriteBookIds: Set<string>;
   pendingQueue: string[];
+  queuedJobs: QueuedEnrichmentJobSpec[];
   overwrite: boolean;
   cancelRequested: boolean;
   fenced: boolean;
+  commitSeq: number;
+  stageIndex: number;
+  lastError?: string;
   leaseOwnerId: string;
   leaseExpiresAtMs: number;
   customGenres?: string[];
@@ -115,4 +136,5 @@ export interface InternalJobState {
   perBookStates: Map<string, BookJobTelemetryEntry>;
   accumulatedResults: Array<Record<string, unknown>>;
   abortController: AbortController;
+  txChain: Promise<unknown>;
 }

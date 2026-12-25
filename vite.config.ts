@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig, loadEnv, type Plugin} from 'vite';
+import {defineConfig, type Plugin} from 'vite';
 
 function resolveVendorChunkGroup(id: string): string | null {
   if (!id.includes('node_modules')) {
@@ -115,8 +115,7 @@ function inlineFirebaseAppletConfigInDev(): Plugin {
   };
 }
 
-export default defineConfig(({mode}) => {
-  const env = loadEnv(mode, '.', '');
+export default defineConfig(() => {
   return {
     plugins: [
       inlineFirebaseAppletConfigInDev(),
@@ -126,6 +125,23 @@ export default defineConfig(({mode}) => {
     ],
     test: {
       sharedViteServer: true,
+      coverage: {
+        provider: 'v8',
+        reporter: ['text', 'json-summary'],
+        include: ['src/**/*.{ts,tsx}'],
+        exclude: [
+          'src/**/*.test.{ts,tsx}',
+          'src/setupTests.ts',
+          'src/server/testing/**',
+          'src/vite-env.d.ts',
+        ],
+        thresholds: {
+          lines: 40,
+          functions: 40,
+          branches: 35,
+          statements: 40,
+        },
+      },
       projects: [
         {
           extends: true,
@@ -160,17 +176,6 @@ export default defineConfig(({mode}) => {
           },
         },
       ],
-    },
-    define: {
-      'import.meta.env.VITE_BOOKS_API_KEY': JSON.stringify(
-        env.BOOKS_API_KEY || env.VITE_BOOKS_API_KEY,
-      ),
-      'process.env.VITE_BOOKS_API_KEY': JSON.stringify(
-        env.BOOKS_API_KEY || env.VITE_BOOKS_API_KEY || '',
-      ),
-      'process.env.BOOKS_API_KEY': JSON.stringify(
-        env.BOOKS_API_KEY || env.VITE_BOOKS_API_KEY || '',
-      ),
     },
     resolve: {
       alias: {

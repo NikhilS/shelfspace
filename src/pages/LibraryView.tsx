@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import {useEffect, useState} from 'react';
 import {useParams, useNavigate, useSearchParams, Link} from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -557,8 +557,7 @@ export function LibraryView() {
                     </button>
                   ))}
 
-                {isAdmin &&
-                  canEdit &&
+                {canEdit &&
                   (isOnline ? (
                     <Link
                       to={`/library/${id}/spruce-up`}
@@ -609,7 +608,6 @@ export function LibraryView() {
               libraryId={id}
               books={books}
               canEdit={canEdit}
-              isAdmin={isAdmin}
             />
           )}
 

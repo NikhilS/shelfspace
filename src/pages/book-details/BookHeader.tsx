@@ -1,4 +1,4 @@
-import React, {memo} from 'react';
+import {memo} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {toTitleCase} from '../../lib/utils';
 import {Button} from '@/components/ui/button';

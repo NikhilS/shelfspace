@@ -18,6 +18,7 @@ const authCtx: SecurityContext = {
   user: {uid: 'user-1', email: 'reader@example.com'},
   isAdmin: false,
   isAppAllowed: true,
+  hasAiPlan: true,
 };
 
 const unauthCtx: SecurityContext = {
@@ -52,6 +53,19 @@ describe('geminiRouter tRPC procedures & security boundaries', () => {
     const caller = geminiRouter.createCaller(noAiCtx);
     await expect(
       caller.generateLibraryHeroImage({libraryName: 'My Library'}),
+    ).rejects.toMatchObject({code: 'FORBIDDEN'});
+
+    // Fail-closed: undefined hasAiPlan for a non-admin caller is also rejected
+    const undefinedAiCtx: SecurityContext = {
+      req: {} as SecurityContext['req'],
+      res: {} as SecurityContext['res'],
+      user: {uid: 'user-undef-ai', email: 'undef@example.com'},
+      isAdmin: false,
+      isAppAllowed: true,
+    };
+    const undefCaller = geminiRouter.createCaller(undefinedAiCtx);
+    await expect(
+      undefCaller.generateLibraryHeroImage({libraryName: 'My Library'}),
     ).rejects.toMatchObject({code: 'FORBIDDEN'});
   });
 

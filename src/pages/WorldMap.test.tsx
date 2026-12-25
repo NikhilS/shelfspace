@@ -2,7 +2,7 @@ import React from 'react';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {render, screen, fireEvent} from '@testing-library/react';
 import {WorldMap} from './WorldMap';
-import {MemoryRouter} from 'react-router-dom';
+import {MemoryRouter, Route, Routes} from 'react-router-dom';
 
 // Mock Auth
 vi.mock('../stores/authStore', () => ({
@@ -189,5 +189,57 @@ describe('WorldMap Component Suite', () => {
     );
 
     expect(screen.getByText(/Non-Earth Archive/i)).toBeDefined();
+  });
+
+  it('performs zero enrichment writes on mount when books are missing geoMetadata, showing the 2-state action banner until clicked', async () => {
+    const {trpcVanilla} = await import('../lib/trpc');
+    mockUseLibraryData.mockReturnValue({
+      library: {
+        id: 'lib-1',
+        name: 'My Shelf',
+        ownerId: 'u1',
+        callerRole: 'owner',
+      },
+      books: [
+        ...mockBooks,
+        {
+          id: 'b3',
+          libraryId: 'lib-1',
+          title: 'Unmapped Book',
+          author: 'Author C',
+        },
+      ],
+      isBooksLoading: false,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/library/lib-1/map']}>
+        <Routes>
+          <Route path="/library/:id/map" element={<WorldMap />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    // Zero mount-time enrichment RPCs
+    expect(trpcVanilla.enrichment.startJob.mutate).not.toHaveBeenCalled();
+    expect(trpcVanilla.enrichment.trigger.mutate).not.toHaveBeenCalled();
+
+    // 2-state CTA banner surfaces missing count
+    expect(
+      screen.getByTestId('bulk-enrichment-cta-banner'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('1 book is missing literary settings'),
+    ).toBeInTheDocument();
+
+    // Clicking CTA button initiates enrichment
+    fireEvent.click(screen.getByTestId('bulk-enrichment-start-btn'));
+    expect(trpcVanilla.enrichment.trigger.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        libraryId: 'lib-1',
+        enrichmentType: 'geo',
+        bookIds: ['b3'],
+      }),
+    );
   });
 });

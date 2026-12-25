@@ -115,7 +115,7 @@ const enforceUserIsAdmin = enforceUserIsAuthed.unstable_pipe(({ctx, next}) => {
  */
 const enforceUserHasAiPlan = enforceUserIsAuthed.unstable_pipe(
   ({ctx, next}) => {
-    if (!ctx.isAdmin && ctx.hasAiPlan === false) {
+    if (!ctx.isAdmin && ctx.hasAiPlan !== true) {
       throw new TRPCError({
         code: 'FORBIDDEN',
         message:
@@ -169,6 +169,10 @@ export function libraryProcedure(requiredRole: LibraryRole = 'viewer') {
       ctx.libraryAccessCache ?? new Map<string, CachedLibraryAccess>();
     let cached = cache.get(libraryId);
 
+    const allowAdminOverride =
+      ctx.allowAdminOverride ??
+      Boolean(ctx.isAdmin && ctx.authSource !== 'oauth');
+
     if (
       !cached ||
       !PermissionService.hasSufficientRole(cached.role, requiredRole)
@@ -178,6 +182,7 @@ export function libraryProcedure(requiredRole: LibraryRole = 'viewer') {
           ctx.user,
           libraryId,
           requiredRole,
+          {allowAdminOverride},
         ),
       );
       const candidateRole =

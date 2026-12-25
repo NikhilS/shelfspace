@@ -60,7 +60,7 @@ interface PendingTrackedShelfRow {
   state: Partial<UserReadingState>;
   readingStatus: TrackedShelfStatus;
   resolvedBookId: string;
-  libMeta: {id: string; name: string; isVirtual: boolean};
+  libMeta: {id: string; name: string; isVirtual: boolean; canEdit: boolean};
   canHydrateLiveBook: boolean;
 }
 
@@ -98,7 +98,7 @@ export async function getPersonalReadingShelf(
 
   const libraryMetaMap = new Map<
     string,
-    {id: string; name: string; isVirtual: boolean}
+    {id: string; name: string; isVirtual: boolean; canEdit: boolean}
   >();
 
   for (const lib of libraries) {
@@ -106,6 +106,10 @@ export async function getPersonalReadingShelf(
       id: lib.id,
       name: lib.name || 'Untitled Library',
       isVirtual: Boolean(lib.id.startsWith('virtual_')),
+      canEdit:
+        lib.callerRole === 'owner' ||
+        lib.callerRole === 'editor' ||
+        lib.callerRole === 'admin',
     });
   }
 
@@ -113,6 +117,7 @@ export async function getPersonalReadingShelf(
     id: virtualLibraryId,
     name: 'Personal Reading Shelf',
     isVirtual: true,
+    canEdit: true,
   });
 
   const pendingRows: PendingTrackedShelfRow[] = [];
@@ -147,6 +152,7 @@ export async function getPersonalReadingShelf(
           ? 'Personal Reading Shelf'
           : 'Library'),
       isVirtual: resolvedLibraryId.startsWith('virtual_'),
+      canEdit: resolvedLibraryId === virtualLibraryId,
     };
     const resolvedBookId =
       state.bookId || snap?.bookId || parsedKey.cleanBookId || stateKey;
@@ -235,6 +241,10 @@ export async function getPersonalReadingShelf(
         ? state.reviewText.trim()
         : '';
 
+    const canEnrichBook = Boolean(
+      liveBook && (libMeta.id === virtualLibraryId || libMeta.canEdit),
+    );
+
     if (liveBook) {
       allTracked.push({
         ...liveBook,
@@ -252,6 +262,7 @@ export async function getPersonalReadingShelf(
         libraryId: libMeta.id,
         libraryName: libMeta.name,
         isVirtual: libMeta.isVirtual || ownershipStatus === 'unowned',
+        canEnrichBook,
         ownershipStatus,
         readingStatus,
         ...(typeof state.rating === 'number' ? {userRating: state.rating} : {}),
@@ -288,6 +299,7 @@ export async function getPersonalReadingShelf(
         libraryId: libMeta.id,
         libraryName: libMeta.name,
         isVirtual: libMeta.isVirtual || ownershipStatus === 'unowned',
+        canEnrichBook: false,
         ownershipStatus,
         readingStatus,
         ...(typeof state.rating === 'number' ? {userRating: state.rating} : {}),

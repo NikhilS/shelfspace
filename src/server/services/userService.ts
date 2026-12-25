@@ -233,8 +233,8 @@ export class UserService {
   }
 
   /**
-   * Persists a dismissed recommendation entry on `/users/{uid}` in a bounded
-   * FIFO list (max 120 items) using strict Zod converter validation.
+   * Atomically persists a dismissed recommendation entry on `/users/{uid}` in a
+   * bounded FIFO list (max 120 items) inside a Firestore transaction.
    */
   static async addDismissedRecommendation(
     uid: string,
@@ -242,34 +242,41 @@ export class UserService {
   ): Promise<DismissedRecommendationEntry[]> {
     const db = getAdminDb();
     const userRef = db.collection('users').doc(uid);
-    const snap = await userRef.get();
 
-    if (!snap.exists) {
-      const initialList = [entry];
-      await userRef.set(
-        userProfileConverter.toCreatePayload({
-          uid,
-          dismissedRecommendations: initialList,
-        }),
+    return await db.runTransaction(async tx => {
+      const snap = await tx.get(userRef);
+
+      if (!snap.exists) {
+        const initialList = [entry];
+        tx.create(
+          userRef,
+          userProfileConverter.toCreatePayload({
+            uid,
+            dismissedRecommendations: initialList,
+          }),
+        );
+        return initialList;
+      }
+
+      const raw = (snap.data() || {}) as Record<string, unknown>;
+      const existingProfile = userProfileConverter.fromFirestore(
+        snap.id || uid,
+        raw,
       );
-      return initialList;
-    }
+      const existingList = existingProfile.dismissedRecommendations ?? [];
+      const deduped = existingList.filter(item => item.key !== entry.key);
+      const nextList = [...deduped, entry].slice(
+        -MAX_DISMISSED_RECOMMENDATIONS,
+      );
 
-    const raw = (snap.data() || {}) as Record<string, unknown>;
-    const existingProfile = userProfileConverter.fromFirestore(
-      snap.id || uid,
-      raw,
-    );
-    const existingList = existingProfile.dismissedRecommendations ?? [];
-    const deduped = existingList.filter(item => item.key !== entry.key);
-    const nextList = [...deduped, entry].slice(-MAX_DISMISSED_RECOMMENDATIONS);
-
-    await userRef.update(
-      userProfileConverter.toDismissedRecommendationsUpdatePayload(
-        uid,
-        nextList,
-      ),
-    );
-    return nextList;
+      tx.update(
+        userRef,
+        userProfileConverter.toDismissedRecommendationsUpdatePayload(
+          uid,
+          nextList,
+        ),
+      );
+      return nextList;
+    });
   }
 }

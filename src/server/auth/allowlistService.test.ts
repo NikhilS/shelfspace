@@ -4,6 +4,7 @@ import {SUPERADMIN_EMAIL} from '../../constants/auth';
 
 const mockDocGet = vi.fn();
 const mockDocSet = vi.fn();
+const mockDocUpdate = vi.fn();
 const mockGetAll = vi.fn(
   async (...refs: Array<{get: () => Promise<unknown>}>) =>
     Promise.all(refs.map(r => r.get())),
@@ -13,6 +14,7 @@ const mockBatchCommit = vi.fn().mockResolvedValue(undefined);
 const mockDoc = vi.fn(() => ({
   get: mockDocGet,
   set: mockDocSet,
+  update: mockDocUpdate,
 }));
 const mockFirestore = vi.fn(() => ({
   doc: mockDoc,
@@ -225,5 +227,23 @@ describe('AllowlistService', () => {
       isAdmin: false,
       hasAiPlan: false,
     });
+  });
+
+  it('throws SERVICE_UNAVAILABLE on transient Firestore failures instead of silently locking out users', async () => {
+    mockDocGet.mockRejectedValueOnce(new Error('14 UNAVAILABLE: transient'));
+
+    await expect(
+      AllowlistService.getPermissions('outage@example.com'),
+    ).rejects.toMatchObject({code: 'SERVICE_UNAVAILABLE'});
+  });
+
+  it('rejects updateUserAiPlan with NOT_FOUND when the user is not on the allowlist', async () => {
+    mockDocGet.mockResolvedValueOnce({exists: false});
+
+    await expect(
+      AllowlistService.updateUserAiPlan('stranger@example.com', true),
+    ).rejects.toMatchObject({code: 'NOT_FOUND'});
+    expect(mockDocSet).not.toHaveBeenCalled();
+    expect(mockDocUpdate).not.toHaveBeenCalled();
   });
 });
