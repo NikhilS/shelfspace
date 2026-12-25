@@ -1,28 +1,53 @@
-import {MapPin, ChevronRight, BookOpen, X} from 'lucide-react';
+import {MapPin, ChevronRight, BookOpen, X, Compass, Globe2} from 'lucide-react';
 import {Badge} from '@/components/ui/badge';
 import {CompactBookRow} from '@/components/ui/compact-book-row';
 import {CartographyCompassIllustration} from '@/components/ui/empty-state-illustrations';
 import {Book} from '../../types';
-import {FlattenedLocationPin, MapCluster} from './types';
+import type {
+  FlattenedLocationPin,
+  LiteraryCapitalSummary,
+  MapCluster,
+  RegionalCoverageEntry,
+} from './types';
+import {formatClusterTitle} from './worldMapMath';
 
 interface WorldMapInspectorProps {
   libraryId?: string;
   selectedCluster: MapCluster | null;
   selectedSinglePin: FlattenedLocationPin | null;
+  filteredPinsCount: number;
+  uniqueMappedBooksCount: number;
+  topCapitals: LiteraryCapitalSummary[];
+  regionalCoverage: RegionalCoverageEntry[];
   nonEarthBooks: Book[];
   isNonEarthExpanded: boolean;
   onToggleNonEarthExpanded: () => void;
+  onSelectCapital: (capital: LiteraryCapitalSummary) => void;
   onClearSelection: () => void;
   onNavigateToBook?: (bookId: string, bookLibraryId?: string) => void;
 }
+
+const REGION_BAR_COLORS = [
+  'bg-primary',
+  'bg-tertiary',
+  'bg-atlas',
+  'bg-secondary',
+  'bg-primary/60',
+  'bg-tertiary/60',
+];
 
 export function WorldMapInspector({
   libraryId,
   selectedCluster,
   selectedSinglePin,
+  filteredPinsCount,
+  uniqueMappedBooksCount,
+  topCapitals,
+  regionalCoverage,
   nonEarthBooks,
   isNonEarthExpanded,
   onToggleNonEarthExpanded,
+  onSelectCapital,
   onClearSelection,
   onNavigateToBook,
 }: WorldMapInspectorProps) {
@@ -30,10 +55,21 @@ export function WorldMapInspector({
     ? new Set(selectedCluster.pins.map(p => p.book.id)).size
     : 0;
 
+  const selectedHeading = selectedSinglePin
+    ? selectedSinglePin.name
+    : selectedCluster
+      ? formatClusterTitle(selectedCluster)
+      : '';
+
   return (
-    <div className="lg:col-span-4 space-y-4">
-      {/* Context / Selected Location Inspector Panel */}
-      <div
+    <div className="space-y-4">
+      {/* Context / Selected Location Inspector Panel or Atlas Insights */}
+      <aside
+        aria-label={
+          selectedCluster
+            ? `Selected place: ${selectedHeading}`
+            : 'Atlas Insights'
+        }
         className="bento-card p-5 min-h-[300px] flex flex-col justify-between"
         id="literary-context-panel"
       >
@@ -46,11 +82,7 @@ export function WorldMapInspector({
                 </span>
                 <h3 className="font-display text-lg font-semibold text-on-surface flex items-center gap-2">
                   <MapPin className="text-tertiary w-4 h-4 flex-shrink-0" />
-                  <span className="truncate">
-                    {selectedSinglePin
-                      ? selectedSinglePin.name
-                      : 'Geographical Cluster'}
-                  </span>
+                  <span className="truncate">{selectedHeading}</span>
                 </h3>
                 <p className="text-xs text-on-surface-variant font-sans mt-1">
                   <span className="font-mono tabular-nums font-semibold text-on-surface">
@@ -77,7 +109,7 @@ export function WorldMapInspector({
             </div>
 
             {/* List of book settings within this cluster */}
-            <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
+            <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
               {selectedCluster.pins.map((pin, i) => {
                 const targetLibId = pin.book.libraryId || libraryId;
                 const href = targetLibId
@@ -100,13 +132,20 @@ export function WorldMapInspector({
                     }
                     className="bg-surface-container-low/60 hover:bg-surface-container border border-outline-variant/45"
                     meta={
-                      <Badge
-                        variant="outline"
-                        size="sm"
-                        className="uppercase tracking-wider text-[10px] font-semibold bg-tertiary/10 text-tertiary border-tertiary/25"
-                      >
-                        {pin.adminLevel}
-                      </Badge>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          variant="outline"
+                          size="sm"
+                          className="uppercase tracking-wider text-[10px] font-semibold bg-tertiary/10 text-tertiary border-tertiary/25"
+                        >
+                          {pin.adminLevel}
+                        </Badge>
+                        {!selectedSinglePin && (
+                          <span className="text-[11px] font-sans text-on-surface-variant truncate">
+                            {pin.name}
+                          </span>
+                        )}
+                      </div>
                     }
                     excerpt={
                       pin.rationale ? (
@@ -116,6 +155,117 @@ export function WorldMapInspector({
                   />
                 );
               })}
+            </div>
+          </div>
+        ) : topCapitals.length > 0 ? (
+          /* Rich Unselected State: Atlas Insights */
+          <div className="space-y-5 flex-1" id="atlas-insights-panel">
+            <div className="border-b border-outline-variant/50 pb-3.5">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-on-surface-variant mb-1">
+                <Compass
+                  className="w-3.5 h-3.5 text-tertiary shrink-0"
+                  aria-hidden="true"
+                />
+                <span>Atlas Insights</span>
+              </div>
+              <h3 className="font-display text-lg font-semibold text-on-surface">
+                Literary Geography Overview
+              </h3>
+              <p className="text-xs text-on-surface-variant font-sans mt-1">
+                <span className="font-mono tabular-nums font-semibold text-on-surface">
+                  {uniqueMappedBooksCount}
+                </span>{' '}
+                {uniqueMappedBooksCount === 1 ? 'book' : 'books'} across{' '}
+                <span className="font-mono tabular-nums font-semibold text-on-surface">
+                  {filteredPinsCount}
+                </span>{' '}
+                mapped {filteredPinsCount === 1 ? 'setting' : 'settings'}
+              </p>
+            </div>
+
+            {/* Regional / Continent Coverage Bar */}
+            {regionalCoverage.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-sans font-semibold uppercase tracking-wider text-on-surface-variant">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Globe2
+                      className="w-3.5 h-3.5 text-atlas"
+                      aria-hidden="true"
+                    />
+                    <span>Regional Coverage</span>
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    {regionalCoverage.length}{' '}
+                    {regionalCoverage.length === 1 ? 'region' : 'regions'}
+                  </span>
+                </div>
+
+                <div
+                  aria-hidden="true"
+                  className="w-full h-2.5 rounded-full overflow-hidden flex bg-surface-container-high border border-outline-variant/40"
+                >
+                  {regionalCoverage.map((entry, idx) => (
+                    <div
+                      key={entry.region}
+                      className={`${REGION_BAR_COLORS[idx % REGION_BAR_COLORS.length]} h-full transition-all`}
+                      style={{width: `${entry.sharePct}%`}}
+                    />
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-1">
+                  {regionalCoverage.map((entry, idx) => (
+                    <div
+                      key={entry.region}
+                      className="flex items-center justify-between gap-1.5 text-xs"
+                    >
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <span
+                          aria-hidden="true"
+                          className={`w-2 h-2 rounded-full shrink-0 ${REGION_BAR_COLORS[idx % REGION_BAR_COLORS.length]}`}
+                        />
+                        <span className="text-on-surface truncate">
+                          {entry.region}
+                        </span>
+                      </span>
+                      <span className="font-mono tabular-nums text-[11px] text-on-surface-variant shrink-0">
+                        {entry.sharePct}%
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Top Literary Capitals (Click to Fly-To & Inspect) */}
+            <div className="space-y-2 border-t border-outline-variant/45 pt-4">
+              <div className="text-[11px] font-sans font-semibold uppercase tracking-wider text-on-surface-variant">
+                Top Literary Capitals
+              </div>
+              <div className="space-y-1.5">
+                {topCapitals.map(capital => (
+                  <button
+                    key={capital.name}
+                    type="button"
+                    onClick={() => onSelectCapital(capital)}
+                    className="w-full text-left px-3 py-2 rounded-xl bg-surface-container-low/70 hover:bg-surface-container border border-outline-variant/45 hover:border-tertiary/45 transition-colors flex items-center justify-between gap-2.5 group cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <MapPin
+                        className="w-3.5 h-3.5 text-tertiary shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="text-xs font-semibold text-on-surface truncate group-hover:text-primary transition-colors">
+                        {capital.name}
+                      </span>
+                    </div>
+                    <span className="font-mono tabular-nums text-[11px] font-semibold text-on-surface-variant bg-surface px-2 py-0.5 rounded-md border border-outline-variant/40 shrink-0">
+                      {capital.uniqueBookCount}{' '}
+                      {capital.uniqueBookCount === 1 ? 'book' : 'books'}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         ) : (
@@ -135,7 +285,7 @@ export function WorldMapInspector({
             </div>
           </div>
         )}
-      </div>
+      </aside>
 
       {/* Non-Earth Archive accordion block */}
       <div className="bento-card overflow-hidden" id="non-earth-archive">

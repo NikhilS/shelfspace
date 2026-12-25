@@ -14,7 +14,7 @@ export function ArchivalWorldMapSvg({
   return (
     <svg
       viewBox="0 0 1000 500"
-      preserveAspectRatio="none"
+      preserveAspectRatio="xMidYMid meet"
       className={`pointer-events-none select-none ${className}`}
       aria-hidden="true"
     >

@@ -124,6 +124,11 @@ describe('LibraryHeader - Adaptive Density & Curated Hero Controls', () => {
     const radioOptions = screen.getAllByRole('radio');
     expect(radioOptions.length).toBe(9);
 
+    // 3 clear style categories keep the 9 showcase layouts scannable
+    expect(screen.getByText('Architectural Shelves')).toBeInTheDocument();
+    expect(screen.getByText('Editorial Grids')).toBeInTheDocument();
+    expect(screen.getByText('Illustrated')).toBeInTheDocument();
+
     expect(
       screen.getByRole('radio', {name: /Collector's Spine Row/i}),
     ).toBeInTheDocument();

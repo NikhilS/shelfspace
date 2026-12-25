@@ -3,7 +3,12 @@ import {render, screen, fireEvent, waitFor} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {ConstellationMap} from './ConstellationMap';
 import {ConstellationChart} from './constellations/ConstellationChart';
-import {computeSemanticLod} from './constellations/types';
+import {
+  computeSemanticLod,
+  getClusterColor,
+  getKinshipTier,
+  getSharedAttributeCues,
+} from './constellations/types';
 import {
   kmeans,
   optimalKMeans,
@@ -319,6 +324,34 @@ describe('ConstellationMap & Celestial Math Engine', () => {
     expect(screen.getByText('Nearest Semantic Neighbors')).toBeTruthy();
     expect(screen.getAllByText('94%').length).toBeGreaterThan(0);
     expect(screen.getByText('Open Book Details')).toBeTruthy();
+
+    // Verify calibrated kinship tier + shared attribute cues alongside percentage
+    expect(screen.getAllByText('Close Kin').length).toBeGreaterThan(0);
+    expect(screen.getByText(/Shared: Science Fiction/i)).toBeInTheDocument();
+
+    // Switch Color-By lens and confirm legend appears cleanly
+    fireEvent.click(screen.getByRole('radio', {name: 'Genre'}));
+    expect(screen.getByLabelText('Color lens legend')).toBeInTheDocument();
+
+    // Verify dual light/dark mineral palettes & kinship tier helpers
+    expect(getClusterColor(0, true)).not.toBe(getClusterColor(0, false));
+    expect(getKinshipTier(0.9).label).toBe('Close Kin');
+    expect(getKinshipTier(0.78).label).toBe('Related');
+    expect(getKinshipTier(0.65).label).toBe('Bridge');
+    expect(
+      getSharedAttributeCues(
+        {
+          author: 'Ursula Le Guin',
+          primaryGenre: 'Sci-Fi',
+          publishedDate: '1969',
+        },
+        {
+          author: 'Ursula Le Guin',
+          primaryGenre: 'Sci-Fi',
+          publishedDate: '1968',
+        },
+      ),
+    ).toEqual(['Same author', 'Sci-Fi']);
 
     // Click the neighbor in the inspector to hop to Hyperion
     fireEvent.click(screen.getAllByText('Hyperion')[0]);

@@ -1,13 +1,14 @@
-import {useMemo} from 'react';
+import React, {useMemo} from 'react';
 import {ChevronDown, ChevronUp, Maximize2, ZoomIn, ZoomOut} from 'lucide-react';
 import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
 import type {ScatterPoint} from '../../hooks/useConstellationData';
 import type {Point2D} from '../../lib/clustering';
 import type {SpatialGridIndex} from './spatialIndex';
 import {
-  CLUSTER_COLORS,
   type ClusterGeometry,
+  type ConstellationColorLens,
   type SemanticLodWeights,
+  resolveStarLensColor,
 } from './types';
 
 interface PlacedRect {
@@ -24,6 +25,10 @@ export interface ConstellationSemanticOverlayProps {
   cameraSnapshot: {x: number; y: number; zoom: number};
   viewportSize: {width: number; height: number};
   lodWeights: SemanticLodWeights;
+  isDark: boolean;
+  colorLens: ConstellationColorLens;
+  genreIndexMap: Map<string, number>;
+  overlayTransformRef?: React.RefObject<HTMLDivElement | null>;
   selectedStarId: string | null;
   selectedStar: ScatterPoint | null;
   hoveredStarId: string | null;
@@ -55,6 +60,10 @@ export function ConstellationSemanticOverlay({
   cameraSnapshot,
   viewportSize,
   lodWeights,
+  isDark,
+  colorLens,
+  genreIndexMap,
+  overlayTransformRef,
   selectedStarId,
   selectedStar,
   hoveredStarId,
@@ -393,10 +402,12 @@ export function ConstellationSemanticOverlay({
       }
       placed.push(rect);
 
-      const color =
-        pt.clusterId >= 0
-          ? CLUSTER_COLORS[pt.clusterId % CLUSTER_COLORS.length]
-          : '#78716C';
+      const color = resolveStarLensColor(
+        pt,
+        colorLens,
+        isDark,
+        genreIndexMap,
+      ).blended;
 
       plates.push({
         star: pt,
@@ -416,6 +427,9 @@ export function ConstellationSemanticOverlay({
     viewportSize,
     spatialIndex,
     plotData,
+    colorLens,
+    isDark,
+    genreIndexMap,
     selectedStarId,
     hoveredStarId,
     selectedNeighborMap,
@@ -430,130 +444,137 @@ export function ConstellationSemanticOverlay({
         aria-label="Constellation Map Semantic Overlay"
         className="absolute inset-0 pointer-events-none overflow-hidden z-10"
       >
-        {visibleClusterBanners.map(({cluster, x, y, isFocused, opacity}) => (
-          <button
-            key={`banner-${cluster.clusterId}`}
-            type="button"
-            onClick={() => onFocusCluster(cluster.clusterId)}
-            style={{
-              left: 0,
-              top: 0,
-              transform: `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -50%)`,
-              opacity,
-            }}
-            className={`pointer-events-auto absolute will-change-transform inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-md border transition-colors ${
-              isFocused
-                ? 'bg-surface text-on-surface border-primary shadow-sm'
-                : 'bg-surface/95 text-on-surface border-outline-variant/70 shadow-2xs hover:border-outline'
-            }`}
-          >
-            <span
-              className="w-2 h-2 rounded-xs shrink-0"
-              style={{backgroundColor: cluster.color}}
-            />
-            <span className="font-serif text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-on-surface whitespace-nowrap">
-              {cluster.name}
-            </span>
-            <span className="font-mono tabular-nums text-[10px] font-semibold text-on-surface-variant">
-              {cluster.pointIndices.length}
-            </span>
-          </button>
-        ))}
-
-        {visibleTitleCallouts.map(
-          ({
-            star,
-            id,
-            x,
-            y,
-            isSelected,
-            isHovered,
-            isNeighbor,
-            affinityPct,
-            opacity,
-          }) => (
+        <div
+          ref={overlayTransformRef}
+          className="absolute inset-0 origin-center will-change-transform"
+        >
+          {visibleClusterBanners.map(({cluster, x, y, isFocused, opacity}) => (
             <button
-              key={`title-${id}`}
+              key={`banner-${cluster.clusterId}`}
               type="button"
-              onClick={() => onFocusStar(star)}
-              style={{
-                left: 0,
-                top: 0,
-                transform: `translate3d(${Math.round(x + 10)}px, ${Math.round(y)}px, 0) translateY(-50%)`,
-                opacity,
-              }}
-              className={`pointer-events-auto absolute will-change-transform inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-left transition-colors ${
-                isSelected || isHovered
-                  ? 'bg-surface text-on-surface border-primary shadow-sm z-20'
-                  : isNeighbor
-                    ? 'bg-surface/95 text-on-surface border-primary/50 shadow-2xs z-10'
-                    : 'bg-surface/90 text-on-surface border-outline-variant/60 hover:bg-surface'
-              }`}
-            >
-              <span className="font-sans text-[11px] font-semibold truncate max-w-[165px]">
-                {star.book.title}
-              </span>
-              {affinityPct !== null && (
-                <span className="font-mono tabular-nums text-[10px] font-bold text-primary shrink-0">
-                  {affinityPct}%
-                </span>
-              )}
-            </button>
-          ),
-        )}
-
-        {visibleBookCoverPlates.map(
-          ({star, id, x, y, color, isSelected, isNeighbor}) => (
-            <button
-              key={`cover-${id}`}
-              type="button"
-              onClick={() => onFocusStar(star)}
+              onClick={() => onFocusCluster(cluster.clusterId)}
               style={{
                 left: 0,
                 top: 0,
                 transform: `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -50%)`,
-                opacity: lodWeights.coverOpacity,
+                opacity,
               }}
-              className={`pointer-events-auto absolute will-change-transform flex flex-col items-center gap-1 p-1 rounded-lg border transition-colors ${
-                isSelected
-                  ? 'bg-surface border-primary shadow-md z-20 ring-2 ring-primary/30'
-                  : isNeighbor
-                    ? 'bg-surface/95 border-primary/60 shadow-sm z-10'
-                    : 'bg-surface/95 border-outline-variant/70 shadow-xs'
+              className={`pointer-events-auto absolute will-change-transform inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-md border transition-colors cursor-pointer ${
+                isFocused
+                  ? 'bg-surface text-on-surface border-primary shadow-sm'
+                  : 'bg-surface/95 text-on-surface border-outline-variant/70 shadow-2xs hover:border-outline'
               }`}
             >
-              <div className="relative w-11 h-16 rounded-xs overflow-hidden border border-outline-variant/40 shrink-0">
-                {star.book.coverUrl ? (
-                  <img
-                    src={star.book.coverUrl}
-                    alt={star.book.title}
-                    className="w-full h-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <MonographCoverFallback
-                    title={star.book.title}
-                    author={star.book.author}
-                    publishedYear={star.book.publishedDate}
-                    variant="micro"
-                    className="w-full h-full"
-                  />
-                )}
-                <span
-                  className="absolute bottom-0 inset-x-0 h-1"
-                  style={{backgroundColor: color}}
-                />
-              </div>
-              <span className="font-serif text-[10px] font-semibold text-on-surface leading-tight max-w-[68px] truncate">
-                {star.book.title}
+              <span
+                aria-hidden="true"
+                className="w-2 h-2 rounded-xs shrink-0"
+                style={{backgroundColor: cluster.color}}
+              />
+              <span className="font-serif text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-on-surface whitespace-nowrap">
+                {cluster.name}
+              </span>
+              <span className="font-mono tabular-nums text-[10px] font-semibold text-on-surface-variant">
+                {cluster.pointIndices.length}
               </span>
             </button>
-          ),
-        )}
+          ))}
+
+          {visibleTitleCallouts.map(
+            ({
+              star,
+              id,
+              x,
+              y,
+              isSelected,
+              isHovered,
+              isNeighbor,
+              affinityPct,
+              opacity,
+            }) => (
+              <button
+                key={`title-${id}`}
+                type="button"
+                onClick={() => onFocusStar(star)}
+                style={{
+                  left: 0,
+                  top: 0,
+                  transform: `translate3d(${Math.round(x + 10)}px, ${Math.round(y)}px, 0) translateY(-50%)`,
+                  opacity,
+                }}
+                className={`pointer-events-auto absolute will-change-transform inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-left transition-colors cursor-pointer ${
+                  isSelected || isHovered
+                    ? 'bg-surface text-on-surface border-primary shadow-sm z-20'
+                    : isNeighbor
+                      ? 'bg-surface/95 text-on-surface border-primary/50 shadow-2xs z-10'
+                      : 'bg-surface/90 text-on-surface border-outline-variant/60 hover:bg-surface'
+                }`}
+              >
+                <span className="font-sans text-[11px] font-semibold truncate max-w-[165px]">
+                  {star.book.title}
+                </span>
+                {affinityPct !== null && (
+                  <span className="font-mono tabular-nums text-[10px] font-bold text-primary shrink-0">
+                    {affinityPct}%
+                  </span>
+                )}
+              </button>
+            ),
+          )}
+
+          {visibleBookCoverPlates.map(
+            ({star, id, x, y, color, isSelected, isNeighbor}) => (
+              <button
+                key={`cover-${id}`}
+                type="button"
+                onClick={() => onFocusStar(star)}
+                style={{
+                  left: 0,
+                  top: 0,
+                  transform: `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -50%)`,
+                  opacity: lodWeights.coverOpacity,
+                }}
+                className={`pointer-events-auto absolute will-change-transform flex flex-col items-center gap-1 p-1 rounded-lg border transition-colors cursor-pointer ${
+                  isSelected
+                    ? 'bg-surface border-primary shadow-md z-20 ring-2 ring-primary/30'
+                    : isNeighbor
+                      ? 'bg-surface/95 border-primary/60 shadow-sm z-10'
+                      : 'bg-surface/95 border-outline-variant/70 shadow-xs'
+                }`}
+              >
+                <div className="relative w-11 h-16 rounded-xs overflow-hidden border border-outline-variant/40 shrink-0">
+                  {star.book.coverUrl ? (
+                    <img
+                      src={star.book.coverUrl}
+                      alt={star.book.title}
+                      className="w-full h-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <MonographCoverFallback
+                      title={star.book.title}
+                      author={star.book.author}
+                      publishedYear={star.book.publishedDate}
+                      variant="micro"
+                      className="w-full h-full"
+                    />
+                  )}
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-0 inset-x-0 h-1"
+                    style={{backgroundColor: color}}
+                  />
+                </div>
+                <span className="font-serif text-[10px] font-semibold text-on-surface leading-tight max-w-[68px] truncate">
+                  {star.book.title}
+                </span>
+              </button>
+            ),
+          )}
+        </div>
       </div>
 
       {hoveredStar && hoveredStar.id !== selectedStarId && (
-        <div className="hidden lg:block absolute bottom-3 left-3 z-20 max-w-xs pointer-events-none bg-surface border border-outline-variant/80 rounded-xl p-3 shadow-md text-on-surface">
+        <div className="hidden lg:block absolute bottom-16 left-3 z-20 max-w-xs pointer-events-none bg-surface border border-outline-variant/80 rounded-xl p-3 shadow-md text-on-surface">
           <div className="flex items-start gap-2.5">
             {hoveredStar.book.coverUrl ? (
               <img
@@ -594,6 +615,8 @@ export interface ConstellationHudBarProps {
   totalConstellations: number;
   tierLabel: string;
   zoomDisplay: number;
+  tierLabelRef?: React.RefObject<HTMLSpanElement | null>;
+  zoomReadoutRef?: React.RefObject<HTMLSpanElement | null>;
   isHudCollapsed: boolean;
   onToggleHudCollapsed: () => void;
   onZoomStep: (factor: number) => void;
@@ -605,13 +628,15 @@ export function ConstellationHudBar({
   totalConstellations,
   tierLabel,
   zoomDisplay,
+  tierLabelRef,
+  zoomReadoutRef,
   isHudCollapsed,
   onToggleHudCollapsed,
   onZoomStep,
   onResetView,
 }: ConstellationHudBarProps) {
   return (
-    <div className="w-full lg:w-auto lg:absolute lg:bottom-3 lg:left-1/2 lg:-translate-x-1/2 z-20 flex flex-wrap items-center justify-between lg:justify-center gap-2 lg:gap-1.5 px-3 py-2 lg:px-2.5 lg:py-1.5 rounded-xl bg-surface border border-outline-variant/80 text-on-surface shadow-xs lg:shadow-sm">
+    <div className="w-full lg:w-auto lg:absolute lg:bottom-3 lg:left-1/2 lg:-translate-x-1/2 z-20 flex flex-wrap items-center justify-between lg:justify-center gap-2 lg:gap-1.5 px-3 py-2 lg:px-2.5 lg:py-1.5 rounded-xl bg-surface/95 backdrop-blur-sm border border-outline-variant/80 text-on-surface shadow-xs lg:shadow-sm">
       {!isHudCollapsed && (
         <div className="flex items-center gap-1.5 sm:gap-2 lg:pr-2 lg:border-r border-outline-variant/60 text-xs text-on-surface-variant">
           <span className="font-mono tabular-nums font-semibold text-on-surface">
@@ -622,7 +647,10 @@ export function ConstellationHudBar({
             {totalConstellations} constellations
           </span>
           <span aria-hidden="true">·</span>
-          <span className="font-sans font-medium text-primary">
+          <span
+            ref={tierLabelRef}
+            className="font-sans font-medium text-primary"
+          >
             {tierLabel}
           </span>
         </div>
@@ -634,12 +662,15 @@ export function ConstellationHudBar({
           onClick={() => onZoomStep(0.78)}
           title="Zoom out"
           aria-label="Zoom out"
-          className="p-2 lg:p-1.5 rounded-lg hover:bg-surface-container text-on-surface transition-colors"
+          className="p-2 lg:p-1.5 rounded-lg hover:bg-surface-container text-on-surface transition-colors cursor-pointer"
         >
           <ZoomOut className="w-4 h-4" />
         </button>
 
-        <span className="font-mono tabular-nums text-xs font-semibold text-on-surface min-w-[3.25rem] text-center">
+        <span
+          ref={zoomReadoutRef}
+          className="font-mono tabular-nums text-xs font-semibold text-on-surface min-w-[3.25rem] text-center"
+        >
           {zoomDisplay}%
         </span>
 
@@ -648,7 +679,7 @@ export function ConstellationHudBar({
           onClick={() => onZoomStep(1.28)}
           title="Zoom in"
           aria-label="Zoom in"
-          className="p-2 lg:p-1.5 rounded-lg hover:bg-surface-container text-on-surface transition-colors"
+          className="p-2 lg:p-1.5 rounded-lg hover:bg-surface-container text-on-surface transition-colors cursor-pointer"
         >
           <ZoomIn className="w-4 h-4" />
         </button>
@@ -658,7 +689,7 @@ export function ConstellationHudBar({
           onClick={onResetView}
           title="Fit all constellations"
           aria-label="Fit all constellations"
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant/50 text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant/50 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer"
         >
           <Maximize2 className="w-3.5 h-3.5" />
           <span>Fit Atlas</span>
@@ -669,7 +700,7 @@ export function ConstellationHudBar({
           onClick={onToggleHudCollapsed}
           title={isHudCollapsed ? 'Expand HUD' : 'Collapse HUD'}
           aria-label={isHudCollapsed ? 'Expand HUD' : 'Collapse HUD'}
-          className="hidden lg:inline-flex p-1.5 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors"
+          className="hidden lg:inline-flex p-1.5 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
         >
           {isHudCollapsed ? (
             <ChevronUp className="w-3.5 h-3.5" />

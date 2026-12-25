@@ -1,26 +1,38 @@
 import React from 'react';
-import {TimelineCluster} from './TimelineControls';
+import {TimelineCluster, formatYear} from './TimelineControls';
 import {computeRiverGeometry, TimelineEraMarker} from './TimelineEraMarker';
+import type {ChronologicalGapMarker} from './timelineMath';
 
 export interface TimelineRiverCanvasProps {
   clusters: TimelineCluster[];
   riverGeometry: ReturnType<typeof computeRiverGeometry>;
+  chronologicalGaps?: ChronologicalGapMarker[];
   selectedClusterKey: number | null;
   hoveredClusterKey: number | null;
+  activeSpanArcId?: string | null;
   onSelectCluster: (key: number | null) => void;
   onHoverCluster: (key: number | null) => void;
+  onSelectSpanArc?: (arcId: string, clusterKey: number) => void;
   stageContainerRef: React.RefObject<HTMLDivElement | null>;
 }
 
 export function TimelineRiverCanvas({
   clusters,
   riverGeometry,
+  chronologicalGaps = [],
   selectedClusterKey,
   hoveredClusterKey,
+  activeSpanArcId = null,
   onSelectCluster,
   onHoverCluster,
+  onSelectSpanArc,
   stageContainerRef,
 }: TimelineRiverCanvasProps) {
+  const gapByAfterKey = new Map<number, ChronologicalGapMarker>();
+  for (const gap of chronologicalGaps) {
+    gapByAfterKey.set(gap.afterClusterKey, gap);
+  }
+
   return (
     <div
       ref={stageContainerRef}
@@ -211,9 +223,10 @@ export function TimelineRiverCanvas({
         {riverGeometry.spanArcs.map(arc => {
           const parentCluster = clusters[arc.fromClusterIndex];
           const isHighlighted =
-            parentCluster &&
-            (selectedClusterKey === parentCluster.key ||
-              hoveredClusterKey === parentCluster.key);
+            activeSpanArcId === arc.id ||
+            (parentCluster &&
+              (selectedClusterKey === parentCluster.key ||
+                hoveredClusterKey === parentCluster.key));
 
           return (
             <g key={arc.id}>
@@ -221,16 +234,16 @@ export function TimelineRiverCanvas({
                 d={arc.pathD}
                 fill="none"
                 stroke="var(--color-atlas)"
-                strokeOpacity={isHighlighted ? '0.75' : '0.32'}
-                strokeWidth={isHighlighted ? '1.8' : '1.15'}
+                strokeOpacity={isHighlighted ? '0.88' : '0.35'}
+                strokeWidth={isHighlighted ? '2.2' : '1.15'}
                 strokeDasharray="3 4"
               />
               <circle
                 cx={arc.midX}
                 cy={arc.midY}
-                r={isHighlighted ? 4 : 2.8}
+                r={isHighlighted ? 4.5 : 3}
                 fill="var(--color-atlas)"
-                fillOpacity={isHighlighted ? '0.85' : '0.45'}
+                fillOpacity={isHighlighted ? '0.92' : '0.48'}
               />
             </g>
           );
@@ -268,6 +281,78 @@ export function TimelineRiverCanvas({
           );
         })}
       </svg>
+
+      {/* Honest Chronological Gap Markers between non-adjacent bends */}
+      {riverGeometry.bendNodes.map((node, idx) => {
+        const nextNode = riverGeometry.bendNodes[idx + 1];
+        if (!nextNode) {
+          return null;
+        }
+        const gap = gapByAfterKey.get(node.cluster.key);
+        if (!gap) {
+          return null;
+        }
+        const midY = Math.round((node.y + nextNode.y) * 0.5);
+        return (
+          <div
+            key={`gap-${gap.afterClusterKey}-${gap.beforeClusterKey}`}
+            style={{top: `${midY}px`}}
+            data-testid="timeline-gap-marker"
+            className="pointer-events-none absolute inset-x-0 -translate-y-1/2 flex justify-center z-10"
+          >
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface/95 border border-outline-variant/65 text-[10px] font-mono tabular-nums text-on-surface-variant shadow-2xs">
+              <span aria-hidden="true">···</span>
+              <span>{gap.gapYears.toLocaleString()} yr gap</span>
+              <span aria-hidden="true">···</span>
+            </span>
+          </div>
+        );
+      })}
+
+      {/* Interactive Multi-Era Span Arc Callout Nodes */}
+      {riverGeometry.spanArcs.map(arc => {
+        const parentCluster = clusters[arc.fromClusterIndex];
+        if (!parentCluster) {
+          return null;
+        }
+        const isHighlighted =
+          activeSpanArcId === arc.id ||
+          selectedClusterKey === parentCluster.key ||
+          hoveredClusterKey === parentCluster.key;
+        const leftPct = (arc.midX / riverGeometry.W) * 100;
+
+        return (
+          <button
+            key={`arc-callout-${arc.id}`}
+            type="button"
+            style={{
+              left: `${leftPct}%`,
+              top: `${arc.midY}px`,
+            }}
+            onClick={() => {
+              if (onSelectSpanArc) {
+                onSelectSpanArc(arc.id, parentCluster.key);
+              } else {
+                onSelectCluster(parentCluster.key);
+              }
+            }}
+            onMouseEnter={() => onHoverCluster(parentCluster.key)}
+            onMouseLeave={() => onHoverCluster(null)}
+            title={`${arc.bookTitle}: ${formatYear(arc.startYear)} – ${formatYear(arc.endYear)} (${arc.durationYears} yrs)`}
+            aria-label={`Multi-era span: ${arc.bookTitle}, ${formatYear(arc.startYear)} to ${formatYear(arc.endYear)}`}
+            className={`hidden sm:inline-flex items-center gap-1 absolute -translate-x-1/2 -translate-y-1/2 z-20 px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas/50 ${
+              isHighlighted
+                ? 'bg-atlas text-on-atlas border-atlas shadow-xs'
+                : 'bg-surface/95 text-atlas border-atlas/45 hover:border-atlas'
+            }`}
+          >
+            <span className="font-sans font-semibold max-w-[110px] truncate">
+              {arc.bookTitle}
+            </span>
+            <span>· {arc.durationYears}y</span>
+          </button>
+        );
+      })}
 
       {riverGeometry.bendNodes.map(node => (
         <TimelineEraMarker

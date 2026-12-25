@@ -11,15 +11,80 @@ import {
   traceSmoothClosedHull,
 } from './constellationWorldCache';
 import {
-  CLUSTER_COLORS,
   type ClusterGeometry,
+  type ConstellationColorLens,
   type SemanticLodWeights,
   type StippleGrain,
-  blendHexColors,
+  getClusterColor,
   hexToRgba,
+  resolveStarLensColor,
 } from './types';
 
 export {traceSmoothClosedHull};
+
+const STAR_HALO_SPRITE_SIZE = 64;
+const MAX_HALO_SPRITES = 64;
+const starHaloSpriteCache = new Map<string, HTMLCanvasElement>();
+
+/**
+ * Returns a pre-rendered offscreen radial glow sprite for `(primaryColor, secondaryColor, isAlphaHub)`,
+ * eliminating per-star `ctx.createRadialGradient()` allocations during 60fps pans/zooms.
+ */
+function getOrCreateStarHaloSprite(
+  primaryColor: string,
+  secondaryColor: string,
+  isAlphaHub: boolean,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') {
+    return null;
+  }
+  const cacheKey = `${primaryColor}|${secondaryColor}|${isAlphaHub ? '1' : '0'}`;
+  const cached = starHaloSpriteCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const sprite = document.createElement('canvas');
+  sprite.width = STAR_HALO_SPRITE_SIZE;
+  sprite.height = STAR_HALO_SPRITE_SIZE;
+
+  let sCtx: CanvasRenderingContext2D | null;
+  try {
+    sCtx = sprite.getContext('2d');
+  } catch {
+    return null;
+  }
+  if (!sCtx) {
+    return null;
+  }
+
+  const half = STAR_HALO_SPRITE_SIZE * 0.5;
+  const grad = sCtx.createRadialGradient(
+    half,
+    half,
+    half * 0.08,
+    half,
+    half,
+    half,
+  );
+  grad.addColorStop(0, hexToRgba(primaryColor, isAlphaHub ? 0.42 : 0.36));
+  grad.addColorStop(0.55, hexToRgba(secondaryColor, 0.14));
+  grad.addColorStop(1, hexToRgba(secondaryColor, 0));
+
+  sCtx.fillStyle = grad;
+  sCtx.beginPath();
+  sCtx.arc(half, half, half, 0, Math.PI * 2);
+  sCtx.fill();
+
+  if (starHaloSpriteCache.size >= MAX_HALO_SPRITES) {
+    const oldestKey = starHaloSpriteCache.keys().next().value;
+    if (oldestKey) {
+      starHaloSpriteCache.delete(oldestKey);
+    }
+  }
+  starHaloSpriteCache.set(cacheKey, sprite);
+  return sprite;
+}
 
 export interface RenderConstellationParams {
   ctx: CanvasRenderingContext2D;
@@ -29,6 +94,8 @@ export interface RenderConstellationParams {
   isDark: boolean;
   cam: {x: number; y: number; zoom: number};
   lod?: SemanticLodWeights;
+  colorLens?: ConstellationColorLens;
+  genreIndexMap?: Map<string, number>;
   plotData: ScatterPoint[];
   clustersGeometry: ClusterGeometry[];
   crossClusterBridges?: CrossClusterBridge[];
@@ -58,6 +125,8 @@ export function renderConstellationFrame({
   isDark,
   cam,
   lod,
+  colorLens = 'themes',
+  genreIndexMap = new Map<string, number>(),
   plotData,
   clustersGeometry,
   crossClusterBridges = [],
@@ -180,6 +249,7 @@ export function renderConstellationFrame({
     semanticWebEdges,
     isDark,
     focusedClusterId,
+    colorLens,
   );
 
   if (cachedWorldCanvas && typeof ctx.drawImage === 'function') {
@@ -276,12 +346,16 @@ export function renderConstellationFrame({
 
       const colorStart =
         bridge.sourceClusterId >= 0
-          ? CLUSTER_COLORS[bridge.sourceClusterId % CLUSTER_COLORS.length]
-          : '#B45309';
+          ? getClusterColor(bridge.sourceClusterId, isDark)
+          : isDark
+            ? '#FBBF24'
+            : '#B45309';
       const colorEnd =
         bridge.targetClusterId >= 0
-          ? CLUSTER_COLORS[bridge.targetClusterId % CLUSTER_COLORS.length]
-          : '#9A3412';
+          ? getClusterColor(bridge.targetClusterId, isDark)
+          : isDark
+            ? '#FB923C'
+            : '#9A3412';
 
       const bridgeGrad = ctx.createLinearGradient(
         pStart.x,
@@ -449,26 +523,18 @@ export function renderConstellationFrame({
     const isSearchMatch = matchingStarIds ? matchingStarIds.has(id) : false;
     const isAlphaHub = anchorStarSet.has(i);
 
-    const primaryColor =
-      pt.clusterId >= 0
-        ? CLUSTER_COLORS[pt.clusterId % CLUSTER_COLORS.length]
-        : '#78716C';
+    const {
+      primary: primaryColor,
+      secondary: secondaryColor,
+      blended: baseColor,
+    } = resolveStarLensColor(pt, colorLens, isDark, genreIndexMap);
 
-    const secondaryClusterId = pt.secondaryClusterId;
-    const secondaryWeight = pt.secondaryWeight;
     const hasSecondaryAffinity =
-      typeof secondaryClusterId === 'number' &&
-      secondaryClusterId >= 0 &&
-      typeof secondaryWeight === 'number' &&
-      secondaryWeight >= 0.14;
-
-    const secondaryColor = hasSecondaryAffinity
-      ? CLUSTER_COLORS[secondaryClusterId % CLUSTER_COLORS.length]
-      : primaryColor;
-
-    const baseColor = hasSecondaryAffinity
-      ? blendHexColors(primaryColor, secondaryColor, secondaryWeight)
-      : primaryColor;
+      colorLens === 'themes' &&
+      typeof pt.secondaryClusterId === 'number' &&
+      pt.secondaryClusterId >= 0 &&
+      typeof pt.secondaryWeight === 'number' &&
+      pt.secondaryWeight >= 0.14;
 
     let alpha = 1;
     if (hasSearchFilter && !isSearchMatch && !isSelected) {
@@ -508,30 +574,48 @@ export function renderConstellationFrame({
 
     const haloRadius =
       coreRadius * (isSelected || isHovered ? 3.8 : isAlphaHub ? 3.05 : 2.65);
-    const glowGrad = ctx.createRadialGradient(
-      sp.x,
-      sp.y,
-      coreRadius * 0.2,
-      sp.x,
-      sp.y,
-      haloRadius,
+    const haloSprite = getOrCreateStarHaloSprite(
+      primaryColor,
+      hasSecondaryAffinity ? secondaryColor : primaryColor,
+      isAlphaHub,
     );
-    glowGrad.addColorStop(
-      0,
-      hexToRgba(primaryColor, (isAlphaHub ? 0.42 : 0.36) * alpha),
-    );
-    glowGrad.addColorStop(
-      0.55,
-      hexToRgba(
-        hasSecondaryAffinity ? secondaryColor : primaryColor,
-        0.14 * alpha,
-      ),
-    );
-    glowGrad.addColorStop(1, hexToRgba(secondaryColor, 0));
-    ctx.fillStyle = glowGrad;
-    ctx.beginPath();
-    ctx.arc(sp.x, sp.y, haloRadius, 0, Math.PI * 2);
-    ctx.fill();
+    if (haloSprite && typeof ctx.drawImage === 'function') {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(
+        haloSprite,
+        sp.x - haloRadius,
+        sp.y - haloRadius,
+        haloRadius * 2,
+        haloRadius * 2,
+      );
+      ctx.restore();
+    } else {
+      const glowGrad = ctx.createRadialGradient(
+        sp.x,
+        sp.y,
+        coreRadius * 0.2,
+        sp.x,
+        sp.y,
+        haloRadius,
+      );
+      glowGrad.addColorStop(
+        0,
+        hexToRgba(primaryColor, (isAlphaHub ? 0.42 : 0.36) * alpha),
+      );
+      glowGrad.addColorStop(
+        0.55,
+        hexToRgba(
+          hasSecondaryAffinity ? secondaryColor : primaryColor,
+          0.14 * alpha,
+        ),
+      );
+      glowGrad.addColorStop(1, hexToRgba(secondaryColor, 0));
+      ctx.fillStyle = glowGrad;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, haloRadius, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     if (
       isAlphaHub &&

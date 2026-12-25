@@ -1,19 +1,17 @@
-import {useRef, useState, useCallback, useMemo} from 'react';
-import {ScatterPoint} from '../../hooks/useConstellationData';
-import {Point2D} from '../../lib/clustering';
-import {prefersReducedMotion} from '../../stores/coverTransitionStore';
+import {useCallback, useMemo} from 'react';
+import type {ScatterPoint} from '../../hooks/useConstellationData';
 import {
-  CameraState,
-  ClusterGeometry,
-  SemanticLodWeights,
+  usePanZoomCamera,
+  type PanZoomSnapshot,
+} from '../../hooks/usePanZoomCamera';
+import type {Point2D} from '../../lib/clustering';
+import {
+  type ClusterGeometry,
+  type SemanticLodWeights,
   computeSemanticLod,
 } from './types';
 
-export interface CameraSnapshot {
-  x: number;
-  y: number;
-  zoom: number;
-}
+export type CameraSnapshot = PanZoomSnapshot;
 
 export interface UseConstellationCameraParams {
   viewportSize: {width: number; height: number};
@@ -24,6 +22,21 @@ export interface UseConstellationCameraParams {
   onOpenDrawer?: () => void;
 }
 
+const MIN_ZOOM = 0.55;
+const MAX_ZOOM = 6.0;
+const WORLD_PAN_LIMIT = 145;
+
+function clampConstellationBounds(x: number, y: number): Point2D {
+  return {
+    x: Math.max(-WORLD_PAN_LIMIT, Math.min(WORLD_PAN_LIMIT, x)),
+    y: Math.max(-WORLD_PAN_LIMIT, Math.min(WORLD_PAN_LIMIT, y)),
+  };
+}
+
+function getConstellationLodTier(zoom: number): number {
+  return computeSemanticLod(zoom).tier;
+}
+
 export function useConstellationCamera({
   viewportSize,
   plotData,
@@ -32,24 +45,25 @@ export function useConstellationCamera({
   onSelectCluster,
   onOpenDrawer,
 }: UseConstellationCameraParams) {
-  const cameraRef = useRef<CameraState>({
-    x: 0,
-    y: 0,
-    zoom: 1,
-    targetX: 0,
-    targetY: 0,
-    targetZoom: 1,
-    vx: 0,
-    vy: 0,
+  const {
+    cameraRef,
+    cameraSnapshot,
+    lastCommittedRef,
+    triggerRenderRef,
+    clampZoom,
+    setTarget,
+    stepZoom,
+    stepPhysics,
+    commitSnapshotNow,
+  } = usePanZoomCamera({
+    minZoom: MIN_ZOOM,
+    maxZoom: MAX_ZOOM,
+    initialX: 0,
+    initialY: 0,
+    initialZoom: 1,
+    clampTarget: clampConstellationBounds,
+    getDiscreteKey: getConstellationLodTier,
   });
-
-  const [cameraSnapshot, setCameraSnapshot] = useState<CameraSnapshot>({
-    x: 0,
-    y: 0,
-    zoom: 1,
-  });
-
-  const triggerRenderRef = useRef<() => void>(() => {});
 
   const zoomDisplay = Math.round(cameraSnapshot.zoom * 100);
   const lodWeights = useMemo<SemanticLodWeights>(
@@ -107,15 +121,9 @@ export function useConstellationCamera({
         cameraRef.current.targetZoom,
         targetZoomLevel ?? 1.85,
       );
-
-      cameraRef.current.vx = 0;
-      cameraRef.current.vy = 0;
-      cameraRef.current.targetX = star.x;
-      cameraRef.current.targetY = star.y;
-      cameraRef.current.targetZoom = nextZoom;
-      triggerRenderRef.current();
+      setTarget(star.x, star.y, nextZoom);
     },
-    [onSelectStar, onSelectCluster, onOpenDrawer],
+    [cameraRef, onSelectStar, onSelectCluster, onOpenDrawer, setTarget],
   );
 
   const focusOnCluster = useCallback(
@@ -156,37 +164,30 @@ export function useConstellationCamera({
       const span = Math.max(26, maxX - minX, maxY - minY);
       const fitZoom = Math.max(1.35, Math.min(3.1, 130 / span));
 
-      cameraRef.current.vx = 0;
-      cameraRef.current.vy = 0;
-      cameraRef.current.targetX = (minX + maxX) * 0.5;
-      cameraRef.current.targetY = (minY + maxY) * 0.5;
-      cameraRef.current.targetZoom = fitZoom;
-      triggerRenderRef.current();
+      setTarget((minX + maxX) * 0.5, (minY + maxY) * 0.5, fitZoom);
     },
-    [clusterById, plotData, onSelectStar, onSelectCluster, onOpenDrawer],
+    [
+      clusterById,
+      plotData,
+      onSelectStar,
+      onSelectCluster,
+      onOpenDrawer,
+      setTarget,
+    ],
   );
 
   const handleResetView = useCallback(() => {
     onSelectStar(null);
     onSelectCluster(null);
-    cameraRef.current.vx = 0;
-    cameraRef.current.vy = 0;
-    cameraRef.current.targetX = 0;
-    cameraRef.current.targetY = 0;
-    cameraRef.current.targetZoom = 1;
-    triggerRenderRef.current();
-  }, [onSelectStar, onSelectCluster]);
+    setTarget(0, 0, 1);
+  }, [onSelectStar, onSelectCluster, setTarget]);
 
-  const handleZoomStep = useCallback((factor: number) => {
-    const next = Math.max(
-      0.55,
-      Math.min(6.0, cameraRef.current.targetZoom * factor),
-    );
-    cameraRef.current.vx = 0;
-    cameraRef.current.vy = 0;
-    cameraRef.current.targetZoom = next;
-    triggerRenderRef.current();
-  }, []);
+  const handleZoomStep = useCallback(
+    (factor: number) => {
+      stepZoom(factor);
+    },
+    [stepZoom],
+  );
 
   /**
    * Zooms proportionally toward a specific screen point `(sx, sy)`,
@@ -203,32 +204,27 @@ export function useConstellationCamera({
         viewportSize.height,
       );
 
-      const nextZoom = Math.max(
-        0.55,
-        Math.min(6.0, cam.targetZoom * zoomMultiplier),
-      );
+      const nextZoom = clampZoom(cam.targetZoom * zoomMultiplier);
       const nextScale =
         getBaseScale(viewportSize.width, viewportSize.height) * nextZoom;
 
-      cam.vx = 0;
-      cam.vy = 0;
-      cam.targetZoom = nextZoom;
-      cam.targetX =
+      const targetX =
         worldBefore.x -
         (sx - viewportSize.width * 0.5) / Math.max(1e-6, nextScale);
-      cam.targetY =
+      const targetY =
         worldBefore.y -
         (sy - viewportSize.height * 0.5) / Math.max(1e-6, nextScale);
 
-      if (immediate) {
-        cam.zoom = cam.targetZoom;
-        cam.x = cam.targetX;
-        cam.y = cam.targetY;
-      }
-
-      triggerRenderRef.current();
+      setTarget(targetX, targetY, nextZoom, immediate);
     },
-    [viewportSize, screenToWorld, getBaseScale],
+    [
+      cameraRef,
+      clampZoom,
+      viewportSize,
+      screenToWorld,
+      getBaseScale,
+      setTarget,
+    ],
   );
 
   /**
@@ -246,116 +242,48 @@ export function useConstellationCamera({
         viewportSize.height,
       );
 
-      const nextZoom = Math.max(0.55, Math.min(6.0, cam.zoom * zoomRatio));
+      const nextZoom = clampZoom(cam.zoom * zoomRatio);
       const nextScale =
         getBaseScale(viewportSize.width, viewportSize.height) * nextZoom;
 
-      const nextX = Math.max(
-        -145,
-        Math.min(
-          145,
-          worldAnchor.x -
-            (nextCenter.x - viewportSize.width * 0.5) /
-              Math.max(1e-6, nextScale),
-        ),
-      );
-      const nextY = Math.max(
-        -145,
-        Math.min(
-          145,
-          worldAnchor.y -
-            (nextCenter.y - viewportSize.height * 0.5) /
-              Math.max(1e-6, nextScale),
-        ),
+      const bounded = clampConstellationBounds(
+        worldAnchor.x -
+          (nextCenter.x - viewportSize.width * 0.5) / Math.max(1e-6, nextScale),
+        worldAnchor.y -
+          (nextCenter.y - viewportSize.height * 0.5) /
+            Math.max(1e-6, nextScale),
       );
 
       cam.vx = 0;
       cam.vy = 0;
       cam.zoom = nextZoom;
       cam.targetZoom = nextZoom;
-      cam.x = nextX;
-      cam.targetX = nextX;
-      cam.y = nextY;
-      cam.targetY = nextY;
+      cam.x = bounded.x;
+      cam.targetX = bounded.x;
+      cam.y = bounded.y;
+      cam.targetY = bounded.y;
 
       triggerRenderRef.current();
     },
-    [viewportSize, screenToWorld, getBaseScale],
+    [
+      cameraRef,
+      clampZoom,
+      viewportSize,
+      screenToWorld,
+      getBaseScale,
+      triggerRenderRef,
+    ],
   );
 
-  /**
-   * Advances inertial velocity and spring-damped target interpolation for one frame.
-   */
-  const stepCameraPhysics = useCallback((isDragging: boolean): boolean => {
-    const cam = cameraRef.current;
-
-    const reducedMotion = prefersReducedMotion();
-
-    // Apply inertial glide when pointer is released (disabled under reduced motion)
-    if (reducedMotion) {
-      cam.vx = 0;
-      cam.vy = 0;
-    } else if (
-      !isDragging &&
-      (Math.abs(cam.vx) > 0.008 || Math.abs(cam.vy) > 0.008)
-    ) {
-      cam.targetX += cam.vx;
-      cam.targetY += cam.vy;
-      cam.x = cam.targetX;
-      cam.y = cam.targetY;
-      cam.vx *= 0.88;
-      cam.vy *= 0.88;
-      if (Math.abs(cam.vx) <= 0.008) {
-        cam.vx = 0;
-      }
-      if (Math.abs(cam.vy) <= 0.008) {
-        cam.vy = 0;
-      }
-    }
-
-    // Clamp world pan bounds so user never gets lost far outside the manifold
-    cam.targetX = Math.max(-145, Math.min(145, cam.targetX));
-    cam.targetY = Math.max(-145, Math.min(145, cam.targetY));
-
-    const dx = cam.targetX - cam.x;
-    const dy = cam.targetY - cam.y;
-    const dz = cam.targetZoom - cam.zoom;
-
-    const isInterpolating =
-      !reducedMotion &&
-      (Math.abs(dx) > 0.012 ||
-        Math.abs(dy) > 0.012 ||
-        Math.abs(dz) > 0.0012 ||
-        Math.abs(cam.vx) > 0.008 ||
-        Math.abs(cam.vy) > 0.008);
-
-    if (isInterpolating) {
-      cam.x += dx * 0.2;
-      cam.y += dy * 0.2;
-      cam.zoom += dz * 0.2;
-    } else {
-      cam.x = cam.targetX;
-      cam.y = cam.targetY;
-      cam.zoom = cam.targetZoom;
-    }
-
-    setCameraSnapshot(prev => {
-      if (
-        Math.abs(prev.x - cam.x) < 0.02 &&
-        Math.abs(prev.y - cam.y) < 0.02 &&
-        Math.abs(prev.zoom - cam.zoom) < 0.002
-      ) {
-        return prev;
-      }
-      return {x: cam.x, y: cam.y, zoom: cam.zoom};
-    });
-
-    return isInterpolating;
-  }, []);
+  const stepCameraPhysics = useCallback(
+    (isDragging: boolean): boolean => stepPhysics(isDragging),
+    [stepPhysics],
+  );
 
   return {
     cameraRef,
     cameraSnapshot,
+    lastCommittedRef,
     zoomDisplay,
     lodWeights,
     triggerRenderRef,
@@ -369,5 +297,6 @@ export function useConstellationCamera({
     zoomAtScreenPoint,
     pinchAndPan,
     stepCameraPhysics,
+    commitSnapshotNow,
   };
 }

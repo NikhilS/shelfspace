@@ -3,7 +3,10 @@ import {
   getClusterKey,
   partitionHistoricalBooks,
   buildTimelineClusters,
+  computeChronologicalGaps,
   computeTimelineStats,
+  filterTimelineBooks,
+  parsePublicationYear,
 } from './timelineMath';
 import {Book} from '../../types';
 
@@ -124,5 +127,57 @@ describe('timelineMath chronological engine', () => {
       latestYear: 1950,
       totalSpanning: 1,
     });
+  });
+
+  it('enforces >= 1800 bounds for the modern preset, supports Publication Year mode, and detects chronological gaps', () => {
+    const books: Book[] = [
+      {
+        ...makeBook('ancient', 'Meditations', {
+          isNonHistorical: false,
+          startYear: 170,
+          endYear: 180,
+          eraName: 'Roman Empire',
+        }),
+        publishedDate: '180',
+        readingStatus: 'finished',
+      },
+      {
+        ...makeBook('modern', 'Gatsby', {
+          isNonHistorical: false,
+          startYear: 1922,
+          endYear: 1922,
+          eraName: 'Jazz Age',
+        }),
+        publishedDate: '1925-04-10',
+        readingStatus: 'reading',
+      },
+      {
+        ...makeBook('unenriched', 'Neuromancer'),
+        publishedDate: '1984',
+        readingStatus: 'want_to_read',
+      },
+    ];
+
+    // Fixed 'modern' preset filters out pre-1800 books
+    const modernOnly = buildTimelineClusters(books, 20, 'modern', 'setting');
+    expect(modernOnly).toHaveLength(1);
+    expect(modernOnly[0].books.map(b => b.id)).toEqual(['modern']);
+
+    // Publication Year mode charts unenriched books immediately via publishedDate
+    expect(parsePublicationYear('1925-04-10')).toBe(1925);
+    const {historicalBooks: pubBooks, nonHistoricalBooks: undatedBooks} =
+      partitionHistoricalBooks(books, 'published');
+    expect(pubBooks.map(b => b.id)).toEqual(['modern', 'unenriched']);
+    expect(undatedBooks.map(b => b.id)).toEqual(['ancient']);
+
+    // Status & search filtering
+    expect(filterTimelineBooks(books, 'gatsby', 'reading')).toHaveLength(1);
+    expect(filterTimelineBooks(books, 'gatsby', 'finished')).toHaveLength(0);
+
+    // Chronological gap marker between Roman Empire (180 CE) and Jazz Age (1922 CE)
+    const allClusters = buildTimelineClusters(books, 5, 'all', 'setting');
+    const gaps = computeChronologicalGaps(allClusters, 5);
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0].gapYears).toBe(1742);
   });
 });

@@ -1,6 +1,6 @@
 import {Suspense, lazy, useEffect, useMemo, useState} from 'react';
 import {Link} from 'react-router-dom';
-import {m} from 'motion/react';
+import {AnimatePresence, m} from 'motion/react';
 import {Library, Book, LibraryHeroStyle} from '../../types';
 import {toTitleCase} from '../../lib/utils';
 import {
@@ -163,12 +163,27 @@ export function LibraryHeader({
         className="pointer-events-none select-none absolute inset-x-0 top-0 bottom-3 sm:bottom-4 overflow-hidden z-0"
       >
         <div className="w-full h-full hero-stage-dissolve-mask">
-          <LibraryHeroArtStage
-            variant="header"
-            library={library}
-            books={books}
-            onDarkScrimChange={setUsesDarkPhotoScrim}
-          />
+          <AnimatePresence mode="wait" initial={false}>
+            <m.div
+              key={`${selectedStyleId}:${library.heroConfig?.seed ?? 0}:${library.heroImageUrl ?? ''}`}
+              initial={reducedMotion ? false : {opacity: 0}}
+              animate={{opacity: 1}}
+              exit={reducedMotion ? undefined : {opacity: 0}}
+              transition={
+                reducedMotion
+                  ? {duration: 0}
+                  : {duration: 0.22, ease: EDITORIAL_EASE}
+              }
+              className="w-full h-full"
+            >
+              <LibraryHeroArtStage
+                variant="header"
+                library={library}
+                books={books}
+                onDarkScrimChange={setUsesDarkPhotoScrim}
+              />
+            </m.div>
+          </AnimatePresence>
         </div>
         <div
           aria-hidden="true"

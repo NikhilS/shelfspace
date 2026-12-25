@@ -1,6 +1,15 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {useParams} from 'react-router-dom';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {useParams, useSearchParams} from 'react-router-dom';
 import type {ScatterPoint} from '../../hooks/useConstellationData';
+import {useResolvedDarkTheme} from '../../hooks/useResolvedDarkTheme';
+import {VisualizerWorkspaceLayout} from '../../components/book/VisualizerWorkspaceLayout';
 import type {Point2D} from '../../lib/clustering';
 import {renderConstellationFrame} from './ConstellationCanvasRenderer';
 import {ConstellationInspector} from './ConstellationInspector';
@@ -20,11 +29,29 @@ import {
   CLUSTER_COLORS,
   type ClusterGeometry,
   type ConstellationChartProps,
+  type ConstellationColorLens,
   type StippleGrain,
+  buildGenreIndexMap,
+  buildLensLegend,
+  computeSemanticLod,
 } from './types';
 import {useConstellationCamera} from './useConstellationCamera';
 
 export {CLUSTER_COLORS};
+
+const VALID_LENSES = new Set<ConstellationColorLens>([
+  'themes',
+  'status',
+  'genre',
+  'era',
+]);
+
+function parseColorLens(raw: string | null): ConstellationColorLens {
+  if (raw && VALID_LENSES.has(raw as ConstellationColorLens)) {
+    return raw as ConstellationColorLens;
+  }
+  return 'themes';
+}
 
 export function ConstellationChart({
   plotData,
@@ -36,20 +63,39 @@ export function ConstellationChart({
 }: ConstellationChartProps) {
   const {id: routeLibraryId} = useParams<{id: string}>();
   const libraryId = propLibraryId || routeLibraryId;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const isDark = useResolvedDarkTheme();
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const overlayTransformRef = useRef<HTMLDivElement | null>(null);
+  const zoomReadoutRef = useRef<HTMLSpanElement | null>(null);
+  const tierLabelRef = useRef<HTMLSpanElement | null>(null);
 
   const [viewportSize, setViewportSize] = useState<{
     width: number;
     height: number;
   }>({width: 960, height: 640});
 
-  const [selectedStarId, setSelectedStarId] = useState<string | null>(null);
-  const [activeClusterId, setActiveClusterId] = useState<number | null>(null);
+  const [selectedStarId, setSelectedStarId] = useState<string | null>(() =>
+    searchParams.get('book'),
+  );
+  const [activeClusterId, setActiveClusterId] = useState<number | null>(() => {
+    const rawCluster = searchParams.get('cluster');
+    if (rawCluster === null || rawCluster === '') {
+      return null;
+    }
+    const parsed = Number(rawCluster);
+    return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
+  });
+  const [colorLens, setColorLens] = useState<ConstellationColorLens>(() =>
+    parseColorLens(searchParams.get('lens')),
+  );
   const [hoveredStarId, setHoveredStarId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [isDrawerOpen, setIsDrawerOpen] = useState(true);
+  const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(() =>
+    typeof window === 'undefined' ? true : window.innerWidth >= 1024,
+  );
   const [isHudCollapsed, setIsHudCollapsed] = useState(false);
 
   const paperStipples = useMemo<StippleGrain[]>(
@@ -60,8 +106,15 @@ export function ConstellationChart({
   const starById = useMemo(() => buildStarByIdMap(plotData), [plotData]);
 
   const clustersGeometry = useMemo<ClusterGeometry[]>(
-    () => buildClustersGeometry(plotData, clusterNames, clusterTheses),
-    [plotData, clusterNames, clusterTheses],
+    () => buildClustersGeometry(plotData, clusterNames, clusterTheses, isDark),
+    [plotData, clusterNames, clusterTheses, isDark],
+  );
+
+  const genreIndexMap = useMemo(() => buildGenreIndexMap(plotData), [plotData]);
+
+  const lensLegend = useMemo(
+    () => buildLensLegend(plotData, colorLens, isDark, genreIndexMap),
+    [plotData, colorLens, isDark, genreIndexMap],
   );
 
   const spatialIndex = useMemo(
@@ -92,6 +145,7 @@ export function ConstellationChart({
   const {
     cameraRef,
     cameraSnapshot,
+    lastCommittedRef,
     zoomDisplay,
     lodWeights,
     triggerRenderRef,
@@ -113,6 +167,85 @@ export function ConstellationChart({
     onSelectCluster: setActiveClusterId,
     onOpenDrawer: handleOpenDrawer,
   });
+
+  // Focus URL deep-linked star or cluster once plotData is hydrated
+  const didHydrateUrlRef = useRef(false);
+  useEffect(() => {
+    if (didHydrateUrlRef.current || plotData.length === 0) {
+      return;
+    }
+    didHydrateUrlRef.current = true;
+    if (selectedStarId) {
+      const target = starById.get(selectedStarId)?.point;
+      if (target) {
+        focusOnStar(target);
+        return;
+      }
+    }
+    if (activeClusterId !== null && clusterById.has(activeClusterId)) {
+      focusOnCluster(activeClusterId);
+    }
+  }, [
+    plotData.length,
+    selectedStarId,
+    activeClusterId,
+    starById,
+    clusterById,
+    focusOnStar,
+    focusOnCluster,
+  ]);
+
+  // Synchronize selection and color lens to URL search params cleanly without loops
+  useEffect(() => {
+    const currentBook = searchParams.get('book');
+    const currentCluster = searchParams.get('cluster');
+    const currentLens = searchParams.get('lens') ?? 'themes';
+
+    const nextBook = selectedStarId;
+    const nextCluster =
+      activeClusterId !== null ? String(activeClusterId) : null;
+    const nextLens = colorLens === 'themes' ? null : colorLens;
+
+    if (
+      currentBook === nextBook &&
+      currentCluster === nextCluster &&
+      currentLens === (nextLens ?? 'themes')
+    ) {
+      return;
+    }
+
+    const updated = new URLSearchParams(searchParams);
+    if (nextBook) {
+      updated.set('book', nextBook);
+    } else {
+      updated.delete('book');
+    }
+    if (nextCluster) {
+      updated.set('cluster', nextCluster);
+    } else {
+      updated.delete('cluster');
+    }
+    if (nextLens) {
+      updated.set('lens', nextLens);
+    } else {
+      updated.delete('lens');
+    }
+    setSearchParams(updated, {replace: true});
+  }, [
+    selectedStarId,
+    activeClusterId,
+    colorLens,
+    searchParams,
+    setSearchParams,
+  ]);
+
+  // Reset GPU overlay wrapper transform atomically before paint whenever React commits a fresh snapshot
+  useLayoutEffect(() => {
+    const overlayEl = overlayTransformRef.current;
+    if (overlayEl) {
+      overlayEl.style.transform = '';
+    }
+  }, [cameraSnapshot, viewportSize]);
 
   const matchingStarIds = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -216,6 +349,8 @@ export function ConstellationChart({
     y: 0,
   });
 
+  // Persistent rAF loop: computes LOD directly from live cameraRef.current.zoom (never tears down on zoom!)
+  // and keeps DOM overlay + HUD readout locked 1:1 on the GPU compositor with 0 React commits during motion.
   useEffect(() => {
     let isDisposed = false;
 
@@ -227,6 +362,34 @@ export function ConstellationChart({
       const isCameraMoving = stepCameraPhysics(
         pointerStateRef.current.isDragging,
       );
+      const cam = cameraRef.current;
+      const liveLod = computeSemanticLod(cam.zoom);
+
+      // Sync overlay DOM layer imperatively on compositor thread during active pan/zoom
+      const overlayEl = overlayTransformRef.current;
+      if (overlayEl) {
+        const committed = lastCommittedRef.current;
+        const scale =
+          getBaseScale(viewportSize.width, viewportSize.height) * cam.zoom;
+        const ratio = cam.zoom / Math.max(1e-6, committed.zoom);
+        const tx = (committed.x - cam.x) * scale;
+        const ty = (committed.y - cam.y) * scale;
+        const isIdentity =
+          Math.abs(tx) < 0.25 &&
+          Math.abs(ty) < 0.25 &&
+          Math.abs(ratio - 1) < 0.001;
+        overlayEl.style.transform = isIdentity
+          ? ''
+          : `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${ratio.toFixed(4)})`;
+      }
+
+      if (zoomReadoutRef.current) {
+        zoomReadoutRef.current.textContent = `${Math.round(cam.zoom * 100)}%`;
+      }
+      if (tierLabelRef.current) {
+        tierLabelRef.current.textContent = liveLod.tierLabel;
+      }
+
       const canvas = canvasRef.current;
       if (canvas) {
         const dpr =
@@ -246,19 +409,16 @@ export function ConstellationChart({
         }
 
         if (ctx) {
-          const isDark =
-            typeof document !== 'undefined' &&
-            (document.documentElement.classList.contains('dark') ||
-              document.documentElement.getAttribute('data-theme') === 'dark');
-
           renderConstellationFrame({
             ctx,
             width: viewportSize.width,
             height: viewportSize.height,
             dpr,
             isDark,
-            cam: cameraRef.current,
-            lod: lodWeights,
+            cam,
+            lod: liveLod,
+            colorLens,
+            genreIndexMap,
             plotData,
             clustersGeometry,
             crossClusterBridges,
@@ -301,7 +461,9 @@ export function ConstellationChart({
     };
   }, [
     viewportSize,
-    lodWeights,
+    isDark,
+    colorLens,
+    genreIndexMap,
     plotData,
     clustersGeometry,
     crossClusterBridges,
@@ -317,6 +479,7 @@ export function ConstellationChart({
     getBaseScale,
     stepCameraPhysics,
     cameraRef,
+    lastCommittedRef,
     triggerRenderRef,
   ]);
 
@@ -498,8 +661,6 @@ export function ConstellationChart({
         setSelectedStarId(null);
       } else if (activeClusterId !== null) {
         setActiveClusterId(null);
-      } else if (isDrawerOpen && viewportSize.width >= 1024) {
-        setIsDrawerOpen(false);
       }
     } else {
       triggerRenderRef.current();
@@ -548,7 +709,6 @@ export function ConstellationChart({
 
   const handleCanvasKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLCanvasElement>) => {
-      // Never intercept browser/OS shortcuts (e.g. Cmd/Ctrl +/-/0 zoom or Cmd/Alt+Arrow back/forward)
       if (e.metaKey || e.ctrlKey || e.altKey) {
         return;
       }
@@ -625,87 +785,104 @@ export function ConstellationChart({
   );
 
   return (
-    <div className="flex flex-col gap-3">
-      <ConstellationToolbar
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        totalVolumes={plotData.length}
-        clustersGeometry={clustersGeometry}
-        activeClusterId={activeClusterId}
-        selectedStarId={selectedStarId}
-        isDrawerOpen={isDrawerOpen}
-        onToggleDrawer={() => setIsDrawerOpen(prev => !prev)}
-        onResetView={handleResetView}
-        onFocusCluster={focusOnCluster}
-      />
+    <VisualizerWorkspaceLayout
+      desktopRailMode="collapsible-rail"
+      inspectorOpen={isDrawerOpen}
+      onInspectorOpenChange={setIsDrawerOpen}
+      toolbar={
+        <ConstellationToolbar
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          totalVolumes={plotData.length}
+          clustersGeometry={clustersGeometry}
+          activeClusterId={activeClusterId}
+          selectedStarId={selectedStarId}
+          colorLens={colorLens}
+          onColorLensChange={setColorLens}
+          lensLegend={lensLegend}
+          isDrawerOpen={isDrawerOpen}
+          onToggleDrawer={() => setIsDrawerOpen(prev => !prev)}
+          onResetView={handleResetView}
+          onFocusCluster={focusOnCluster}
+        />
+      }
+      stage={
+        <div className="relative flex flex-col gap-2.5">
+          <div
+            ref={containerRef}
+            className="relative w-full h-[54dvh] min-h-[360px] sm:h-[62dvh] lg:h-[calc(100dvh-13rem)] lg:min-h-[560px] max-h-[820px] rounded-2xl border border-outline-variant/70 overflow-hidden bg-surface-container select-none shadow-xs"
+          >
+            <canvas
+              ref={canvasRef}
+              role="region"
+              tabIndex={0}
+              aria-label={`Interactive literary constellation map with ${plotData.length} books across ${clustersGeometry.length} constellations`}
+              aria-describedby="constellation-canvas-instructions"
+              onKeyDown={handleCanvasKeyDown}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onDoubleClick={handleDoubleClick}
+              className={`w-full h-full block touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60 ${
+                hoveredStarId
+                  ? 'cursor-pointer'
+                  : 'cursor-grab active:cursor-grabbing'
+              }`}
+            />
+            <p id="constellation-canvas-instructions" className="sr-only">
+              Use Left and Right arrow keys to step between books, Home or End
+              to jump to the first or last book, Enter to open the inspector,
+              Plus or Minus to zoom, and Escape or 0 to reset the view.
+            </p>
+            <div role="status" aria-live="polite" className="sr-only">
+              {selectedStar
+                ? `Selected book: ${selectedStar.book.title}${selectedStar.book.author ? ` by ${selectedStar.book.author}` : ''}${clusterNames[selectedStar.clusterId] ? `, constellation ${clusterNames[selectedStar.clusterId]}` : ''}.`
+                : ''}
+            </div>
 
-      <div className="relative flex flex-col gap-3">
-        <div
-          ref={containerRef}
-          className="relative w-full h-[54vh] min-h-[360px] sm:h-[62vh] lg:h-[calc(100vh-12rem)] lg:min-h-[560px] max-h-[820px] rounded-2xl border border-outline-variant/70 overflow-hidden bg-surface-container select-none shadow-xs"
-        >
-          <canvas
-            ref={canvasRef}
-            role="region"
-            tabIndex={0}
-            aria-label={`Interactive literary constellation map with ${plotData.length} books across ${clustersGeometry.length} constellations`}
-            aria-describedby="constellation-canvas-instructions"
-            onKeyDown={handleCanvasKeyDown}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            onDoubleClick={handleDoubleClick}
-            className={`w-full h-full block touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60 ${
-              hoveredStarId
-                ? 'cursor-pointer'
-                : 'cursor-grab active:cursor-grabbing'
-            }`}
-          />
-          <p id="constellation-canvas-instructions" className="sr-only">
-            Use Left and Right arrow keys to step between books, Home or End to
-            jump to the first or last book, Enter to open the inspector, Plus or
-            Minus to zoom, and Escape or 0 to reset the view.
-          </p>
-          <div role="status" aria-live="polite" className="sr-only">
-            {selectedStar
-              ? `Selected book: ${selectedStar.book.title}${selectedStar.book.author ? ` by ${selectedStar.book.author}` : ''}${clusterNames[selectedStar.clusterId] ? `, constellation ${clusterNames[selectedStar.clusterId]}` : ''}.`
-              : ''}
+            <ConstellationSemanticOverlay
+              plotData={plotData}
+              clustersGeometry={clustersGeometry}
+              spatialIndex={spatialIndex}
+              cameraSnapshot={cameraSnapshot}
+              viewportSize={viewportSize}
+              lodWeights={lodWeights}
+              isDark={isDark}
+              colorLens={colorLens}
+              genreIndexMap={genreIndexMap}
+              overlayTransformRef={overlayTransformRef}
+              selectedStarId={selectedStarId}
+              selectedStar={selectedStar}
+              hoveredStarId={hoveredStarId}
+              hoveredStar={hoveredStar}
+              activeClusterId={activeClusterId}
+              matchingStarIds={matchingStarIds}
+              worldToScreen={worldToScreen}
+              screenToWorld={screenToWorld}
+              onFocusCluster={focusOnCluster}
+              onFocusStar={focusOnStar}
+            />
           </div>
 
-          <ConstellationSemanticOverlay
-            plotData={plotData}
-            clustersGeometry={clustersGeometry}
-            spatialIndex={spatialIndex}
-            cameraSnapshot={cameraSnapshot}
-            viewportSize={viewportSize}
-            lodWeights={lodWeights}
-            selectedStarId={selectedStarId}
-            selectedStar={selectedStar}
-            hoveredStarId={hoveredStarId}
-            hoveredStar={hoveredStar}
-            activeClusterId={activeClusterId}
-            matchingStarIds={matchingStarIds}
-            worldToScreen={worldToScreen}
-            screenToWorld={screenToWorld}
-            onFocusCluster={focusOnCluster}
-            onFocusStar={focusOnStar}
+          <ConstellationHudBar
+            totalBooks={plotData.length}
+            totalConstellations={clustersGeometry.length}
+            tierLabel={lodWeights.tierLabel}
+            zoomDisplay={zoomDisplay}
+            tierLabelRef={tierLabelRef}
+            zoomReadoutRef={zoomReadoutRef}
+            isHudCollapsed={isHudCollapsed}
+            onToggleHudCollapsed={() => setIsHudCollapsed(prev => !prev)}
+            onZoomStep={handleZoomStep}
+            onResetView={handleResetView}
           />
         </div>
-
-        <ConstellationHudBar
-          totalBooks={plotData.length}
-          totalConstellations={clustersGeometry.length}
-          tierLabel={lodWeights.tierLabel}
-          zoomDisplay={zoomDisplay}
-          isHudCollapsed={isHudCollapsed}
-          onToggleHudCollapsed={() => setIsHudCollapsed(prev => !prev)}
-          onZoomStep={handleZoomStep}
-          onResetView={handleResetView}
-        />
-
+      }
+      inspector={
         <ConstellationInspector
           isOpen={isDrawerOpen}
+          isDark={isDark}
           onCloseDrawer={() => setIsDrawerOpen(false)}
           selectedStar={selectedStar}
           activeCluster={activeCluster}
@@ -720,7 +897,7 @@ export function ConstellationChart({
           onFocusCluster={focusOnCluster}
           onFocusStar={focusOnStar}
         />
-      </div>
-    </div>
+      }
+    />
   );
 }

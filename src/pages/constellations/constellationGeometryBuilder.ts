@@ -9,10 +9,10 @@ import {
   createSeededRng,
 } from '../../lib/clustering';
 import {
-  CLUSTER_COLORS,
   type ClusterGeometry,
   type NebulaKernel,
   type StippleGrain,
+  getClusterColor,
 } from './types';
 
 export function buildPaperStipples(seed = 90210): StippleGrain[] {
@@ -40,6 +40,7 @@ export function buildClustersGeometry(
   plotData: ScatterPoint[],
   clusterNames: Record<number, string>,
   clusterTheses: Record<number, string>,
+  isDark = false,
 ): ClusterGeometry[] {
   const grouped = new Map<number, number[]>();
   const allWorldPoints: Point2D[] = plotData.map(p => ({x: p.x, y: p.y}));
@@ -164,7 +165,7 @@ export function buildClustersGeometry(
       clusterId: cid,
       name: clusterNames[cid] || `Constellation ${cid + 1}`,
       thesis: clusterTheses[cid],
-      color: CLUSTER_COLORS[cid % CLUSTER_COLORS.length],
+      color: getClusterColor(cid, isDark),
       centroid,
       pointIndices: indices,
       mstEdges,

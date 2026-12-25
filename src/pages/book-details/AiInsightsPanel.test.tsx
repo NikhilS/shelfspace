@@ -108,6 +108,24 @@ describe('AiInsightsPanel', () => {
       screen.getByText('Putting together literary notes...'),
     ).toBeInTheDocument();
 
+    // Progressive streaming: partial chunks render live markdown immediately while still generating
+    rerender(
+      <AiInsightsPanel
+        libraryId="lib-1"
+        book={SAMPLE_BOOK}
+        canEdit={true}
+        hasAiPlan={true}
+        activeInsight="similar"
+        isGeneratingInsight={true}
+        insightContent={'### Comparable Works\n- **The Starless Sea**'}
+        handleGenerateInsight={onGenerate}
+      />,
+    );
+
+    expect(screen.getByText('Streaming literary notes...')).toBeInTheDocument();
+    expect(await screen.findByText('Comparable Works')).toBeInTheDocument();
+    expect(screen.getByText('The Starless Sea')).toBeInTheDocument();
+
     rerender(
       <AiInsightsPanel
         libraryId="lib-1"
@@ -121,6 +139,7 @@ describe('AiInsightsPanel', () => {
       />,
     );
 
+    expect(screen.queryByText('Streaming literary notes...')).toBeNull();
     expect(await screen.findByText('Comparable Works')).toBeInTheDocument();
     expect(screen.getByText('The Starless Sea')).toBeInTheDocument();
 

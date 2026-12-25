@@ -1,5 +1,12 @@
 import {beforeEach, describe, it, expect, vi} from 'vitest';
-import {act, render, screen, fireEvent, waitFor} from '@testing-library/react';
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {TimelineView} from './TimelineView';
 
@@ -156,6 +163,26 @@ describe('TimelineView', () => {
     expect(screen.getByText('Jump to Era')).toBeInTheDocument();
     expect(screen.getAllByText('Roman Empire').length).toBeGreaterThan(0);
     expect(screen.getByText('Span Arc:')).toBeInTheDocument();
+    // Semantic grouping scale control replaces raw 1x/5x/20x slider
+    expect(
+      screen.getByRole('radio', {name: '500-Year Eras'}),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('radio', {name: 'Centuries'})).toBeInTheDocument();
+    expect(screen.getByRole('radio', {name: 'Decades'})).toBeInTheDocument();
+    // Story Setting Era / Publication Year axis switcher
+    expect(
+      screen.getByRole('radio', {name: /Publication Year/i}),
+    ).toBeInTheDocument();
+    // Persistent Chronicle Directory rail renders cleanly when no era is selected
+    expect(
+      screen.getByRole('complementary', {name: /Chronicle overview/i}),
+    ).toBeInTheDocument();
+    // Single keyboard button stop inside the river bend dock (harbor buoy is visual-only, not a duplicate tab stop)
+    const riverDock = document.getElementById('river-dock-0');
+    expect(riverDock).not.toBeNull();
+    if (riverDock) {
+      expect(within(riverDock).getAllByRole('button')).toHaveLength(1);
+    }
   });
 
   it('opens the Epoch Curatorial Drawer on desktop and Radix Mobile Bottom Sheet on mobile viewports when a peninsula dock is clicked', async () => {

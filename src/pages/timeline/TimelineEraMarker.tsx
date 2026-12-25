@@ -1,5 +1,6 @@
-import {BookOpen} from 'lucide-react';
 import {m} from 'motion/react';
+import {ArchivalCoverImage} from '../../components/book/ArchivalCoverImage';
+import {EDITORIAL_EASE, usePrefersReducedMotion} from '@/lib/motion';
 import {TimelineCluster, formatYear} from './TimelineControls';
 
 export interface SpanArc {
@@ -665,6 +666,7 @@ export function TimelineEraMarker({
   onHoverCluster,
 }: TimelineEraMarkerProps) {
   const {cluster, isRightApex} = node;
+  const reducedMotion = usePrefersReducedMotion();
   const isSelected = selectedClusterKey === cluster.key;
   const isHovered = hoveredClusterKey === cluster.key;
   const active = isSelected || isHovered;
@@ -678,15 +680,14 @@ export function TimelineEraMarker({
       style={{top: `${node.y}px`}}
       className="absolute inset-x-0 -translate-y-1/2 z-10 pointer-events-none"
     >
-      {/* Interactive Harbor Buoy Marker on the River Bend Apex */}
-      <button
-        type="button"
+      {/* Visual Harbor Buoy Marker on the River Bend Apex (single keyboard tab stop belongs to the dock button below) */}
+      <div
+        aria-hidden="true"
         onClick={() => onSelectCluster(isSelected ? null : cluster.key)}
         onMouseEnter={() => onHoverCluster(cluster.key)}
         onMouseLeave={() => onHoverCluster(null)}
         style={{left: `${leftPct}%`}}
-        aria-label={`Select ${cluster.label} river bend (${cluster.books.length} books)`}
-        className={`pointer-events-auto flex absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 sm:w-9 sm:h-9 rounded-full items-center justify-center transition-all cursor-pointer z-20 ${
+        className={`pointer-events-auto flex absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 sm:w-9 sm:h-9 rounded-full items-center justify-center transition-transform cursor-pointer z-20 ${
           isSelected
             ? 'bg-atlas text-on-atlas ring-4 ring-atlas/30 scale-110 shadow-md'
             : isHovered
@@ -697,7 +698,7 @@ export function TimelineEraMarker({
         <span className="text-[11px] font-mono tabular-nums font-bold">
           {cluster.books.length}
         </span>
-      </button>
+      </div>
 
       {/* Peninsula Dock Card Nested Inside the Concave Point-Bar Pocket of the Bend */}
       <div
@@ -707,26 +708,25 @@ export function TimelineEraMarker({
             : 'justify-end pl-14 pr-1 sm:pl-[34%] sm:pr-4'
         }`}
       >
-        <m.div
-          initial={{opacity: 0, y: 12}}
+        <m.button
+          type="button"
+          initial={reducedMotion ? false : {opacity: 0, y: 12}}
           animate={{opacity: 1, y: 0}}
-          transition={{
-            duration: 0.25,
-            delay: Math.min(0.3, node.index * 0.04),
-          }}
+          transition={
+            reducedMotion
+              ? {duration: 0}
+              : {
+                  duration: 0.24,
+                  delay: Math.min(0.24, node.index * 0.035),
+                  ease: EDITORIAL_EASE,
+                }
+          }
           onMouseEnter={() => onHoverCluster(cluster.key)}
           onMouseLeave={() => onHoverCluster(null)}
           onClick={() => onSelectCluster(isSelected ? null : cluster.key)}
-          role="button"
-          tabIndex={0}
-          aria-label={`Inspect ${cluster.label} (${cluster.books.length} books)`}
-          onKeyDown={e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onSelectCluster(isSelected ? null : cluster.key);
-            }
-          }}
-          className={`pointer-events-auto w-full max-w-[295px] sm:max-w-[390px] rounded-2xl p-3.5 sm:p-4 transition-all duration-200 cursor-pointer border text-left backdrop-blur-[2px] ${
+          aria-pressed={isSelected}
+          aria-label={`Inspect ${cluster.label} (${cluster.books.length} ${cluster.books.length === 1 ? 'book' : 'books'})`}
+          className={`pointer-events-auto w-full max-w-[295px] sm:max-w-[390px] rounded-2xl p-3.5 sm:p-4 transition-colors duration-200 cursor-pointer border text-left backdrop-blur-[2px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas/55 ${
             isSelected
               ? 'bg-surface-container-high/95 border-atlas ring-1 ring-atlas/25 shadow-md'
               : active
@@ -749,23 +749,17 @@ export function TimelineEraMarker({
                       bIdx % 2 === 0 ? -bIdx * 2.5 : bIdx * 2.5
                     }deg)`,
                   }}
-                  className="w-9 h-14 sm:w-11 sm:h-16 rounded-md overflow-hidden border border-outline-variant/60 bg-surface-container-highest shadow-2xs shrink-0 flex items-center justify-center"
+                  className="w-9 h-14 sm:w-11 sm:h-16 rounded-md overflow-hidden border border-outline-variant/60 bg-surface-container-highest shadow-2xs shrink-0"
                 >
-                  {b.coverUrl ? (
-                    <img
-                      src={b.coverUrl}
-                      alt=""
-                      loading="lazy"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full p-1 flex flex-col justify-between bg-surface-container-high text-on-surface-variant">
-                      <BookOpen className="w-3 h-3 text-atlas" />
-                      <span className="text-[7px] font-sans font-semibold leading-tight line-clamp-2">
-                        {b.title}
-                      </span>
-                    </div>
-                  )}
+                  <ArchivalCoverImage
+                    src={b.coverUrl}
+                    alt={b.title}
+                    author={b.author}
+                    publishedYear={b.publishedDate}
+                    variant="micro"
+                    loading="lazy"
+                    className="w-full h-full"
+                  />
                 </div>
               ))}
               {cluster.books.length > 4 && (
@@ -825,7 +819,7 @@ export function TimelineEraMarker({
               )}
             </div>
           </div>
-        </m.div>
+        </m.button>
       </div>
     </div>
   );

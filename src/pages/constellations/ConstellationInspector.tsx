@@ -7,15 +7,21 @@ import {
   Layers,
   GitCompareArrows,
 } from 'lucide-react';
-import {ScatterPoint} from '../../hooks/useConstellationData';
-import {CrossClusterBridge} from '../../lib/clustering';
+import type {ScatterPoint} from '../../hooks/useConstellationData';
+import type {CrossClusterBridge} from '../../lib/clustering';
 import {Button} from '@/components/ui/button';
 import {CompactBookRow} from '@/components/ui/compact-book-row';
 import {ArchivalCoverImage} from '../../components/book/ArchivalCoverImage';
-import {CLUSTER_COLORS, ClusterGeometry} from './types';
+import {
+  type ClusterGeometry,
+  getClusterColor,
+  getKinshipTier,
+  getSharedAttributeCues,
+} from './types';
 
 interface ConstellationInspectorProps {
   isOpen: boolean;
+  isDark?: boolean;
   onCloseDrawer: () => void;
   selectedStar: ScatterPoint | null;
   activeCluster: ClusterGeometry | null;
@@ -33,6 +39,7 @@ interface ConstellationInspectorProps {
 
 export function ConstellationInspector({
   isOpen,
+  isDark = false,
   onCloseDrawer,
   selectedStar,
   activeCluster,
@@ -62,7 +69,7 @@ export function ConstellationInspector({
   return (
     <aside
       aria-label="Curatorial Constellation Inspector"
-      className="w-full bento-card bg-surface/95 backdrop-blur-md p-4 sm:p-5 flex flex-col justify-between lg:shadow-elevation-3 lg:absolute lg:top-3 lg:right-3 lg:bottom-3 lg:z-30 lg:w-[396px] lg:rounded-xl lg:overflow-y-auto custom-scrollbar"
+      className="w-full bento-card bg-surface p-4 sm:p-5 flex flex-col justify-between lg:h-[calc(100dvh-13rem)] lg:min-h-[560px] lg:max-h-[820px] lg:overflow-y-auto custom-scrollbar"
     >
       {selectedStar ? (
         /* ===============================================================
@@ -80,7 +87,7 @@ export function ConstellationInspector({
               <button
                 type="button"
                 onClick={onClearStar}
-                className="text-xs text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1 whitespace-nowrap min-h-[36px] px-1.5"
+                className="text-xs text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1 whitespace-nowrap min-h-[36px] px-1.5 cursor-pointer"
               >
                 <span>All Stars</span>
               </button>
@@ -88,7 +95,7 @@ export function ConstellationInspector({
                 type="button"
                 onClick={onCloseDrawer}
                 aria-label="Close inspector drawer"
-                className="p-1.5 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+                className="p-1.5 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -136,15 +143,16 @@ export function ConstellationInspector({
                   <button
                     type="button"
                     onClick={() => onFocusCluster(selectedStar.clusterId)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant/50 transition-colors"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant/50 transition-colors cursor-pointer"
                   >
                     <span
+                      aria-hidden="true"
                       className="w-2.5 h-2.5 rounded-xs shrink-0"
                       style={{
-                        backgroundColor:
-                          CLUSTER_COLORS[
-                            selectedStar.clusterId % CLUSTER_COLORS.length
-                          ],
+                        backgroundColor: getClusterColor(
+                          selectedStar.clusterId,
+                          isDark,
+                        ),
                       }}
                     />
                     <span className="truncate">
@@ -167,15 +175,16 @@ export function ConstellationInspector({
                         type="button"
                         onClick={() => onFocusCluster(secondaryClusterId)}
                         title="Transitional theme affinity"
-                        className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium bg-surface-container/60 hover:bg-surface-container text-on-surface-variant hover:text-on-surface border border-outline-variant/40 transition-colors"
+                        className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium bg-surface-container/60 hover:bg-surface-container text-on-surface-variant hover:text-on-surface border border-outline-variant/40 transition-colors cursor-pointer"
                       >
                         <span
+                          aria-hidden="true"
                           className="w-2 h-2 rounded-xs shrink-0"
                           style={{
-                            backgroundColor:
-                              CLUSTER_COLORS[
-                                secondaryClusterId % CLUSTER_COLORS.length
-                              ],
+                            backgroundColor: getClusterColor(
+                              secondaryClusterId,
+                              isDark,
+                            ),
                           }}
                         />
                         <span className="truncate">
@@ -197,7 +206,7 @@ export function ConstellationInspector({
             </p>
           )}
 
-          {/* Semantic Nearest Neighbors List */}
+          {/* Semantic Nearest Neighbors List with Calibrated Kinship Tiers & Shared Cues */}
           <div className="border-t border-outline-variant/50 pt-3">
             <div className="flex items-center justify-between mb-2.5">
               <span className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
@@ -212,10 +221,14 @@ export function ConstellationInspector({
               {selectedStar.neighbors.map(nb => {
                 const nbStarEntry = starById.get(nb.bookId);
                 const isCrossCluster = nb.clusterId !== selectedStar.clusterId;
-                const nbColor =
-                  nb.clusterId >= 0
-                    ? CLUSTER_COLORS[nb.clusterId % CLUSTER_COLORS.length]
-                    : '#78716C';
+                const nbColor = getClusterColor(nb.clusterId, isDark);
+                const kinship = getKinshipTier(nb.similarity);
+                const sharedCues = nbStarEntry
+                  ? getSharedAttributeCues(
+                      selectedStar.book,
+                      nbStarEntry.point.book,
+                    )
+                  : [];
 
                 return (
                   <button
@@ -226,11 +239,12 @@ export function ConstellationInspector({
                         onFocusStar(nbStarEntry.point);
                       }
                     }}
-                    className="w-full text-left p-2 rounded-lg bg-surface-container/60 hover:bg-surface-container border border-outline-variant/40 transition-colors flex items-center justify-between gap-2.5 group"
+                    className="w-full text-left p-2.5 rounded-lg bg-surface-container/60 hover:bg-surface-container border border-outline-variant/40 transition-colors flex items-start justify-between gap-2.5 group cursor-pointer"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <span
+                          aria-hidden="true"
                           className="w-2 h-2 rounded-xs shrink-0"
                           style={{backgroundColor: nbColor}}
                         />
@@ -244,11 +258,23 @@ export function ConstellationInspector({
                           nb.clusterId >= 0 &&
                           ` · ${clusterNames[nb.clusterId] || `Cluster ${nb.clusterId + 1}`}`}
                       </p>
+                      {sharedCues.length > 0 && (
+                        <p className="text-[10px] text-on-surface-variant/85 truncate pl-3.5 mt-0.5">
+                          Shared: {sharedCues.join(' · ')}
+                        </p>
+                      )}
                     </div>
 
-                    <span className="font-mono tabular-nums text-xs font-semibold text-primary shrink-0">
-                      {Math.round(nb.similarity * 100)}%
-                    </span>
+                    <div className="flex flex-col items-end gap-0.5 shrink-0">
+                      <span className="font-mono tabular-nums text-xs font-semibold text-primary">
+                        {Math.round(nb.similarity * 100)}%
+                      </span>
+                      <span
+                        className={`text-[10px] font-sans font-semibold px-1.5 py-0.5 rounded border leading-none ${kinship.badgeClass}`}
+                      >
+                        {kinship.label}
+                      </span>
+                    </div>
                   </button>
                 );
               })}
@@ -277,6 +303,7 @@ export function ConstellationInspector({
           <div className="flex items-center justify-between border-b border-outline-variant/50 pb-3">
             <div className="flex items-center gap-2 min-w-0">
               <span
+                aria-hidden="true"
                 className="w-3 h-3 rounded-xs shrink-0"
                 style={{backgroundColor: activeCluster.color}}
               />
@@ -288,7 +315,7 @@ export function ConstellationInspector({
               <button
                 type="button"
                 onClick={onResetView}
-                className="text-xs text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1 whitespace-nowrap"
+                className="text-xs text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
               >
                 <span>All</span>
               </button>
@@ -296,7 +323,7 @@ export function ConstellationInspector({
                 type="button"
                 onClick={onCloseDrawer}
                 aria-label="Close inspector drawer"
-                className="p-1 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+                className="p-1 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -348,22 +375,21 @@ export function ConstellationInspector({
                   if (!ownPt || !otherPt) {
                     return null;
                   }
-                  const otherClusterColor =
-                    otherPt.clusterId >= 0
-                      ? CLUSTER_COLORS[
-                          otherPt.clusterId % CLUSTER_COLORS.length
-                        ]
-                      : '#78716C';
+                  const otherClusterColor = getClusterColor(
+                    otherPt.clusterId,
+                    isDark,
+                  );
                   const otherClusterName =
                     clusterNames[otherPt.clusterId] ||
                     `Constellation ${otherPt.clusterId + 1}`;
+                  const kinship = getKinshipTier(bridge.similarity);
 
                   return (
                     <button
                       key={`${bridge.sourceIndex}:${bridge.targetIndex}`}
                       type="button"
                       onClick={() => onFocusStar(otherPt)}
-                      className="w-full text-left p-2 rounded-lg bg-surface-container/40 hover:bg-surface-container border border-outline-variant/40 transition-colors flex items-center justify-between gap-2 group"
+                      className="w-full text-left p-2 rounded-lg bg-surface-container/40 hover:bg-surface-container border border-outline-variant/40 transition-colors flex items-center justify-between gap-2 group cursor-pointer"
                     >
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-semibold text-on-surface truncate group-hover:text-primary transition-colors">
@@ -371,6 +397,7 @@ export function ConstellationInspector({
                         </p>
                         <div className="flex items-center gap-1.5 text-[11px] text-on-surface-variant truncate mt-0.5">
                           <span
+                            aria-hidden="true"
                             className="w-2 h-2 rounded-xs shrink-0"
                             style={{backgroundColor: otherClusterColor}}
                           />
@@ -379,9 +406,16 @@ export function ConstellationInspector({
                           </span>
                         </div>
                       </div>
-                      <span className="font-mono tabular-nums text-xs font-semibold text-primary shrink-0">
-                        {Math.round(bridge.similarity * 100)}%
-                      </span>
+                      <div className="flex flex-col items-end gap-0.5 shrink-0">
+                        <span className="font-mono tabular-nums text-xs font-semibold text-primary">
+                          {Math.round(bridge.similarity * 100)}%
+                        </span>
+                        <span
+                          className={`text-[10px] font-sans font-semibold px-1.5 py-0.5 rounded border leading-none ${kinship.badgeClass}`}
+                        >
+                          {kinship.label}
+                        </span>
+                      </div>
                     </button>
                   );
                 })}
@@ -431,7 +465,7 @@ export function ConstellationInspector({
                 type="button"
                 onClick={onCloseDrawer}
                 aria-label="Close inspector drawer"
-                className="p-1 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors shrink-0"
+                className="p-1 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -449,11 +483,12 @@ export function ConstellationInspector({
                 key={cluster.clusterId}
                 type="button"
                 onClick={() => onFocusCluster(cluster.clusterId)}
-                className="w-full text-left p-3 rounded-xl bg-surface-container/50 hover:bg-surface-container border border-outline-variant/50 transition-colors flex items-start justify-between gap-3 group"
+                className="w-full text-left p-3 rounded-xl bg-surface-container/50 hover:bg-surface-container border border-outline-variant/50 transition-colors flex items-start justify-between gap-3 group cursor-pointer"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 mb-0.5">
                     <span
+                      aria-hidden="true"
                       className="w-2.5 h-2.5 rounded-xs shrink-0"
                       style={{backgroundColor: cluster.color}}
                     />
@@ -506,7 +541,7 @@ export function ConstellationInspector({
                       key={`${bridge.sourceIndex}:${bridge.targetIndex}`}
                       type="button"
                       onClick={() => onFocusStar(ptA)}
-                      className="w-full text-left p-2 rounded-lg bg-surface-container/40 hover:bg-surface-container border border-outline-variant/40 transition-colors flex items-center justify-between gap-2 group"
+                      className="w-full text-left p-2 rounded-lg bg-surface-container/40 hover:bg-surface-container border border-outline-variant/40 transition-colors flex items-center justify-between gap-2 group cursor-pointer"
                     >
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-semibold text-on-surface truncate group-hover:text-primary transition-colors">

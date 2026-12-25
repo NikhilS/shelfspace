@@ -166,7 +166,7 @@ describe('WorldMap Component Suite', () => {
     expect(screen.getByText(/Ishmael sets sail/i)).toBeDefined();
   });
 
-  it('displays non-earth books count and allows toggling section', () => {
+  it('displays non-earth books count, Atlas Insights overview, and Earth/Fictional scope toggle', () => {
     render(
       <MemoryRouter>
         <WorldMap />
@@ -174,6 +174,19 @@ describe('WorldMap Component Suite', () => {
     );
 
     expect(screen.getByText(/Non-Earth Archive/i)).toBeDefined();
+    expect(screen.getByText(/Atlas Insights/i)).toBeInTheDocument();
+    expect(screen.getByText(/Top Literary Capitals/i)).toBeInTheDocument();
+    expect(screen.getByText(/Regional Coverage/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {name: /Fit entire world/i}),
+    ).toBeInTheDocument();
+
+    // Switch to Fictional Worlds scope to inspect non-Earth settings
+    fireEvent.click(screen.getByRole('radio', {name: /Fictional Worlds/i}));
+    expect(
+      screen.getByText(/Fictional & Non-Earth Worlds/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Dune')).toBeInTheDocument();
   });
 
   it('performs zero enrichment writes on mount when books are missing geoMetadata, showing the 2-state action banner until clicked', async () => {

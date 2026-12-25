@@ -36,6 +36,7 @@ export interface BookDoc extends Omit<
   isbn?: string;
   coverUrl?: string;
   publishedDate?: string;
+  readingStatus?: Book['readingStatus'];
   embedding?: number[];
   clusterCoordinates?: {
     x: number;
@@ -96,6 +97,67 @@ export function useConstellationData(libraryId: string | undefined) {
   const [reclusterTrigger, setReclusterTrigger] = useState(0);
   const [drainQueue, setDrainQueue] = useState<string[]>([]);
   const activeWorkerRef = useRef<Worker | null>(null);
+  const libraryBooksRef = useRef(libraryBooks);
+  libraryBooksRef.current = libraryBooks;
+
+  const topologyBooksSignature = useMemo(
+    () =>
+      libraryBooks
+        .map(
+          b =>
+            `${b.libraryId || libraryId || ''}:${b.id}:${b.bookDetailsMetadata?.hasEmbedding ? 1 : 0}:${b.bookDetailsMetadata?.hasClusterCoordinates ? 1 : 0}`,
+        )
+        .sort()
+        .join('|'),
+    [libraryBooks, libraryId],
+  );
+
+  // Lightweight in-place metadata refresh (e.g. readingStatus/genre/cover changes from warm syncChanges)
+  // so Star Color-By lenses and inspector cards stay live without re-fetching bookDetails or restarting UMAP.
+  useEffect(() => {
+    if (libraryBooks.length === 0) {
+      return;
+    }
+    const latestById = new Map<string, Book>();
+    for (const book of libraryBooks) {
+      latestById.set(book.id, book);
+    }
+    setPlotData(prev => {
+      if (prev.length === 0) {
+        return prev;
+      }
+      let changed = false;
+      const next = prev.map(pt => {
+        const latest = latestById.get(pt.id);
+        if (!latest) {
+          return pt;
+        }
+        if (
+          pt.book.readingStatus === latest.readingStatus &&
+          pt.book.title === latest.title &&
+          pt.book.author === latest.author &&
+          pt.book.coverUrl === latest.coverUrl &&
+          pt.book.primaryGenre === latest.primaryGenre &&
+          pt.book.publishedDate === latest.publishedDate
+        ) {
+          return pt;
+        }
+        changed = true;
+        return {
+          ...pt,
+          book: {
+            ...pt.book,
+            ...latest,
+            id: pt.book.id,
+            libraryId: pt.book.libraryId || latest.libraryId,
+            embedding: pt.book.embedding,
+            clusterCoordinates: pt.book.clusterCoordinates,
+          },
+        };
+      });
+      return changed ? next : prev;
+    });
+  }, [libraryBooks]);
   const utils = trpc.useUtils();
   const utilsRef = useRef(utils);
   utilsRef.current = utils;
@@ -261,6 +323,7 @@ export function useConstellationData(libraryId: string | undefined) {
     let isMounted = true;
 
     async function processMap() {
+      const currentBooks = libraryBooksRef.current;
       if (!libraryId && !isReadingMode) {
         return;
       }
@@ -271,7 +334,7 @@ export function useConstellationData(libraryId: string | undefined) {
         return;
       }
 
-      if (!libraryBooks || libraryBooks.length < 3) {
+      if (!currentBooks || currentBooks.length < 3) {
         setHydratedBooks([]);
         setPlotData([]);
         setProgress(
@@ -296,7 +359,7 @@ export function useConstellationData(libraryId: string | undefined) {
 
         if (readingModeFilterMatches) {
           const booksById = new Map<string, Book>();
-          for (const book of libraryBooks) {
+          for (const book of currentBooks) {
             booksById.set(book.id, book);
           }
 
@@ -320,7 +383,7 @@ export function useConstellationData(libraryId: string | undefined) {
           const matchedPointIds = new Set(
             matchedEntries.map(entry => entry.pt.bookId),
           );
-          const knownEmbeddedUncovered = libraryBooks.some(
+          const knownEmbeddedUncovered = currentBooks.some(
             b =>
               b.bookDetailsMetadata?.hasEmbedding === true &&
               !matchedPointIds.has(b.id),
@@ -407,7 +470,7 @@ export function useConstellationData(libraryId: string | undefined) {
                 hydratedPoints.map(p => [p.id, p.book.clusterCoordinates]),
               );
               setHydratedBooks(
-                libraryBooks.map(b => ({
+                currentBooks.map(b => ({
                   ...b,
                   id: b.id,
                   libraryId: b.libraryId || libraryId,
@@ -433,11 +496,11 @@ export function useConstellationData(libraryId: string | undefined) {
 
         const detailsMap = new Map<string, Record<string, unknown>>();
         const chunkSize = 250;
-        const chunks: Array<{targetLibId: string; items: typeof libraryBooks}> =
+        const chunks: Array<{targetLibId: string; items: typeof currentBooks}> =
           [];
 
-        const booksByLib = new Map<string, typeof libraryBooks>();
-        for (const book of libraryBooks) {
+        const booksByLib = new Map<string, typeof currentBooks>();
+        for (const book of currentBooks) {
           const targetLibId = book.libraryId || libraryId;
           if (!targetLibId) {
             continue;
@@ -482,14 +545,14 @@ export function useConstellationData(libraryId: string | undefined) {
             completedCount += chunk.length;
             if (isMounted) {
               setProgress(
-                `Fetching book details (${Math.min(completedCount, libraryBooks.length)}/${libraryBooks.length})...`,
+                `Fetching book details (${Math.min(completedCount, currentBooks.length)}/${currentBooks.length})...`,
               );
             }
           }),
         );
 
         const allBooks: BookDoc[] = [];
-        libraryBooks.forEach(b => {
+        currentBooks.forEach(b => {
           const targetLibId = b.libraryId || libraryId || '';
           const detail = detailsMap.get(`${targetLibId}:${b.id}`) || {};
           const merged = {
@@ -799,7 +862,7 @@ export function useConstellationData(libraryId: string | undefined) {
               await trpcVanilla.book.saveConstellationTopology.mutate({
                 ...(libraryId && !isReadingMode ? {libraryId} : {}),
                 ...(isReadingMode ? {includeWantToRead} : {}),
-                bookCount: libraryBooks.length,
+                bookCount: currentBooks.length,
                 embeddedBookIdsHash: computeConstellationBookIdsHash(
                   embeddedBooks.map(b => b.id),
                 ),
@@ -855,7 +918,7 @@ export function useConstellationData(libraryId: string | undefined) {
     isTopologyLoading,
     cachedTopology,
     topologyQueryInput,
-    libraryBooks,
+    topologyBooksSignature,
     reclusterTrigger,
     canEdit,
     canRunAiEnrichment,

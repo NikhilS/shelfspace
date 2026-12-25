@@ -698,6 +698,37 @@ function HeroStyleSchematicIcon({styleId}: {styleId: LibraryHeroStyle}) {
   }
 }
 
+const HERO_STYLE_CATEGORIES: ReadonlyArray<{
+  id: string;
+  label: string;
+  description: string;
+  styles: readonly LibraryHeroStyle[];
+}> = [
+  {
+    id: 'architectural',
+    label: 'Architectural Shelves',
+    description: 'Tactile rails, spine rows, and stacked volumes',
+    styles: ['vitsoe_rail', 'collector_spines', 'ideal_stacks'],
+  },
+  {
+    id: 'editorial',
+    label: 'Editorial Grids',
+    description: 'Curated cover mosaics, plinths, and typographic grids',
+    styles: [
+      'cover_mosaic',
+      'studio_knolling',
+      'exhibition_plinth',
+      'swiss_grid',
+    ],
+  },
+  {
+    id: 'illustrated',
+    label: 'Illustrated',
+    description: 'Archival line art and painted reading rooms',
+    styles: ['archival_illustration', 'ai_illustration'],
+  },
+];
+
 /**
  * Responsive Portal-Backed Hero Art Style Picker.
  * Renders as a thumb-friendly bottom sheet on mobile (`max-sm`) and a centered
@@ -711,6 +742,10 @@ export function HeroStylePickerDialog({
   hasAiPlan,
   onSelectStyle,
 }: HeroStylePickerDialogProps) {
+  const optionsById = new Map(
+    LIBRARY_HERO_STYLE_OPTIONS.map(option => [option.id, option]),
+  );
+
   return (
     <Dialog
       open={isOpen}
@@ -736,53 +771,83 @@ export function HeroStylePickerDialog({
         <div
           role="radiogroup"
           aria-label="Choose library hero art style"
-          className="space-y-1.5 max-h-[64dvh] sm:max-h-[60vh] overflow-y-auto pr-0.5 -mx-0.5 px-0.5"
+          className="space-y-4 max-h-[64dvh] sm:max-h-[60vh] overflow-y-auto pr-0.5 -mx-0.5 px-0.5"
         >
-          {LIBRARY_HERO_STYLE_OPTIONS.map(option => {
-            const isSelected = option.id === selectedStyle;
-            const isOptionDisabled = Boolean(
-              option.requiresAiPlan && !hasAiPlan,
-            );
+          {HERO_STYLE_CATEGORIES.map(category => {
+            const categoryOptions = category.styles
+              .map(styleId => optionsById.get(styleId))
+              .filter(
+                (opt): opt is (typeof LIBRARY_HERO_STYLE_OPTIONS)[number] =>
+                  Boolean(opt),
+              );
+
+            if (categoryOptions.length === 0) {
+              return null;
+            }
 
             return (
-              <button
-                key={option.id}
-                type="button"
-                role="radio"
-                aria-checked={isSelected}
-                disabled={isOptionDisabled}
-                onClick={() => {
-                  if (isOptionDisabled) {
-                    return;
-                  }
-                  onClose();
-                  if (option.id !== selectedStyle) {
-                    onSelectStyle(option.id);
-                  }
-                }}
-                className={`w-full text-left p-2.5 sm:p-3 rounded-xl border transition-all flex items-center gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-45 disabled:cursor-not-allowed ${
-                  isSelected
-                    ? 'bg-surface-container-high/90 border-primary/45 shadow-2xs'
-                    : 'bg-surface-container-low/60 hover:bg-surface-container border-outline-variant/55'
-                }`}
-              >
-                <HeroStyleSchematicIcon styleId={option.id} />
-
-                <div className="min-w-0 flex-1">
-                  <div className="font-serif text-xs sm:text-sm font-semibold text-on-surface leading-snug">
-                    {option.label}
-                  </div>
-                  <div className="font-sans text-[11px] sm:text-xs text-on-surface-variant leading-snug mt-0.5">
-                    {isOptionDisabled ? 'Requires AI Plan' : option.inspiration}
-                  </div>
+              <div key={category.id} className="space-y-1.5">
+                <div className="flex items-baseline justify-between gap-2 px-0.5">
+                  <h3 className="text-[11px] font-sans font-semibold uppercase tracking-wider text-on-surface-variant">
+                    {category.label}
+                  </h3>
+                  <span className="text-[10px] font-sans text-on-surface-variant/75 truncate">
+                    {category.description}
+                  </span>
                 </div>
 
-                <div className="w-5 h-5 flex items-center justify-center shrink-0">
-                  {isSelected && (
-                    <Check className="w-4 h-4 text-tertiary stroke-[2.25]" />
-                  )}
+                <div className="space-y-1.5">
+                  {categoryOptions.map(option => {
+                    const isSelected = option.id === selectedStyle;
+                    const isOptionDisabled = Boolean(
+                      option.requiresAiPlan && !hasAiPlan,
+                    );
+
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        disabled={isOptionDisabled}
+                        onClick={() => {
+                          if (isOptionDisabled) {
+                            return;
+                          }
+                          onClose();
+                          if (option.id !== selectedStyle) {
+                            onSelectStyle(option.id);
+                          }
+                        }}
+                        className={`w-full text-left p-2.5 sm:p-3 rounded-xl border transition-all flex items-center gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-45 disabled:cursor-not-allowed ${
+                          isSelected
+                            ? 'bg-surface-container-high/90 border-primary/45 shadow-2xs'
+                            : 'bg-surface-container-low/60 hover:bg-surface-container border-outline-variant/55'
+                        }`}
+                      >
+                        <HeroStyleSchematicIcon styleId={option.id} />
+
+                        <div className="min-w-0 flex-1">
+                          <div className="font-serif text-xs sm:text-sm font-semibold text-on-surface leading-snug">
+                            {option.label}
+                          </div>
+                          <div className="font-sans text-[11px] sm:text-xs text-on-surface-variant leading-snug mt-0.5">
+                            {isOptionDisabled
+                              ? 'Requires AI Plan'
+                              : option.inspiration}
+                          </div>
+                        </div>
+
+                        <div className="w-5 h-5 flex items-center justify-center shrink-0">
+                          {isSelected && (
+                            <Check className="w-4 h-4 text-tertiary stroke-[2.25]" />
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>

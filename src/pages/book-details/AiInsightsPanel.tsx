@@ -90,16 +90,37 @@ function AiInsightsPanelView({
       </div>
 
       {activeInsight && (
-        <div className="bento-card p-5 sm:p-6">
-          {isGeneratingInsight ? (
+        <div
+          className="bento-card p-5 sm:p-6 space-y-3"
+          aria-busy={isGeneratingInsight}
+        >
+          {isGeneratingInsight && !insightContent ? (
             <div className="flex items-center gap-3 text-on-surface-variant font-sans text-sm">
               <Loader2 className="animate-spin text-tertiary" size={18} />
               <p>Putting together literary notes...</p>
             </div>
           ) : insightContent ? (
-            <div className="markdown-body text-sm sm:text-[15px] text-on-surface/90 leading-relaxed max-w-[70ch]">
-              <LazyMarkdown>{insightContent}</LazyMarkdown>
-            </div>
+            <>
+              {isGeneratingInsight && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="inline-flex items-center gap-2 text-xs font-sans font-medium text-tertiary pb-1 border-b border-outline-variant/45 w-full"
+                >
+                  <Loader2 className="animate-spin shrink-0" size={14} />
+                  <span>Streaming literary notes...</span>
+                </div>
+              )}
+              <div className="markdown-body text-sm sm:text-[15px] text-on-surface/90 leading-relaxed max-w-[70ch]">
+                <LazyMarkdown>{insightContent}</LazyMarkdown>
+                {isGeneratingInsight && (
+                  <span
+                    aria-hidden="true"
+                    className="inline-block w-1.5 h-4 align-middle ml-1 rounded-xs bg-tertiary/80 motion-safe:animate-pulse"
+                  />
+                )}
+              </div>
+            </>
           ) : null}
         </div>
       )}

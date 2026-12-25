@@ -4,6 +4,9 @@ import {
   filterLocationPins,
   extractGenresList,
   computeScaleClusters,
+  computeTopLiteraryCapitals,
+  computeRegionalCoverage,
+  formatClusterTitle,
 } from './worldMapMath';
 import {Book} from '../../types';
 
@@ -147,5 +150,19 @@ describe('worldMapMath spatial engine', () => {
     const maxZoomClusters = computeScaleClusters(pins, 10);
     expect(maxZoomClusters).toHaveLength(3);
     expect(maxZoomClusters[0].id).toContain('pin-0-');
+
+    // Named cluster labels never fall back to "Geographical Cluster"
+    expect(formatClusterTitle(japanCluster)).toContain('& 1 nearby');
+    expect(formatClusterTitle(japanCluster)).not.toContain(
+      'Geographical Cluster',
+    );
+
+    // Top Literary Capitals & Regional Coverage insights
+    const capitals = computeTopLiteraryCapitals(pins, 5);
+    expect(capitals).toHaveLength(3);
+    const regions = computeRegionalCoverage(pins);
+    expect(regions.map(r => r.region)).toEqual(
+      expect.arrayContaining(['Asia', 'Europe']),
+    );
   });
 });

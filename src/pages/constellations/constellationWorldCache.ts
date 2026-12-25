@@ -1,9 +1,10 @@
 import type {ScatterPoint} from '../../hooks/useConstellationData';
 import type {Point2D, SemanticWebEdge} from '../../lib/clustering';
 import {
-  CLUSTER_COLORS,
   type ClusterGeometry,
+  type ConstellationColorLens,
   blendHexColors,
+  getClusterColor,
   hexToRgba,
 } from './types';
 
@@ -17,6 +18,7 @@ interface StaticWorldLayerCache {
   edgesRef: SemanticWebEdge[];
   isDark: boolean;
   focusedClusterId: number | null;
+  colorLens: ConstellationColorLens;
 }
 
 let staticWorldCache: StaticWorldLayerCache | null = null;
@@ -69,6 +71,7 @@ export function getOrBuildStaticWorldLayer(
   semanticWebEdges: SemanticWebEdge[],
   isDark: boolean,
   focusedClusterId: number | null,
+  colorLens: ConstellationColorLens = 'themes',
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') {
     return null;
@@ -80,7 +83,8 @@ export function getOrBuildStaticWorldLayer(
     staticWorldCache.clustersRef === clustersGeometry &&
     staticWorldCache.edgesRef === semanticWebEdges &&
     staticWorldCache.isDark === isDark &&
-    staticWorldCache.focusedClusterId === focusedClusterId
+    staticWorldCache.focusedClusterId === focusedClusterId &&
+    staticWorldCache.colorLens === colorLens
   ) {
     return staticWorldCache.canvas;
   }
@@ -103,20 +107,23 @@ export function getOrBuildStaticWorldLayer(
   offCtx.clearRect(0, 0, OFFSCREEN_SIZE_PX, OFFSCREEN_SIZE_PX);
   const offScale = (OFFSCREEN_SIZE_PX * 0.5) / OFFSCREEN_WORLD_SPAN;
 
+  const lensNebulaDampen = colorLens === 'themes' ? 1 : 0.35;
+
   // 1. Pre-render Multi-Kernel Nebula Glow Fields into offscreen world bitmap
   for (const cluster of clustersGeometry) {
     const isClusterActive =
       focusedClusterId === null || focusedClusterId === cluster.clusterId;
 
-    const baseFillAlpha = isClusterActive
-      ? focusedClusterId === cluster.clusterId
-        ? isDark
-          ? 0.21
-          : 0.165
-        : isDark
-          ? 0.135
-          : 0.105
-      : 0.03;
+    const baseFillAlpha =
+      (isClusterActive
+        ? focusedClusterId === cluster.clusterId
+          ? isDark
+            ? 0.21
+            : 0.165
+          : isDark
+            ? 0.135
+            : 0.105
+        : 0.03) * lensNebulaDampen;
 
     const kernels =
       cluster.nebulaKernels && cluster.nebulaKernels.length > 0
@@ -171,13 +178,17 @@ export function getOrBuildStaticWorldLayer(
         edge.targetClusterId === focusedClusterId;
 
       const colorU =
-        edge.sourceClusterId >= 0
-          ? CLUSTER_COLORS[edge.sourceClusterId % CLUSTER_COLORS.length]
-          : '#78716C';
+        colorLens === 'themes'
+          ? getClusterColor(edge.sourceClusterId, isDark)
+          : isDark
+            ? '#A8A29E'
+            : '#78716C';
       const colorV =
-        edge.targetClusterId >= 0
-          ? CLUSTER_COLORS[edge.targetClusterId % CLUSTER_COLORS.length]
-          : '#78716C';
+        colorLens === 'themes'
+          ? getClusterColor(edge.targetClusterId, isDark)
+          : isDark
+            ? '#A8A29E'
+            : '#78716C';
 
       if (!edge.isCrossCluster) {
         const intraAlpha = touchesFocused
@@ -252,6 +263,7 @@ export function getOrBuildStaticWorldLayer(
     edgesRef: semanticWebEdges,
     isDark,
     focusedClusterId,
+    colorLens,
   };
 
   return offCanvas;
@@ -363,14 +375,8 @@ export function renderDirectNebulaAndWebFallback(params: {
         edge.sourceClusterId === focusedClusterId ||
         edge.targetClusterId === focusedClusterId;
 
-      const colorU =
-        edge.sourceClusterId >= 0
-          ? CLUSTER_COLORS[edge.sourceClusterId % CLUSTER_COLORS.length]
-          : '#78716C';
-      const colorV =
-        edge.targetClusterId >= 0
-          ? CLUSTER_COLORS[edge.targetClusterId % CLUSTER_COLORS.length]
-          : '#78716C';
+      const colorU = getClusterColor(edge.sourceClusterId, isDark);
+      const colorV = getClusterColor(edge.targetClusterId, isDark);
 
       if (!edge.isCrossCluster) {
         const intraAlpha = touchesFocused

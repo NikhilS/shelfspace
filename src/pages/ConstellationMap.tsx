@@ -10,6 +10,7 @@ import {BookLoader} from '@/components/ui/loader';
 import {BulkEnrichmentBanner} from '../components/import/BulkEnrichmentBanner';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
+import {VisualizerPerspectiveNav} from '../components/book/VisualizerWorkspaceLayout';
 
 const ConstellationChart = lazy(() =>
   import('./constellations/ConstellationChart').then(m => ({
@@ -63,6 +64,10 @@ export function ConstellationMap() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <VisualizerPerspectiveNav
+            activeVisualizer="constellation"
+            libraryId={isReadingMode ? undefined : libraryId}
+          />
           {isReadingMode && (
             <ReadingScopeToggle
               readAndReadingCount={readAndReadingCount}

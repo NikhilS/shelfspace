@@ -1,15 +1,15 @@
-import {ScatterPoint} from '../../hooks/useConstellationData';
-import {
+import type {BookDoc, ScatterPoint} from '../../hooks/useConstellationData';
+import type {
   Point2D,
   CrossClusterBridge,
   SemanticWebEdge,
 } from '../../lib/clustering';
 
 /**
- * Natural Mineral & Historical Bookbinding Pigment Palette (18 distinct pigments)
+ * Natural Mineral & Historical Bookbinding Pigment Palette — Light Mode (18 distinct pigments)
  * Matches the Warm Archival Studio aesthetic across book(ish).
  */
-export const CLUSTER_COLORS = [
+export const CLUSTER_COLORS_LIGHT = [
   '#9A3412', // Terracotta Sienna
   '#1F5D73', // Prussian Cartographic Ink
   '#3F6A58', // Botanical Sage
@@ -29,6 +29,355 @@ export const CLUSTER_COLORS = [
   '#5C6B3C', // Lichen Green
   '#7F3F2A', // Red Bole Clay
 ];
+
+/**
+ * Luminous Mineral Pigment Palette — Dark Mode (18 high-contrast pigments, L* >= 62 on #12100E)
+ * Preserves thematic hue families while maintaining crisp legibility on obsidian vellum.
+ */
+export const CLUSTER_COLORS_DARK = [
+  '#FB923C', // Luminous Terracotta
+  '#38BDF8', // Luminous Prussian Sky
+  '#4ADE80', // Luminous Botanical Jade
+  '#FBBF24', // Luminous Amber Brass
+  '#FB7185', // Luminous Venetian Rose
+  '#A3E635', // Luminous Olive Chartreuse
+  '#60A5FA', // Luminous Delft Azure
+  '#F59E0B', // Luminous Antique Gold
+  '#D6B89C', // Luminous Parchment Sepia
+  '#2DD4BF', // Luminous Celadon Teal
+  '#F472B6', // Luminous Tyrian Blossom
+  '#34D399', // Luminous Malachite Mint
+  '#FACC15', // Luminous Gilded Saffron
+  '#A78BFA', // Luminous Indigo Iris
+  '#FDBA74', // Luminous Ochre Clay
+  '#7DD3FC', // Luminous Baltic Mist
+  '#BEF264', // Luminous Lichen Lime
+  '#FCA5A5', // Luminous Red Bole Coral
+];
+
+/** Backward-compatible light palette alias. */
+export const CLUSTER_COLORS = CLUSTER_COLORS_LIGHT;
+
+export function getClusterColor(clusterId: number, isDark = false): string {
+  if (clusterId < 0) {
+    return isDark ? '#A8A29E' : '#78716C';
+  }
+  const palette = isDark ? CLUSTER_COLORS_DARK : CLUSTER_COLORS_LIGHT;
+  return palette[clusterId % palette.length];
+}
+
+export type ConstellationColorLens = 'themes' | 'status' | 'genre' | 'era';
+
+export interface LensLegendItem {
+  id: string;
+  label: string;
+  color: string;
+  count: number;
+}
+
+export interface KinshipTier {
+  label: 'Close Kin' | 'Related' | 'Bridge';
+  badgeClass: string;
+}
+
+/**
+ * Maps cosine similarity into calibrated reader-friendly kinship tiers
+ * alongside the raw percentage score.
+ */
+export function getKinshipTier(similarity: number): KinshipTier {
+  if (similarity >= 0.86) {
+    return {
+      label: 'Close Kin',
+      badgeClass: 'bg-primary/12 text-primary border-primary/25',
+    };
+  }
+  if (similarity >= 0.74) {
+    return {
+      label: 'Related',
+      badgeClass: 'bg-tertiary/12 text-tertiary border-tertiary/25',
+    };
+  }
+  return {
+    label: 'Bridge',
+    badgeClass:
+      'bg-surface-container-high text-on-surface-variant border-outline-variant/60',
+  };
+}
+
+export function extractPublicationYear(value?: string): number | null {
+  if (!value) {
+    return null;
+  }
+  const match = value.match(/\b(1[0-9]{3}|20[0-9]{2})\b/);
+  if (!match) {
+    return null;
+  }
+  const year = Number(match[1]);
+  return Number.isFinite(year) ? year : null;
+}
+
+/**
+ * Extracts concise shared-attribute cues explaining why two neighboring books connect.
+ */
+export function getSharedAttributeCues(
+  sourceBook: Pick<BookDoc, 'author' | 'primaryGenre' | 'publishedDate'>,
+  targetBook: Pick<BookDoc, 'author' | 'primaryGenre' | 'publishedDate'>,
+): string[] {
+  const cues: string[] = [];
+  const authorA = sourceBook.author?.trim().toLowerCase();
+  const authorB = targetBook.author?.trim().toLowerCase();
+  if (authorA && authorB && authorA === authorB) {
+    cues.push('Same author');
+  }
+
+  const genreATrim = sourceBook.primaryGenre?.trim();
+  const genreBTrim = targetBook.primaryGenre?.trim();
+  if (
+    genreATrim &&
+    genreBTrim &&
+    genreATrim.toLowerCase() === genreBTrim.toLowerCase()
+  ) {
+    cues.push(genreATrim);
+  }
+
+  const yearA = extractPublicationYear(sourceBook.publishedDate);
+  const yearB = extractPublicationYear(targetBook.publishedDate);
+  if (yearA !== null && yearB !== null) {
+    const decA = Math.floor(yearA / 10) * 10;
+    const decB = Math.floor(yearB / 10) * 10;
+    if (decA === decB) {
+      cues.push(`${decA}s`);
+    }
+  }
+
+  return cues.slice(0, 2);
+}
+
+type ConstellationStatusKey =
+  'reading' | 'finished' | 'want_to_read' | 'unread';
+
+const STATUS_META: Record<
+  ConstellationStatusKey,
+  {label: string; light: string; dark: string}
+> = {
+  reading: {label: 'Reading', light: '#B45309', dark: '#FBBF24'},
+  finished: {label: 'Finished', light: '#2D6A4F', dark: '#4ADE80'},
+  want_to_read: {label: 'Want to Read', light: '#1F5D73', dark: '#38BDF8'},
+  unread: {label: 'Unread', light: '#78716C', dark: '#A8A29E'},
+};
+
+function normalizeConstellationStatus(
+  raw?: string | null,
+): ConstellationStatusKey {
+  if (raw === 'reading' || raw === 'finished' || raw === 'want_to_read') {
+    return raw;
+  }
+  return 'unread';
+}
+
+const ERA_BUCKETS: ReadonlyArray<{
+  id: string;
+  label: string;
+  light: string;
+  dark: string;
+  matches: (year: number | null) => boolean;
+}> = [
+  {
+    id: 'pre-1900',
+    label: 'Pre-1900',
+    light: '#7C2D12',
+    dark: '#FB7185',
+    matches: y => y !== null && y < 1900,
+  },
+  {
+    id: '1900-1959',
+    label: '1900–1959',
+    light: '#B45309',
+    dark: '#FBBF24',
+    matches: y => y !== null && y >= 1900 && y < 1960,
+  },
+  {
+    id: '1960-1999',
+    label: '1960–1999',
+    light: '#3F6A58',
+    dark: '#4ADE80',
+    matches: y => y !== null && y >= 1960 && y < 2000,
+  },
+  {
+    id: '2000-2014',
+    label: '2000–2014',
+    light: '#1F5D73',
+    dark: '#38BDF8',
+    matches: y => y !== null && y >= 2000 && y < 2015,
+  },
+  {
+    id: '2015-plus',
+    label: '2015–Present',
+    light: '#4C4975',
+    dark: '#A78BFA',
+    matches: y => y !== null && y >= 2015,
+  },
+  {
+    id: 'undated',
+    label: 'Undated',
+    light: '#78716C',
+    dark: '#A8A29E',
+    matches: y => y === null,
+  },
+];
+
+export function buildGenreIndexMap(
+  plotData: ScatterPoint[],
+  maxGenres = 7,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const pt of plotData) {
+    const genre = pt.book.primaryGenre?.trim();
+    if (genre) {
+      counts.set(genre, (counts.get(genre) ?? 0) + 1);
+    }
+  }
+  const topGenres = Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, maxGenres);
+
+  const indexMap = new Map<string, number>();
+  topGenres.forEach(([genre], idx) => {
+    indexMap.set(genre, idx);
+  });
+  return indexMap;
+}
+
+export function resolveStarLensColor(
+  pt: ScatterPoint,
+  lens: ConstellationColorLens,
+  isDark: boolean,
+  genreIndexMap: Map<string, number>,
+): {primary: string; secondary: string; blended: string} {
+  if (lens === 'themes') {
+    const primaryColor = getClusterColor(pt.clusterId, isDark);
+    const secondaryClusterId = pt.secondaryClusterId;
+    const secondaryWeight = pt.secondaryWeight;
+    const hasSecondaryAffinity =
+      typeof secondaryClusterId === 'number' &&
+      secondaryClusterId >= 0 &&
+      typeof secondaryWeight === 'number' &&
+      secondaryWeight >= 0.14;
+    const secondaryColor = hasSecondaryAffinity
+      ? getClusterColor(secondaryClusterId, isDark)
+      : primaryColor;
+    const blended = hasSecondaryAffinity
+      ? blendHexColors(primaryColor, secondaryColor, secondaryWeight)
+      : primaryColor;
+    return {primary: primaryColor, secondary: secondaryColor, blended};
+  }
+
+  if (lens === 'status') {
+    const statusKey = normalizeConstellationStatus(pt.book.readingStatus);
+    const meta = STATUS_META[statusKey];
+    const color = isDark ? meta.dark : meta.light;
+    return {primary: color, secondary: color, blended: color};
+  }
+
+  if (lens === 'genre') {
+    const genre = pt.book.primaryGenre?.trim();
+    const idx = genre ? genreIndexMap.get(genre) : undefined;
+    const color =
+      idx !== undefined
+        ? getClusterColor(idx, isDark)
+        : isDark
+          ? '#A8A29E'
+          : '#78716C';
+    return {primary: color, secondary: color, blended: color};
+  }
+
+  // lens === 'era'
+  const year = extractPublicationYear(pt.book.publishedDate);
+  const bucket =
+    ERA_BUCKETS.find(candidate => candidate.matches(year)) ??
+    ERA_BUCKETS[ERA_BUCKETS.length - 1];
+  const color = isDark ? bucket.dark : bucket.light;
+  return {primary: color, secondary: color, blended: color};
+}
+
+export function buildLensLegend(
+  plotData: ScatterPoint[],
+  lens: ConstellationColorLens,
+  isDark: boolean,
+  genreIndexMap: Map<string, number>,
+): LensLegendItem[] {
+  if (lens === 'themes') {
+    return [];
+  }
+
+  if (lens === 'status') {
+    const counts = new Map<ConstellationStatusKey, number>();
+    for (const pt of plotData) {
+      const key = normalizeConstellationStatus(pt.book.readingStatus);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const orderedKeys: readonly ConstellationStatusKey[] = [
+      'reading',
+      'finished',
+      'want_to_read',
+      'unread',
+    ];
+    return orderedKeys
+      .filter(key => (counts.get(key) ?? 0) > 0)
+      .map(key => ({
+        id: key,
+        label: STATUS_META[key].label,
+        color: isDark ? STATUS_META[key].dark : STATUS_META[key].light,
+        count: counts.get(key) ?? 0,
+      }));
+  }
+
+  if (lens === 'genre') {
+    const counts = new Map<string, number>();
+    let otherCount = 0;
+    for (const pt of plotData) {
+      const genre = pt.book.primaryGenre?.trim();
+      if (genre && genreIndexMap.has(genre)) {
+        counts.set(genre, (counts.get(genre) ?? 0) + 1);
+      } else {
+        otherCount += 1;
+      }
+    }
+    const items: LensLegendItem[] = Array.from(genreIndexMap.entries()).map(
+      ([genre, idx]) => ({
+        id: genre,
+        label: genre,
+        color: getClusterColor(idx, isDark),
+        count: counts.get(genre) ?? 0,
+      }),
+    );
+    if (otherCount > 0) {
+      items.push({
+        id: 'other',
+        label: 'Other / Uncategorized',
+        color: isDark ? '#A8A29E' : '#78716C',
+        count: otherCount,
+      });
+    }
+    return items;
+  }
+
+  // era
+  const counts = new Map<string, number>();
+  for (const pt of plotData) {
+    const year = extractPublicationYear(pt.book.publishedDate);
+    const bucket =
+      ERA_BUCKETS.find(candidate => candidate.matches(year)) ??
+      ERA_BUCKETS[ERA_BUCKETS.length - 1];
+    counts.set(bucket.id, (counts.get(bucket.id) ?? 0) + 1);
+  }
+  return ERA_BUCKETS.filter(b => (counts.get(b.id) ?? 0) > 0).map(b => ({
+    id: b.id,
+    label: b.label,
+    color: isDark ? b.dark : b.light,
+    count: counts.get(b.id) ?? 0,
+  }));
+}
 
 export interface NebulaKernel {
   x: number;
