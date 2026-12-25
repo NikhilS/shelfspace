@@ -347,9 +347,9 @@ export async function syncChanges(
       ? timestampCtor.fromMillis(effectiveSinceMs)
       : new Date(effectiveSinceMs).toISOString();
 
-  const hasCompositeCursor =
-    typeof options.cursorDocId === 'string' &&
-    options.cursorDocId.trim().length > 0;
+  const trimmedCursorDocId =
+    typeof options.cursorDocId === 'string' ? options.cursorDocId.trim() : '';
+  const hasCompositeCursor = trimmedCursorDocId.length > 0;
   const cursorTimestampValue =
     hasCompositeCursor &&
     typeof options.cursorUpdatedAtSeconds === 'number' &&
@@ -365,7 +365,7 @@ export async function syncChanges(
         .where('updatedAt', '>=', cursorTimestampValue)
         .orderBy('updatedAt', 'asc')
         .orderBy(documentIdField, 'asc')
-        .startAfter(cursorTimestampValue, options.cursorDocId!.trim())
+        .startAfter(cursorTimestampValue, trimmedCursorDocId)
         .limit(SYNC_PAGE_LIMIT + 1)
     : booksCol
         .where('updatedAt', '>', cutoffValue)

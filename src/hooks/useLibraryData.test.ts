@@ -1,5 +1,5 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {renderHook, waitFor} from '@testing-library/react';
+import {act, renderHook, waitFor} from '@testing-library/react';
 import React from 'react';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {useLibraryData} from './useLibraryData';
@@ -317,7 +317,9 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
         {wrapper: createWrapper()},
       );
 
-      await result.current.refetch();
+      await act(async () => {
+        await result.current.refetch();
+      });
 
       expect(mockLibRefetch).toHaveBeenCalled();
       expect(mockBooksRefetch).toHaveBeenCalled();

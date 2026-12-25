@@ -67,6 +67,12 @@ if (isBrowserLikeEnv) {
     },
   });
 
+  Object.defineProperty(window.HTMLCanvasElement.prototype, 'getContext', {
+    writable: true,
+    configurable: true,
+    value: vi.fn(() => null),
+  });
+
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     configurable: true,

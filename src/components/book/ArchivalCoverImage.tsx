@@ -44,7 +44,6 @@ export function ArchivalCoverImage({
     }
   }, []);
 
-  const showImage = Boolean(src) && !hasError;
   const fallbackVariant = variant === 'detail' ? 'card' : variant;
 
   return (
@@ -58,10 +57,10 @@ export function ArchivalCoverImage({
         />
       )}
 
-      {showImage ? (
+      {src && !hasError ? (
         <img
           ref={handleImgRef}
-          src={src!}
+          src={src}
           alt={alt}
           draggable={draggable}
           loading={loading}

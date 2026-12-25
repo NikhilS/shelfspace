@@ -160,15 +160,23 @@ export function buildClientFallbackHeroItems(
     if (!book?.id || !book.title) {
       continue;
     }
-    const hasPlausibleCover = isPlausibleClientCoverUrl(book.coverUrl);
-    const hasPlausibleSpine = isPlausibleClientSpineUrl(book.spineImageUrl);
-    if (!hasPlausibleCover && !hasPlausibleSpine) {
+    const plausibleCoverUrl =
+      typeof book.coverUrl === 'string' &&
+      isPlausibleClientCoverUrl(book.coverUrl)
+        ? book.coverUrl
+        : undefined;
+    const plausibleSpineUrl =
+      typeof book.spineImageUrl === 'string' &&
+      isPlausibleClientSpineUrl(book.spineImageUrl)
+        ? book.spineImageUrl.trim()
+        : undefined;
+    if (!plausibleCoverUrl && !plausibleSpineUrl) {
       continue;
     }
 
-    const normalizedUrl = hasPlausibleCover
-      ? book.coverUrl!.replace(/^http:\/\//i, 'https://')
-      : book.spineImageUrl!.trim();
+    const normalizedUrl = plausibleCoverUrl
+      ? plausibleCoverUrl.replace(/^http:\/\//i, 'https://')
+      : (plausibleSpineUrl ?? '');
     if (seenUrls.has(normalizedUrl)) {
       continue;
     }
@@ -190,7 +198,7 @@ export function buildClientFallbackHeroItems(
       ...(book.author ? {author: book.author} : {}),
       ...(book.publishedDate ? {publishedDate: book.publishedDate} : {}),
       coverUrl: normalizedUrl,
-      ...(hasPlausibleSpine ? {spineImageUrl: book.spineImageUrl!.trim()} : {}),
+      ...(plausibleSpineUrl ? {spineImageUrl: plausibleSpineUrl} : {}),
       ...(typeof book.pageCount === 'number' &&
       Number.isInteger(book.pageCount) &&
       book.pageCount >= 1

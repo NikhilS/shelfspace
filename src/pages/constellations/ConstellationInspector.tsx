@@ -159,14 +159,19 @@ export function ConstellationInspector({
                     </span>
                   </button>
 
-                  {typeof selectedStar.secondaryClusterId === 'number' &&
-                    selectedStar.secondaryClusterId >= 0 &&
-                    (selectedStar.secondaryWeight ?? 0) >= 0.16 && (
+                  {(() => {
+                    const secondaryClusterId = selectedStar.secondaryClusterId;
+                    if (
+                      typeof secondaryClusterId !== 'number' ||
+                      secondaryClusterId < 0 ||
+                      (selectedStar.secondaryWeight ?? 0) < 0.16
+                    ) {
+                      return null;
+                    }
+                    return (
                       <button
                         type="button"
-                        onClick={() =>
-                          onFocusCluster(selectedStar.secondaryClusterId!)
-                        }
+                        onClick={() => onFocusCluster(secondaryClusterId)}
                         title="Transitional theme affinity"
                         className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium bg-surface-container/60 hover:bg-surface-container text-on-surface-variant hover:text-on-surface border border-outline-variant/40 transition-colors"
                       >
@@ -175,18 +180,18 @@ export function ConstellationInspector({
                           style={{
                             backgroundColor:
                               CLUSTER_COLORS[
-                                selectedStar.secondaryClusterId %
-                                  CLUSTER_COLORS.length
+                                secondaryClusterId % CLUSTER_COLORS.length
                               ],
                           }}
                         />
                         <span className="truncate">
                           ↔{' '}
-                          {clusterNames[selectedStar.secondaryClusterId] ||
-                            `Constellation ${selectedStar.secondaryClusterId + 1}`}
+                          {clusterNames[secondaryClusterId] ||
+                            `Constellation ${secondaryClusterId + 1}`}
                         </span>
                       </button>
-                    )}
+                    );
+                  })()}
                 </div>
               )}
             </div>

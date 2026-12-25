@@ -1,6 +1,6 @@
 import React from 'react';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {render, screen, fireEvent} from '@testing-library/react';
+import {act, render, screen, fireEvent, waitFor} from '@testing-library/react';
 import {WorldMap} from './WorldMap';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 
@@ -62,9 +62,15 @@ vi.mock('../lib/trpc', () => ({
   },
   trpcVanilla: {
     enrichment: {
-      trigger: {mutate: vi.fn()},
+      trigger: {
+        mutate: vi.fn().mockResolvedValue({
+          results: [],
+          processedCount: 1,
+          failedCount: 0,
+        }),
+      },
       startJob: {mutate: vi.fn()},
-      getJobStatus: {query: vi.fn()},
+      getJobStatus: {query: vi.fn().mockResolvedValue(null)},
       cancelJob: {mutate: vi.fn()},
     },
     book: {
@@ -220,6 +226,10 @@ describe('WorldMap Component Suite', () => {
       </MemoryRouter>,
     );
 
+    await waitFor(() => {
+      expect(trpcVanilla.enrichment.getJobStatus.query).toHaveBeenCalled();
+    });
+
     // Zero mount-time enrichment RPCs
     expect(trpcVanilla.enrichment.startJob.mutate).not.toHaveBeenCalled();
     expect(trpcVanilla.enrichment.trigger.mutate).not.toHaveBeenCalled();
@@ -233,13 +243,18 @@ describe('WorldMap Component Suite', () => {
     ).toBeInTheDocument();
 
     // Clicking CTA button initiates enrichment
-    fireEvent.click(screen.getByTestId('bulk-enrichment-start-btn'));
-    expect(trpcVanilla.enrichment.trigger.mutate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        libraryId: 'lib-1',
-        enrichmentType: 'geo',
-        bookIds: ['b3'],
-      }),
-    );
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('bulk-enrichment-start-btn'));
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(trpcVanilla.enrichment.trigger.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          libraryId: 'lib-1',
+          enrichmentType: 'geo',
+          bookIds: ['b3'],
+        }),
+      );
+    });
   });
 });

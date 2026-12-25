@@ -535,15 +535,18 @@ export function optimalKMeans(
   let unitEmbeddings: Float64Array[] | null = null;
   if (embeddings && embeddings.length === n) {
     const firstDim = embeddings[0]?.length || 0;
-    if (
-      firstDim > 0 &&
-      embeddings.every(e => Array.isArray(e) && e.length === firstDim)
-    ) {
-      unitEmbeddings = embeddings.map(emb => {
+    const validEmbeddings =
+      firstDim > 0
+        ? embeddings.filter(
+            (e): e is number[] => Array.isArray(e) && e.length === firstDim,
+          )
+        : [];
+    if (validEmbeddings.length === n) {
+      unitEmbeddings = validEmbeddings.map(emb => {
         const arr = new Float64Array(firstDim);
         let normSq = 0;
         for (let d = 0; d < firstDim; d++) {
-          const v = emb![d];
+          const v = emb[d];
           arr[d] = v;
           normSq += v * v;
         }

@@ -272,7 +272,12 @@ export class ProviderQuotaScheduler {
   ): Promise<T> {
     const rawOptions: ScheduleTaskOptions =
       typeof optionsOrFn === 'function' ? {} : optionsOrFn;
-    const fn = typeof optionsOrFn === 'function' ? optionsOrFn : maybeFn!;
+    const fn = typeof optionsOrFn === 'function' ? optionsOrFn : maybeFn;
+    if (!fn) {
+      throw new TypeError(
+        'ProviderQuotaScheduler.schedule requires a task callback.',
+      );
+    }
     const priority: SchedulePriority = rawOptions.priority ?? 'INTERACTIVE';
 
     if (attachedGlobalGovernor) {

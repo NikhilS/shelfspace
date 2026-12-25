@@ -103,7 +103,10 @@ export function assignSemanticClusters(
     const genreToCluster = new Map<string, number>();
 
     for (const item of withPersistedCluster) {
-      const rawId = item.details!.clusterCoordinates!.clusterId!;
+      const rawId = item.details?.clusterCoordinates?.clusterId;
+      if (typeof rawId !== 'number' || rawId < 0) {
+        continue;
+      }
       let mapped = rawToContiguous.get(rawId);
       if (mapped === undefined) {
         mapped = rawToContiguous.size;
@@ -122,8 +125,11 @@ export function assignSemanticClusters(
         continue;
       }
       const genreKey = item.book.primaryGenreLower?.trim();
-      if (genreKey && genreToCluster.has(genreKey)) {
-        clusterByBookId.set(item.id, genreToCluster.get(genreKey)!);
+      const existingCluster = genreKey
+        ? genreToCluster.get(genreKey)
+        : undefined;
+      if (existingCluster !== undefined) {
+        clusterByBookId.set(item.id, existingCluster);
       } else {
         const assigned = nextClusterId;
         if (genreKey) {
@@ -143,13 +149,16 @@ export function assignSemanticClusters(
   }
 
   // Strategy 2: Live K-Means++ over L2-normalized vector embeddings (>= 4 embedded books)
-  const embeddedCandidates = candidates.filter(c =>
-    unitEmbeddingByBookId.has(c.id),
-  );
+  const embeddedCandidates: CandidateBookRecord[] = [];
+  const vectors: number[][] = [];
+  for (const candidate of candidates) {
+    const vector = unitEmbeddingByBookId.get(candidate.id);
+    if (vector) {
+      embeddedCandidates.push(candidate);
+      vectors.push(vector);
+    }
+  }
   if (embeddedCandidates.length >= 4) {
-    const vectors = embeddedCandidates.map(c =>
-      unitEmbeddingByBookId.get(c.id)!,
-    );
     const targetK = Math.min(
       10,
       Math.max(2, Math.round(Math.sqrt(embeddedCandidates.length))),
@@ -173,8 +182,11 @@ export function assignSemanticClusters(
         continue;
       }
       const genreKey = item.book.primaryGenreLower?.trim();
-      if (genreKey && genreToCluster.has(genreKey)) {
-        clusterByBookId.set(item.id, genreToCluster.get(genreKey)!);
+      const existingCluster = genreKey
+        ? genreToCluster.get(genreKey)
+        : undefined;
+      if (existingCluster !== undefined) {
+        clusterByBookId.set(item.id, existingCluster);
       } else {
         const cid = fallbackCluster % Math.max(targetK + 2, 12);
         if (genreKey) {

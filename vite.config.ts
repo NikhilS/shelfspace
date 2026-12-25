@@ -215,6 +215,7 @@ export default defineConfig(() => {
           codeSplitting: {
             groups: [
               {
+                debugName: 'vendor-chunks',
                 name(id) {
                   return resolveVendorChunkGroup(id);
                 },

@@ -86,23 +86,23 @@ export function normalizeAndRelaxPositions(
       }
     }
 
-    const cids = Array.from(clusterGroups.keys());
-    if (cids.length >= 2) {
-      const centroids = cids.map(cid => {
-        const indices = clusterGroups.get(cid)!;
-        let sx = 0;
-        let sy = 0;
-        for (const idx of indices) {
-          sx += anchors[idx].x;
-          sy += anchors[idx].y;
-        }
-        return {
-          cid,
-          indices,
-          x: sx / indices.length,
-          y: sy / indices.length,
-        };
-      });
+    if (clusterGroups.size >= 2) {
+      const centroids = Array.from(clusterGroups.entries()).map(
+        ([cid, indices]) => {
+          let sx = 0;
+          let sy = 0;
+          for (const idx of indices) {
+            sx += anchors[idx].x;
+            sy += anchors[idx].y;
+          }
+          return {
+            cid,
+            indices,
+            x: sx / indices.length,
+            y: sy / indices.length,
+          };
+        },
+      );
 
       for (let pass = 0; pass < 12; pass++) {
         for (let a = 0; a < centroids.length; a++) {
@@ -325,13 +325,13 @@ export function computeSoftClusterMemberships(
   }
   for (let i = 0; i < n; i++) {
     const cid = clusterIds[i];
-    if (cid >= 0 && clusterMembers.has(cid)) {
-      clusterMembers.get(cid)!.push(i);
+    const members = cid >= 0 ? clusterMembers.get(cid) : undefined;
+    if (members) {
+      members.push(i);
     }
   }
 
-  for (const cid of validCids) {
-    const indices = clusterMembers.get(cid)!;
+  for (const [cid, indices] of clusterMembers.entries()) {
     let sx = 0;
     let sy = 0;
     for (const idx of indices) {
@@ -345,33 +345,34 @@ export function computeSoftClusterMemberships(
   }
 
   const firstDim = embeddings?.[0]?.length || 0;
-  const hasEmbeddings =
-    Boolean(embeddings) &&
-    embeddings!.length === n &&
-    firstDim > 0 &&
-    embeddings!.every(e => Array.isArray(e) && e.length === firstDim);
+  const validEmbeddings =
+    embeddings && embeddings.length === n && firstDim > 0
+      ? embeddings.filter(
+          (e): e is number[] => Array.isArray(e) && e.length === firstDim,
+        )
+      : [];
 
-  const unitEmbeddings: Float64Array[] | null = hasEmbeddings
-    ? embeddings!.map(emb => {
-        const arr = new Float64Array(firstDim);
-        let normSq = 0;
-        for (let d = 0; d < firstDim; d++) {
-          const v = emb![d];
-          arr[d] = v;
-          normSq += v * v;
-        }
-        const inv = normSq > 1e-12 ? 1 / Math.sqrt(normSq) : 0;
-        for (let d = 0; d < firstDim; d++) {
-          arr[d] *= inv;
-        }
-        return arr;
-      })
-    : null;
+  const unitEmbeddings: Float64Array[] | null =
+    validEmbeddings.length === n
+      ? validEmbeddings.map(emb => {
+          const arr = new Float64Array(firstDim);
+          let normSq = 0;
+          for (let d = 0; d < firstDim; d++) {
+            const v = emb[d];
+            arr[d] = v;
+            normSq += v * v;
+          }
+          const inv = normSq > 1e-12 ? 1 / Math.sqrt(normSq) : 0;
+          for (let d = 0; d < firstDim; d++) {
+            arr[d] *= inv;
+          }
+          return arr;
+        })
+      : null;
 
   const embCentroids = new Map<number, Float64Array>();
   if (unitEmbeddings) {
-    for (const cid of validCids) {
-      const indices = clusterMembers.get(cid)!;
+    for (const [cid, indices] of clusterMembers.entries()) {
       const cent = new Float64Array(firstDim);
       for (const idx of indices) {
         const u = unitEmbeddings[idx];
@@ -406,10 +407,13 @@ export function computeSoftClusterMemberships(
     let bestSecondaryAffinity = -Infinity;
 
     for (const cid of validCids) {
-      const c2d = centroids2D.get(cid)!;
+      const c2d = centroids2D.get(cid);
+      const members = clusterMembers.get(cid);
+      if (!c2d || !members) {
+        continue;
+      }
       const distCentroid = Math.hypot(pt.x - c2d.x, pt.y - c2d.y);
 
-      const members = clusterMembers.get(cid)!;
       let d1 = Infinity;
       let d2 = Infinity;
       for (const mIdx of members) {
@@ -434,9 +438,9 @@ export function computeSoftClusterMemberships(
       const spatialAffinity = 1 / (1 + effectiveDist * 0.045);
 
       let affinity = spatialAffinity;
-      if (unitEmbeddings && embCentroids.has(cid)) {
+      const cent = embCentroids.get(cid);
+      if (unitEmbeddings && cent) {
         const u = unitEmbeddings[i];
-        const cent = embCentroids.get(cid)!;
         let cos = 0;
         for (let d = 0; d < firstDim; d++) {
           cos += u[d] * cent[d];

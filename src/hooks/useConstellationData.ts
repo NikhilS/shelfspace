@@ -353,17 +353,24 @@ export function useConstellationData(libraryId: string | undefined) {
           !isReadingMode &&
           reclusterTrigger === 0
         ) {
-          const everyCandidateHasSavedCoords = candidateSavedBooks.every(
-            b =>
-              b.clusterCoordinates &&
-              typeof b.clusterCoordinates.x === 'number' &&
-              typeof b.clusterCoordinates.y === 'number' &&
-              typeof b.clusterCoordinates.clusterId === 'number',
-          );
+          const candidatesWithCoords = candidateSavedBooks.flatMap(book => {
+            const coords = book.clusterCoordinates;
+            if (
+              coords &&
+              typeof coords.x === 'number' &&
+              typeof coords.y === 'number' &&
+              typeof coords.clusterId === 'number'
+            ) {
+              return [{book, coords}];
+            }
+            return [];
+          });
+          const everyCandidateHasSavedCoords =
+            candidatesWithCoords.length === candidateSavedBooks.length;
           const {minK} = getOptimalClusterBounds(candidateSavedBooks.length);
           const savedClusterIds = new Set(
-            candidateSavedBooks
-              .map(b => b.clusterCoordinates?.clusterId)
+            candidatesWithCoords
+              .map(({coords}) => coords.clusterId)
               .filter(
                 (cid): cid is number => typeof cid === 'number' && cid >= 0,
               ),
@@ -372,13 +379,11 @@ export function useConstellationData(libraryId: string | undefined) {
             everyCandidateHasSavedCoords &&
             embeddedBooks.length >= 3 &&
             isLegacyIslandLayout(
-              candidateSavedBooks.map(b => ({
-                x: b.clusterCoordinates!.x,
-                y: b.clusterCoordinates!.y,
+              candidatesWithCoords.map(({coords}) => ({
+                x: coords.x,
+                y: coords.y,
               })),
-              candidateSavedBooks.map(
-                b => b.clusterCoordinates!.clusterId ?? 0,
-              ),
+              candidatesWithCoords.map(({coords}) => coords.clusterId ?? 0),
             );
           const isSavedLayoutUpToDate =
             everyCandidateHasSavedCoords &&
@@ -390,8 +395,7 @@ export function useConstellationData(libraryId: string | undefined) {
             const cachedTheses: Record<number, string> = {};
             const groupedByCid: Record<number, BookDoc[]> = {};
 
-            const rawItems = candidateSavedBooks.map(book => {
-              const coords = book.clusterCoordinates!;
+            const rawItems = candidatesWithCoords.map(({book, coords}) => {
               const cid = coords.clusterId ?? 0;
               if (coords.clusterName) {
                 cachedNames[cid] = coords.clusterName;
@@ -480,7 +484,12 @@ export function useConstellationData(libraryId: string | undefined) {
           activeWorkerRef,
         });
 
-        const fittings = workerResult.reduced!;
+        const fittings = workerResult.reduced;
+        if (!fittings || fittings.length !== embeddedBooks.length) {
+          throw new Error(
+            'Constellation worker did not return valid reduced coordinates.',
+          );
+        }
         const clusters =
           workerResult.labels && workerResult.labels.length === fittings.length
             ? workerResult.labels

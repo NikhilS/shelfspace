@@ -238,6 +238,19 @@ module.exports = [
     },
   },
   {
+    // Production Type Safety: forbid non-null assertions (!) outside tests and test doubles
+    files: ['src/**/*.ts', 'src/**/*.tsx', '*.ts'],
+    ignores: [
+      '**/*.test.ts',
+      '**/*.test.tsx',
+      'src/server/testing/**',
+      'src/setupTests.ts',
+    ],
+    rules: {
+      '@typescript-eslint/no-non-null-assertion': 'error',
+    },
+  },
+  {
     files: ['vite.config.ts', 'playwright.config.ts'],
     rules: {
       'no-restricted-syntax': 'off',

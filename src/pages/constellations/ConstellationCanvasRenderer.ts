@@ -457,18 +457,20 @@ export function renderConstellationFrame({
         ? CLUSTER_COLORS[pt.clusterId % CLUSTER_COLORS.length]
         : '#78716C';
 
+    const secondaryClusterId = pt.secondaryClusterId;
+    const secondaryWeight = pt.secondaryWeight;
     const hasSecondaryAffinity =
-      typeof pt.secondaryClusterId === 'number' &&
-      pt.secondaryClusterId >= 0 &&
-      typeof pt.secondaryWeight === 'number' &&
-      pt.secondaryWeight >= 0.14;
+      typeof secondaryClusterId === 'number' &&
+      secondaryClusterId >= 0 &&
+      typeof secondaryWeight === 'number' &&
+      secondaryWeight >= 0.14;
 
     const secondaryColor = hasSecondaryAffinity
-      ? CLUSTER_COLORS[pt.secondaryClusterId! % CLUSTER_COLORS.length]
+      ? CLUSTER_COLORS[secondaryClusterId % CLUSTER_COLORS.length]
       : primaryColor;
 
     const baseColor = hasSecondaryAffinity
-      ? blendHexColors(primaryColor, secondaryColor, pt.secondaryWeight!)
+      ? blendHexColors(primaryColor, secondaryColor, secondaryWeight)
       : primaryColor;
 
     let alpha = 1;

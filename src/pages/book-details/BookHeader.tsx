@@ -40,22 +40,24 @@ export const BookHeader = memo(
       void navigate(`/library/${libraryId}/collection?${params.toString()}`);
     };
 
+    const primaryGenre = book.primaryGenre;
+
     return (
       <header className="border-b border-outline-variant/60 pb-6">
         {/* Curatorial Taxonomy Kicker */}
         <div className="flex flex-wrap items-center gap-2 mb-3.5 swiper-no-swiping">
-          {book.primaryGenre && (
+          {primaryGenre && (
             <Badge
               variant="genre"
-              onClick={() => handleGenreClick(book.primaryGenre!)}
+              onClick={() => handleGenreClick(primaryGenre)}
               className="cursor-pointer swiper-no-swiping uppercase"
               title={
                 isVirtualShelf
                   ? 'Return to Reading Room'
-                  : `Filter library by ${book.primaryGenre}`
+                  : `Filter library by ${primaryGenre}`
               }
             >
-              {book.primaryGenre}
+              {primaryGenre}
             </Badge>
           )}
           {book.subgenres?.map((sg, idx) => (

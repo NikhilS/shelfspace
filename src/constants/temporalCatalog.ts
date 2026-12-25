@@ -431,7 +431,8 @@ export function resolveTemporalFromDecisions(
 
   const resolvedEra =
     (eraChoice ? ERA_BY_ID.get(eraChoice.choice) : undefined) ??
-    HISTORICAL_ERAS.find(e => e.id === 'contemporary_era')!;
+    ERA_BY_ID.get('contemporary_era') ??
+    HISTORICAL_ERAS[HISTORICAL_ERAS.length - 1];
 
   let startBucket = startChoice
     ? BUCKET_BY_ID.get(startChoice.choice)

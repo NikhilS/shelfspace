@@ -1,5 +1,5 @@
 import {beforeEach, describe, it, expect, vi} from 'vitest';
-import {render, screen, fireEvent} from '@testing-library/react';
+import {act, render, screen, fireEvent, waitFor} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {TimelineView} from './TimelineView';
 
@@ -72,7 +72,13 @@ vi.mock('../lib/trpc', () => ({
       },
     },
     enrichment: {
-      trigger: {mutate: vi.fn()},
+      trigger: {
+        mutate: vi.fn().mockResolvedValue({
+          results: [],
+          processedCount: 1,
+          failedCount: 0,
+        }),
+      },
       startJob: {mutate: vi.fn()},
       getJobStatus: {query: vi.fn().mockResolvedValue(null)},
       cancelJob: {mutate: vi.fn()},
@@ -128,7 +134,8 @@ describe('TimelineView', () => {
       isBooksLoading: false,
     });
   });
-  it('renders the D3 + HTML5 Canvas meandering river timeline view with century scrubber, riverbank docks, and presets', () => {
+  it('renders the D3 + HTML5 Canvas meandering river timeline view with century scrubber, riverbank docks, and presets', async () => {
+    const {trpcVanilla} = await import('../lib/trpc');
     render(
       <MemoryRouter initialEntries={['/library/lib-1/timeline']}>
         <Routes>
@@ -136,6 +143,10 @@ describe('TimelineView', () => {
         </Routes>
       </MemoryRouter>,
     );
+
+    await waitFor(() => {
+      expect(trpcVanilla.enrichment.getJobStatus.query).toHaveBeenCalled();
+    });
 
     expect(screen.getByText('Back to Library')).toBeInTheDocument();
     expect(screen.getByText('Historical Timeline')).toBeInTheDocument();
@@ -149,7 +160,8 @@ describe('TimelineView', () => {
     expect(screen.getByText('Span Arc:')).toBeInTheDocument();
   });
 
-  it('opens the Epoch Curatorial Drawer and Mobile Bottom Sheet when a peninsula dock is clicked', () => {
+  it('opens the Epoch Curatorial Drawer and Mobile Bottom Sheet when a peninsula dock is clicked', async () => {
+    const {trpcVanilla} = await import('../lib/trpc');
     render(
       <MemoryRouter initialEntries={['/library/lib-1/timeline']}>
         <Routes>
@@ -157,6 +169,10 @@ describe('TimelineView', () => {
         </Routes>
       </MemoryRouter>,
     );
+
+    await waitFor(() => {
+      expect(trpcVanilla.enrichment.getJobStatus.query).toHaveBeenCalled();
+    });
 
     const inspectBtn = screen.getByRole('button', {
       name: /Inspect Roman Empire/i,
@@ -221,6 +237,10 @@ describe('TimelineView', () => {
       </MemoryRouter>,
     );
 
+    await waitFor(() => {
+      expect(trpcVanilla.enrichment.getJobStatus.query).toHaveBeenCalled();
+    });
+
     expect(trpcVanilla.enrichment.startJob.mutate).not.toHaveBeenCalled();
     expect(trpcVanilla.enrichment.trigger.mutate).not.toHaveBeenCalled();
     expect(
@@ -230,13 +250,18 @@ describe('TimelineView', () => {
       screen.getByText('1 book is missing historical eras'),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId('bulk-enrichment-start-btn'));
-    expect(trpcVanilla.enrichment.trigger.mutate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        libraryId: 'lib-1',
-        enrichmentType: 'temporal',
-        bookIds: ['b-missing-era'],
-      }),
-    );
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('bulk-enrichment-start-btn'));
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(trpcVanilla.enrichment.trigger.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          libraryId: 'lib-1',
+          enrichmentType: 'temporal',
+          bookIds: ['b-missing-era'],
+        }),
+      );
+    });
   });
 });

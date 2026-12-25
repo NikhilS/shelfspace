@@ -246,10 +246,10 @@ export function SpruceUpView() {
           animate={{opacity: 1, y: 0}}
           transition={{duration: 0.2, ease: 'easeOut'}}
         >
-          {activeTab === 'enrichment' && (
+          {activeTab === 'enrichment' && libraryId && (
             <ManualEnrichmentSection
               books={books || []}
-              libraryId={libraryId!}
+              libraryId={libraryId}
               isAuditingCovers={isAuditingCovers}
             />
           )}
@@ -267,8 +267,8 @@ export function SpruceUpView() {
             />
           )}
 
-          {activeTab === 'maintenance' && (
-            <ResetMetadataSection libraryId={libraryId!} books={books || []} />
+          {activeTab === 'maintenance' && libraryId && (
+            <ResetMetadataSection libraryId={libraryId} books={books || []} />
           )}
         </motion.div>
       </ErrorBoundary>

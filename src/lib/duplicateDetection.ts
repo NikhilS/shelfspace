@@ -427,7 +427,10 @@ export function detectDuplicatesWithConfidence(
     let bestReason: DuplicateMatchReason = 'Fuzzy Title/Subtitle Match';
 
     while (queue.length > 0) {
-      const curr = queue.shift()!;
+      const curr = queue.shift();
+      if (curr === undefined) {
+        continue;
+      }
       groupIds.push(curr);
       for (const neighbor of adjList[curr] || []) {
         const meta = edgeMeta.get(edgeKey(curr, neighbor));
@@ -443,7 +446,9 @@ export function detectDuplicatesWithConfidence(
     }
 
     if (groupIds.length > 1) {
-      const groupBooks = groupIds.map(id => bookMap.get(id)!).filter(Boolean);
+      const groupBooks = groupIds
+        .map(id => bookMap.get(id))
+        .filter((b): b is Book => b !== undefined);
       if (groupBooks.length > 1) {
         results.push({
           groupKey: groupBooks

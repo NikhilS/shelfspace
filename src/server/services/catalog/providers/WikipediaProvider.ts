@@ -69,8 +69,9 @@ export class WikipediaProvider {
     signal?: AbortSignal,
   ): Promise<string | null> {
     const cacheKey = name.toLowerCase().trim();
-    if (this.bioCache.has(cacheKey)) {
-      return this.bioCache.get(cacheKey)!;
+    const cachedBio = this.bioCache.get(cacheKey);
+    if (cachedBio !== undefined) {
+      return cachedBio;
     }
 
     const query = encodeURIComponent(name);

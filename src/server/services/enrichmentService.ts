@@ -100,16 +100,15 @@ function resolvePluginCapabilities(
   fallbackSpec?: MetadataPluginSpec,
 ): MetadataPluginSpec | undefined {
   const candidate = provider as Partial<MetadataPlugin>;
-  if (
-    typeof candidate.toPersistencePatch === 'function' &&
-    candidate.statusKey
-  ) {
+  const toPersistencePatch = candidate.toPersistencePatch;
+  if (typeof toPersistencePatch === 'function' && candidate.statusKey) {
     return {
       statusKey: candidate.statusKey,
       needsSynopsis: Boolean(candidate.needsSynopsis),
       supportsHybridAiFallback: Boolean(candidate.supportsHybridAiFallback),
       outputSchema: candidate.outputSchema,
-      toPersistencePatch: context => candidate.toPersistencePatch!(context),
+      toPersistencePatch: context =>
+        toPersistencePatch.call(candidate, context),
     };
   }
   return fallbackSpec;
@@ -550,11 +549,11 @@ export class EnrichmentService {
                 bonusCatalog: mergedBonus,
               });
             }
-          } else if (isNonEmptyMetadataValue(prior?.fallbackValue)) {
+          } else if (prior && isNonEmptyMetadataValue(prior.fallbackValue)) {
             collector.commitResolvedBook({
               bookData,
               rawDoc,
-              value: prior!.fallbackValue,
+              value: prior.fallbackValue,
               bonusCatalog: mergedBonus,
             });
           } else {

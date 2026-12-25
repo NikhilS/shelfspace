@@ -672,7 +672,7 @@ export function LibraryView() {
                     <LibraryCollectionSkeleton />
                   ) : (
                     <LibraryCollection
-                      libraryId={id!}
+                      libraryId={id ?? library.id}
                       books={books}
                       sortedBooks={filters.sortedBooks}
                       searchQuery={filters.searchQuery}
