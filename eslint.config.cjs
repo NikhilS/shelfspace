@@ -166,13 +166,7 @@ module.exports = [
       'src/hooks/**/*.ts',
       'src/hooks/**/*.tsx',
     ],
-    ignores: [
-      'src/pages/spruce-up/useSpruceUp.ts',
-      'src/hooks/constellationDataHelpers.ts',
-      'src/hooks/useBulkEnrichment.ts',
-      '**/*.test.ts',
-      '**/*.test.tsx',
-    ],
+    ignores: ['**/*.test.ts', '**/*.test.tsx'],
     rules: {
       'no-restricted-imports': [
         'error',

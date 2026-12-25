@@ -8,6 +8,7 @@ const MAX_REVOCATION_CACHE_ENTRIES = 2_000;
 interface CachedRevocationRecord {
   disabled: boolean;
   validSinceUtcMs: number;
+  displayName?: string;
   expiresAtMs: number;
 }
 
@@ -202,6 +203,8 @@ export class TokenVerifier {
       return null;
     }
 
+    let cachedDisplayName: string | undefined;
+
     if (typeof auth.getUser === 'function') {
       const nowMs = Date.now();
       let revocationRecord = getCachedRevocationStatus(decoded.uid, nowMs);
@@ -212,11 +215,17 @@ export class TokenVerifier {
           const parsedValidAfterMs = userRecord.tokensValidAfterTime
             ? Date.parse(userRecord.tokensValidAfterTime)
             : 0;
+          const recordDisplayName =
+            typeof userRecord.displayName === 'string' &&
+            userRecord.displayName.trim().length > 0
+              ? userRecord.displayName.trim()
+              : undefined;
           revocationRecord = {
             disabled: Boolean(userRecord.disabled),
             validSinceUtcMs: Number.isFinite(parsedValidAfterMs)
               ? parsedValidAfterMs
               : 0,
+            ...(recordDisplayName ? {displayName: recordDisplayName} : {}),
             expiresAtMs: nowMs + REVOCATION_CACHE_TTL_MS,
           };
           setCachedRevocationStatus(decoded.uid, revocationRecord);
@@ -242,6 +251,8 @@ export class TokenVerifier {
         return null;
       }
 
+      cachedDisplayName = revocationRecord.displayName;
+
       const tokenIssuedAtMs =
         typeof decoded.iat === 'number' && Number.isFinite(decoded.iat)
           ? decoded.iat * 1000
@@ -257,10 +268,15 @@ export class TokenVerifier {
       }
     }
 
+    const tokenDisplayName =
+      typeof decoded.name === 'string' && decoded.name.trim().length > 0
+        ? decoded.name.trim()
+        : undefined;
+
     return {
       uid: decoded.uid,
       email: decoded.email.toLowerCase(),
-      displayName: (decoded.name as string | undefined) || undefined,
+      displayName: tokenDisplayName || cachedDisplayName || undefined,
       photoURL: decoded.picture || undefined,
     };
   }

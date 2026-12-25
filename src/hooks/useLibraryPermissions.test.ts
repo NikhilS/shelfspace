@@ -63,6 +63,8 @@ describe('useLibraryPermissions', () => {
     expect(result.current.loading).toBe(false);
     expect(result.current.role).toBe('editor');
     expect(result.current.canEdit).toBe(true);
+    expect(result.current.canDeleteBook).toBe(true);
+    expect(result.current.canDeleteLibrary).toBe(false);
     expect(result.current.canView).toBe(true);
     expect(result.current.isOwner).toBe(false);
   });
@@ -73,6 +75,8 @@ describe('useLibraryPermissions', () => {
     );
     expect(virtualHook.result.current.isOwner).toBe(true);
     expect(virtualHook.result.current.canEdit).toBe(true);
+    expect(virtualHook.result.current.canDeleteBook).toBe(true);
+    expect(virtualHook.result.current.canDeleteLibrary).toBe(false);
 
     mockUseAuth.mockReturnValue({
       user: {uid: 'u-admin', email: 'admin@example.com'},
@@ -105,6 +109,8 @@ describe('useLibraryPermissions', () => {
     expect(result.current.role).toBe('viewer');
     expect(result.current.canView).toBe(true);
     expect(result.current.canEdit).toBe(false);
+    expect(result.current.canDeleteBook).toBe(false);
+    expect(result.current.canDeleteLibrary).toBe(false);
     expect(result.current.isOwner).toBe(false);
   });
 });

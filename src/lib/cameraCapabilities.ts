@@ -20,14 +20,6 @@ interface RawMediaTrackCapabilities {
   };
 }
 
-interface ImageCaptureInstance {
-  takePhoto: () => Promise<Blob>;
-}
-
-interface ImageCaptureConstructor {
-  new (track: MediaStreamTrack): ImageCaptureInstance;
-}
-
 export interface DetectedHardwareBarcode {
   rawValue?: string;
   format?: string;
@@ -161,13 +153,11 @@ export async function captureHighResPhotoDataUrl(
   const quality = options?.quality ?? 0.85;
 
   const track = stream?.getVideoTracks?.()[0];
-  const win =
-    typeof window !== 'undefined'
-      ? (window as unknown as {ImageCapture?: ImageCaptureConstructor})
-      : undefined;
-  if (track && track.readyState === 'live' && win?.ImageCapture) {
+  const imageCaptureCtor =
+    typeof window !== 'undefined' ? window.ImageCapture : undefined;
+  if (track && track.readyState === 'live' && imageCaptureCtor) {
     try {
-      const imageCapture = new win.ImageCapture(track);
+      const imageCapture = new imageCaptureCtor(track);
       const photoBlob = await imageCapture.takePhoto();
       if (photoBlob && photoBlob.size > 0) {
         return await convertBlobToResizedJpegDataUrl(

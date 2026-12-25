@@ -69,6 +69,11 @@ vi.mock('../lib/trpc', () => ({
         query: vi.fn(),
       },
     },
+    library: {
+      get: {
+        query: vi.fn(),
+      },
+    },
   },
 }));
 
@@ -536,6 +541,102 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
           'book-deleted',
         ),
       ).toBeUndefined();
+    });
+
+    it('reconciles background scheduleLibraryHeroEvolution updates via library.get delta sync when libraryHeroUpdatedAt advances', async () => {
+      const {resetWarmSyncStateForTests} = await import('./useLibraryData');
+      resetWarmSyncStateForTests();
+      const {trpcVanilla} = await import('../lib/trpc');
+      const mockSyncChanges = vi.mocked(trpcVanilla.book.syncChanges.query);
+      const mockLibraryGet = vi.mocked(trpcVanilla.library.get.query);
+
+      useEntityCacheStore.getState().upsertLibrary({
+        id: 'lib-hero-sync',
+        name: 'Hero Shelf',
+        ownerId: 'user123',
+        ownerName: 'Reader',
+        bookCount: 1,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        heroConfig: {
+          style: 'vitsoe_rail',
+          items: [],
+          seed: 1,
+          updatedAt: '2026-11-15T09:00:00.000Z',
+        },
+      });
+
+      mockTrpcBooksQuery.mockReturnValue({
+        data: {
+          books: [
+            {
+              id: 'book-1',
+              title: 'Dune',
+              author: 'Frank Herbert',
+              updatedAt: '2026-11-15T10:00:00.000Z',
+            },
+          ],
+          totalCount: 1,
+        },
+        isLoading: false,
+        isFetching: false,
+        isStale: false,
+        isError: false,
+        error: null,
+        refetch: vi.fn(),
+      });
+
+      mockSyncChanges.mockResolvedValueOnce({
+        upsertedBooks: [],
+        deletedBookIds: [],
+        readingStates: {},
+        syncCursorMs: Date.parse('2026-11-15T11:00:00.000Z'),
+        hasMore: false,
+        totalCount: 1,
+        libraryHeroUpdatedAt: '2026-11-15T11:00:00.000Z',
+      });
+
+      mockLibraryGet.mockResolvedValueOnce({
+        id: 'lib-hero-sync',
+        name: 'Hero Shelf',
+        ownerId: 'user123',
+        ownerName: 'Reader',
+        bookCount: 1,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        heroConfig: {
+          style: 'vitsoe_rail',
+          items: [
+            {
+              bookId: 'book-1',
+              title: 'Dune',
+              author: 'Frank Herbert',
+              coverUrl: 'https://example.com/dune.jpg',
+            },
+          ],
+          seed: 2,
+          updatedAt: '2026-11-15T11:00:00.000Z',
+        },
+      } as unknown as Awaited<
+        ReturnType<typeof trpcVanilla.library.get.query>
+      >);
+
+      renderHook(() => useLibraryData('lib-hero-sync', 'user123', navigate), {
+        wrapper: createWrapper(),
+      });
+
+      await waitFor(() => {
+        expect(mockLibraryGet).toHaveBeenCalledWith({
+          libraryId: 'lib-hero-sync',
+        });
+      });
+
+      expect(
+        useEntityCacheStore.getState().librariesById['lib-hero-sync']
+          ?.heroConfig?.updatedAt,
+      ).toBe('2026-11-15T11:00:00.000Z');
+      expect(
+        useEntityCacheStore.getState().librariesById['lib-hero-sync']
+          ?.heroConfig?.items[0]?.bookId,
+      ).toBe('book-1');
     });
   });
 });

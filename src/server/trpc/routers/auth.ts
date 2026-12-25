@@ -1,6 +1,10 @@
 import {z} from 'zod';
 import {router} from '../trpc';
-import {authenticatedProcedure, adminProcedure} from '../../auth/procedures';
+import {
+  authenticatedProcedure,
+  adminProcedure,
+  publicProcedure,
+} from '../../auth/procedures';
 import {AllowlistService} from '../../auth/allowlistService';
 import {WaitlistService} from '../../auth/waitlistService';
 import {
@@ -11,6 +15,13 @@ import {
 import {safeEmailSchema} from '../../../schemas/common';
 
 export const authRouter = router({
+  publicStatus: publicProcedure.query(() => {
+    return {
+      ok: true as const,
+      service: 'bookish' as const,
+    };
+  }),
+
   getPermissions: authenticatedProcedure.query(async ({ctx}) => {
     return {
       isAppAllowed: ctx.isAppAllowed,

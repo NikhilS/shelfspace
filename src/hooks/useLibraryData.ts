@@ -3,8 +3,7 @@ import {Library, Book} from '../types';
 import {toast} from 'sonner';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {getFirestoreTime} from '../lib/utils';
-import {computeReadingStateKey} from '../schemas/readingState';
-import {normalizeReadingStatus} from '../lib/readingStatusCache';
+import {drainSyncChangesPages} from '../lib/bulkEnrichmentSync';
 import {markLibraryVisited} from '../components/layout/SuspenseFallbackRouter';
 import {
   selectLibraryBooks,
@@ -138,7 +137,6 @@ export function useLibraryData(
       staleTime: hasWarmBookListCache ? 1000 * 60 * 60 : 1000 * 60 * 5,
       gcTime: 1000 * 60 * 60 * 24 * 7, // 7 days IndexedDB retention
       networkMode: 'offlineFirst',
-      retry: 2,
     },
   );
 
@@ -436,149 +434,15 @@ export function useLibraryData(
               }
               return;
             }
-            const delta = await syncQueryFn({
-              libraryId,
-              sinceUpdatedAtMs: Math.max(0, sinceUpdatedAtMs),
+            await drainSyncChangesPages({
+              targetLibId: libraryId,
+              lastDeltaSyncMs: Math.max(0, sinceUpdatedAtMs),
               knownCount: baseBooks.length,
+              cursorOverlapMs: 0,
+              isStillActiveLibrary: () => true,
+              utils: utilsRef.current,
+              fallbackInvalidateOnFailure: false,
             });
-            if (!delta) {
-              return;
-            }
-            const currentUtils = utilsRef.current;
-            if (!currentUtils?.book?.list?.setData) {
-              return;
-            }
-
-            interface SyncReadingStateOverlay {
-              status: string;
-              rating?: number;
-              readStatusReviewedAt?: string | null;
-            }
-
-            const deletedSet = new Set<string>(delta.deletedBookIds ?? []);
-            const activeSet = Array.isArray(delta.activeBookIds)
-              ? new Set<string>(delta.activeBookIds)
-              : null;
-            const upsertedMap = new Map<string, CachedBookRecord>();
-            for (const upserted of delta.upsertedBooks ?? []) {
-              if (upserted?.id) {
-                upsertedMap.set(upserted.id, upserted);
-              }
-            }
-            const statesMap = (delta.readingStates ?? {}) as Record<
-              string,
-              SyncReadingStateOverlay | undefined
-            >;
-
-            const resolveOverlayForBook = (
-              bookRecord: CachedBookRecord,
-            ): SyncReadingStateOverlay | undefined => {
-              const canonicalKey = computeReadingStateKey({
-                libraryId,
-                isbn: bookRecord.isbn,
-                cleanIsbn: bookRecord.cleanIsbn,
-                bookId: bookRecord.id,
-              });
-              const cleanIsbn = (bookRecord.cleanIsbn || bookRecord.isbn || '')
-                .replace(/[^0-9X]/gi, '')
-                .toUpperCase();
-              return (
-                statesMap[canonicalKey] ??
-                (cleanIsbn ? statesMap[`ext:${cleanIsbn}`] : undefined)
-              );
-            };
-
-            const applyOverlayToBook = (
-              bookRecord: CachedBookRecord,
-            ): CachedBookRecord => {
-              const overlay = resolveOverlayForBook(bookRecord);
-              if (!overlay) {
-                return bookRecord;
-              }
-              return {
-                ...bookRecord,
-                readingStatus: normalizeReadingStatus(overlay.status),
-                ...(overlay.rating !== undefined
-                  ? {userRating: overlay.rating}
-                  : {}),
-                ...(overlay.readStatusReviewedAt !== undefined
-                  ? {readStatusReviewedAt: overlay.readStatusReviewedAt}
-                  : {}),
-              };
-            };
-
-            if (deletedSet.size > 0) {
-              useEntityCacheStore
-                .getState()
-                .removeBooks(libraryId, Array.from(deletedSet));
-            }
-            if (upsertedMap.size > 0) {
-              useEntityCacheStore
-                .getState()
-                .upsertBooksDelta(
-                  libraryId,
-                  Array.from(upsertedMap.values()).map(applyOverlayToBook),
-                );
-            }
-
-            currentUtils.book.list.setData({libraryId}, old => {
-              if (!old || !Array.isArray(old.books)) {
-                return old;
-              }
-
-              const seen = new Set<string>();
-              const nextBooks: CachedBookRecord[] = [];
-
-              // Prepend newly created books first so recent additions surface at top
-              for (const [id, upserted] of upsertedMap.entries()) {
-                const existedBefore = old.books.some(b => b.id === id);
-                if (!existedBefore && !deletedSet.has(id)) {
-                  seen.add(id);
-                  nextBooks.push(applyOverlayToBook(upserted));
-                }
-              }
-
-              for (const existing of old.books) {
-                if (!existing?.id || seen.has(existing.id)) {
-                  continue;
-                }
-                if (deletedSet.has(existing.id)) {
-                  continue;
-                }
-                if (activeSet && !activeSet.has(existing.id)) {
-                  continue;
-                }
-                seen.add(existing.id);
-
-                const upsertedReplacement = upsertedMap.get(existing.id);
-                const mergedBase = upsertedReplacement
-                  ? {...existing, ...upsertedReplacement}
-                  : existing;
-
-                nextBooks.push(applyOverlayToBook(mergedBase));
-              }
-
-              return {
-                ...old,
-                books: nextBooks,
-                totalCount: delta.totalCount ?? nextBooks.length,
-              };
-            });
-
-            if (
-              typeof delta.totalCount === 'number' &&
-              currentUtils.library?.get?.setData
-            ) {
-              currentUtils.library.get.setData({libraryId}, oldLib => {
-                if (!oldLib) {
-                  return oldLib;
-                }
-                return {
-                  ...oldLib,
-                  bookCount: delta.totalCount,
-                };
-              });
-            }
           } catch (err) {
             console.warn(
               `[useLibraryData] Warm delta sync failed for library '${libraryId}':`,

@@ -6,20 +6,29 @@ interface WakeLockSentinelLike {
   addEventListener?: (type: string, listener: () => void) => void;
 }
 
-interface NavigatorWithWakeLock {
-  wakeLock?: {
-    request: (type: 'screen') => Promise<WakeLockSentinelLike>;
-  };
+interface WakeLockApiLike {
+  request: (type: 'screen') => Promise<WakeLockSentinelLike>;
+}
+
+function getScreenWakeLockApi(): WakeLockApiLike | undefined {
+  if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) {
+    return undefined;
+  }
+  const candidate = navigator.wakeLock;
+  if (candidate && typeof candidate.request === 'function') {
+    return candidate;
+  }
+  return undefined;
 }
 
 export function useScreenWakeLock(active: boolean): void {
   useEffect(() => {
-    if (!active || typeof navigator === 'undefined') {
+    if (!active) {
       return undefined;
     }
 
-    const nav = navigator as unknown as NavigatorWithWakeLock;
-    if (!nav.wakeLock || typeof nav.wakeLock.request !== 'function') {
+    const wakeLock = getScreenWakeLockApi();
+    if (!wakeLock) {
       return undefined;
     }
 
@@ -36,7 +45,7 @@ export function useScreenWakeLock(active: boolean): void {
         return;
       }
       try {
-        const lock = await nav.wakeLock!.request('screen');
+        const lock = await wakeLock.request('screen');
         if (disposed) {
           await lock.release().catch(() => undefined);
           return;

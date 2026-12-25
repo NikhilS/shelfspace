@@ -137,6 +137,10 @@ export function resolveQueryShardKey(
     return `library:${libraryId}`;
   }
 
+  if (procedure === 'staging.list' && libraryId) {
+    return `staging:${libraryId}`;
+  }
+
   return 'misc';
 }
 
@@ -159,6 +163,14 @@ export function resolvePriorityShardsForPathname(pathname: string): string[] {
     const libId = decodeURIComponent(bookDetailMatch[1]);
     const bId = decodeURIComponent(bookDetailMatch[2]);
     shards.add(`book-detail:${libId}:${bId}`);
+    shards.add(`library:${libId}`);
+    return Array.from(shards);
+  }
+
+  const stagingMatch = /^\/library\/([^/]+)\/staging(?:\/|$)/.exec(cleanPath);
+  if (stagingMatch) {
+    const libId = decodeURIComponent(stagingMatch[1]);
+    shards.add(`staging:${libId}`);
     shards.add(`library:${libId}`);
     return Array.from(shards);
   }

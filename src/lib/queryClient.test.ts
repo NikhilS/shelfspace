@@ -7,10 +7,13 @@ import {
 } from './diagnosticsSink';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
 import {
+  createAppQueryClient,
+  extractHttpStatusFromError,
   getActivePersistenceUid,
   queryClient,
   resetClientQueryCaches,
   setActivePersistenceUid,
+  shouldRetryQuery,
 } from './queryClient';
 
 describe('queryClient helpers and passive diagnostics observer', () => {
@@ -109,5 +112,29 @@ describe('queryClient helpers and passive diagnostics observer', () => {
     } finally {
       detach();
     }
+  });
+
+  it('disables TanStack Query retries on 4xx errors and non-idempotent mutations so transport retries stay single-layered', () => {
+    expect(extractHttpStatusFromError({data: {httpStatus: 403}})).toBe(403);
+    expect(extractHttpStatusFromError({shape: {data: {httpStatus: 404}}})).toBe(
+      404,
+    );
+    expect(extractHttpStatusFromError({data: {code: 'BAD_REQUEST'}})).toBe(400);
+    expect(
+      extractHttpStatusFromError({data: {code: 'TOO_MANY_REQUESTS'}}),
+    ).toBe(429);
+    expect(
+      extractHttpStatusFromError({data: {code: 'SERVICE_UNAVAILABLE'}}),
+    ).toBe(503);
+
+    expect(shouldRetryQuery(0, {data: {httpStatus: 400}})).toBe(false);
+    expect(shouldRetryQuery(0, {data: {httpStatus: 401}})).toBe(false);
+    expect(shouldRetryQuery(0, {data: {httpStatus: 403}})).toBe(false);
+    expect(shouldRetryQuery(0, {data: {httpStatus: 404}})).toBe(false);
+    expect(shouldRetryQuery(0, {data: {httpStatus: 429}})).toBe(false);
+    expect(shouldRetryQuery(0, {data: {httpStatus: 503}})).toBe(false);
+
+    const freshClient = createAppQueryClient();
+    expect(freshClient.getDefaultOptions().mutations?.retry).toBe(false);
   });
 });

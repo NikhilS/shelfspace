@@ -14,21 +14,109 @@ import {
 export const QUERY_CACHE_BUSTER = 'v3.0.0';
 const SEVEN_DAYS_MS = 1000 * 60 * 60 * 24 * 7;
 
-export const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 1000 * 60 * 5, // 5 minutes fresh
-      gcTime: SEVEN_DAYS_MS, // 7 days retention in storage
-      networkMode: 'offlineFirst', // Serve from cache immediately when offline or booting
-      refetchOnWindowFocus: false,
-      retry: 2,
+const TRPC_CODE_TO_HTTP_STATUS: Record<string, number> = {
+  BAD_REQUEST: 400,
+  UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  METHOD_NOT_SUPPORTED: 405,
+  TIMEOUT: 408,
+  CONFLICT: 409,
+  PRECONDITION_FAILED: 412,
+  PAYLOAD_TOO_LARGE: 413,
+  UNPROCESSABLE_CONTENT: 422,
+  TOO_MANY_REQUESTS: 429,
+  CLIENT_CLOSED_REQUEST: 499,
+  INTERNAL_SERVER_ERROR: 500,
+  NOT_IMPLEMENTED: 501,
+  BAD_GATEWAY: 502,
+  SERVICE_UNAVAILABLE: 503,
+  GATEWAY_TIMEOUT: 504,
+};
+
+/**
+ * Extracts an HTTP status code from a tRPC client error, Fetch Response-like error,
+ * or standard HTTP error wrapper so retry policies can distinguish 4xx vs 5xx errors.
+ */
+export function extractHttpStatusFromError(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object') {
+    return undefined;
+  }
+  const errObj = error as {
+    status?: unknown;
+    statusCode?: unknown;
+    data?: {httpStatus?: unknown; code?: unknown};
+    shape?: {data?: {httpStatus?: unknown; code?: unknown}};
+    cause?: {status?: unknown; statusCode?: unknown};
+  };
+
+  for (const candidate of [
+    errObj.data?.httpStatus,
+    errObj.shape?.data?.httpStatus,
+    errObj.status,
+    errObj.statusCode,
+    errObj.cause?.status,
+    errObj.cause?.statusCode,
+  ]) {
+    if (
+      typeof candidate === 'number' &&
+      Number.isFinite(candidate) &&
+      candidate >= 100 &&
+      candidate <= 599
+    ) {
+      return candidate;
+    }
+  }
+
+  const rawCode = errObj.data?.code ?? errObj.shape?.data?.code;
+  if (typeof rawCode === 'string' && rawCode in TRPC_CODE_TO_HTTP_STATUS) {
+    return TRPC_CODE_TO_HTTP_STATUS[rawCode];
+  }
+
+  return undefined;
+}
+
+/**
+ * Single-layer retry predicate for TanStack Query.
+ *
+ * Transport retries for transient network drops and 502/503/504 gateway warmups
+ * live exclusively in `customFetch` (for idempotent GET queries only), so TanStack
+ * Query never multiplies retries on 4xx client errors, gateway errors, or mutations.
+ */
+export function shouldRetryQuery(
+  _failureCount: number,
+  error: unknown,
+): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
+  }
+  const httpStatus = extractHttpStatusFromError(error);
+  if (httpStatus !== undefined && httpStatus >= 400 && httpStatus < 500) {
+    return false;
+  }
+  // Transport retries (network errors & 502/503/504 warmup) belong solely in customFetch
+  return false;
+}
+
+export function createAppQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 1000 * 60 * 5, // 5 minutes fresh
+        gcTime: SEVEN_DAYS_MS, // 7 days retention in storage
+        networkMode: 'offlineFirst', // Serve from cache immediately when offline or booting
+        refetchOnWindowFocus: false,
+        retry: shouldRetryQuery,
+      },
+      mutations: {
+        networkMode: 'offlineFirst',
+        retry: false,
+      },
     },
-    mutations: {
-      networkMode: 'offlineFirst',
-      retry: 3,
-    },
-  },
-});
+  });
+}
+
+export const queryClient = createAppQueryClient();
 
 let activePersistenceUid: string | null =
   typeof window !== 'undefined' ? (readAuthShellSnapshot()?.uid ?? null) : null;

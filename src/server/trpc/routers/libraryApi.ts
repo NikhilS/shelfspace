@@ -68,7 +68,7 @@ export const libraryApiRouter = router({
       return await LibraryService.createLibrary(
         ctx.user.uid,
         ctx.user.email,
-        ctx.user.name,
+        ctx.user.displayName || ctx.user.name,
         input,
       );
     }),

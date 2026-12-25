@@ -56,6 +56,13 @@ describe('idbQueryShardPersister', () => {
 
     expect(
       resolveQueryShardKey([
+        ['staging', 'list'],
+        {input: {libraryId: 'lib-42', status: 'all'}, type: 'query'},
+      ]),
+    ).toBe('staging:lib-42');
+
+    expect(
+      resolveQueryShardKey([
         ['book', 'get'],
         {input: {libraryId: 'lib-42', bookId: 'b-9'}, type: 'query'},
       ]),
@@ -86,6 +93,11 @@ describe('idbQueryShardPersister', () => {
     expect(
       resolvePriorityShardsForPathname('/library/lib-1/book/book-99'),
     ).toEqual(['core-shell', 'book-detail:lib-1:book-99', 'library:lib-1']);
+    expect(resolvePriorityShardsForPathname('/library/lib-1/staging')).toEqual([
+      'core-shell',
+      'staging:lib-1',
+      'library:lib-1',
+    ]);
   });
 
   it('strips float embeddings without mutating source book objects or JSON stringifying', () => {
@@ -281,5 +293,133 @@ describe('idbQueryShardPersister', () => {
     expect(hydratedBook?.title).toBe('Piranesi');
     expect(hydratedBook?.readingStatus).toBe('reading');
     expect(hydratedBook?.userRating).toBe(5);
+
+    // Hydrating book.get after lightweight book.list merges heavy /bookDetails fields cleanly
+    const detailShard: PersistedQueryShardRecord = {
+      id: 'u-1::book-detail:lib-1:b-1',
+      uid: 'u-1',
+      shardKey: 'book-detail:lib-1:b-1',
+      buster: 'v3',
+      updatedAtMs: now,
+      queries: [
+        {
+          queryKey: [
+            ['book', 'get'],
+            {input: {libraryId: 'lib-1', bookId: 'b-1'}},
+          ],
+          queryHash: 'h4',
+          data: {
+            id: 'b-1',
+            title: 'Piranesi',
+            author: 'Susanna Clarke',
+            synopsis: 'House of infinite halls',
+            authorBio: 'British novelist',
+            addedAt: '2026-01-01T00:00:00Z',
+          },
+          dataUpdatedAt: now,
+        },
+      ],
+    };
+    expect(
+      hydrateShardRecordIntoClient(
+        queryClient,
+        detailShard,
+        'v3',
+        60_000,
+        false,
+      ),
+    ).toBe(true);
+    expect(
+      selectBookWithOverlay(useEntityCacheStore.getState(), 'lib-1', 'b-1')
+        ?.synopsis,
+    ).toBe('House of infinite halls');
+
+    // Hydrating staging.list shard synchronizes pendingStagedCount into entityCacheStore
+    const stagingShard: PersistedQueryShardRecord = {
+      id: 'u-1::staging:lib-1',
+      uid: 'u-1',
+      shardKey: 'staging:lib-1',
+      buster: 'v3',
+      updatedAtMs: now,
+      queries: [
+        {
+          queryKey: [
+            ['staging', 'list'],
+            {input: {libraryId: 'lib-1', status: 'all'}},
+          ],
+          queryHash: 'h5',
+          data: {
+            items: [{id: 's-1', status: 'pending'}],
+            pendingStagedCount: 3,
+          },
+          dataUpdatedAt: now,
+        },
+      ],
+    };
+    expect(
+      hydrateShardRecordIntoClient(
+        queryClient,
+        stagingShard,
+        'v3',
+        60_000,
+        false,
+      ),
+    ).toBe(true);
+    expect(
+      useEntityCacheStore.getState().librariesById['lib-1']?.pendingStagedCount,
+    ).toBe(3);
+
+    // Hydrating a full book.list shard AFTER book-detail hydrated 1 book still loads remaining books
+    useEntityCacheStore.getState().clearAllEntities();
+    hydrateShardRecordIntoClient(queryClient, detailShard, 'v3', 60_000, false);
+    expect(useEntityCacheStore.getState().bookIdsByLibrary['lib-1']).toEqual([
+      'b-1',
+    ]);
+    const bigListShard: PersistedQueryShardRecord = {
+      id: 'u-1::library:lib-1',
+      uid: 'u-1',
+      shardKey: 'library:lib-1',
+      buster: 'v3',
+      updatedAtMs: now,
+      queries: [
+        {
+          queryKey: [['book', 'list'], {input: {libraryId: 'lib-1'}}],
+          queryHash: 'h6',
+          data: {
+            books: [
+              {
+                id: 'b-1',
+                title: 'Piranesi',
+                author: 'Susanna Clarke',
+                addedAt: '2026-01-01T00:00:00Z',
+              },
+              {
+                id: 'b-2',
+                title: 'Jonathan Strange',
+                author: 'Susanna Clarke',
+                addedAt: '2026-01-02T00:00:00Z',
+              },
+            ],
+          },
+          dataUpdatedAt: now,
+        },
+      ],
+    };
+    hydrateShardRecordIntoClient(
+      queryClient,
+      bigListShard,
+      'v3',
+      60_000,
+      false,
+    );
+    expect(useEntityCacheStore.getState().bookIdsByLibrary['lib-1']).toEqual([
+      'b-1',
+      'b-2',
+    ]);
+    // Heavy synopsis from book-detail must survive subsequent lightweight book.list hydration
+    expect(
+      selectBookWithOverlay(useEntityCacheStore.getState(), 'lib-1', 'b-1')
+        ?.synopsis,
+    ).toBe('House of infinite halls');
   });
 });

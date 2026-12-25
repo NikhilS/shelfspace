@@ -493,7 +493,7 @@ async function reconcileCollaboratorReadingStates(params: {
 
     const mergedSurvivorSnapshotSource: Record<string, unknown> = {
       ...(primaryState.bookSnapshot || {}),
-      ...(survivorData as unknown as Record<string, unknown>),
+      ...Object.fromEntries(Object.entries(survivorData)),
       ...cleanCoreForSnapshot,
     };
 

@@ -286,7 +286,8 @@ const LIBRARY_BOOK_DETAILS_PATH_REGEX =
 
 export function canRunBackgroundSelfHeal(): boolean {
   if (process.env.VITEST === 'true') {
-    return Boolean((getAdminDb as unknown as {mock?: unknown}).mock);
+    const fnWithMock = getAdminDb as typeof getAdminDb & {mock?: unknown};
+    return Boolean(fnWithMock.mock);
   }
   return true;
 }

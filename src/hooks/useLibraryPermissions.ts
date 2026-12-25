@@ -68,7 +68,8 @@ export function useLibraryPermissions(
     return {
       canEdit: true,
       isOwner: true,
-      canDelete: true,
+      canDeleteBook: true,
+      canDeleteLibrary: false,
       canView: true,
       role: 'owner' as const,
       loading: false,
@@ -90,7 +91,8 @@ export function useLibraryPermissions(
   const role = effective?.role ?? null;
   const isOwner = effective?.isOwner ?? false;
   const canEdit = effective?.canEdit ?? false;
-  const canDelete = isOwner || canEdit;
+  const canDeleteBook = effective?.canDeleteBook ?? false;
+  const canDeleteLibrary = effective?.canDeleteLibrary ?? false;
   const canView = isOwner || canEdit || role === 'viewer';
   const isQueryLoading = Boolean(libraryQuery?.isLoading);
   const isError = Boolean(libraryQuery?.isError);
@@ -98,7 +100,8 @@ export function useLibraryPermissions(
   return {
     canEdit,
     isOwner,
-    canDelete,
+    canDeleteBook,
+    canDeleteLibrary,
     canView,
     role,
     loading: Boolean(

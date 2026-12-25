@@ -25,6 +25,14 @@ interface BookishDebugToolkit {
   help: () => void;
 }
 
+interface ImageCaptureInstanceLike {
+  takePhoto: () => Promise<Blob>;
+}
+
+interface ImageCaptureConstructorLike {
+  new (track: MediaStreamTrack): ImageCaptureInstanceLike;
+}
+
 interface Window {
   __BOOKISH_BOOT_START__?: number;
   __BOOKISH_BOOTED__?: boolean;
@@ -37,6 +45,7 @@ interface Window {
     meta?: unknown,
   ) => void;
   __nativeFetch?: typeof fetch;
+  ImageCapture?: ImageCaptureConstructorLike;
 }
 
 interface Navigator {

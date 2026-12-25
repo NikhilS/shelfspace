@@ -13,6 +13,7 @@ import {
   applyTrackedShelfItemsHydration,
   clearBookEnrichmentFieldOnEntity,
   makeEntityBookKey,
+  mergeBookPreservingHeavyDetails,
   normalizeCleanIsbn,
   normalizeStatusValue,
   reconcileShelfSummaryWithLocalMutations,
@@ -306,8 +307,7 @@ export const useEntityCacheStore = create<EntityCacheState>()(
             );
 
             const mergedBook: Book = {
-              ...(existingBook || {}),
-              ...incoming,
+              ...mergeBookPreservingHeavyDetails(existingBook, incoming),
               id: incoming.id,
               libraryId,
               ...(preserveOptimistic && existingState
@@ -391,8 +391,7 @@ export const useEntityCacheStore = create<EntityCacheState>()(
             const entityKey = makeEntityBookKey(libraryId, patch.id);
             const current = nextBooksByKey[entityKey];
             const merged: Book = {
-              ...(current || {}),
-              ...patch,
+              ...mergeBookPreservingHeavyDetails(current, patch),
               format: patch.format ?? current?.format ?? 'physical',
               addedAt:
                 patch.addedAt ?? current?.addedAt ?? new Date().toISOString(),

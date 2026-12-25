@@ -5,14 +5,8 @@ import {toast} from 'sonner';
 import {useAuth} from '../../stores/authStore';
 import {useLibraryData} from '../../hooks/useLibraryData';
 import {trpc, trpcVanilla} from '../../lib/trpc';
-import {
-  emitDiagnosticsEvent,
-  isDiagnosticsSinkActive,
-} from '../../lib/diagnosticsSink';
-import {
-  detectDuplicatesWithConfidence,
-  DuplicateGroupMetadata,
-} from '../../lib/duplicateDetection';
+import {DuplicateGroupMetadata} from '../../lib/duplicateDetection';
+import {runDuplicateDetectionWorker} from '../../lib/duplicateDetectionWorker';
 import {
   commitBookDeleteDelta,
   removeBookFromReadingCaches,
@@ -74,7 +68,6 @@ export function useSpruceUp(libraryId: string | undefined) {
   const [isScanningDuplicates, setIsScanningDuplicates] = useState<boolean>(
     () => Boolean(booksLoading || (books && books.length >= 2)),
   );
-  const workerRef = useRef<Worker | null>(null);
   const latestBooksRef = useRef<Book[]>(books);
   latestBooksRef.current = books;
 
@@ -194,99 +187,15 @@ export function useSpruceUp(libraryId: string | undefined) {
     }
 
     setIsScanningDuplicates(true);
-    let cancelled = false;
-    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const runAsyncFallback = () => {
-      fallbackTimer = setTimeout(() => {
-        if (cancelled) {
-          return;
-        }
-        const computed = detectDuplicatesWithConfidence(currentBooks);
-        if (!cancelled) {
-          setRawDuplicateGroups(computed);
-          setIsScanningDuplicates(false);
-        }
-      }, 0);
-    };
-
-    if (typeof Worker !== 'undefined') {
-      try {
-        workerRef.current?.terminate();
-        const workerStart = performance.now();
-        const worker = new Worker(
-          new URL(
-            '../../workers/duplicateDetection.worker.ts',
-            import.meta.url,
-          ),
-          {type: 'module'},
-        );
-        workerRef.current = worker;
-
-        worker.onmessage = (
-          e: MessageEvent<{groups: DuplicateGroupMetadata[]; error?: string}>,
-        ) => {
-          if (isDiagnosticsSinkActive()) {
-            emitDiagnosticsEvent({
-              type: 'worker:span',
-              workerName: 'duplicate-detection',
-              itemCount: currentBooks.length,
-              startTimeMs: workerStart,
-              durationMs: Math.round(performance.now() - workerStart),
-              status: cancelled ? 'aborted' : e.data.error ? 'error' : 'ok',
-            });
-          }
-          if (!cancelled) {
-            if (!e.data.error && Array.isArray(e.data.groups)) {
-              setRawDuplicateGroups(e.data.groups);
-            } else {
-              setRawDuplicateGroups(
-                detectDuplicatesWithConfidence(currentBooks),
-              );
-            }
-            setIsScanningDuplicates(false);
-          }
-          worker.terminate();
-          if (workerRef.current === worker) {
-            workerRef.current = null;
-          }
-        };
-
-        worker.onerror = () => {
-          if (isDiagnosticsSinkActive()) {
-            emitDiagnosticsEvent({
-              type: 'worker:span',
-              workerName: 'duplicate-detection',
-              itemCount: currentBooks.length,
-              startTimeMs: workerStart,
-              durationMs: Math.round(performance.now() - workerStart),
-              status: 'error',
-            });
-          }
-          worker.terminate();
-          if (workerRef.current === worker) {
-            workerRef.current = null;
-          }
-          if (!cancelled) {
-            runAsyncFallback();
-          }
-        };
-
-        worker.postMessage({books: currentBooks});
-      } catch {
-        runAsyncFallback();
-      }
-    } else {
-      runAsyncFallback();
-    }
+    const workerHandle = runDuplicateDetectionWorker(currentBooks, {
+      onResult: computedGroups => {
+        setRawDuplicateGroups(computedGroups);
+        setIsScanningDuplicates(false);
+      },
+    });
 
     return () => {
-      cancelled = true;
-      if (fallbackTimer) {
-        clearTimeout(fallbackTimer);
-      }
-      workerRef.current?.terminate();
-      workerRef.current = null;
+      workerHandle.cancel();
     };
   }, [booksFingerprint, booksLoading]);
 

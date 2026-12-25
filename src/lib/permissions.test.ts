@@ -20,7 +20,8 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
       role: null,
       isOwner: false,
       canEdit: false,
-      canDelete: false,
+      canDeleteBook: false,
+      canDeleteLibrary: false,
       canView: false,
     });
     expect(
@@ -29,7 +30,8 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
       role: null,
       isOwner: false,
       canEdit: false,
-      canDelete: false,
+      canDeleteBook: false,
+      canDeleteLibrary: false,
       canView: false,
     });
   });
@@ -44,7 +46,8 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
       role: 'owner',
       isOwner: true,
       canEdit: true,
-      canDelete: true,
+      canDeleteBook: true,
+      canDeleteLibrary: true,
       canView: true,
     });
   });
@@ -66,7 +69,8 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
       role: 'editor',
       isOwner: false,
       canEdit: true,
-      canDelete: true,
+      canDeleteBook: true,
+      canDeleteLibrary: false,
       canView: true,
     });
 
@@ -79,7 +83,8 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
       role: 'viewer',
       isOwner: false,
       canEdit: false,
-      canDelete: false,
+      canDeleteBook: false,
+      canDeleteLibrary: false,
       canView: true,
     });
   });
@@ -94,7 +99,8 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
       role: 'owner',
       isOwner: true,
       canEdit: true,
-      canDelete: true,
+      canDeleteBook: true,
+      canDeleteLibrary: true,
       canView: true,
     });
 
@@ -106,6 +112,8 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
     expect(viewerFallback.role).toBe('viewer');
     expect(viewerFallback.canView).toBe(true);
     expect(viewerFallback.canEdit).toBe(false);
+    expect(viewerFallback.canDeleteBook).toBe(false);
+    expect(viewerFallback.canDeleteLibrary).toBe(false);
 
     // Interactive platform admin explicitly listed as viewer in access map still resolves owner from server callerRole
     const elevatedAdmin = getAccessFromLibrary(
@@ -120,7 +128,8 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
       role: 'owner',
       isOwner: true,
       canEdit: true,
-      canDelete: true,
+      canDeleteBook: true,
+      canDeleteLibrary: true,
       canView: true,
     });
   });

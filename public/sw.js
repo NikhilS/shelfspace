@@ -4,8 +4,15 @@ const APP_SHELL_CACHE = `bookish-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `bookish-static-${CACHE_VERSION}`;
 const FONT_CACHE = `bookish-fonts-${CACHE_VERSION}`;
 const COVER_CACHE = `bookish-covers-${CACHE_VERSION}`;
+const OPAQUE_COVER_CACHE = `bookish-covers-opaque-${CACHE_VERSION}`;
 
-const ACTIVE_CACHES = [APP_SHELL_CACHE, STATIC_CACHE, FONT_CACHE, COVER_CACHE];
+const ACTIVE_CACHES = [
+  APP_SHELL_CACHE,
+  STATIC_CACHE,
+  FONT_CACHE,
+  COVER_CACHE,
+  OPAQUE_COVER_CACHE,
+];
 
 const CORE_SHELL_URLS = [
   '/',
@@ -17,6 +24,7 @@ const CORE_SHELL_URLS = [
   '/icon-maskable-512.png',
 ];
 const MAX_COVER_CACHE_ENTRIES = 500;
+const MAX_OPAQUE_COVER_CACHE_ENTRIES = 25;
 const SHARE_TARGET_DB_NAME = 'bookish-share-target-v1';
 const SHARE_TARGET_STORE_NAME = 'incoming';
 const SHARE_TARGET_LATEST_KEY = 'latest';
@@ -110,6 +118,26 @@ async function trimCache(cacheName, maxItems) {
   } catch {
     // Ignore storage quota or eviction errors
   }
+}
+
+async function shouldUpdateAppShellCache(
+  shellCache,
+  networkResponse,
+  htmlPreview,
+) {
+  const existingShell = await shellCache.match('/');
+  if (!existingShell) {
+    return true;
+  }
+  const incomingEtag = networkResponse.headers.get('etag');
+  const cachedEtag = existingShell.headers
+    ? existingShell.headers.get('etag')
+    : null;
+  if (incomingEtag && cachedEtag) {
+    return incomingEtag !== cachedEtag;
+  }
+  const existingHtml = await existingShell.text().catch(() => '');
+  return existingHtml !== htmlPreview;
 }
 
 async function evictStaleAppShell() {
@@ -404,8 +432,15 @@ self.addEventListener('fetch', event => {
               .catch(() => '');
             if (htmlPreview.includes('id="root"')) {
               const shellCache = await caches.open(APP_SHELL_CACHE);
-              await shellCache.put('/', networkResponse.clone());
-              await shellCache.put('/index.html', networkResponse.clone());
+              const needsWrite = await shouldUpdateAppShellCache(
+                shellCache,
+                networkResponse,
+                htmlPreview,
+              );
+              if (needsWrite) {
+                await shellCache.put('/', networkResponse.clone());
+                await shellCache.put('/index.html', networkResponse.clone());
+              }
               return networkResponse;
             }
           }
@@ -469,23 +504,44 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // 3. Book Covers & Images: Stale-While-Revalidate (bounded to 500 entries)
+  // 3. Book Covers & Images: Stale-While-Revalidate
+  // Keep CORS-readable covers in COVER_CACHE (up to 500) and isolate opaque responses
+  // into OPAQUE_COVER_CACHE (strictly capped at 25 to avoid Chromium ~7MB/entry quota padding).
   if (isCoverOrExternalImage(url, request)) {
     event.respondWith(
       (async () => {
-        const coverCache = await caches.open(COVER_CACHE);
-        const cached = await coverCache.match(request);
+        const [coverCache, opaqueCoverCache] = await Promise.all([
+          caches.open(COVER_CACHE),
+          caches.open(OPAQUE_COVER_CACHE),
+        ]);
+        const cached =
+          (await coverCache.match(request)) ||
+          (await opaqueCoverCache.match(request));
         const fetchPromise = fetch(request)
           .then(async response => {
-            if (response && (response.ok || response.type === 'opaque')) {
+            if (!response) {
+              return null;
+            }
+            if (response.type === 'opaque') {
+              await opaqueCoverCache.put(request, response.clone());
+              await coverCache.delete(request).catch(() => false);
+              await trimCache(
+                OPAQUE_COVER_CACHE,
+                MAX_OPAQUE_COVER_CACHE_ENTRIES,
+              );
+            } else if (response.ok) {
               await coverCache.put(request, response.clone());
-              void trimCache(COVER_CACHE, MAX_COVER_CACHE_ENTRIES);
+              await opaqueCoverCache.delete(request).catch(() => false);
+              await trimCache(COVER_CACHE, MAX_COVER_CACHE_ENTRIES);
             }
             return response;
           })
           .catch(() => null);
 
         if (cached) {
+          if (typeof event.waitUntil === 'function') {
+            event.waitUntil(fetchPromise);
+          }
           return cached;
         }
         const liveResponse = await fetchPromise;

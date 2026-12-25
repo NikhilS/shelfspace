@@ -1,10 +1,10 @@
 /// <reference types="vitest/config" />
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig, type Plugin} from 'vite';
+import {stampServiceWorkerFile} from './src/lib/swBuildVersion.ts';
 
 function resolveVendorChunkGroup(id: string): string | null {
   if (!id.includes('node_modules')) {
@@ -66,25 +66,7 @@ function stampServiceWorkerBuildVersion(): Plugin {
     apply: 'build',
     closeBundle() {
       const distDir = path.resolve(process.cwd(), 'dist');
-      const swDistPath = path.join(distDir, 'sw.js');
-      if (!fs.existsSync(swDistPath)) {
-        return;
-      }
-      const assetsDir = path.join(distDir, 'assets');
-      const assetFiles = fs.existsSync(assetsDir)
-        ? fs.readdirSync(assetsDir).sort()
-        : [];
-      const digest = crypto
-        .createHash('sha256')
-        .update(assetFiles.join('|') || String(Date.now()))
-        .digest('hex')
-        .slice(0, 10);
-      const rawSw = fs.readFileSync(swDistPath, 'utf-8');
-      const stampedSw = rawSw.replace(
-        /const CACHE_VERSION = '[^']+';/,
-        `const CACHE_VERSION = 'v2-${digest}';`,
-      );
-      fs.writeFileSync(swDistPath, stampedSw, 'utf-8');
+      stampServiceWorkerFile(distDir);
     },
   };
 }

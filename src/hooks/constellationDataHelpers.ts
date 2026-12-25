@@ -10,23 +10,17 @@ import {
   normalizeAndRelaxPositions,
 } from '../lib/clustering';
 import {
-  emitDiagnosticsEvent,
-  isDiagnosticsSinkActive,
-} from '../lib/diagnosticsSink';
+  runUmapWorkerFullTopology,
+  runUmapWorkerGeometryOnly,
+  type UmapWorkerTopologyResponse,
+} from '../lib/umapWorkerAdapter';
 import type {
   BookDoc,
   ConstellationNeighbor,
   ScatterPoint,
 } from './useConstellationData';
 
-export interface WorkerTopologyResponse {
-  reduced?: number[][];
-  labels?: number[];
-  relaxedCoords?: Point2D[];
-  neighborIndexLists?: SemanticNeighborIndex[][];
-  softMemberships?: SoftClusterMembership[];
-  error?: string;
-}
+export type WorkerTopologyResponse = UmapWorkerTopologyResponse;
 
 export interface RawScatterItem {
   rawX: number;
@@ -246,41 +240,16 @@ export async function runConstellationWorkerGeometryOnly(
   rawItems: RawScatterItem[],
   activeWorkerRef: MutableRefObject<Worker | null>,
 ): Promise<{points: ScatterPoint[]; bridges: CrossClusterBridge[]}> {
-  if (typeof Worker === 'undefined') {
-    return assembleScatterPoints(rawItems);
-  }
-
   try {
-    const workerRes = await new Promise<WorkerTopologyResponse>(
-      (resolve, reject) => {
-        const worker = new Worker(
-          new URL('../workers/umap.worker.ts', import.meta.url),
-          {type: 'module'},
-        );
-        activeWorkerRef.current = worker;
-        worker.onmessage = (e: MessageEvent<WorkerTopologyResponse>) => {
-          worker.terminate();
-          activeWorkerRef.current = null;
-          if (e.data.error) {
-            reject(new Error(e.data.error));
-          } else {
-            resolve(e.data);
-          }
-        };
-        worker.onerror = err => {
-          worker.terminate();
-          activeWorkerRef.current = null;
-          reject(new Error(err.message || 'UMAP geometry worker failed'));
-        };
-        worker.postMessage({
-          mode: 'geometryOnly',
-          rawCoords: rawItems.map(item => ({x: item.rawX, y: item.rawY})),
-          clusterIds: rawItems.map(item => item.clusterId),
-          embeddings: rawItems.map(item => item.book.embedding),
-        });
-      },
-    );
-
+    const workerRes = await runUmapWorkerGeometryOnly({
+      rawCoords: rawItems.map(item => ({x: item.rawX, y: item.rawY})),
+      clusterIds: rawItems.map(item => item.clusterId),
+      embeddings: rawItems.map(item => item.book.embedding),
+      activeWorkerRef,
+    });
+    if (!workerRes) {
+      return assembleScatterPoints(rawItems);
+    }
     return assembleScatterPoints(rawItems, {
       relaxedCoords: workerRes.relaxedCoords,
       neighborIndexLists: workerRes.neighborIndexLists,
@@ -297,86 +266,5 @@ export async function runConstellationWorkerFullTopology(params: {
   umapSeed: number;
   activeWorkerRef: MutableRefObject<Worker | null>;
 }): Promise<WorkerTopologyResponse> {
-  const {embeddingData, nNeighbors, umapSeed, activeWorkerRef} = params;
-  return new Promise<WorkerTopologyResponse>((resolve, reject) => {
-    try {
-      if (typeof Worker !== 'undefined') {
-        const workerStart = performance.now();
-        const worker = new Worker(
-          new URL('../workers/umap.worker.ts', import.meta.url),
-          {type: 'module'},
-        );
-        activeWorkerRef.current = worker;
-        worker.onmessage = (e: MessageEvent<WorkerTopologyResponse>) => {
-          worker.terminate();
-          activeWorkerRef.current = null;
-          const durationMs = Math.round(performance.now() - workerStart);
-          if (isDiagnosticsSinkActive()) {
-            emitDiagnosticsEvent({
-              type: 'worker:span',
-              workerName: 'umap',
-              itemCount: embeddingData.length,
-              startTimeMs: workerStart,
-              durationMs,
-              status: e.data.error ? 'error' : 'ok',
-            });
-          }
-          if (e.data.error) {
-            reject(new Error(e.data.error));
-          } else if (e.data.reduced) {
-            resolve(e.data);
-          } else {
-            reject(new Error('Invalid response from UMAP worker'));
-          }
-        };
-        worker.onerror = err => {
-          worker.terminate();
-          activeWorkerRef.current = null;
-          if (isDiagnosticsSinkActive()) {
-            emitDiagnosticsEvent({
-              type: 'worker:span',
-              workerName: 'umap',
-              itemCount: embeddingData.length,
-              startTimeMs: workerStart,
-              durationMs: Math.round(performance.now() - workerStart),
-              status: 'error',
-            });
-          }
-          reject(new Error(err.message || 'UMAP Web Worker error'));
-        };
-        worker.postMessage({
-          mode: 'full',
-          embeddings: embeddingData,
-          nNeighbors,
-          seed: umapSeed,
-        });
-      } else {
-        import('umap-js')
-          .then(({UMAP}) => {
-            const umap = new UMAP({
-              nNeighbors,
-              minDist: 0.24,
-              spread: 1.0,
-              nComponents: 2,
-              nEpochs: 400,
-            });
-            resolve({reduced: umap.fit(embeddingData)});
-          })
-          .catch(reject);
-      }
-    } catch {
-      import('umap-js')
-        .then(({UMAP}) => {
-          const umap = new UMAP({
-            nNeighbors,
-            minDist: 0.24,
-            spread: 1.0,
-            nComponents: 2,
-            nEpochs: 400,
-          });
-          resolve({reduced: umap.fit(embeddingData)});
-        })
-        .catch(reject);
-    }
-  });
+  return runUmapWorkerFullTopology(params);
 }

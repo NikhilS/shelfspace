@@ -13,6 +13,7 @@ import {
 import {storedLibraryDocSchema} from '../../../schemas/libraryApi';
 import type {
   Book,
+  StoredBookDetailsDoc,
   StoredBookDoc,
   UserReadingState,
   UserReadingStateBookSnapshot,
@@ -194,26 +195,42 @@ export async function createBook(
   }
 
   const nowIso = new Date().toISOString();
-  const sanitizedCoreForReturn: Record<string, unknown> = {...cleanCore};
-  if (isFirestoreFieldValueSentinel(sanitizedCoreForReturn.addedAt)) {
-    sanitizedCoreForReturn.addedAt = nowIso;
-  }
-  if (isFirestoreFieldValueSentinel(sanitizedCoreForReturn.updatedAt)) {
-    sanitizedCoreForReturn.updatedAt = nowIso;
-  }
-  delete sanitizedCoreForReturn.searchTokens;
+  const coreForMerge: Partial<StoredBookDoc> = {
+    ...(cleanCore as Partial<StoredBookDoc>),
+    addedAt: isFirestoreFieldValueSentinel(cleanCore.addedAt)
+      ? nowIso
+      : (cleanCore.addedAt as StoredBookDoc['addedAt']),
+    updatedAt: isFirestoreFieldValueSentinel(cleanCore.updatedAt)
+      ? nowIso
+      : (cleanCore.updatedAt as StoredBookDoc['updatedAt']),
+  };
 
-  const heavyWithoutEmbedding: Record<string, unknown> = {...cleanHeavy};
-  delete heavyWithoutEmbedding.embedding;
+  const heavyForMerge: StoredBookDetailsDoc = {
+    ...(typeof cleanHeavy.synopsis === 'string'
+      ? {synopsis: cleanHeavy.synopsis}
+      : {}),
+    ...(typeof cleanHeavy.authorBio === 'string'
+      ? {authorBio: cleanHeavy.authorBio}
+      : {}),
+    ...(cleanHeavy.clusterCoordinates
+      ? {
+          clusterCoordinates: cleanHeavy.clusterCoordinates,
+        }
+      : {}),
+  };
+
+  const mergedBook = BookPartitioner.mergeBookAndDetails(
+    bookId,
+    coreForMerge,
+    heavyForMerge,
+  );
 
   return {
     success: true,
     id: bookId,
     libraryBookCountDelta: 1,
     book: {
-      ...(sanitizedCoreForReturn as unknown as Book),
-      ...(heavyWithoutEmbedding as Partial<Book>),
-      id: bookId,
+      ...mergedBook,
       hasSearchTokens: Array.isArray(cleanCore.searchTokens),
       ...(input.readingStatus ? {readingStatus: input.readingStatus} : {}),
     },

@@ -161,6 +161,40 @@ export function makeEntityBookKey(libraryId: string, bookId: string): string {
   return `${libraryId}:${bookId}`;
 }
 
+/**
+ * Merges a lightweight or partial book update onto an existing cached book record
+ * while preserving heavy `/bookDetails` fields (`synopsis`, `authorBio`, `embedding`,
+ * `clusterCoordinates`) whenever the incoming payload omits them.
+ */
+export function mergeBookPreservingHeavyDetails<
+  Target extends Partial<Book>,
+  Incoming extends Partial<Book>,
+>(existing: Target | undefined, incoming: Incoming): Target & Incoming {
+  if (!existing) {
+    return {...incoming} as Target & Incoming;
+  }
+  const merged = {
+    ...existing,
+    ...incoming,
+  };
+  if (incoming.synopsis === undefined && existing.synopsis !== undefined) {
+    merged.synopsis = existing.synopsis;
+  }
+  if (incoming.authorBio === undefined && existing.authorBio !== undefined) {
+    merged.authorBio = existing.authorBio;
+  }
+  if (incoming.embedding === undefined && existing.embedding !== undefined) {
+    merged.embedding = existing.embedding;
+  }
+  if (
+    incoming.clusterCoordinates === undefined &&
+    existing.clusterCoordinates !== undefined
+  ) {
+    merged.clusterCoordinates = existing.clusterCoordinates;
+  }
+  return merged;
+}
+
 export function selectBookWithOverlay(
   state: Pick<
     EntityCacheState,
@@ -346,8 +380,19 @@ export function hydrateEntityStoreFromPersistedQuery(
 
   if (procedure === 'library.get') {
     const lib = data as Library;
-    if (lib?.id && !store.librariesById[lib.id]) {
-      store.upsertLibrary(lib);
+    if (lib?.id) {
+      const existing = store.librariesById[lib.id];
+      if (!existing) {
+        store.upsertLibrary(lib);
+      } else {
+        store.upsertLibrary({
+          ...lib,
+          ...existing,
+          heroConfig: existing.heroConfig ?? lib.heroConfig,
+          heroImageUrl: existing.heroImageUrl ?? lib.heroImageUrl,
+          access: existing.access ?? lib.access,
+        });
+      }
     }
     return;
   }
@@ -358,17 +403,23 @@ export function hydrateEntityStoreFromPersistedQuery(
     if (!libraryId) {
       return;
     }
-    const existingIds = store.bookIdsByLibrary[libraryId];
-    if (existingIds && existingIds.length > 0) {
-      return;
-    }
     const books: Book[] | undefined = Array.isArray(data)
       ? (data as Book[])
       : Array.isArray((data as {books?: unknown}).books)
         ? ((data as {books: Book[]}).books ?? undefined)
         : undefined;
-    if (books && books.length > 0) {
-      store.hydrateLibraryBooks(libraryId, books, {replace: false});
+    if (!books || books.length === 0) {
+      return;
+    }
+    const unmutatedBooks = books.filter(book => {
+      if (!book?.id) {
+        return false;
+      }
+      const entityKey = makeEntityBookKey(libraryId, book.id);
+      return !store.mutationVersionByEntityKey[entityKey];
+    });
+    if (unmutatedBooks.length > 0) {
+      store.hydrateLibraryBooks(libraryId, unmutatedBooks, {replace: false});
     }
     return;
   }
@@ -382,11 +433,31 @@ export function hydrateEntityStoreFromPersistedQuery(
       return;
     }
     const entityKey = makeEntityBookKey(libraryId, bookId);
-    if (
-      !store.booksByKey[entityKey] &&
-      !store.mutationVersionByEntityKey[entityKey]
-    ) {
+    if (!store.mutationVersionByEntityKey[entityKey]) {
       store.hydrateLibraryBooks(libraryId, [book], {replace: false});
+    }
+    return;
+  }
+
+  if (procedure === 'staging.list') {
+    const libraryId =
+      typeof input?.libraryId === 'string' ? input.libraryId : '';
+    if (!libraryId) {
+      return;
+    }
+    const payload = data as {
+      pendingStagedCount?: unknown;
+      items?: Array<{status?: unknown}>;
+    };
+    const pendingCount =
+      typeof payload.pendingStagedCount === 'number' &&
+      Number.isFinite(payload.pendingStagedCount)
+        ? payload.pendingStagedCount
+        : Array.isArray(payload.items)
+          ? payload.items.filter(item => item?.status === 'pending').length
+          : undefined;
+    if (pendingCount !== undefined) {
+      store.setLibraryPendingStagedCount(libraryId, pendingCount);
     }
     return;
   }

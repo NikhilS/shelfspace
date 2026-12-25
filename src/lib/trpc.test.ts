@@ -1,8 +1,11 @@
 import {describe, it, expect, beforeEach, afterEach, vi} from 'vitest';
 import {
+  createCustomFetch,
   customFetch,
   getAuthHeaders,
   hasAuthorizationHeader,
+  isIdempotentHttpMethod,
+  isPublicTrpcProcedure,
   isSlowLaneProcedure,
 } from './trpc';
 import {
@@ -151,5 +154,153 @@ describe('trpc transport & auth header helpers', () => {
       'X-Custom': '1',
       Authorization: 'Bearer rescued-jwt',
     });
+  });
+
+  it('allows unauthenticated publicProcedure calls without Authorization header and strips internal public marker header', async () => {
+    const mockNetworkFetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({result: {data: {ok: true}}}), {
+        status: 200,
+        headers: {'Content-Type': 'application/json'},
+      }),
+    );
+    window.__nativeFetch = mockNetworkFetch;
+
+    mockStoreState = {
+      user: null,
+      isOptimisticShell: false,
+    };
+
+    expect(isPublicTrpcProcedure('auth.publicStatus')).toBe(true);
+    expect(isPublicTrpcProcedure('public.ping')).toBe(true);
+    expect(isPublicTrpcProcedure('library.list')).toBe(false);
+
+    // 1. Registered publicProcedure (`auth.publicStatus`) dispatches cleanly while signed out
+    const publicRes = await customFetch('/trpc/auth.publicStatus', {
+      method: 'GET',
+      headers: {},
+    });
+    expect(publicRes.status).toBe(200);
+    expect(mockNetworkFetch).toHaveBeenCalledTimes(1);
+
+    // 2. Explicit internal `x-bookish-public: 1` header allows call and is stripped before hitting network
+    await customFetch('/trpc/auth.customPublic', {
+      method: 'GET',
+      headers: {'x-bookish-public': '1', 'X-Trace': 'abc'},
+    });
+    expect(mockNetworkFetch).toHaveBeenCalledTimes(2);
+    const secondOpts = mockNetworkFetch.mock.calls[1]?.[1] as
+      RequestInit | undefined;
+    expect(secondOpts?.headers).toEqual({'X-Trace': 'abc'});
+  });
+
+  it('never retries 4xx responses or non-idempotent POST 5xx/network errors, while retrying transient GET warmup failures once-layered', async () => {
+    expect(isIdempotentHttpMethod('GET')).toBe(true);
+    expect(isIdempotentHttpMethod('HEAD')).toBe(true);
+    expect(isIdempotentHttpMethod('POST')).toBe(false);
+
+    const authHeaders = async () => ({Authorization: 'Bearer test-jwt'});
+
+    // 1. 4xx on GET -> 0 retries (1 total call)
+    const fetch404 = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({error: {message: 'Not found'}}), {
+        status: 404,
+        headers: {'Content-Type': 'application/json'},
+      }),
+    );
+    const fastFetch404 = createCustomFetch({
+      fetchFn: fetch404,
+      getAuthHeadersFn: authHeaders,
+      retryDelaysMs: [0, 0],
+      warmupRetryDelaysMs: [0, 0],
+    });
+    const res404 = await fastFetch404('/trpc/library.get', {method: 'GET'});
+    expect(res404.status).toBe(404);
+    expect(fetch404).toHaveBeenCalledTimes(1);
+
+    // 2. 503 JSON on POST mutation -> 0 retries, preserves server JSON error body intact
+    const fetchPost503 = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({error: {message: 'Upstream auth outage'}}), {
+        status: 503,
+        headers: {'Content-Type': 'application/json'},
+      }),
+    );
+    const fastFetchPost503 = createCustomFetch({
+      fetchFn: fetchPost503,
+      getAuthHeadersFn: authHeaders,
+      retryDelaysMs: [0, 0],
+      warmupRetryDelaysMs: [0, 0],
+    });
+    const resPost503 = await fastFetchPost503('/trpc/book.create', {
+      method: 'POST',
+    });
+    expect(resPost503.status).toBe(503);
+    expect(await resPost503.json()).toEqual({
+      error: {message: 'Upstream auth outage'},
+    });
+    expect(fetchPost503).toHaveBeenCalledTimes(1);
+
+    // 3. HTML warmup page on POST mutation -> 0 retries, synthesizes clean JSON 503 so tRPC never parses HTML
+    const fetchPostHtml = vi.fn().mockResolvedValue(
+      new Response('<!doctype html><html>Warming up</html>', {
+        status: 200,
+        headers: {'Content-Type': 'text/html'},
+      }),
+    );
+    const fastFetchPostHtml = createCustomFetch({
+      fetchFn: fetchPostHtml,
+      getAuthHeadersFn: authHeaders,
+      retryDelaysMs: [0, 0],
+      warmupRetryDelaysMs: [0, 0],
+    });
+    const resPostHtml = await fastFetchPostHtml('/trpc/library.create', {
+      method: 'POST',
+    });
+    expect(resPostHtml.status).toBe(503);
+    expect(resPostHtml.headers.get('content-type')).toContain(
+      'application/json',
+    );
+    expect(fetchPostHtml).toHaveBeenCalledTimes(1);
+
+    // 4. Network error on POST mutation -> 0 retries (throws immediately)
+    const fetchPostErr = vi
+      .fn()
+      .mockRejectedValue(new TypeError('Failed fetch'));
+    const fastFetchPostErr = createCustomFetch({
+      fetchFn: fetchPostErr,
+      getAuthHeadersFn: authHeaders,
+      retryDelaysMs: [0, 0],
+      warmupRetryDelaysMs: [0, 0],
+    });
+    await expect(
+      fastFetchPostErr('/trpc/book.delete', {method: 'POST'}),
+    ).rejects.toThrow('Failed fetch');
+    expect(fetchPostErr).toHaveBeenCalledTimes(1);
+
+    // 5. Idempotent GET query recovers after transient 503 gateway warmup
+    let getCalls = 0;
+    const fetchGetWarmup = vi.fn(async () => {
+      getCalls += 1;
+      if (getCalls === 1) {
+        return new Response('<!doctype html><html>Warming</html>', {
+          status: 503,
+          headers: {'Content-Type': 'text/html'},
+        });
+      }
+      return new Response(JSON.stringify({result: {data: []}}), {
+        status: 200,
+        headers: {'Content-Type': 'application/json'},
+      });
+    });
+    const fastFetchGet = createCustomFetch({
+      fetchFn: fetchGetWarmup,
+      getAuthHeadersFn: authHeaders,
+      retryDelaysMs: [0, 0],
+      warmupRetryDelaysMs: [0, 0],
+    });
+    const recoveredRes = await fastFetchGet('/trpc/library.list', {
+      method: 'GET',
+    });
+    expect(recoveredRes.status).toBe(200);
+    expect(fetchGetWarmup).toHaveBeenCalledTimes(2);
   });
 });

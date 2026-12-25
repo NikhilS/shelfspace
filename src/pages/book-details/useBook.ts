@@ -36,6 +36,32 @@ type FullBookRecord = Omit<Book, keyof BookDetailsPayload> &
 
 export type OptimisticBookPatch = Partial<FullBookRecord>;
 
+type SerializedFirestoreDate =
+  string | number | {seconds?: number; nanoseconds?: number};
+
+function serializeFirestoreDateForWire(
+  value: FirestoreDate | undefined,
+): SerializedFirestoreDate | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value === 'string' || typeof value === 'number') {
+    return value;
+  }
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  if (typeof value.toDate === 'function') {
+    return value.toDate().toISOString();
+  }
+  return {
+    ...(value.seconds !== undefined ? {seconds: value.seconds} : {}),
+    ...(value.nanoseconds !== undefined
+      ? {nanoseconds: value.nanoseconds}
+      : {}),
+  };
+}
+
 function extractBookList(cachedData: unknown): FullBookRecord[] | undefined {
   if (Array.isArray(cachedData)) {
     return cachedData as FullBookRecord[];
@@ -199,10 +225,28 @@ export function useBook(
     {libraryId: libraryId || '', bookId: bookId || ''},
     {
       enabled: Boolean(libraryId && bookId && canFetchLive),
-      initialData: () =>
-        resolveCachedBook() as unknown as ReturnType<
-          typeof utils.book.get.getData
-        >,
+      initialData: () => {
+        const cached = resolveCachedBook();
+        if (!cached) {
+          return undefined;
+        }
+        const serializedAddedAt =
+          serializeFirestoreDateForWire(cached.addedAt) ?? '';
+        const serializedUpdatedAt = serializeFirestoreDateForWire(
+          cached.updatedAt,
+        );
+        return {
+          ...cached,
+          addedAt: serializedAddedAt,
+          ...(serializedUpdatedAt !== undefined
+            ? {updatedAt: serializedUpdatedAt}
+            : {updatedAt: undefined}),
+          synopsis: cached.synopsis ?? undefined,
+          authorBio: cached.authorBio ?? undefined,
+          embedding: cached.embedding ?? undefined,
+          clusterCoordinates: cached.clusterCoordinates ?? undefined,
+        };
+      },
       initialDataUpdatedAt: hasFullCachedDetail ? undefined : 0,
       staleTime: 1000 * 60 * 5,
     },

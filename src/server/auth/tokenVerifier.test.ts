@@ -74,6 +74,24 @@ describe('TokenVerifier — 60s per-UID revocation/disabled LRU cache & 503 outa
     expect(mockGetUser).toHaveBeenCalledTimes(2);
   });
 
+  it('preserves displayName from Firebase Auth userRecord when JWT omits the name claim', async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    mockVerifyIdToken.mockResolvedValueOnce({
+      uid: 'u-noname-claim',
+      email: 'reader2@example.com',
+      email_verified: true,
+      iat: nowSec,
+    });
+    mockGetUser.mockResolvedValueOnce({
+      uid: 'u-noname-claim',
+      disabled: false,
+      displayName: 'Nikhil Archivist',
+    });
+
+    const verified = await TokenVerifier.verify('jwt-without-name');
+    expect(verified?.displayName).toBe('Nikhil Archivist');
+  });
+
   it('rejects disabled users and tokens issued before tokensValidAfterTime with null (401)', async () => {
     const nowSec = Math.floor(Date.now() / 1000);
 

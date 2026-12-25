@@ -183,6 +183,13 @@ export function parseRouteForFallback(
   return {routeCategory: 'other'};
 }
 
+function isCachedLibraryRecord(
+  value: Record<string, unknown>,
+  libraryId: string,
+): value is Record<string, unknown> & Library {
+  return value.id === libraryId && typeof value.name === 'string';
+}
+
 function extractCachedLibrary(
   qc: QueryClient,
   libraryId: string,
@@ -205,8 +212,8 @@ function extractCachedLibrary(
       continue;
     }
     const record = data as Record<string, unknown>;
-    if (record.id === libraryId && typeof record.name === 'string') {
-      return record as unknown as Library;
+    if (isCachedLibraryRecord(record, libraryId)) {
+      return record;
     }
     if (Array.isArray(record.libraries)) {
       const match = (record.libraries as Library[]).find(

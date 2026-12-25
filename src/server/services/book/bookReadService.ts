@@ -245,6 +245,8 @@ export interface SyncBookChangesResult {
   hasMore: boolean;
   nextCursorMs?: number;
   totalCount?: number;
+  libraryHeroUpdatedAt?: string;
+  libraryHeroImageUrl?: string | null;
 }
 
 function extractUpdatedAtMs(rawUpdatedAt: unknown): number | undefined {
@@ -381,11 +383,16 @@ export async function syncChanges(
   // client holds more books than exist even after applying tombstones (missed deletes).
   let liveBookCount: number | undefined;
   let activeBookIds: string[] | undefined;
+  let resolvedLibData: Record<string, unknown> | undefined =
+    options.prefetchedLibraryData;
   if (!hasMore && typeof options.knownCount === 'number') {
     const liveLibSnap = await libraryRef.get();
     const liveLibData = liveLibSnap.exists
       ? ((liveLibSnap.data() || {}) as Record<string, unknown>)
       : undefined;
+    if (liveLibData) {
+      resolvedLibData = liveLibData;
+    }
     if (typeof liveLibData?.bookCount === 'number') {
       liveBookCount = liveLibData.bookCount;
     }
@@ -400,6 +407,19 @@ export async function syncChanges(
     liveBookCount = options.prefetchedLibraryData.bookCount;
   }
 
+  const rawHeroConfig = resolvedLibData?.heroConfig as
+    {updatedAt?: unknown} | null | undefined;
+  const libraryHeroUpdatedAt =
+    typeof rawHeroConfig?.updatedAt === 'string' &&
+    rawHeroConfig.updatedAt.length > 0
+      ? rawHeroConfig.updatedAt
+      : undefined;
+  const rawHeroImageUrl = resolvedLibData?.heroImageUrl;
+  const libraryHeroImageUrl =
+    typeof rawHeroImageUrl === 'string' || rawHeroImageUrl === null
+      ? rawHeroImageUrl
+      : undefined;
+
   return {
     upsertedBooks,
     deletedBookIds,
@@ -411,6 +431,8 @@ export async function syncChanges(
     ...(typeof liveBookCount === 'number'
       ? {totalCount: activeBookIds ? activeBookIds.length : liveBookCount}
       : {}),
+    ...(libraryHeroUpdatedAt !== undefined ? {libraryHeroUpdatedAt} : {}),
+    ...(libraryHeroImageUrl !== undefined ? {libraryHeroImageUrl} : {}),
   };
 }
 

@@ -180,26 +180,35 @@
           if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
             var nativeFetch = window.fetch.bind(window);
             window.__nativeFetch = nativeFetch;
-            var origDefineProperty = Object.defineProperty;
-            Object.defineProperty = function (obj, prop, descriptor) {
-              if (obj === window && prop === 'fetch' && descriptor && typeof descriptor.get === 'function') {
-                var iframeFetchGetter = descriptor.get;
-                return origDefineProperty.call(Object, obj, prop, {
-                  configurable: true,
-                  enumerable: true,
-                  get: function () {
-                    return function (resource, options) {
-                      var url = typeof resource === 'string' ? resource : (resource && resource.url) || '';
-                      if (url.indexOf('generativelanguage.googleapis.com') === -1) {
-                        return nativeFetch(resource, options);
-                      }
-                      return iframeFetchGetter.call(window)(resource, options);
-                    };
-                  },
-                });
-              }
-              return origDefineProperty.call(Object, obj, prop, descriptor);
-            };
+            var bootHost = (window.location && window.location.hostname) || '';
+            var isAiStudioIframe =
+              window.self !== window.top &&
+              (bootHost.indexOf('ais-dev-') === 0 ||
+                bootHost.indexOf('ais-pre-') === 0 ||
+                bootHost.indexOf('.aistudio.') !== -1 ||
+                bootHost.indexOf('.usercontent.goog') !== -1);
+            if (isAiStudioIframe) {
+              var origDefineProperty = Object.defineProperty;
+              Object.defineProperty = function (obj, prop, descriptor) {
+                if (obj === window && prop === 'fetch' && descriptor && typeof descriptor.get === 'function') {
+                  var iframeFetchGetter = descriptor.get;
+                  return origDefineProperty.call(Object, obj, prop, {
+                    configurable: true,
+                    enumerable: true,
+                    get: function () {
+                      return function (resource, options) {
+                        var url = typeof resource === 'string' ? resource : (resource && resource.url) || '';
+                        if (url.indexOf('generativelanguage.googleapis.com') === -1) {
+                          return nativeFetch(resource, options);
+                        }
+                        return iframeFetchGetter.call(window)(resource, options);
+                      };
+                    },
+                  });
+                }
+                return origDefineProperty.call(Object, obj, prop, descriptor);
+              };
+            }
           }
         } catch (e) {}
 
@@ -474,9 +483,14 @@
           var reason = event.reason;
           var msg = (reason && (reason.message || String(reason))) || 'Unhandled Promise Rejection';
           var stack = reason && reason.stack ? String(reason.stack) : undefined;
-          if (event && typeof event.preventDefault === 'function') event.preventDefault();
-          if (isBenignViteWsError(msg, stack)) return;
-          if (!window.__BOOKISH_BOOTED__ && isStaleModuleRuntimeError(msg) && attemptBootAutoRecovery('stale-module-rejection', msg)) return;
+          if (isBenignViteWsError(msg, stack)) {
+            if (event && typeof event.preventDefault === 'function') event.preventDefault();
+            return;
+          }
+          if (!window.__BOOKISH_BOOTED__ && isStaleModuleRuntimeError(msg) && attemptBootAutoRecovery('stale-module-rejection', msg)) {
+            if (event && typeof event.preventDefault === 'function') event.preventDefault();
+            return;
+          }
           reportClientLog('warn', 'UnhandledRejection: ' + msg, stack);
         });
 

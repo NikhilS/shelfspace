@@ -1,12 +1,16 @@
 import {auth} from '../firebase';
 import {emitDiagnosticsEvent, isDiagnosticsSinkActive} from './diagnosticsSink';
+import {
+  applySyncChangesDeltaDetailed,
+  reconcileLibraryHeroDelta,
+  type ReadingStatusCacheUtils,
+} from './readingStatusCache';
 import type {trpc} from './trpc';
 import {trpcVanilla} from './trpc';
 import type {CanonicalEnrichmentType} from '../schemas/libraryApi';
 import {
   type ActiveEnrichmentWave,
   applyBookPatchesToCaches,
-  applySyncChangesDeltaToCaches,
   type BookJobTelemetry,
   type BulkEnrichmentProgress,
   consumeSseFrames,
@@ -24,23 +28,29 @@ const MAX_SYNC_CHANGES_PAGES = 20;
 export interface DrainSyncChangesResult {
   ok: boolean;
   highestCursorMs: number;
+  reconciledHero: boolean;
 }
 
 /**
  * Drains paginated `book.syncChanges` deltas starting from `sinceUpdatedAtMs`
  * using `exactCursor: true` on continuation pages, applying each page to
- * client caches without triggering `book.list.invalidate()` storms.
+ * unified client caches and reconciling `library.get` when background
+ * `scheduleLibraryHeroEvolution` updated the library's hero config.
  */
 export async function drainSyncChangesPages(params: {
   targetLibId: string;
   lastDeltaSyncMs: number;
+  knownCount?: number;
+  cursorOverlapMs?: number;
   isStillActiveLibrary: () => boolean;
-  utils: ReturnType<typeof trpc.useUtils> | null;
+  utils: ReadingStatusCacheUtils | ReturnType<typeof trpc.useUtils> | null;
   fallbackInvalidateOnFailure?: boolean;
 }): Promise<DrainSyncChangesResult> {
   const {
     targetLibId,
     lastDeltaSyncMs,
+    knownCount,
+    cursorOverlapMs = 5_000,
     isStillActiveLibrary,
     utils,
     fallbackInvalidateOnFailure,
@@ -49,30 +59,35 @@ export async function drainSyncChangesPages(params: {
   const syncQuery = trpcVanilla.book?.syncChanges?.query;
   if (typeof syncQuery !== 'function') {
     if (fallbackInvalidateOnFailure) {
-      await utils?.book?.list?.invalidate({libraryId: targetLibId});
+      await utils?.book?.list?.invalidate?.({libraryId: targetLibId});
     }
-    return {ok: false, highestCursorMs: lastDeltaSyncMs};
+    return {ok: false, highestCursorMs: lastDeltaSyncMs, reconciledHero: false};
   }
 
-  let cursorMs = Math.max(0, lastDeltaSyncMs - 5_000);
+  let cursorMs = Math.max(0, lastDeltaSyncMs - Math.max(0, cursorOverlapMs));
   let exactCursor = false;
   let highestCursorMs = lastDeltaSyncMs;
+  let shouldReconcileHero = false;
 
   try {
     for (let page = 0; page < MAX_SYNC_CHANGES_PAGES; page++) {
       if (!isStillActiveLibrary()) {
-        return {ok: false, highestCursorMs};
+        return {ok: false, highestCursorMs, reconciledHero: false};
       }
       const delta = await syncQuery({
         libraryId: targetLibId,
         sinceUpdatedAtMs: cursorMs,
+        ...(knownCount !== undefined && page === 0 ? {knownCount} : {}),
         ...(exactCursor ? {exactCursor: true} : {}),
       });
       if (!delta || !isStillActiveLibrary()) {
-        return {ok: false, highestCursorMs};
+        return {ok: false, highestCursorMs, reconciledHero: false};
       }
 
-      applySyncChangesDeltaToCaches(targetLibId, delta, utils);
+      const applied = applySyncChangesDeltaDetailed(targetLibId, delta, utils);
+      if (applied.shouldReconcileHero) {
+        shouldReconcileHero = true;
+      }
 
       const returnedCursor =
         typeof delta.nextCursorMs === 'number' && delta.nextCursorMs > 0
@@ -91,12 +106,28 @@ export async function drainSyncChangesPages(params: {
       }
       break;
     }
-    return {ok: true, highestCursorMs};
+
+    let reconciledHero = false;
+    const libraryGetQuery = trpcVanilla.library?.get?.query;
+    if (
+      shouldReconcileHero &&
+      isStillActiveLibrary() &&
+      typeof libraryGetQuery === 'function'
+    ) {
+      const freshLib = await reconcileLibraryHeroDelta({
+        libraryId: targetLibId,
+        utils,
+        fetchLibrary: libId => libraryGetQuery({libraryId: libId}),
+      });
+      reconciledHero = Boolean(freshLib);
+    }
+
+    return {ok: true, highestCursorMs, reconciledHero};
   } catch {
     if (fallbackInvalidateOnFailure) {
-      void utils?.book?.list?.invalidate({libraryId: targetLibId});
+      void utils?.book?.list?.invalidate?.({libraryId: targetLibId});
     }
-    return {ok: false, highestCursorMs: lastDeltaSyncMs};
+    return {ok: false, highestCursorMs: lastDeltaSyncMs, reconciledHero: false};
   }
 }
 

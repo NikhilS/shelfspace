@@ -32,3 +32,15 @@ export {
   applyOptimisticBookEditPatch,
   applyOptimisticReadingStatusPatch,
 } from './optimisticPatches';
+
+export {
+  applySyncChangesDeltaDetailed,
+  applySyncChangesDeltaToCaches,
+  commitLibraryMetadataDelta,
+  reconcileLibraryHeroDelta,
+  resetHeroReconciliationsForTests,
+  shouldReconcileLibraryHero,
+  type ApplySyncChangesDeltaResult,
+  type SyncChangesDeltaPayload,
+  type SyncReadingStateOverlay,
+} from './syncChangesDelta';

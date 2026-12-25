@@ -30,6 +30,52 @@ const SLOW_LANE_PROCEDURES = new Set<string>([
   'staging.approve',
 ]);
 
+const PROTECTED_TRPC_NAMESPACES = new Set<string>([
+  'auth',
+  'user',
+  'library',
+  'book',
+  'enrichment',
+  'readingTracker',
+  'staging',
+  'oauth',
+  'gemini',
+  'metadata',
+]);
+
+export const PUBLIC_TRPC_PROCEDURES = new Set<string>(['auth.publicStatus']);
+
+const PUBLIC_REQUEST_HEADER = 'x-bookish-public';
+
+/**
+ * Returns true when a tRPC procedure is explicitly public (or outside the
+ * authenticated router namespaces) and may execute without a Bearer token.
+ */
+export function isPublicTrpcProcedure(path: string): boolean {
+  const clean = path.trim();
+  if (!clean) {
+    return false;
+  }
+  if (PUBLIC_TRPC_PROCEDURES.has(clean) || clean.startsWith('public.')) {
+    return true;
+  }
+  const dotIdx = clean.indexOf('.');
+  if (dotIdx === -1) {
+    return !PROTECTED_TRPC_NAMESPACES.has(clean);
+  }
+  const namespace = clean.slice(0, dotIdx);
+  return !PROTECTED_TRPC_NAMESPACES.has(namespace);
+}
+
+/**
+ * Only idempotent HTTP methods (`GET`, `HEAD`) are eligible for transport-level
+ * retries in `customFetch`; non-idempotent `POST` mutations never auto-retry.
+ */
+export function isIdempotentHttpMethod(method: string): boolean {
+  const upper = method.toUpperCase();
+  return upper === 'GET' || upper === 'HEAD';
+}
+
 /**
  * Partitions tRPC operations into Fast Lane (core auth, library, book, and shelf I/O)
  * vs Slow Lane (Gemini AI, external catalog orchestration, and enrichment jobs) so
@@ -202,18 +248,73 @@ function mergeAuthorizationHeader(
   };
 }
 
-function isHtmlOrGatewayFallback(response: Response): boolean {
+function stripInternalPublicHeader(headers: HeadersInit | undefined): {
+  isPublicMarked: boolean;
+  headers: HeadersInit | undefined;
+} {
+  if (!headers) {
+    return {isPublicMarked: false, headers};
+  }
+  if (typeof Headers !== 'undefined' && headers instanceof Headers) {
+    if (!headers.has(PUBLIC_REQUEST_HEADER)) {
+      return {isPublicMarked: false, headers};
+    }
+    const cloned = new Headers(headers);
+    const val = cloned.get(PUBLIC_REQUEST_HEADER);
+    cloned.delete(PUBLIC_REQUEST_HEADER);
+    return {isPublicMarked: val === '1' || val === 'true', headers: cloned};
+  }
+  if (Array.isArray(headers)) {
+    let marked = false;
+    const filtered = headers.filter(([key, value]) => {
+      if (key.toLowerCase() === PUBLIC_REQUEST_HEADER) {
+        if (value === '1' || value === 'true') {
+          marked = true;
+        }
+        return false;
+      }
+      return true;
+    });
+    return {isPublicMarked: marked, headers: marked ? filtered : headers};
+  }
+  let marked = false;
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(
+    headers as Record<string, string>,
+  )) {
+    if (key.toLowerCase() === PUBLIC_REQUEST_HEADER) {
+      if (value === '1' || value === 'true') {
+        marked = true;
+      }
+      continue;
+    }
+    if (typeof value === 'string') {
+      next[key] = value;
+    }
+  }
+  return {isPublicMarked: marked, headers: marked ? next : headers};
+}
+
+function isHtmlResponse(response: Response): boolean {
   const contentType = (
     response.headers?.get?.('content-type') || ''
   ).toLowerCase();
-  if (contentType.includes('text/html')) {
-    return true;
-  }
+  return contentType.includes('text/html');
+}
+
+function isGatewayStatus(response: Response): boolean {
   return (
     response.status === 502 ||
     response.status === 503 ||
     response.status === 504
   );
+}
+
+function isJsonResponse(response: Response): boolean {
+  const contentType = (
+    response.headers?.get?.('content-type') || ''
+  ).toLowerCase();
+  return contentType.includes('application/json');
 }
 
 function buildSynthesizedJsonErrorResponse(urlStr: string): Response {
@@ -239,6 +340,7 @@ function buildSynthesizedJsonErrorResponse(urlStr: string): Response {
 
 function parseTrpcProcedureInfo(urlStr: string): {
   procedures: string;
+  procedureList: string[];
   isInternalDebugPoll: boolean;
 } {
   try {
@@ -251,188 +353,257 @@ function parseTrpcProcedureInfo(urlStr: string): {
     const list = decoded.split(',').filter(Boolean);
     return {
       procedures: list.join(', ') || decoded,
+      procedureList: list,
       isInternalDebugPoll:
         list.length === 1 && list[0] === 'metadata.debugTelemetry',
     };
   } catch {
     return {
       procedures: urlStr,
+      procedureList: [],
       isInternalDebugPoll: urlStr.includes('metadata.debugTelemetry'),
     };
   }
 }
 
-const RETRY_DELAYS_MS = [500, 1100, 2000];
-const WARMUP_RETRY_DELAYS_MS = [600, 1200, 2000, 3000, 4000, 5000, 6000];
+const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [500, 1100, 2000];
+const DEFAULT_WARMUP_RETRY_DELAYS_MS: readonly number[] = [
+  600, 1200, 2000, 3000, 4000, 5000, 6000,
+];
 
-export async function customFetch(
-  url: URL | RequestInfo,
-  options?: RequestInit,
-): Promise<Response> {
-  const nativeFn =
-    typeof window !== 'undefined' ? window.__nativeFetch : undefined;
-  const fetchFn = nativeFn || fetch;
-  const start = Date.now();
-  const startPerfMs = performance.now();
-  const urlStr =
-    typeof url === 'string'
-      ? url
-      : url instanceof URL
-        ? url.toString()
-        : url.url;
+export interface CustomFetchConfig {
+  fetchFn?: typeof fetch;
+  getAuthHeadersFn?: () => Promise<Record<string, string>>;
+  retryDelaysMs?: readonly number[];
+  warmupRetryDelaysMs?: readonly number[];
+}
 
-  const isOffline =
-    typeof navigator !== 'undefined' && navigator.onLine === false;
-  if (isOffline) {
-    throw new Error('Network unavailable while offline');
-  }
+export function createCustomFetch(
+  config?: CustomFetchConfig,
+): (url: URL | RequestInfo, options?: RequestInit) => Promise<Response> {
+  const retryDelaysMs = config?.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+  const warmupRetryDelaysMs =
+    config?.warmupRetryDelaysMs ?? DEFAULT_WARMUP_RETRY_DELAYS_MS;
+  const authHeadersResolver = config?.getAuthHeadersFn ?? getAuthHeaders;
 
-  const method = (options?.method || 'GET').toUpperCase();
-  const {procedures, isInternalDebugPoll} = parseTrpcProcedureInfo(urlStr);
+  return async function executeCustomFetch(
+    url: URL | RequestInfo,
+    options?: RequestInit,
+  ): Promise<Response> {
+    const nativeFn =
+      typeof window !== 'undefined' ? window.__nativeFetch : undefined;
+    const fetchFn = config?.fetchFn || nativeFn || fetch;
+    const start = Date.now();
+    const startPerfMs = performance.now();
+    const urlStr =
+      typeof url === 'string'
+        ? url
+        : url instanceof URL
+          ? url.toString()
+          : url.url;
 
-  let resolvedHeaders = options?.headers;
-  if (!hasAuthorizationHeader(resolvedHeaders)) {
-    const lateAuthHeaders = await getAuthHeaders();
-    if (lateAuthHeaders.Authorization) {
-      resolvedHeaders = mergeAuthorizationHeader(
-        resolvedHeaders,
-        lateAuthHeaders.Authorization,
-      );
-    } else {
-      throw new Error(
-        `Authentication session is still initializing or signed out (${procedures})`,
-      );
-    }
-  }
-
-  const reqOptions: RequestInit = {
-    ...options,
-    headers: resolvedHeaders,
-    credentials: options?.credentials ?? 'include',
-  };
-
-  let lastError: unknown;
-  let sawGatewayWarmup = false;
-  const maxNetworkRetries =
-    typeof navigator !== 'undefined' && navigator.onLine === false
-      ? 0
-      : RETRY_DELAYS_MS.length;
-  const maxWarmupRetries =
-    typeof navigator !== 'undefined' && navigator.onLine === false
-      ? 0
-      : WARMUP_RETRY_DELAYS_MS.length;
-
-  for (let attempt = 0; ; attempt++) {
-    const activeMaxRetries = sawGatewayWarmup
-      ? maxWarmupRetries
-      : maxNetworkRetries;
-    if (attempt > activeMaxRetries) {
-      break;
+    const isOffline =
+      typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isOffline) {
+      throw new Error('Network unavailable while offline');
     }
 
-    if (attempt > 0) {
-      if (
-        reqOptions.signal?.aborted ||
-        (typeof navigator !== 'undefined' && navigator.onLine === false)
-      ) {
+    const method = (options?.method || 'GET').toUpperCase();
+    const {procedures, procedureList, isInternalDebugPoll} =
+      parseTrpcProcedureInfo(urlStr);
+
+    const stripped = stripInternalPublicHeader(options?.headers);
+    let resolvedHeaders = stripped.headers;
+    const allowUnauthenticated =
+      stripped.isPublicMarked ||
+      (procedureList.length > 0 &&
+        procedureList.every(proc => isPublicTrpcProcedure(proc)));
+
+    if (!hasAuthorizationHeader(resolvedHeaders)) {
+      const lateAuthHeaders = await authHeadersResolver();
+      if (lateAuthHeaders.Authorization) {
+        resolvedHeaders = mergeAuthorizationHeader(
+          resolvedHeaders,
+          lateAuthHeaders.Authorization,
+        );
+      } else if (!allowUnauthenticated) {
+        throw new Error(
+          `Authentication session is still initializing or signed out (${procedures})`,
+        );
+      }
+    }
+
+    const reqOptions: RequestInit = {
+      ...options,
+      headers: resolvedHeaders,
+      credentials: options?.credentials ?? 'include',
+    };
+
+    const canRetryTransport = isIdempotentHttpMethod(method) && !isOffline;
+    let lastError: unknown;
+    let sawGatewayWarmup = false;
+    const maxNetworkRetries = canRetryTransport ? retryDelaysMs.length : 0;
+    const maxWarmupRetries = canRetryTransport ? warmupRetryDelaysMs.length : 0;
+
+    for (let attempt = 0; ; attempt++) {
+      const activeMaxRetries = sawGatewayWarmup
+        ? maxWarmupRetries
+        : maxNetworkRetries;
+      if (attempt > activeMaxRetries) {
         break;
       }
-      const delaySchedule = sawGatewayWarmup
-        ? WARMUP_RETRY_DELAYS_MS
-        : RETRY_DELAYS_MS;
-      const delayMs =
-        delaySchedule[Math.min(attempt - 1, delaySchedule.length - 1)] ?? 2000;
-      await new Promise<void>(resolve => {
-        setTimeout(resolve, delayMs);
-      });
-    }
 
-    try {
-      const response = await fetchFn(url, reqOptions);
-      const durationMs = Date.now() - start;
-
-      // In AI Studio preview containers, nginx intercepts 502/503/504 with = /warmup.html
-      // (returning HTTP 200 text/html starting with "<!doctype html>").
-      // Never pass raw HTML to @trpc/client JSON parser; retry until server responds with JSON.
-      if (isHtmlOrGatewayFallback(response)) {
-        sawGatewayWarmup = true;
-        console.warn(
-          `[tRPC HTML/Gateway Fallback] ${procedures} returned status=${response.status} content-type=${response.headers?.get?.('content-type')} (attempt ${attempt + 1}/${maxWarmupRetries + 1}, ${durationMs}ms)`,
-        );
-        if (attempt < maxWarmupRetries && !reqOptions.signal?.aborted) {
-          continue;
+      if (attempt > 0) {
+        if (
+          reqOptions.signal?.aborted ||
+          (typeof navigator !== 'undefined' && navigator.onLine === false)
+        ) {
+          break;
         }
-        return buildSynthesizedJsonErrorResponse(urlStr);
+        const delaySchedule = sawGatewayWarmup
+          ? warmupRetryDelaysMs
+          : retryDelaysMs;
+        const delayMs =
+          delaySchedule[Math.min(attempt - 1, delaySchedule.length - 1)] ??
+          2000;
+        if (delayMs > 0) {
+          await new Promise<void>(resolve => {
+            setTimeout(resolve, delayMs);
+          });
+        }
       }
 
-      if (!response.ok) {
-        console.warn(
-          `[tRPC HTTP ${response.status}] ${method} ${procedures} (${durationMs}ms)`,
-        );
-      }
+      try {
+        const response = await fetchFn(url, reqOptions);
+        const durationMs = Date.now() - start;
+        const htmlFallback = isHtmlResponse(response);
+        const gatewayFallback = isGatewayStatus(response);
 
-      if (!isInternalDebugPoll && isDiagnosticsSinkActive()) {
-        const rawServerTiming = response.headers?.get?.('server-timing');
-        if (rawServerTiming) {
-          const metrics = parseServerTimingHeader(rawServerTiming);
-          if (metrics.length > 0) {
-            emitDiagnosticsEvent({
-              type: 'http:server-timing',
-              url: procedures,
-              metrics,
-              startTimeMs: startPerfMs,
-              durationMs: Math.max(0, performance.now() - startPerfMs),
-            });
+        // In preview/edge gateways, 502/503/504 or HTML warmup pages may intercept traffic.
+        // Only retry idempotent GET/HEAD queries; never auto-retry non-idempotent POST mutations,
+        // and never pass raw HTML to @trpc/client's JSON parser.
+        if (htmlFallback || gatewayFallback) {
+          sawGatewayWarmup = true;
+          console.warn(
+            `[tRPC HTML/Gateway Fallback] ${method} ${procedures} returned status=${response.status} content-type=${response.headers?.get?.('content-type')} (attempt ${attempt + 1}/${maxWarmupRetries + 1}, ${durationMs}ms)`,
+          );
+          if (
+            canRetryTransport &&
+            attempt < maxWarmupRetries &&
+            !reqOptions.signal?.aborted
+          ) {
+            continue;
+          }
+          if (!htmlFallback && isJsonResponse(response)) {
+            return response;
+          }
+          return buildSynthesizedJsonErrorResponse(urlStr);
+        }
+
+        if (!response.ok) {
+          console.warn(
+            `[tRPC HTTP ${response.status}] ${method} ${procedures} (${durationMs}ms)`,
+          );
+        }
+
+        if (!isInternalDebugPoll && isDiagnosticsSinkActive()) {
+          const rawServerTiming = response.headers?.get?.('server-timing');
+          if (rawServerTiming) {
+            const metrics = parseServerTimingHeader(rawServerTiming);
+            if (metrics.length > 0) {
+              emitDiagnosticsEvent({
+                type: 'http:server-timing',
+                url: procedures,
+                metrics,
+                startTimeMs: startPerfMs,
+                durationMs: Math.max(0, performance.now() - startPerfMs),
+              });
+            }
           }
         }
-      }
 
-      return response;
-    } catch (err) {
-      lastError = err;
-      if (
-        reqOptions.signal?.aborted ||
-        (typeof navigator !== 'undefined' && navigator.onLine === false)
-      ) {
-        throw err;
-      }
-      if (attempt >= activeMaxRetries) {
-        const durationMs = Date.now() - start;
-        console.warn(
-          `[tRPC Network Retry Failed] ${procedures} failed after ${durationMs}ms:`,
-          err,
-        );
-        throw err;
+        return response;
+      } catch (err) {
+        lastError = err;
+        if (
+          !canRetryTransport ||
+          reqOptions.signal?.aborted ||
+          (typeof navigator !== 'undefined' && navigator.onLine === false)
+        ) {
+          throw err;
+        }
+        if (attempt >= activeMaxRetries) {
+          const durationMs = Date.now() - start;
+          console.warn(
+            `[tRPC Network Retry Failed] ${method} ${procedures} failed after ${durationMs}ms:`,
+            err,
+          );
+          throw err;
+        }
       }
     }
-  }
 
-  throw lastError instanceof Error
-    ? lastError
-    : new Error(`Request to ${urlStr} failed`);
+    throw lastError instanceof Error
+      ? lastError
+      : new Error(`Request to ${urlStr} failed`);
+  };
+}
+
+export const customFetch = createCustomFetch();
+
+export interface CreateTrpcClientLinksOptions {
+  url?: string;
+  headers?: () => Promise<Record<string, string>> | Record<string, string>;
+  fetch?: (url: URL | RequestInfo, options?: RequestInit) => Promise<Response>;
+  maxURLLength?: number;
+}
+
+export function createTrpcClientLinks(
+  options?: CreateTrpcClientLinksOptions,
+): Array<TRPCLink<AppRouter>> {
+  const url = options?.url ?? '/trpc';
+  const headers = options?.headers ?? getAuthHeaders;
+  const fetchImpl = options?.fetch ?? customFetch;
+  const maxURLLength = options?.maxURLLength ?? 2083;
+
+  return [
+    createDiagnosticsTrpcLink(),
+    splitLink({
+      condition: op =>
+        isPublicTrpcProcedure(op.path) || op.context?.public === true,
+      true: httpLink({
+        url,
+        headers: async ({op}) => {
+          const base = await headers();
+          return op.context?.public === true
+            ? {...base, [PUBLIC_REQUEST_HEADER]: '1'}
+            : base;
+        },
+        fetch: fetchImpl,
+      }),
+      false: splitLink({
+        condition: op => isSlowLaneProcedure(op.path),
+        true: httpBatchStreamLink({
+          url,
+          headers,
+          fetch: fetchImpl,
+          maxURLLength,
+        }),
+        false: httpBatchLink({
+          url,
+          headers,
+          fetch: fetchImpl,
+          maxURLLength,
+        }),
+      }),
+    }),
+  ];
 }
 
 export const trpc = createTRPCReact<AppRouter>();
 
 export const trpcClient = trpc.createClient({
-  links: [
-    createDiagnosticsTrpcLink(),
-    splitLink({
-      condition: op => isSlowLaneProcedure(op.path),
-      true: httpBatchStreamLink({
-        url: '/trpc',
-        headers: getAuthHeaders,
-        fetch: customFetch,
-        maxURLLength: 2083,
-      }),
-      false: httpBatchLink({
-        url: '/trpc',
-        headers: getAuthHeaders,
-        fetch: customFetch,
-        maxURLLength: 2083,
-      }),
-    }),
-  ],
+  links: createTrpcClientLinks(),
 });
 
 export const trpcVanilla = createTRPCClient<AppRouter>({
@@ -440,7 +611,12 @@ export const trpcVanilla = createTRPCClient<AppRouter>({
     createDiagnosticsTrpcLink('vanilla'),
     httpLink({
       url: '/trpc',
-      headers: getAuthHeaders,
+      headers: async ({op}) => {
+        const base = await getAuthHeaders();
+        return op.context?.public === true
+          ? {...base, [PUBLIC_REQUEST_HEADER]: '1'}
+          : base;
+      },
       fetch: customFetch,
     }),
   ],

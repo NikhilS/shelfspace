@@ -4,7 +4,8 @@ export interface LibraryAccess {
   role: 'owner' | 'editor' | 'viewer' | null;
   isOwner: boolean;
   canEdit: boolean;
-  canDelete: boolean;
+  canDeleteBook: boolean;
+  canDeleteLibrary: boolean;
   canView: boolean;
 }
 
@@ -48,7 +49,8 @@ export function getAccessFromLibrary(
       role: null,
       isOwner: false,
       canEdit: false,
-      canDelete: false,
+      canDeleteBook: false,
+      canDeleteLibrary: false,
       canView: false,
     };
   }
@@ -84,7 +86,8 @@ export function getAccessFromLibrary(
     role,
     isOwner: role === 'owner',
     canEdit: role === 'owner' || role === 'editor',
-    canDelete: role === 'owner' || role === 'editor',
+    canDeleteBook: role === 'owner' || role === 'editor',
+    canDeleteLibrary: role === 'owner',
     canView: role === 'owner' || role === 'editor' || role === 'viewer',
   };
 }

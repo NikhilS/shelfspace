@@ -111,7 +111,11 @@ export function useConstellationData(libraryId: string | undefined) {
 
   const booksForEnrichmentQueue: Book[] = useMemo(() => {
     if (hydratedBooks.length > 0) {
-      return hydratedBooks as unknown as Book[];
+      return hydratedBooks.map((doc): Book => ({
+        ...doc,
+        format: doc.format ?? 'physical',
+        addedAt: '',
+      }));
     }
     return libraryBooks;
   }, [hydratedBooks, libraryBooks]);
