@@ -253,16 +253,19 @@ export class TokenVerifier {
 
       cachedDisplayName = revocationRecord.displayName;
 
-      const tokenIssuedAtMs =
-        typeof decoded.iat === 'number' && Number.isFinite(decoded.iat)
-          ? decoded.iat * 1000
-          : 0;
-      // Reject tokens issued strictly before `tokensValidAfterTime`
-      // (allow 1s tolerance for whole-second UTC string truncation vs JWT `iat`).
+      const tokenAuthTimeMs =
+        typeof decoded.auth_time === 'number' &&
+        Number.isFinite(decoded.auth_time)
+          ? decoded.auth_time * 1000
+          : typeof decoded.iat === 'number' && Number.isFinite(decoded.iat)
+            ? decoded.iat * 1000
+            : 0;
+      // Match Firebase Admin SDK revocation semantics: reject any token whose
+      // `auth_time` (or fallback `iat`) is missing or strictly older than `tokensValidAfterTime`.
       if (
         revocationRecord.validSinceUtcMs > 0 &&
-        tokenIssuedAtMs > 0 &&
-        tokenIssuedAtMs + 1000 < revocationRecord.validSinceUtcMs
+        (tokenAuthTimeMs <= 0 ||
+          tokenAuthTimeMs < revocationRecord.validSinceUtcMs)
       ) {
         return null;
       }

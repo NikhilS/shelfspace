@@ -147,5 +147,30 @@ describe('ManualEnrichmentSection', () => {
     // flow through `useSyncExternalStore` without rebuilding `DataTable` columns.
     const uniqueColumnRefsDuringRun = new Set(capturedColumnsRefs.slice(-2));
     expect(uniqueColumnRefsDuringRun.size).toBeLessThanOrEqual(2);
+
+    // Mobile accessible label uses sr-only sm:not-sr-only (never display:none `hidden`)
+    const targetLabel = screen.getByText('Enrich with:');
+    expect(targetLabel.className).toContain('sr-only');
+    expect(targetLabel.className).not.toMatch(/\bhidden\b/);
+  });
+
+  it('closes the active EnrichmentRunner cleanly when clicking Stop instead of sticking in Enrichment Paused', async () => {
+    mockTriggerMutate.mockImplementation(
+      () =>
+        new Promise(() => {
+          // Intentionally unresolved until user clicks Stop
+        }),
+    );
+    render(<ManualEnrichmentSection books={sampleBooks} libraryId="lib-1" />);
+
+    fireEvent.click(screen.getByTestId('row-b-1'));
+    fireEvent.click(screen.getByRole('button', {name: /Start/i}));
+
+    const stopBtn = await screen.findByRole('button', {name: /Stop/i});
+    fireEvent.click(stopBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByText('Enrichment Paused')).not.toBeInTheDocument();
+    });
   });
 });

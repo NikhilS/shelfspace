@@ -233,6 +233,9 @@ export interface SyncBookChangesOptions {
   sinceUpdatedAtMs: number;
   knownCount?: number;
   exactCursor?: boolean;
+  cursorDocId?: string;
+  cursorUpdatedAtSeconds?: number;
+  cursorUpdatedAtNanos?: number;
   prefetchedLibraryData?: Record<string, unknown>;
 }
 
@@ -244,40 +247,64 @@ export interface SyncBookChangesResult {
   syncCursorMs: number;
   hasMore: boolean;
   nextCursorMs?: number;
+  nextCursorDocId?: string;
+  nextCursorSeconds?: number;
+  nextCursorNanos?: number;
   totalCount?: number;
   libraryHeroUpdatedAt?: string;
   libraryHeroImageUrl?: string | null;
 }
 
-function extractUpdatedAtMs(rawUpdatedAt: unknown): number | undefined {
+function extractUpdatedAtParts(rawUpdatedAt: unknown): {
+  ms?: number;
+  seconds?: number;
+  nanoseconds?: number;
+} {
   if (rawUpdatedAt === null || rawUpdatedAt === undefined) {
-    return undefined;
+    return {};
   }
   if (typeof rawUpdatedAt === 'number' && Number.isFinite(rawUpdatedAt)) {
-    return rawUpdatedAt;
+    return {ms: rawUpdatedAt};
   }
   if (typeof rawUpdatedAt === 'string') {
     const parsed = Date.parse(rawUpdatedAt);
-    return Number.isNaN(parsed) ? undefined : parsed;
+    return Number.isNaN(parsed) ? {} : {ms: parsed};
   }
   if (rawUpdatedAt instanceof Date) {
-    return rawUpdatedAt.getTime();
+    return {ms: rawUpdatedAt.getTime()};
   }
   if (typeof rawUpdatedAt === 'object') {
     const ts = rawUpdatedAt as {
       toMillis?: () => number;
       seconds?: number;
+      nanoseconds?: number;
       _seconds?: number;
+      _nanoseconds?: number;
     };
-    if (typeof ts.toMillis === 'function') {
-      return ts.toMillis();
-    }
-    const secs = ts.seconds ?? ts._seconds;
-    if (typeof secs === 'number') {
-      return secs * 1000;
-    }
+    const secs =
+      typeof ts.seconds === 'number'
+        ? ts.seconds
+        : typeof ts._seconds === 'number'
+          ? ts._seconds
+          : undefined;
+    const nanos =
+      typeof ts.nanoseconds === 'number'
+        ? ts.nanoseconds
+        : typeof ts._nanoseconds === 'number'
+          ? ts._nanoseconds
+          : 0;
+    const ms =
+      typeof ts.toMillis === 'function'
+        ? ts.toMillis()
+        : secs !== undefined
+          ? secs * 1000 + Math.floor(nanos / 1_000_000)
+          : undefined;
+    return {
+      ...(ms !== undefined ? {ms} : {}),
+      ...(secs !== undefined ? {seconds: secs, nanoseconds: nanos} : {}),
+    };
   }
-  return undefined;
+  return {};
 }
 
 /**
@@ -303,20 +330,52 @@ export async function syncChanges(
   const booksCol = libraryRef.collection('books');
 
   const timestampCtor = (
-    firestoreAdmin as {Timestamp?: {fromMillis?: (ms: number) => unknown}}
+    firestoreAdmin as {
+      Timestamp?: (new (seconds: number, nanoseconds: number) => unknown) & {
+        fromMillis?: (ms: number) => unknown;
+      };
+      FieldPath?: {documentId?: () => unknown};
+    }
   ).Timestamp;
+  const documentIdField: FirebaseFirestore.FieldPath | string =
+    typeof firestoreAdmin.FieldPath?.documentId === 'function'
+      ? firestoreAdmin.FieldPath.documentId()
+      : '__name__';
+
   const cutoffValue =
     typeof timestampCtor?.fromMillis === 'function'
       ? timestampCtor.fromMillis(effectiveSinceMs)
       : new Date(effectiveSinceMs).toISOString();
 
-  const [changedSnap, readingStatesMap, firestoreTombstoneIds] =
-    await Promise.all([
-      booksCol
+  const hasCompositeCursor =
+    typeof options.cursorDocId === 'string' &&
+    options.cursorDocId.trim().length > 0;
+  const cursorTimestampValue =
+    hasCompositeCursor &&
+    typeof options.cursorUpdatedAtSeconds === 'number' &&
+    typeof timestampCtor === 'function'
+      ? new timestampCtor(
+          options.cursorUpdatedAtSeconds,
+          options.cursorUpdatedAtNanos ?? 0,
+        )
+      : cutoffValue;
+
+  const changedBooksQuery = hasCompositeCursor
+    ? booksCol
+        .where('updatedAt', '>=', cursorTimestampValue)
+        .orderBy('updatedAt', 'asc')
+        .orderBy(documentIdField, 'asc')
+        .startAfter(cursorTimestampValue, options.cursorDocId!.trim())
+        .limit(SYNC_PAGE_LIMIT + 1)
+    : booksCol
         .where('updatedAt', '>', cutoffValue)
         .orderBy('updatedAt', 'asc')
-        .limit(SYNC_PAGE_LIMIT + 1)
-        .get(),
+        .orderBy(documentIdField, 'asc')
+        .limit(SYNC_PAGE_LIMIT + 1);
+
+  const [changedSnap, readingStatesMap, firestoreTombstoneIds] =
+    await Promise.all([
+      changedBooksQuery.get(),
       fetchUserReadingStatesProjection(db, userId),
       queryDeletedBookIdsSince(libraryRef, libraryId, effectiveSinceMs),
     ]);
@@ -327,14 +386,20 @@ export async function syncChanges(
     : changedSnap.docs;
 
   let nextCursorMs: number | undefined;
+  let nextCursorDocId: string | undefined;
+  let nextCursorSeconds: number | undefined;
+  let nextCursorNanos: number | undefined;
   if (hasMore && changedDocs.length > 0) {
-    const lastDocRaw = (changedDocs[changedDocs.length - 1].data() ||
-      {}) as Record<string, unknown>;
-    const lastDocMs = extractUpdatedAtMs(lastDocRaw.updatedAt);
-    nextCursorMs = Math.max(
-      effectiveSinceMs + 1,
-      lastDocMs !== undefined ? lastDocMs : effectiveSinceMs + 1,
-    );
+    const lastDoc = changedDocs[changedDocs.length - 1];
+    const lastDocRaw = (lastDoc.data() || {}) as Record<string, unknown>;
+    const lastDocParts = extractUpdatedAtParts(lastDocRaw.updatedAt);
+    nextCursorMs =
+      lastDocParts.ms !== undefined ? lastDocParts.ms : effectiveSinceMs;
+    nextCursorDocId = lastDoc.id;
+    if (lastDocParts.seconds !== undefined) {
+      nextCursorSeconds = lastDocParts.seconds;
+      nextCursorNanos = lastDocParts.nanoseconds ?? 0;
+    }
   }
 
   const upsertedBooks: Book[] = changedDocs.map(doc => {
@@ -428,6 +493,9 @@ export async function syncChanges(
     syncCursorMs,
     hasMore,
     ...(nextCursorMs !== undefined ? {nextCursorMs} : {}),
+    ...(nextCursorDocId !== undefined ? {nextCursorDocId} : {}),
+    ...(nextCursorSeconds !== undefined ? {nextCursorSeconds} : {}),
+    ...(nextCursorNanos !== undefined ? {nextCursorNanos} : {}),
     ...(typeof liveBookCount === 'number'
       ? {totalCount: activeBookIds ? activeBookIds.length : liveBookCount}
       : {}),

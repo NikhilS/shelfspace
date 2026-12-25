@@ -281,7 +281,7 @@ export class AllowlistService {
           results.set(email, perm);
         }
       } catch (err: unknown) {
-        if (err instanceof SchemaValidationError) {
+        if (err instanceof SchemaValidationError || err instanceof TRPCError) {
           throw err;
         }
         const errMsg = err instanceof Error ? err.message : String(err);
@@ -289,13 +289,10 @@ export class AllowlistService {
           '[AllowlistService] Error bulk-querying allowlist:',
           errMsg,
         );
-        for (const email of missingEmails) {
-          results.set(email, {
-            isAppAllowed: false,
-            isAdmin: false,
-            hasAiPlan: false,
-          });
-        }
+        throw new TRPCError({
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Allowlist service temporarily unavailable. Please retry.',
+        });
       }
     }
 

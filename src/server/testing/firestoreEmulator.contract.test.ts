@@ -357,5 +357,58 @@ describe.runIf(HAS_EMULATOR)(
       );
       expect((await jobRef.get()).data()?.expiresAt).toBeInstanceOf(Timestamp);
     });
+
+    it('drains 550 books sharing an identical sub-ms Timestamp across the 500-doc syncChanges page boundary with zero drops or loops', async () => {
+      const libId = `${runNamespace}_ties`;
+      const libRef = db.collection('libraries').doc(libId);
+      await libRef.set({
+        name: 'Tie Boundary Emulator Shelf',
+        ownerId: 'u-emu',
+        bookCount: 550,
+      });
+
+      const tiedTs = new Timestamp(1_760_000_000, 456_789_000);
+      for (let start = 1; start <= 550; start += 250) {
+        const batch = db.batch();
+        const end = Math.min(550, start + 249);
+        for (let i = start; i <= end; i++) {
+          const id = `tie_${String(i).padStart(4, '0')}`;
+          batch.set(libRef.collection('books').doc(id), {
+            id,
+            title: `Tied Book ${i}`,
+            author: 'Tie Author',
+            updatedAt: tiedTs,
+          });
+        }
+        await batch.commit();
+      }
+
+      const page1 = await syncChanges('u-emu', libId, {
+        sinceUpdatedAtMs: tiedTs.toMillis() - 10_000,
+      });
+      expect(page1.upsertedBooks).toHaveLength(500);
+      expect(page1.hasMore).toBe(true);
+      expect(page1.nextCursorDocId).toBe('tie_0500');
+      expect(page1.nextCursorSeconds).toBe(1_760_000_000);
+      expect(page1.nextCursorNanos).toBe(456_789_000);
+
+      const page2 = await syncChanges('u-emu', libId, {
+        sinceUpdatedAtMs: page1.nextCursorMs!,
+        exactCursor: true,
+        cursorDocId: page1.nextCursorDocId,
+        cursorUpdatedAtSeconds: page1.nextCursorSeconds,
+        cursorUpdatedAtNanos: page1.nextCursorNanos,
+      });
+      expect(page2.upsertedBooks).toHaveLength(50);
+      expect(page2.hasMore).toBe(false);
+
+      const allIds = new Set([
+        ...page1.upsertedBooks.map(b => b.id),
+        ...page2.upsertedBooks.map(b => b.id),
+      ]);
+      expect(allIds.size).toBe(550);
+      expect(allIds.has('tie_0501')).toBe(true);
+      expect(allIds.has('tie_0550')).toBe(true);
+    });
   },
 );

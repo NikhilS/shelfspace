@@ -53,6 +53,7 @@ import {
   useCoverTransitionStore,
 } from '../stores/coverTransitionStore';
 import {prepareReturnFromLibraryTransition} from '../lib/libraryTransition';
+import {useEntityCacheStore} from '../stores/entityCacheStore';
 
 const WORKSPACE_SETTLE_EASE: [number, number, number, number] = [
   0.16, 1, 0.3, 1,
@@ -265,6 +266,19 @@ export function LibraryView() {
       }
 
       await trpcVanilla.library.delete.mutate({libraryId: id});
+
+      useEntityCacheStore.getState().removeLibrary(id);
+      utils.library?.get?.setData?.({libraryId: id}, undefined);
+      utils.library?.list?.setData?.(undefined, old => {
+        if (!old || !Array.isArray(old.libraries)) {
+          return old;
+        }
+        return {
+          ...old,
+          libraries: old.libraries.filter(lib => lib.id !== id),
+        };
+      });
+      void utils.library?.list?.invalidate?.();
 
       toast.success('Library deleted');
       void navigate('/');

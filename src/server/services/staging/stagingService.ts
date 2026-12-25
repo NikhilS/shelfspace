@@ -368,7 +368,10 @@ export async function listStagedBooks(
     const libRef = db.collection('libraries').doc(libraryId);
     const [libSnap, pool] = await Promise.all([
       libRef.get(),
-      loadLibraryDuplicatePool(db, libraryId),
+      loadLibraryDuplicatePool(db, libraryId, undefined, {
+        statusFilter: input.status,
+        resolvedLimit: input.limit,
+      }),
     ]);
 
     if (!libSnap.exists) {
@@ -416,8 +419,8 @@ export async function listStagedBooks(
     const counts: StagedQueueCounts = {
       pending: 0,
       duplicates: 0,
-      approved: 0,
-      rejected: 0,
+      approved: pool.approvedCount,
+      rejected: pool.rejectedCount,
     };
     for (const doc of refreshedDocs) {
       if (doc.status === 'pending') {
@@ -425,10 +428,6 @@ export async function listStagedBooks(
         if (doc.duplicateMatch) {
           counts.duplicates++;
         }
-      } else if (doc.status === 'approved') {
-        counts.approved++;
-      } else if (doc.status === 'rejected') {
-        counts.rejected++;
       }
     }
 

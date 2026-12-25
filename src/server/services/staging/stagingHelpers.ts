@@ -289,26 +289,135 @@ export async function loadLibraryDuplicatePool(
   db: FirebaseFirestore.Firestore,
   libraryId: string,
   probes?: readonly DuplicateLookupProbe[],
+  options?: {
+    statusFilter?: 'pending' | 'approved' | 'rejected' | 'all';
+    resolvedLimit?: number;
+  },
 ): Promise<{
   liveCandidates: DuplicateComparisonCandidate[];
   allStagedDocs: StoredStagedBookDoc[];
   pendingCount: number;
+  approvedCount: number;
+  rejectedCount: number;
 }> {
   const libRef = db.collection('libraries').doc(libraryId);
-  const stagedSnap = await libRef.collection('stagedBooks').get();
+  const stagedCol = libRef.collection('stagedBooks');
+  const statusFilter = options?.statusFilter ?? 'all';
+  const resolvedLimit = options?.resolvedLimit ?? 250;
 
-  const allStagedDocs: StoredStagedBookDoc[] = [];
-  stagedSnap.forEach(docSnap => {
-    const raw = (docSnap.data() || {}) as Record<string, unknown>;
-    const parsedStaged = stagedBookDocConverter.fromFirestore(
-      docSnap.id,
-      raw,
-      `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
+  const parseSnap = (
+    snap: FirebaseFirestore.QuerySnapshot,
+  ): StoredStagedBookDoc[] => {
+    const out: StoredStagedBookDoc[] = [];
+    snap.forEach(docSnap => {
+      const raw = (docSnap.data() || {}) as Record<string, unknown>;
+      out.push(
+        stagedBookDocConverter.fromFirestore(
+          docSnap.id,
+          raw,
+          `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
+        ),
+      );
+    });
+    return out;
+  };
+
+  if (statusFilter === 'pending') {
+    const [pendingSnap, approvedAgg, rejectedAgg] = await Promise.all([
+      stagedCol.where('status', '==', 'pending').get(),
+      stagedCol.where('status', '==', 'approved').count().get(),
+      stagedCol.where('status', '==', 'rejected').count().get(),
+    ]);
+    const pendingDocs = parseSnap(pendingSnap).filter(
+      d => d.status === 'pending',
     );
-    allStagedDocs.push(parsedStaged);
-  });
+    const effectiveProbes: DuplicateLookupProbe[] = probes
+      ? [...probes]
+      : pendingDocs.map(doc => ({
+          title: doc.title,
+          author: doc.author,
+          isbn: doc.isbn,
+          cleanIsbn: doc.cleanIsbn,
+          dedupeKey: doc.dedupeKey,
+        }));
+    const liveCandidates = await loadTargetedLiveBookCandidates(
+      db,
+      libraryId,
+      effectiveProbes,
+    );
+    return {
+      liveCandidates,
+      allStagedDocs: pendingDocs,
+      pendingCount: pendingDocs.length,
+      approvedCount: approvedAgg.data().count,
+      rejectedCount: rejectedAgg.data().count,
+    };
+  }
 
-  const pendingDocs = allStagedDocs.filter(d => d.status === 'pending');
+  if (statusFilter === 'approved' || statusFilter === 'rejected') {
+    const [pendingSnap, targetSnap, approvedAgg, rejectedAgg] =
+      await Promise.all([
+        stagedCol.where('status', '==', 'pending').get(),
+        stagedCol
+          .where('status', '==', statusFilter)
+          .orderBy('createdAt', 'desc')
+          .limit(resolvedLimit)
+          .get(),
+        stagedCol.where('status', '==', 'approved').count().get(),
+        stagedCol.where('status', '==', 'rejected').count().get(),
+      ]);
+    const pendingDocs = parseSnap(pendingSnap).filter(
+      d => d.status === 'pending',
+    );
+    const targetDocs = parseSnap(targetSnap);
+    const effectiveProbes: DuplicateLookupProbe[] = probes
+      ? [...probes]
+      : pendingDocs.map(doc => ({
+          title: doc.title,
+          author: doc.author,
+          isbn: doc.isbn,
+          cleanIsbn: doc.cleanIsbn,
+          dedupeKey: doc.dedupeKey,
+        }));
+    const liveCandidates = await loadTargetedLiveBookCandidates(
+      db,
+      libraryId,
+      effectiveProbes,
+    );
+    return {
+      liveCandidates,
+      allStagedDocs: [...pendingDocs, ...targetDocs],
+      pendingCount: pendingDocs.length,
+      approvedCount: approvedAgg.data().count,
+      rejectedCount: rejectedAgg.data().count,
+    };
+  }
+
+  const [pendingSnap, approvedSnap, rejectedSnap, approvedAgg, rejectedAgg] =
+    await Promise.all([
+      stagedCol.where('status', '==', 'pending').get(),
+      stagedCol
+        .where('status', '==', 'approved')
+        .orderBy('createdAt', 'desc')
+        .limit(resolvedLimit)
+        .get(),
+      stagedCol
+        .where('status', '==', 'rejected')
+        .orderBy('createdAt', 'desc')
+        .limit(resolvedLimit)
+        .get(),
+      stagedCol.where('status', '==', 'approved').count().get(),
+      stagedCol.where('status', '==', 'rejected').count().get(),
+    ]);
+
+  const pendingDocs = parseSnap(pendingSnap).filter(
+    d => d.status === 'pending',
+  );
+  const allStagedDocs = [
+    ...pendingDocs,
+    ...parseSnap(approvedSnap),
+    ...parseSnap(rejectedSnap),
+  ];
   const effectiveProbes: DuplicateLookupProbe[] = probes
     ? [...probes]
     : pendingDocs.map(doc => ({
@@ -328,6 +437,8 @@ export async function loadLibraryDuplicatePool(
     liveCandidates,
     allStagedDocs,
     pendingCount: pendingDocs.length,
+    approvedCount: approvedAgg.data().count,
+    rejectedCount: rejectedAgg.data().count,
   };
 }
 

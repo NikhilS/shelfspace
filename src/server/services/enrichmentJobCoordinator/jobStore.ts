@@ -404,6 +404,18 @@ export function computeJobProgressCounters(job: InternalJobState): {
   return {totalBooks, completedBooks, failedBooks, skippedBooks};
 }
 
+export function serializeJobTx<Result>(
+  job: InternalJobState,
+  fn: () => Promise<Result>,
+): Promise<Result> {
+  const next = job.txChain.then(fn, fn);
+  job.txChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
 export function buildJobSnapshot(job: InternalJobState): EnrichmentJobSnapshot {
   const {totalBooks, completedBooks, failedBooks, skippedBooks} =
     computeJobProgressCounters(job);
@@ -440,7 +452,7 @@ export function buildJobSnapshot(job: InternalJobState): EnrichmentJobSnapshot {
     ...(job.activeWave ? {activeWave: {...job.activeWave}} : {}),
     perBookStates: perBookRecord,
     providerTelemetry: globalProviderGovernor.getTelemetrySummary('BATCH'),
-    results: [...job.accumulatedResults],
+    results: [],
   };
 }
 
@@ -537,11 +549,16 @@ export async function persistJobSnapshotToFirestore(
         : null;
 
       if (meta.verifyLeaseOwnerId && existing) {
-        if (
-          existing.leaseOwnerId &&
+        const isStolenByOther =
+          Boolean(existing.leaseOwnerId) &&
           existing.leaseOwnerId !== meta.verifyLeaseOwnerId &&
-          (existing.leaseExpiresAtMs ?? 0) > now
-        ) {
+          (existing.leaseExpiresAtMs ?? 0) > now;
+        const wasExplicitlyReleased =
+          !meta.unleased &&
+          existing.status === 'running' &&
+          !existing.leaseOwnerId &&
+          existing.leaseExpiresAtMs === 0;
+        if (isStolenByOther || wasExplicitlyReleased) {
           return {
             fenced: true,
             cancelled: false,
@@ -634,10 +651,11 @@ export async function persistJobSnapshotToFirestore(
         }
       }
 
-      // If we were about to mark the job completed, but a remote replica merged
-      // new unfinished pendingBookIds concurrently, re-enter 'running'!
+      // If we were about to mark the job completed or failed, but a remote replica
+      // merged new unfinished pendingBookIds concurrently, re-enter 'running'!
       const reenteredRunning =
-        nonIdleStatus === 'completed' && absorbedBookIds.length > 0;
+        (nonIdleStatus === 'completed' || nonIdleStatus === 'failed') &&
+        absorbedBookIds.length > 0;
       const effectiveStatus: StoredEnrichmentJobDoc['status'] = reenteredRunning
         ? 'running'
         : nonIdleStatus;
@@ -880,6 +898,7 @@ export async function tryMergeBooksIntoHealthyRemoteJob(
     allowAiFallback?: boolean;
     queueDifferentDimension?: QueuedEnrichmentJobSpec;
     allowUnleased?: boolean;
+    allowExpired?: boolean;
   } = {},
   nowMs = Date.now(),
 ): Promise<StoredEnrichmentJobDoc | null> {
@@ -909,13 +928,19 @@ export async function tryMergeBooksIntoHealthyRemoteJob(
         !stored.leaseOwnerId &&
         (stored.leaseExpiresAtMs === undefined ||
           stored.leaseExpiresAtMs === 0);
+      const isExpiredLeaseForModeA =
+        Boolean(options.allowExpired) && !isHealthyLease && !isPendingUnleased;
       if (
         stored.status !== 'running' ||
         stored.cancelRequested ||
-        (!isHealthyLease && !isPendingUnleased)
+        (!isHealthyLease && !isPendingUnleased && !isExpiredLeaseForModeA)
       ) {
         return null;
       }
+
+      const clearedLeaseOverride = isExpiredLeaseForModeA
+        ? {leaseOwnerId: undefined, leaseExpiresAtMs: 0}
+        : {};
 
       if (options.queueDifferentDimension) {
         const mergedQueued = mergeQueuedJobsList(stored.queuedJobs, [
@@ -926,6 +951,7 @@ export async function tryMergeBooksIntoHealthyRemoteJob(
           jobId,
           {
             ...stored,
+            ...clearedLeaseOverride,
             queuedJobs: mergedQueued,
             updatedAtMs: nowMs,
           },
@@ -973,7 +999,8 @@ export async function tryMergeBooksIntoHealthyRemoteJob(
       if (
         newlyAddedCount === 0 &&
         !addedOverwriteIds &&
-        nextAllowAi === stored.allowAiFallback
+        nextAllowAi === stored.allowAiFallback &&
+        !isExpiredLeaseForModeA
       ) {
         return stored;
       }
@@ -983,6 +1010,7 @@ export async function tryMergeBooksIntoHealthyRemoteJob(
         jobId,
         {
           ...stored,
+          ...clearedLeaseOverride,
           totalBooks: stored.totalBooks + newlyAddedCount,
           // Preserve original job-wide overwrite flag; scope overwrite per-book via overwriteBookIds
           overwrite: stored.overwrite,
@@ -1040,14 +1068,13 @@ export async function tryClaimExpiredRemoteJob(
         snap.id,
         snap.data() || {},
       );
-      const hasActiveOtherLease =
+      const hasActiveLease =
         typeof stored.leaseExpiresAtMs === 'number' &&
         stored.leaseExpiresAtMs > nowMs;
       if (
         stored.status !== 'running' ||
         stored.cancelRequested ||
-        stored.leaseOwnerId === newWorkerId ||
-        hasActiveOtherLease
+        hasActiveLease
       ) {
         return null;
       }

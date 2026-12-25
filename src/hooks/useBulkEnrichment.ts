@@ -157,6 +157,16 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
   const streamAbortControllerRef = useRef<AbortController | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isSseConnectedRef = useRef(false);
+  const awaitingQueuedDimensionRef = useRef<CanonicalEnrichmentType | null>(
+    null,
+  );
+  const connectSseStreamRef = useRef<
+    (
+      targetLibId: string,
+      expectedJobId?: string,
+      attempt?: number,
+    ) => Promise<void>
+  >(async () => undefined);
   const lastPatchedCompletedCountRef = useRef(0);
   const lastSyncedCommitSeqRef = useRef(0);
   const lastDeltaSyncMsRef = useRef(0);
@@ -300,6 +310,29 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
         lastError?: string;
       },
     ) => {
+      // If our requested dimension was queued behind an active job of a different dimension,
+      // keep running when the predecessor job completes and seamlessly re-attach SSE to track
+      // the newly started queued job instead of firing a premature completion toast.
+      if (
+        status !== 'cancelled' &&
+        awaitingQueuedDimensionRef.current &&
+        meta.enrichmentType !== awaitingQueuedDimensionRef.current &&
+        !cancelledRef.current &&
+        activeLibraryIdRef.current === targetLibId
+      ) {
+        awaitingQueuedDimensionRef.current = null;
+        void pullSyncChangesDelta(targetLibId, {
+          targetCommitSeq: meta.commitSeq,
+        });
+        isRunningRef.current = true;
+        setIsBackfilling(true);
+        setActiveJobId(null);
+        closeStreamConnection();
+        void connectSseStreamRef.current(targetLibId, undefined, 0);
+        return;
+      }
+
+      awaitingQueuedDimensionRef.current = null;
       isRunningRef.current = false;
       setIsBackfilling(false);
       setInFlightCount(0);
@@ -400,24 +433,26 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
       const abortController = new AbortController();
       streamAbortControllerRef.current = abortController;
 
+      let didConnect = false;
       const scheduleReconnect = () => {
+        const nextAttempt = didConnect ? 0 : attempt + 1;
         if (
           abortController.signal.aborted ||
           cancelledRef.current ||
           !isRunningRef.current ||
           activeLibraryIdRef.current !== targetLibId ||
-          attempt >= MAX_SSE_RECONNECT_ATTEMPTS
+          nextAttempt > MAX_SSE_RECONNECT_ATTEMPTS
         ) {
           return;
         }
         const delayMs = Math.min(
           SSE_RECONNECT_MAX_DELAY_MS,
-          SSE_RECONNECT_BASE_DELAY_MS * Math.pow(2, attempt),
+          SSE_RECONNECT_BASE_DELAY_MS * Math.pow(2, nextAttempt),
         );
         clearReconnectTimer();
         reconnectTimerRef.current = setTimeout(() => {
           reconnectTimerRef.current = null;
-          void connectSseStream(targetLibId, expectedJobId, attempt + 1);
+          void connectSseStream(targetLibId, expectedJobId, nextAttempt);
         }, delayMs);
       };
 
@@ -430,6 +465,7 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
           isStillActiveLibrary: () =>
             !cancelledRef.current && activeLibraryIdRef.current === targetLibId,
           onConnected: () => {
+            didConnect = true;
             isSseConnectedRef.current = true;
           },
           onFrame: frame => handleSseFrame(frame, targetLibId, expectedJobId),
@@ -445,6 +481,7 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
     },
     [clearReconnectTimer, closeStreamConnection, canonicalType, handleSseFrame],
   );
+  connectSseStreamRef.current = connectSseStream;
 
   // Clean reset whenever libraryId actually changes so stale job telemetry never leaks across shelves
   useEffect(() => {
@@ -455,6 +492,7 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
     closeStreamConnection();
     isRunningRef.current = false;
     cancelledRef.current = false;
+    awaitingQueuedDimensionRef.current = null;
     autoTriggeredForLibRef.current = null;
     reattachCheckedKeyRef.current = null;
     lastPatchedCompletedCountRef.current = 0;
@@ -474,6 +512,7 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
 
   const cancelEnrichment = useCallback(async () => {
     cancelledRef.current = true;
+    awaitingQueuedDimensionRef.current = null;
     isRunningRef.current = false;
     setIsBackfilling(false);
     setInFlightCount(0);
@@ -569,6 +608,20 @@ export function useBulkEnrichment(options: UseBulkEnrichmentOptions) {
         isRunningRef.current = true;
         setIsBackfilling(true);
         lastPatchedCompletedCountRef.current = snap.completedBooks || 0;
+        // Anchor syncChanges cursor to the server's clock (`snap.startedAt`) rather than
+        // relying purely on local browser time, preventing >7s fast client-clock skew from
+        // skipping server-timestamped book updates.
+        const serverStartedAt = (snap as SseJobSnapshotPayload).startedAt;
+        if (typeof serverStartedAt === 'number' && serverStartedAt > 0) {
+          lastDeltaSyncMsRef.current = Math.max(0, serverStartedAt - 5_000);
+        }
+        const isQueuedBehindOtherDimension =
+          snap.status === 'running' &&
+          Boolean(snap.enrichmentType) &&
+          snap.enrichmentType !== canonicalType;
+        awaitingQueuedDimensionRef.current = isQueuedBehindOtherDimension
+          ? canonicalType
+          : null;
         applySnapshotToUiState(snap as SseJobSnapshotPayload, {
           mergePerBookStates: true,
           updateJobId: true,

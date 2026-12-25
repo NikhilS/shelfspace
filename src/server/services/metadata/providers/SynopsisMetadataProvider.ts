@@ -1,3 +1,4 @@
+import {FieldValue} from 'firebase-admin/firestore';
 import {z} from 'zod';
 import {
   type CoreBookData,
@@ -163,7 +164,6 @@ export class SynopsisMetadataProvider implements MetadataPlugin<string | null> {
     value,
     existingStatus,
     existingDetailsMeta,
-    nowIso,
   }: MetadataPersistenceContext<string | null>): MetadataPersistencePatch {
     const nextDetailsMeta = {
       ...existingDetailsMeta,
@@ -179,7 +179,7 @@ export class SynopsisMetadataProvider implements MetadataPlugin<string | null> {
       },
       detailsUpdate: {
         synopsis: value,
-        updatedAt: nowIso,
+        updatedAt: FieldValue.serverTimestamp(),
       },
       resultPreview: {
         id: book.id,

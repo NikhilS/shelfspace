@@ -148,6 +148,35 @@ export function consumeSseFrames(buffer: string): {
   return {frames, remainder};
 }
 
+function mergePartialBookPatchPreservingMaps<T extends Partial<Book>>(
+  existing: T,
+  patch: Partial<Book>,
+): T {
+  const existingRecord = existing as Partial<Book>;
+  const mergedEnrichmentStatus =
+    existingRecord.enrichmentStatus || patch.enrichmentStatus
+      ? {
+          ...(existingRecord.enrichmentStatus || {}),
+          ...(patch.enrichmentStatus || {}),
+        }
+      : undefined;
+  const mergedDetailsMeta =
+    existingRecord.bookDetailsMetadata || patch.bookDetailsMetadata
+      ? {
+          ...(existingRecord.bookDetailsMetadata || {}),
+          ...(patch.bookDetailsMetadata || {}),
+        }
+      : undefined;
+  return {
+    ...existing,
+    ...patch,
+    ...(mergedEnrichmentStatus
+      ? {enrichmentStatus: mergedEnrichmentStatus}
+      : {}),
+    ...(mergedDetailsMeta ? {bookDetailsMetadata: mergedDetailsMeta} : {}),
+  };
+}
+
 export function applyBookPatchesToCaches(
   targetLibId: string,
   patches: ReadonlyArray<Record<string, unknown> & {id: string}>,
@@ -163,8 +192,10 @@ export function applyBookPatchesToCaches(
     const existing = entityStore.booksByKey[`${targetLibId}:${patch.id}`];
     if (existing) {
       mergedForStore.push({
-        ...existing,
-        ...(patch as Partial<Book>),
+        ...mergePartialBookPatchPreservingMaps(
+          existing,
+          patch as Partial<Book>,
+        ),
         libraryId: targetLibId,
       });
     }
@@ -183,7 +214,9 @@ export function applyBookPatchesToCaches(
         ...old,
         books: old.books.map(b => {
           const patch = patchesById.get(b.id);
-          return patch ? {...b, ...(patch as Partial<typeof b>)} : b;
+          return patch
+            ? mergePartialBookPatchPreservingMaps(b, patch as Partial<Book>)
+            : b;
         }),
       };
     });

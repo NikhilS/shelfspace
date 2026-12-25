@@ -155,6 +155,14 @@ export const bookApiRouter = router({
         sinceUpdatedAtMs: z.number().int().min(0),
         knownCount: z.number().int().min(0).optional(),
         exactCursor: z.boolean().optional(),
+        cursorDocId: safeIdSchema.optional(),
+        cursorUpdatedAtSeconds: z.number().int().min(0).optional(),
+        cursorUpdatedAtNanos: z
+          .number()
+          .int()
+          .min(0)
+          .max(999_999_999)
+          .optional(),
       }),
     )
     .query(async ({ctx, input}) => {
@@ -165,6 +173,15 @@ export const bookApiRouter = router({
           : {}),
         ...(input.exactCursor !== undefined
           ? {exactCursor: input.exactCursor}
+          : {}),
+        ...(input.cursorDocId !== undefined
+          ? {cursorDocId: input.cursorDocId}
+          : {}),
+        ...(input.cursorUpdatedAtSeconds !== undefined
+          ? {cursorUpdatedAtSeconds: input.cursorUpdatedAtSeconds}
+          : {}),
+        ...(input.cursorUpdatedAtNanos !== undefined
+          ? {cursorUpdatedAtNanos: input.cursorUpdatedAtNanos}
           : {}),
         ...(ctx.libraryData ? {prefetchedLibraryData: ctx.libraryData} : {}),
       });

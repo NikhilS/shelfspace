@@ -287,47 +287,35 @@ export interface KeyedRateLimiter {
   consume(
     key: string,
     res?: express.Response,
-  ): {allowed: boolean; remaining: number; retryAfterSeconds?: number};
+  ): Promise<{allowed: boolean; remaining: number; retryAfterSeconds?: number}>;
 }
 
 /**
  * Keyed sliding-window rate limiter for post-authentication UID / OAuth client quotas.
+ * Supports both synchronous in-memory stores and async distributed stores (e.g. Firestore).
  */
 export function createKeyedRateLimiter(
   options: RateLimitOptions,
 ): KeyedRateLimiter {
-  const {windowMs, maxRequests, keyPrefix = 'krl'} = options;
-  const buckets = new Map<string, RateLimitBucket>();
+  const {
+    windowMs,
+    maxRequests,
+    keyPrefix = 'krl',
+    store = createMemoryRateLimitStore(),
+  } = options;
 
   return {
-    consume(rawKey: string, res?: express.Response) {
-      const now = Date.now();
-      if (buckets.size > 5000) {
-        for (const [k, b] of buckets.entries()) {
-          if (b.resetAt <= now) {
-            buckets.delete(k);
-          }
-        }
-      }
+    async consume(rawKey: string, res?: express.Response) {
       const key = `${keyPrefix}:${rawKey}`;
-      let bucket = buckets.get(key);
-      if (!bucket || bucket.resetAt <= now) {
-        bucket = {count: 0, resetAt: now + windowMs};
-        buckets.set(key, bucket);
-      }
-      bucket.count += 1;
-      const remaining = Math.max(0, maxRequests - bucket.count);
+      const result = await store.consume(key, windowMs, maxRequests);
       res?.setHeader('X-RateLimit-Limit', String(maxRequests));
-      res?.setHeader('X-RateLimit-Remaining', String(remaining));
-      if (bucket.count > maxRequests) {
-        const retryAfterSeconds = Math.max(
-          1,
-          Math.ceil((bucket.resetAt - now) / 1000),
-        );
+      res?.setHeader('X-RateLimit-Remaining', String(result.remaining));
+      if (!result.allowed) {
+        const retryAfterSeconds = result.retryAfterSeconds ?? 1;
         res?.setHeader('Retry-After', String(retryAfterSeconds));
         return {allowed: false, remaining: 0, retryAfterSeconds};
       }
-      return {allowed: true, remaining};
+      return {allowed: true, remaining: result.remaining};
     },
   };
 }

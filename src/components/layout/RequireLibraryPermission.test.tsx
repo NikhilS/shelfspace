@@ -45,6 +45,7 @@ describe('RequireLibraryPermission', () => {
       isAppAllowed: true,
       isAdmin: false,
       hasAiPlan: false,
+      isPermissionsError: false,
       isLoadingPermissions: false,
       refetchPermissions: vi.fn(),
     });
@@ -124,6 +125,7 @@ describe('RequireLibraryPermission', () => {
       isAppAllowed: true,
       isAdmin: true,
       hasAiPlan: true,
+      isPermissionsError: false,
       isLoadingPermissions: false,
       refetchPermissions: vi.fn(),
     });

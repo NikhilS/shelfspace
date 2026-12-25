@@ -22,6 +22,7 @@ import {
   type PersistJobResult,
   readLatestStoredJob,
   releaseJobLeaseForHandoff,
+  serializeJobTx,
   storedDocToSnapshot,
   tryClaimExpiredRemoteJob,
   tryMergeBooksIntoHealthyRemoteJob,
@@ -502,13 +503,18 @@ export class EnrichmentJobCoordinatorService {
         remoteJob.id
       ) {
         if (remoteJob.enrichmentType !== enrichmentType) {
-          // Queue different-dimension work behind healthy (or Mode A unleased) remote job
+          // Queue different-dimension work behind healthy (or Mode A unleased/expired) remote job
+          const wasExpiredBeforeMerge =
+            typeof remoteJob.leaseExpiresAtMs === 'number' &&
+            remoteJob.leaseExpiresAtMs > 0 &&
+            remoteJob.leaseExpiresAtMs <= Date.now();
           const queuedRemote = await tryMergeBooksIntoHealthyRemoteJob(
             libraryId,
             remoteJob.id,
             [],
             {
               allowUnleased: Boolean(cloudTasksConfig),
+              allowExpired: Boolean(cloudTasksConfig),
               queueDifferentDimension: {
                 enrichmentType,
                 bookIds: cleanBookIds,
@@ -519,6 +525,12 @@ export class EnrichmentJobCoordinatorService {
             },
           );
           if (queuedRemote) {
+            if (cloudTasksConfig && wasExpiredBeforeMerge) {
+              await this.taskDispatcher.dispatchEnrichmentTask(
+                {libraryId, jobId: remoteJob.id, continuationCount: 0},
+                cloudTasksConfig,
+              );
+            }
             return storedDocToSnapshot(queuedRemote);
           }
 
@@ -539,6 +551,10 @@ export class EnrichmentJobCoordinatorService {
             activeLocalJob = resumed;
           }
         } else {
+          const wasExpiredBeforeMerge =
+            typeof remoteJob.leaseExpiresAtMs === 'number' &&
+            remoteJob.leaseExpiresAtMs > 0 &&
+            remoteJob.leaseExpiresAtMs <= Date.now();
           const mergedHealthyRemote = await tryMergeBooksIntoHealthyRemoteJob(
             libraryId,
             remoteJob.id,
@@ -547,9 +563,16 @@ export class EnrichmentJobCoordinatorService {
               overwrite,
               allowAiFallback,
               allowUnleased: Boolean(cloudTasksConfig),
+              allowExpired: Boolean(cloudTasksConfig),
             },
           );
           if (mergedHealthyRemote) {
+            if (cloudTasksConfig && wasExpiredBeforeMerge) {
+              await this.taskDispatcher.dispatchEnrichmentTask(
+                {libraryId, jobId: remoteJob.id, continuationCount: 0},
+                cloudTasksConfig,
+              );
+            }
             return storedDocToSnapshot(mergedHealthyRemote);
           }
 
@@ -619,7 +642,10 @@ export class EnrichmentJobCoordinatorService {
         );
         activeLocalJob.updatedAt = now;
         const snapshot = buildJobSnapshot(activeLocalJob);
-        await this.persistJobState(activeLocalJob, snapshot);
+        const targetLocalJob = activeLocalJob;
+        await serializeJobTx(targetLocalJob, () =>
+          this.persistJobState(targetLocalJob, snapshot),
+        );
         this.emitLibraryEvent(libraryId, {
           type: 'job:snapshot',
           payload: snapshot,
@@ -641,7 +667,10 @@ export class EnrichmentJobCoordinatorService {
         );
         activeLocalJob.updatedAt = Date.now();
         const snapshot = buildJobSnapshot(activeLocalJob);
-        await this.persistJobState(activeLocalJob, snapshot);
+        const targetLocalJob = activeLocalJob;
+        await serializeJobTx(targetLocalJob, () =>
+          this.persistJobState(targetLocalJob, snapshot),
+        );
         this.emitLibraryEvent(libraryId, {
           type: 'job:snapshot',
           payload: snapshot,
@@ -877,7 +906,9 @@ export class EnrichmentJobCoordinatorService {
     const releasedJobIds: string[] = [];
     await Promise.allSettled(
       activeJobs.map(async job => {
-        const released = await releaseJobLeaseForHandoff(job, this.workerId);
+        const released = await serializeJobTx(job, () =>
+          releaseJobLeaseForHandoff(job, this.workerId),
+        );
         if (released) {
           releasedJobIds.push(job.jobId);
         }
@@ -976,7 +1007,9 @@ export class EnrichmentJobCoordinatorService {
       if (this.jobsByLibrary.get(libraryId) === workerJob) {
         this.jobsByLibrary.delete(libraryId);
       }
-      await releaseJobLeaseForHandoff(workerJob, this.workerId);
+      await serializeJobTx(workerJob, () =>
+        releaseJobLeaseForHandoff(workerJob, this.workerId),
+      );
       return {outcome: 'draining', jobId, libraryId};
     }
 
@@ -984,7 +1017,9 @@ export class EnrichmentJobCoordinatorService {
       if (this.jobsByLibrary.get(libraryId) === workerJob) {
         this.jobsByLibrary.delete(libraryId);
       }
-      await releaseJobLeaseForHandoff(workerJob, this.workerId);
+      await serializeJobTx(workerJob, () =>
+        releaseJobLeaseForHandoff(workerJob, this.workerId),
+      );
       const nextContinuation = continuationCount + 1;
       if (cloudTasksConfig) {
         await this.taskDispatcher.dispatchEnrichmentTask(
@@ -1019,34 +1054,36 @@ export class EnrichmentJobCoordinatorService {
         this.markJobCancelledInMemory(candidate),
       persistJobState: (candidate, snapshot, options) =>
         this.persistJobState(candidate, snapshot, options),
-      onJobTerminal: (finishedJob, nextQueued) => {
+      onJobTerminal: async (finishedJob, nextQueued) => {
         if (this.jobsByLibrary.get(finishedJob.libraryId) === finishedJob) {
           this.jobsByLibrary.delete(finishedJob.libraryId);
         }
         if (nextQueued.length > 0 && finishedJob.status !== 'cancelled') {
           const [nextSpec, ...rest] = nextQueued;
-          void this.startJob(
-            finishedJob.uid,
-            finishedJob.userEmail,
-            {
-              libraryId: finishedJob.libraryId,
-              enrichmentType: nextSpec.enrichmentType,
-              bookIds: nextSpec.bookIds,
-              overwrite: nextSpec.overwrite ?? false,
-              customGenres: nextSpec.customGenres,
-              allowAiFallback:
-                nextSpec.allowAiFallback ?? finishedJob.allowAiFallback,
-            },
-            {
-              skipAccessCheck: true,
-              initialQueuedJobs: rest,
-            },
-          ).catch(err => {
+          try {
+            await this.startJob(
+              finishedJob.uid,
+              finishedJob.userEmail,
+              {
+                libraryId: finishedJob.libraryId,
+                enrichmentType: nextSpec.enrichmentType,
+                bookIds: nextSpec.bookIds,
+                overwrite: nextSpec.overwrite ?? false,
+                customGenres: nextSpec.customGenres,
+                allowAiFallback:
+                  nextSpec.allowAiFallback ?? finishedJob.allowAiFallback,
+              },
+              {
+                skipAccessCheck: true,
+                initialQueuedJobs: rest,
+              },
+            );
+          } catch (err) {
             console.error(
               `[EnrichmentJobCoordinator] Failed to drain queued ${nextSpec.enrichmentType} job for ${finishedJob.libraryId}:`,
               err,
             );
-          });
+          }
         }
       },
     });

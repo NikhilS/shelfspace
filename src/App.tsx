@@ -362,8 +362,57 @@ function AuthGuard({children}: {children: React.ReactNode}) {
     logOut,
     isOptimisticShell = false,
   } = useAuthStore();
-  const {isAppAllowed, isLoadingPermissions, refetchPermissions} =
-    useAppPermissions();
+  const {
+    isAppAllowed,
+    isLoadingPermissions,
+    isPermissionsError,
+    refetchPermissions,
+  } = useAppPermissions();
+
+  if (
+    !isPublicDocsRoute &&
+    isAuthReady &&
+    user &&
+    !isOptimisticShell &&
+    !isLoadingPermissions &&
+    isPermissionsError
+  ) {
+    return (
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="min-h-screen bg-surface flex flex-col items-center justify-center p-6 text-center text-on-surface"
+      >
+        <div className="max-w-md w-full bg-surface-variant/30 border border-outline-variant/30 rounded-2xl p-8 space-y-6">
+          <h1 className="text-2xl font-sans font-bold text-on-surface">
+            Temporarily Unable to Verify Access
+          </h1>
+          <p className="text-on-surface-variant leading-relaxed">
+            Our access service is briefly unavailable. Your account has not been
+            revoked — please try again in a moment.
+          </p>
+          <div className="flex flex-col gap-3 pt-2">
+            <Button
+              type="button"
+              variant="default"
+              onClick={() => void refetchPermissions()}
+              className="w-full"
+            >
+              Try Again
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={logOut}
+              className="w-full"
+            >
+              Sign Out
+            </Button>
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   if (
     !isPublicDocsRoute &&

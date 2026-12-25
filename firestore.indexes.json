@@ -30,7 +30,7 @@
       "queryScope": "COLLECTION",
       "fields": [
         {"fieldPath": "status", "order": "ASCENDING"},
-        {"fieldPath": "stagedAt", "order": "DESCENDING"}
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
       ]
     },
     {

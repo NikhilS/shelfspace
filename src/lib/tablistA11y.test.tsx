@@ -540,6 +540,17 @@ describe('Interactive <canvas> keyboard accessibility & page landmarks', () => {
     fireEvent.keyDown(canvas, {key: 'Home'});
     expect(liveStatus).toHaveTextContent(/Book 1 of 2: Invisible Cities/i);
 
+    // Modifier-key browser navigation shortcuts (Cmd/Alt + ArrowRight) must NOT be swallowed
+    const cmdArrowEvent = new KeyboardEvent('keydown', {
+      key: 'ArrowRight',
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    canvas.dispatchEvent(cmdArrowEvent);
+    expect(cmdArrowEvent.defaultPrevented).toBe(false);
+    expect(liveStatus).toHaveTextContent(/Book 1 of 2: Invisible Cities/i);
+
     // Callout footer is a semantic button, never a clickable div
     const openFooterBtn = screen.getByRole('button', {
       name: /Invisible Cities/i,
@@ -603,6 +614,25 @@ describe('Interactive <canvas> keyboard accessibility & page landmarks', () => {
     );
 
     fireEvent.keyDown(canvas, {key: 'End'});
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /Selected book: The Name of the Rose by Umberto Eco, constellation Monastic Mysteries/i,
+    );
+
+    // Modifier-key browser zoom (Cmd/Ctrl + '+' / '-' / '0') and Back/Forward must NOT be intercepted
+    for (const init of [
+      {key: '+', metaKey: true},
+      {key: '-', ctrlKey: true},
+      {key: '0', metaKey: true},
+      {key: 'ArrowLeft', altKey: true},
+    ]) {
+      const shortcutEvent = new KeyboardEvent('keydown', {
+        ...init,
+        bubbles: true,
+        cancelable: true,
+      });
+      canvas.dispatchEvent(shortcutEvent);
+      expect(shortcutEvent.defaultPrevented).toBe(false);
+    }
     expect(screen.getByRole('status')).toHaveTextContent(
       /Selected book: The Name of the Rose by Umberto Eco, constellation Monastic Mysteries/i,
     );

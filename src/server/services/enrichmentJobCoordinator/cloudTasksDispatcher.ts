@@ -156,6 +156,9 @@ export const defaultCloudTasksDispatcher: CloudTasksDispatcher = {
     );
     const taskRequest = {
       task: {
+        // Cloud Tasks defaults HTTP dispatchDeadline to 600s (10m); raise to 1800s (30m)
+        // to give ample headroom over the 20m continuation wave budget.
+        dispatchDeadline: '1800s',
         httpRequest: {
           httpMethod: 'POST',
           url: config.targetUrl,

@@ -34,6 +34,9 @@ export interface SyncChangesDeltaPayload {
   readingStates?: Record<string, SyncReadingStateOverlay | undefined>;
   syncCursorMs?: number;
   nextCursorMs?: number;
+  nextCursorDocId?: string;
+  nextCursorSeconds?: number;
+  nextCursorNanos?: number;
   hasMore?: boolean;
   totalCount?: number;
   libraryHeroUpdatedAt?: string;

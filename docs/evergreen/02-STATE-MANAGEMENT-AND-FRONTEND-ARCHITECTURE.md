@@ -30,7 +30,7 @@ To avoid state fragmentation and dual-state synchronization bugs, **book(ish)** 
 | - `useAuthStore`: Firebase Auth user, allowlist readiness, superadmin flag  |
 | - `useEntityCacheStore`: Normalized entities (`booksByKey`, `readingStates`)|
 | - `useCoverTransitionStore`: Shared-element FLIP cover state & scrollY map  |
-| - `useDebugStore`: HUD visibility, telemetry log ring buffer (max 200)       |
+| - `useUiStore`: Debug HUD visibility, theme/layout UI preferences          |
 +-----------------------------------------------------------------------------+
                                        |
 +-----------------------------------------------------------------------------+
@@ -72,7 +72,7 @@ When applying mutations (toggling reading status, adding/editing/deleting a book
 2. When mutating reading status or swipe reviews on a client-known book, pass `bookSnapshot: buildBookSnapshotHint(...)` (`< 2KB` `MinimalBookStub`, free of heavy prose or oversized `data:` URLs) so the server skips pre-write Firestore reads (`0` pre-write reads).
 3. On mutation error: invoke the returned version-guarded rollback closure, which restores state only if no newer mutation superseded the failed optimistic write, and toast a warm, clear message.
 4. On mutation success: commit the authoritative delta returned by the server (`commitReadingStatusDelta`, `commitBookUpsertDelta`, `commitBookDeleteDelta`, `commitBookReviewDelta`, or `commitSyncChangesDelta` for `book.syncChanges` deltas) across `useEntityCacheStore` and coupled TanStack Query views—**do not** trigger full-collection `invalidateQueries` storms for single-entity writes. Reserve `invalidateReadingStatusQueries` strictly for multi-entity background enrichment or merge jobs (with `includeRecommendations: false` so daily editorial picks remain stable).
-5. **Single-Layer Retries (`retry: 0` on Client):** `queryClient` and tRPC links disable automatic retries (`retry: 0`); transient outbound provider retries and 429 backoff live exclusively in the server `ProviderQuotaScheduler` so retry multipliers never compound across client, tRPC, and upstream layers.
+5. **Single-Layer Retries (`queryClient` Retries Disabled):** `queryClient` disables automatic retries on queries and mutations (`retry: false`); single-layer transport retries for idempotent `GET`/`HEAD` requests live solely in `customFetch` (`src/lib/trpc.ts`), and transient outbound provider retries and 429 backoff live exclusively in the server `ProviderQuotaScheduler`, preventing retry multiplication across layers.
 
 ### Rule 4: Cross-Query Cache Synchronization & UID-Indexed Sharded Persistence
 `src/lib/queryClient.ts` configures a **5-minute `staleTime`** (60 minutes for warm `book.list` caches backed by incremental `book.syncChanges`), `refetchOnWindowFocus: false`, and **7-day UID-Indexed Sharded Structured-Clone IndexedDB Persistence** (`bookish-cache-v3` with native `by_uid` `IDBIndex` in `src/lib/idbQueryShardPersister.ts`, querying `IDBKeyRange.only(uid)` instead of full-store cursor scans, flushing only dirty domain shards with `embedding` vectors stripped and zero `JSON.stringify`).
@@ -123,7 +123,7 @@ When applying mutations (toggling reading status, adding/editing/deleting a book
 The main browser thread must remain silky smooth ($60\text{fps}$). Any mathematical or vector computation that exceeds $10\text{ms}$ execution time must be delegated to a dedicated Web Worker:
 
 - **Spatial Constellations & UMAP Dimensionality Reduction:**
-  High-dimensional book vector projections (embedding distance calculations, 2D/3D coordinate generation) run inside `src/workers/umapWorker.ts`.
+  High-dimensional book vector projections (embedding distance calculations, 2D/3D coordinate generation) run inside `src/workers/umap.worker.ts`.
 - **Worker Communication Protocol:**
   Components dispatch raw book vectors through a typed worker bridge, display a lightweight skeleton or progress indicator, and receive normalized $(x, y)$ coordinates asynchronously.
 - **Worker Termination:**

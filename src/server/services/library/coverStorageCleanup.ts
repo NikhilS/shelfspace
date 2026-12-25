@@ -51,19 +51,23 @@ export function extractOwnedLibraryStorageObjectPath(
       return null;
     }
     const host = parsed.hostname.toLowerCase();
-    if (host === 'firebasestorage.googleapis.com') {
-      const match = parsed.pathname.match(/^\/v0\/b\/([^/]+)\/o\/(.+)$/);
-      if (match) {
-        bucketName = decodeURIComponent(match[1]);
-        objectPath = decodeURIComponent(match[2]);
+    try {
+      if (host === 'firebasestorage.googleapis.com') {
+        const match = parsed.pathname.match(/^\/v0\/b\/([^/]+)\/o\/(.+)$/);
+        if (match) {
+          bucketName = decodeURIComponent(match[1]);
+          objectPath = decodeURIComponent(match[2]);
+        }
+      } else if (host === 'storage.googleapis.com') {
+        const match = parsed.pathname.match(/^\/([^/]+)\/(.+)$/);
+        if (match) {
+          bucketName = decodeURIComponent(match[1]);
+          objectPath = decodeURIComponent(match[2]);
+        }
+      } else {
+        return null;
       }
-    } else if (host === 'storage.googleapis.com') {
-      const match = parsed.pathname.match(/^\/([^/]+)\/(.+)$/);
-      if (match) {
-        bucketName = decodeURIComponent(match[1]);
-        objectPath = decodeURIComponent(match[2]);
-      }
-    } else {
+    } catch {
       return null;
     }
   }

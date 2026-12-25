@@ -1,5 +1,6 @@
 import type express from 'express';
 import {TRPCError} from '@trpc/server';
+import type {KeyedRateLimiter} from '../middleware/securityGateway';
 import {AuthServiceUnavailableError, TokenVerifier} from './tokenVerifier';
 import {AllowlistService} from './allowlistService';
 import type {AuthUser, RequestScopedLoaders, SecurityContext} from './types';
@@ -86,6 +87,22 @@ export async function createSecurityContext({
         });
       }
       throw err;
+    }
+  }
+
+  if (user) {
+    const uidRateLimiter = (
+      res as {locals?: {trpcUidRateLimiter?: KeyedRateLimiter}}
+    )?.locals?.trpcUidRateLimiter;
+    if (uidRateLimiter) {
+      const uidQuota = await uidRateLimiter.consume(user.uid, res);
+      if (!uidQuota.allowed) {
+        throw new TRPCError({
+          code: 'TOO_MANY_REQUESTS',
+          message:
+            'Too Many Requests: Per-user rate limit exceeded. Please retry later.',
+        });
+      }
     }
   }
 

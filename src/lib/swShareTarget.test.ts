@@ -217,6 +217,18 @@ describe('Web Share Target hardening (public/sw.js vm + Express POST /share-targ
     expect(savedPayloads).toHaveLength(1);
     expect(savedPayloads[0]?.title).toBe('Dune Paperback');
     expect(savedPayloads[0]?.fileType).toBe('image/jpeg');
+
+    // 5. Sandboxed iframe Origin: 'null' -> rejected with 403 Forbidden
+    const nullOriginForm = new FormData();
+    nullOriginForm.append('title', 'Sandboxed Spoof');
+    const nullOriginReq = new Request(`${origin}/share-target`, {
+      method: 'POST',
+      headers: {Origin: 'null'},
+      body: nullOriginForm,
+    });
+    const nullOriginRes = await dispatchFetch(nullOriginReq);
+    expect(nullOriginRes?.status).toBe(403);
+    expect(savedPayloads).toHaveLength(1);
   });
 
   it('serves Express POST /share-target fallback with origin/size/content-type enforcement and 303 redirect', async () => {

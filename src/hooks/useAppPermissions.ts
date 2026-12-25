@@ -92,6 +92,10 @@ export function useAppPermissions() {
 
   const cached = readCachedPermissions(email);
 
+  const initialUpdatedAtMs = cached?.isAppAllowed
+    ? (cached.updatedAtMs ?? 0)
+    : 0;
+
   const queryResult = trpc.auth.getPermissions.useQuery(undefined, {
     enabled: Boolean(isAuthReady && !isOptimisticShell && email),
     initialData: () =>
@@ -106,24 +110,45 @@ export function useAppPermissions() {
             },
           }
         : undefined,
-    initialDataUpdatedAt: cached?.isAppAllowed ? (cached.updatedAtMs ?? 0) : 0,
+    initialDataUpdatedAt: initialUpdatedAtMs,
     staleTime: 1000 * 60 * 5,
   });
 
   const data = queryResult.data;
+  const dataUpdatedAt = queryResult.dataUpdatedAt ?? 0;
+  const isFetchedAfterMount = queryResult.isFetchedAfterMount;
+  const isError = Boolean(queryResult.isError);
   const isLoading = Boolean(queryResult.isLoading);
   const refetch = queryResult.refetch;
 
   useEffect(() => {
-    if (email && data && typeof data.isAppAllowed === 'boolean') {
+    // Only persist after a fresh network response arrives; never re-stamp stale initialData
+    // with Date.now() on mount (which would defeat initialDataUpdatedAt expiry).
+    const hasFreshServerResponse =
+      isFetchedAfterMount === true
+        ? dataUpdatedAt > initialUpdatedAtMs || !cached
+        : isFetchedAfterMount === undefined && !cached;
+    if (
+      email &&
+      data &&
+      typeof data.isAppAllowed === 'boolean' &&
+      hasFreshServerResponse
+    ) {
       writeCachedPermissions(email, {
         isAppAllowed: data.isAppAllowed,
         isAdmin: Boolean(data.isAdmin),
         hasAiPlan: Boolean(data.isAdmin || data.hasAiPlan),
-        updatedAtMs: Date.now(),
+        updatedAtMs: dataUpdatedAt > 0 ? dataUpdatedAt : Date.now(),
       });
     }
-  }, [email, data]);
+  }, [
+    email,
+    data,
+    dataUpdatedAt,
+    initialUpdatedAtMs,
+    isFetchedAfterMount,
+    cached,
+  ]);
 
   const effectiveData = data ?? cached;
   const resolvedIsAdmin = effectiveData?.isAdmin ?? false;
@@ -135,6 +160,7 @@ export function useAppPermissions() {
     isAppAllowed: effectiveData?.isAppAllowed ?? false,
     isAdmin: resolvedIsAdmin,
     hasAiPlan: resolvedHasAiPlan,
+    isPermissionsError: Boolean(isError && !effectiveData),
     isLoadingPermissions: Boolean(
       isAuthReady &&
       email &&

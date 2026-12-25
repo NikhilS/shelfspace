@@ -10,14 +10,22 @@ export interface FakeTimestamp {
   toMillis: () => number;
 }
 
-export function createFakeTimestamp(ms = Date.now()): FakeTimestamp {
-  const seconds = Math.floor(ms / 1000);
-  const nanoseconds = (ms % 1000) * 1_000_000;
+export function createFakeTimestamp(
+  ms = Date.now(),
+  exactParts?: {seconds: number; nanoseconds: number},
+): FakeTimestamp {
+  const seconds = exactParts ? exactParts.seconds : Math.floor(ms / 1000);
+  const nanoseconds = exactParts
+    ? exactParts.nanoseconds
+    : (ms % 1000) * 1_000_000;
+  const computedMs = exactParts
+    ? exactParts.seconds * 1000 + Math.floor(exactParts.nanoseconds / 1_000_000)
+    : ms;
   return {
     seconds,
     nanoseconds,
-    toDate: () => new Date(ms),
-    toMillis: () => ms,
+    toDate: () => new Date(computedMs),
+    toMillis: () => computedMs,
   };
 }
 
@@ -122,7 +130,21 @@ export function cloneValue<Val>(value: Val): Val {
     typeof (value as {toDate?: unknown}).toDate === 'function' &&
     typeof (value as {toMillis?: unknown}).toMillis === 'function'
   ) {
-    const ms = (value as unknown as {toMillis: () => number}).toMillis();
+    const tsLike = value as unknown as {
+      toMillis: () => number;
+      seconds?: unknown;
+      nanoseconds?: unknown;
+    };
+    const ms = tsLike.toMillis();
+    if (
+      typeof tsLike.seconds === 'number' &&
+      typeof tsLike.nanoseconds === 'number'
+    ) {
+      return createFakeTimestamp(ms, {
+        seconds: tsLike.seconds,
+        nanoseconds: tsLike.nanoseconds,
+      }) as unknown as Val;
+    }
     return createFakeTimestamp(ms) as unknown as Val;
   }
   if (Array.isArray(value)) {
@@ -379,7 +401,7 @@ const FIRESTORE_KIND_RANK: Record<FirestoreValueKind, number> = {
 
 interface TypedComparableValue {
   kind: FirestoreValueKind;
-  value: string | number | boolean | null;
+  value: string | number | bigint | boolean | null;
 }
 
 function toTypedComparable(val: unknown): TypedComparableValue {
@@ -393,25 +415,51 @@ function toTypedComparable(val: unknown): TypedComparableValue {
     return {kind: 'number', value: val};
   }
   if (val instanceof Date) {
-    return {kind: 'timestamp', value: val.getTime()};
+    return {kind: 'timestamp', value: BigInt(val.getTime()) * 1_000_000n};
   }
-  if (
-    typeof val === 'object' &&
-    typeof (val as {toMillis?: unknown}).toMillis === 'function'
-  ) {
-    return {
-      kind: 'timestamp',
-      value: (val as {toMillis: () => number}).toMillis(),
+  if (typeof val === 'object') {
+    const tsObj = val as {
+      seconds?: unknown;
+      nanoseconds?: unknown;
+      _seconds?: unknown;
+      _nanoseconds?: unknown;
+      toMillis?: unknown;
+      toDate?: unknown;
     };
-  }
-  if (
-    typeof val === 'object' &&
-    typeof (val as {toDate?: unknown}).toDate === 'function'
-  ) {
-    return {
-      kind: 'timestamp',
-      value: (val as {toDate: () => Date}).toDate().getTime(),
-    };
+    const secs =
+      typeof tsObj.seconds === 'number'
+        ? tsObj.seconds
+        : typeof tsObj._seconds === 'number'
+          ? tsObj._seconds
+          : undefined;
+    const nanos =
+      typeof tsObj.nanoseconds === 'number'
+        ? tsObj.nanoseconds
+        : typeof tsObj._nanoseconds === 'number'
+          ? tsObj._nanoseconds
+          : 0;
+    if (secs !== undefined) {
+      return {
+        kind: 'timestamp',
+        value:
+          BigInt(Math.trunc(secs)) * 1_000_000_000n + BigInt(Math.trunc(nanos)),
+      };
+    }
+    if (typeof tsObj.toMillis === 'function') {
+      return {
+        kind: 'timestamp',
+        value:
+          BigInt(Math.trunc((tsObj.toMillis as () => number)())) * 1_000_000n,
+      };
+    }
+    if (typeof tsObj.toDate === 'function') {
+      return {
+        kind: 'timestamp',
+        value:
+          BigInt(Math.trunc((tsObj.toDate as () => Date)().getTime())) *
+          1_000_000n,
+      };
+    }
   }
   if (typeof val === 'string') {
     return {kind: 'string', value: val};
@@ -442,6 +490,9 @@ export function comparePrimitives(leftRaw: unknown, rightRaw: unknown): number {
     return 1;
   }
   if (typeof left.value === 'number' && typeof right.value === 'number') {
+    return left.value < right.value ? -1 : 1;
+  }
+  if (typeof left.value === 'bigint' && typeof right.value === 'bigint') {
     return left.value < right.value ? -1 : 1;
   }
   if (typeof left.value === 'boolean' && typeof right.value === 'boolean') {

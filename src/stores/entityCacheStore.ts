@@ -127,6 +127,7 @@ export interface EntityCacheState {
   nextMutationVersion: number;
 
   upsertLibrary: (library: Library) => void;
+  removeLibrary: (libraryId: string) => void;
   adjustLibraryBookCount: (libraryId: string, delta: number) => void;
   setLibraryPendingStagedCount: (libraryId: string, count: number) => void;
   hydrateLibraryBooks: (
@@ -227,6 +228,34 @@ export const useEntityCacheStore = create<EntityCacheState>()(
                 bookCount: Math.max(0, current + delta),
               },
             },
+          };
+        });
+      },
+
+      removeLibrary: libraryId => {
+        if (!libraryId) {
+          return;
+        }
+        set(state => {
+          const nextLibraries = {...state.librariesById};
+          delete nextLibraries[libraryId];
+          const nextBookIdsByLibrary = {...state.bookIdsByLibrary};
+          const oldIds = nextBookIdsByLibrary[libraryId] || [];
+          delete nextBookIdsByLibrary[libraryId];
+          const nextBooksByKey = {...state.booksByKey};
+          for (const bookId of oldIds) {
+            delete nextBooksByKey[makeEntityBookKey(libraryId, bookId)];
+          }
+          const prefix = `${libraryId}:`;
+          for (const key of Object.keys(nextBooksByKey)) {
+            if (key.startsWith(prefix)) {
+              delete nextBooksByKey[key];
+            }
+          }
+          return {
+            librariesById: nextLibraries,
+            bookIdsByLibrary: nextBookIdsByLibrary,
+            booksByKey: nextBooksByKey,
           };
         });
       },

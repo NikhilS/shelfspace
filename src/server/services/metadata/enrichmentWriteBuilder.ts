@@ -259,7 +259,10 @@ export function createEnrichmentWriteCollector(
         ref: detailRef,
         targetEntity: 'StoredBookDetailsDoc',
         documentPath: detailDocPath,
-        data: patch.detailsUpdate,
+        data: {
+          ...patch.detailsUpdate,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
       });
     }
 
@@ -340,7 +343,10 @@ export function createEnrichmentWriteCollector(
         ref: detailRef,
         targetEntity: 'StoredBookDetailsDoc',
         documentPath: detailDocPath,
-        data: patch.detailsUpdate,
+        data: {
+          ...patch.detailsUpdate,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
       });
     }
 
@@ -423,7 +429,10 @@ export function createEnrichmentWriteCollector(
         ref: detailRef,
         targetEntity: 'StoredBookDetailsDoc',
         documentPath: detailDocPath,
-        data: patch.detailsUpdate,
+        data: {
+          ...patch.detailsUpdate,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
       });
     }
 
@@ -452,9 +461,36 @@ export async function commitPendingEnrichmentWrites(
   if (pendingWrites.length === 0) {
     return;
   }
+  // Group writes by bookId before chunking so a book's core and detail ops never
+  // split across separate WriteBatches (preserving atomic NOT_FOUND fallback safety).
+  const groupedByBook = new Map<string, PendingEnrichmentWriteOperation[]>();
+  for (const op of pendingWrites) {
+    const existing = groupedByBook.get(op.bookId);
+    if (existing) {
+      existing.push(op);
+    } else {
+      groupedByBook.set(op.bookId, [op]);
+    }
+  }
+
   const maxBatchOps = 400;
-  for (let i = 0; i < pendingWrites.length; i += maxBatchOps) {
-    const chunk = pendingWrites.slice(i, i + maxBatchOps);
+  const chunks: PendingEnrichmentWriteOperation[][] = [];
+  let currentChunk: PendingEnrichmentWriteOperation[] = [];
+  for (const bookOps of groupedByBook.values()) {
+    if (
+      currentChunk.length > 0 &&
+      currentChunk.length + bookOps.length > maxBatchOps
+    ) {
+      chunks.push(currentChunk);
+      currentChunk = [];
+    }
+    currentChunk.push(...bookOps);
+  }
+  if (currentChunk.length > 0) {
+    chunks.push(currentChunk);
+  }
+
+  for (const chunk of chunks) {
     const writeBatch = db.batch();
     for (const op of chunk) {
       validateFirestoreWritePayload(

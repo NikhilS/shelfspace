@@ -141,7 +141,7 @@ export const libraryApiRouter = router({
       );
     }),
 
-  getCollaborators: libraryProcedure('viewer')
+  getCollaborators: libraryProcedure('owner')
     .input(z.object({libraryId: safeIdSchema}))
     .query(async ({ctx, input}) => {
       return await LibraryService.getCollaboratorStatuses(

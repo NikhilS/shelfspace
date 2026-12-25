@@ -36,8 +36,8 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Run unit and integration test suite
-        run: npm test
+      - name: Run unit and integration test suite with coverage thresholds
+        run: npm run test:coverage
 
       - name: Build client and isolated server bundle
         run: npm run build
@@ -124,10 +124,15 @@ jobs:
 
           START_S=$(date +%s)
           docker kill --signal=SIGTERM "$CID" >/dev/null
-          EXIT_CODE=$(docker wait "$CID" || echo "0")
+          set +e
+          EXIT_CODE=$(docker wait "$CID")
+          WAIT_STATUS=$?
+          set -e
           END_S=$(date +%s)
           ELAPSED=$((END_S - START_S))
-          echo "Container exited with code=${EXIT_CODE} in ${ELAPSED}s"
+          echo "Container exited with code=${EXIT_CODE} (wait=${WAIT_STATUS}) in ${ELAPSED}s"
+          test "$WAIT_STATUS" -eq 0
+          test "$EXIT_CODE" = "0"
           test "$ELAPSED" -lt 8
 
   playwright-e2e:

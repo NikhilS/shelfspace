@@ -66,6 +66,9 @@ export async function drainSyncChangesPages(params: {
 
   let cursorMs = Math.max(0, lastDeltaSyncMs - Math.max(0, cursorOverlapMs));
   let exactCursor = false;
+  let cursorDocId: string | undefined;
+  let cursorUpdatedAtSeconds: number | undefined;
+  let cursorUpdatedAtNanos: number | undefined;
   let highestCursorMs = lastDeltaSyncMs;
   let shouldReconcileHero = false;
 
@@ -79,6 +82,11 @@ export async function drainSyncChangesPages(params: {
         sinceUpdatedAtMs: cursorMs,
         ...(knownCount !== undefined && page === 0 ? {knownCount} : {}),
         ...(exactCursor ? {exactCursor: true} : {}),
+        ...(cursorDocId ? {cursorDocId} : {}),
+        ...(cursorUpdatedAtSeconds !== undefined
+          ? {cursorUpdatedAtSeconds}
+          : {}),
+        ...(cursorUpdatedAtNanos !== undefined ? {cursorUpdatedAtNanos} : {}),
       });
       if (!delta || !isStillActiveLibrary()) {
         return {ok: false, highestCursorMs, reconciledHero: false};
@@ -99,9 +107,15 @@ export async function drainSyncChangesPages(params: {
         highestCursorMs = returnedCursor;
       }
 
-      if (delta.hasMore === true && returnedCursor > 0) {
-        cursorMs = returnedCursor;
+      if (
+        delta.hasMore === true &&
+        (delta.nextCursorDocId || returnedCursor > 0)
+      ) {
+        cursorMs = returnedCursor > 0 ? returnedCursor : cursorMs;
         exactCursor = true;
+        cursorDocId = delta.nextCursorDocId;
+        cursorUpdatedAtSeconds = delta.nextCursorSeconds;
+        cursorUpdatedAtNanos = delta.nextCursorNanos;
         continue;
       }
       break;
@@ -409,10 +423,7 @@ export function dispatchEnrichmentSseFrame(
         applyBookPatchesToCaches(targetLibId, results, ctx.utils);
       }
       const commitSeq = typeof data.commitSeq === 'number' ? data.commitSeq : 0;
-      if (
-        (commitSeq > 0 && commitSeq > ctx.getLastSyncedCommitSeq()) ||
-        !hasRichResultFields
-      ) {
+      if (commitSeq > ctx.getLastSyncedCommitSeq() || !hasRichResultFields) {
         ctx.pullSyncChangesDelta(targetLibId, {
           targetCommitSeq: commitSeq || undefined,
         });

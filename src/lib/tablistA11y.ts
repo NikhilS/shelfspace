@@ -101,6 +101,10 @@ export function handleTablistKeyDown<Value extends string>(
   onSelect: (nextValue: Value) => void,
   options: TablistKeyDownOptions = {},
 ): void {
+  // Never hijack browser/OS shortcuts like Cmd/Alt+ArrowLeft/Right history navigation
+  if (event.metaKey || event.ctrlKey || event.altKey) {
+    return;
+  }
   if (values.length <= 1) {
     return;
   }

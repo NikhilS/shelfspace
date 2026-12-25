@@ -31,12 +31,8 @@ export function isMissingStaticAssetRequest(
   );
 }
 
-/**
- * Blocks source maps and server bundles from ever being served out of static hosting,
- * even if a stale or misconfigured artifact exists inside `dist/`.
- */
-export function isBlockedProductionArtifactPath(parsedPath: string): boolean {
-  const lower = parsedPath.toLowerCase();
+function matchesBlockedArtifactPath(candidate: string): boolean {
+  const lower = candidate.toLowerCase();
   if (lower.endsWith('.map')) {
     return true;
   }
@@ -48,6 +44,27 @@ export function isBlockedProductionArtifactPath(parsedPath: string): boolean {
     baseName.startsWith('server.cjs.') ||
     baseName.startsWith('server.js.')
   ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Blocks source maps and server bundles from ever being served out of static hosting,
+ * even if a stale or misconfigured artifact exists inside `dist/` or is requested via
+ * percent-encoded URL characters (e.g. `/%73erver.cjs`, `/server.cjs.ma%70`).
+ */
+export function isBlockedProductionArtifactPath(parsedPath: string): boolean {
+  if (matchesBlockedArtifactPath(parsedPath)) {
+    return true;
+  }
+  try {
+    const decoded = decodeURIComponent(parsedPath);
+    if (decoded !== parsedPath && matchesBlockedArtifactPath(decoded)) {
+      return true;
+    }
+  } catch {
+    // Malformed percent-encoding in static path fails closed
     return true;
   }
   return false;

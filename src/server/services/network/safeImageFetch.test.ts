@@ -8,6 +8,7 @@ import {
   safeFetchBoundedBytes,
   SsrfBlockedError,
 } from './safeImageFetch';
+import {isBlockedProductionArtifactPath} from '../../productionStatic';
 
 describe('safeImageFetch — SSRF guard, hostname parser & streaming byte caps', () => {
   afterEach(() => {
@@ -28,12 +29,30 @@ describe('safeImageFetch — SSRF guard, hostname parser & streaming byte caps',
     expect(isPrivateOrReservedIp('::ffff:127.0.0.1')).toBe(true);
     expect(isPrivateOrReservedIp('::ffff:7f00:1')).toBe(true);
     expect(isPrivateOrReservedIp('::ffff:a9fe:a9fe')).toBe(true);
+    // Expanded non-canonical IPv6, IPv4-compatible, IPv4-translated, NAT64, 6to4, Teredo, site-local, discard
+    expect(isPrivateOrReservedIp('0:0:0:0:0:0:0:1')).toBe(true);
+    expect(isPrivateOrReservedIp('0:0:0:0:0:ffff:127.0.0.1')).toBe(true);
+    expect(isPrivateOrReservedIp('::127.0.0.1')).toBe(true);
+    expect(isPrivateOrReservedIp('::ffff:0:127.0.0.1')).toBe(true);
+    expect(isPrivateOrReservedIp('64:ff9b::169.254.169.254')).toBe(true);
+    expect(isPrivateOrReservedIp('64:ff9b:1::1')).toBe(true);
+    expect(isPrivateOrReservedIp('2002:7f00:0001::1')).toBe(true);
+    expect(isPrivateOrReservedIp('2001:0::1')).toBe(true);
+    expect(isPrivateOrReservedIp('fec0::1')).toBe(true);
+    expect(isPrivateOrReservedIp('100::1')).toBe(true);
 
     expect(isPrivateOrReservedIp('93.184.216.34')).toBe(false);
     expect(isPrivateOrReservedIp('142.250.80.46')).toBe(false);
     expect(isPrivateOrReservedIp('2606:2800:220:1:248:1893:25c8:1946')).toBe(
       false,
     );
+  });
+
+  it('blocks percent-encoded and malformed production artifact paths', () => {
+    expect(isBlockedProductionArtifactPath('/%73erver.cjs')).toBe(true);
+    expect(isBlockedProductionArtifactPath('/server.cjs.ma%70')).toBe(true);
+    expect(isBlockedProductionArtifactPath('/%ZZbad')).toBe(true);
+    expect(isBlockedProductionArtifactPath('/assets/index-abc.js')).toBe(false);
   });
 
   it('rejects substring host bypasses in cover CDN host checks', () => {

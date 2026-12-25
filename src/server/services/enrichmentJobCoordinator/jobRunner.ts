@@ -12,6 +12,7 @@ import {
   isTerminalBookStage,
   type PersistJobResult,
   renewJobLeaseInFirestore,
+  serializeJobTx,
 } from './jobStore';
 import {
   type BookJobTelemetryEntry,
@@ -43,19 +44,7 @@ export interface RunJobWaveLoopCallbacks {
   onJobTerminal?: (
     job: InternalJobState,
     nextQueued: QueuedEnrichmentJobSpec[],
-  ) => void;
-}
-
-function serializeJobTx<Result>(
-  job: InternalJobState,
-  fn: () => Promise<Result>,
-): Promise<Result> {
-  const next = job.txChain.then(fn, fn);
-  job.txChain = next.then(
-    () => undefined,
-    () => undefined,
-  );
-  return next;
+  ) => void | Promise<void>;
 }
 
 export async function runEnrichmentJobWaveLoop(
@@ -340,10 +329,6 @@ export async function runEnrichmentJobWaveLoop(
                 break;
               }
 
-              if (Array.isArray(result.results) && result.results.length > 0) {
-                job.accumulatedResults.push(...result.results);
-              }
-
               const escalatedSet = new Set<string>();
               if (Array.isArray(result.escalatedBooks)) {
                 for (const esc of result.escalatedBooks) {
@@ -442,7 +427,7 @@ export async function runEnrichmentJobWaveLoop(
                   libraryId: job.libraryId,
                   enrichmentType: job.enrichmentType,
                   commitSeq: job.commitSeq,
-                  results: result.results || [],
+                  results: [],
                   completedBooks: refreshedCounters.completedBooks,
                   failedBooks: refreshedCounters.failedBooks,
                   skippedBooks: refreshedCounters.skippedBooks,
@@ -643,7 +628,7 @@ export async function runEnrichmentJobWaveLoop(
       job.stopReason !== 'time_budget' &&
       isCurrentActiveJob(job)
     ) {
-      onJobTerminal?.(job, pendingQueuedToDrain);
+      await onJobTerminal?.(job, pendingQueuedToDrain);
     }
   }
 }

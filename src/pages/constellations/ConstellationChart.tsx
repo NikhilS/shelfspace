@@ -549,6 +549,10 @@ export function ConstellationChart({
 
   const handleCanvasKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLCanvasElement>) => {
+      // Never intercept browser/OS shortcuts (e.g. Cmd/Ctrl +/-/0 zoom or Cmd/Alt+Arrow back/forward)
+      if (e.metaKey || e.ctrlKey || e.altKey) {
+        return;
+      }
       if (e.key === '+' || e.key === '=') {
         e.preventDefault();
         handleZoomStep(1.35);

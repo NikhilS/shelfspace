@@ -128,6 +128,34 @@ describe('TokenVerifier — 60s per-UID revocation/disabled LRU cache & 503 outa
     });
     mockVerifyIdToken.mockRejectedValueOnce(expiredErr);
     expect(await TokenVerifier.verify('expired-jwt')).toBeNull();
+
+    // 4. Refreshed token whose auth_time predates tokensValidAfterTime is rejected even if iat is newer
+    mockVerifyIdToken.mockResolvedValueOnce({
+      uid: 'u-auth-time-revoked',
+      email: 'authtime@example.com',
+      email_verified: true,
+      auth_time: nowSec - 120,
+      iat: nowSec,
+    });
+    mockGetUser.mockResolvedValueOnce({
+      uid: 'u-auth-time-revoked',
+      disabled: false,
+      tokensValidAfterTime: new Date((nowSec - 60) * 1000).toUTCString(),
+    });
+    expect(await TokenVerifier.verify('refreshed-revoked-jwt')).toBeNull();
+
+    // 5. Missing auth_time and iat fails closed when tokensValidAfterTime is set
+    mockVerifyIdToken.mockResolvedValueOnce({
+      uid: 'u-no-timestamps',
+      email: 'notime@example.com',
+      email_verified: true,
+    });
+    mockGetUser.mockResolvedValueOnce({
+      uid: 'u-no-timestamps',
+      disabled: false,
+      tokensValidAfterTime: new Date((nowSec - 60) * 1000).toUTCString(),
+    });
+    expect(await TokenVerifier.verify('missing-ts-jwt')).toBeNull();
   });
 
   it('throws AuthServiceUnavailableError (mapped to tRPC 503 SERVICE_UNAVAILABLE) on transient IAM/Auth upstream outages', async () => {

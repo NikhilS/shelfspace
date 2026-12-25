@@ -237,7 +237,7 @@ export async function resolveLibraryAccess(
       const parsedLib = parseAndSelfHealLibrarySnapshot(
         cleanLibraryId,
         libSnap.data() || {},
-        userId,
+        'unknown_owner',
         libRef,
       );
       LibraryMetadataCache.set(cleanLibraryId, parsedLib);
@@ -564,7 +564,7 @@ export async function getCollaboratorStatuses(
     rawData = options.prefetchedData;
   } else {
     if (!options?.skipAccessCheck) {
-      await verifyLibraryAccess(userId, userEmail, cleanLibraryId, 'viewer');
+      await verifyLibraryAccess(userId, userEmail, cleanLibraryId, 'owner');
     }
     const db = getAdminDb();
     const libRef = db.collection('libraries').doc(cleanLibraryId);

@@ -17,9 +17,10 @@ import {LibraryMetadataCache} from '../library/libraryMetadataCache';
 import {mergeOnCreateUpdateMaps, metadataRegistry} from '../metadata';
 import {BookPartitioner, bookDetailsDocConverter} from './bookPartitioner';
 import {
+  bookTombstoneConverter,
   clearBookTombstoneInBatch,
-  stageBookTombstoneInBatch,
 } from './bookTombstoneLedger';
+import {getCloudTasksConfig} from '../enrichmentJobCoordinator';
 import {
   assertSafeDocId,
   fetchExistingBookDataForSnapshot,
@@ -66,6 +67,8 @@ export async function batchUpsert(
 
   const ops: NormalizedBatchOperation[] = [];
   let deferredBackgroundPersistence: (() => void) | undefined;
+  let shouldEnqueueCloudRunSlowEnrichment = false;
+  const isCloudTasksMode = Boolean(getCloudTasksConfig());
 
   if (input.enrichOnCreate && input.operations && input.operations.length > 0) {
     const booksToEnrich: Array<{
@@ -172,51 +175,58 @@ export async function batchUpsert(
           }
         }
 
-        const backgroundUpdatesPromise: Promise<
-          Map<string, Record<string, unknown>>
-        > =
-          fastSyncCompleted && resolvedFastState
-            ? metadataRegistry.enrichBooksOnCreateSlowTier(resolvedFastState, {
-                allowAiFallback: options?.allowAiFallback,
-                priority: 'BATCH',
-              })
-            : fastPromise.then(async fastState => {
-                const slowDelta =
-                  await metadataRegistry.enrichBooksOnCreateSlowTier(
-                    fastState,
-                    {
-                      allowAiFallback: options?.allowAiFallback,
-                      priority: 'BATCH',
-                    },
-                  );
-                return fastSyncCompleted
-                  ? slowDelta
-                  : mergeOnCreateUpdateMaps(
-                      fastState.updatesByBookId,
-                      slowDelta,
+        if (isCloudTasksMode) {
+          shouldEnqueueCloudRunSlowEnrichment = true;
+        } else {
+          const backgroundUpdatesPromise: Promise<
+            Map<string, Record<string, unknown>>
+          > =
+            fastSyncCompleted && resolvedFastState
+              ? metadataRegistry.enrichBooksOnCreateSlowTier(
+                  resolvedFastState,
+                  {
+                    allowAiFallback: options?.allowAiFallback,
+                    priority: 'BATCH',
+                  },
+                )
+              : fastPromise.then(async fastState => {
+                  const slowDelta =
+                    await metadataRegistry.enrichBooksOnCreateSlowTier(
+                      fastState,
+                      {
+                        allowAiFallback: options?.allowAiFallback,
+                        priority: 'BATCH',
+                      },
                     );
+                  return fastSyncCompleted
+                    ? slowDelta
+                    : mergeOnCreateUpdateMaps(
+                        fastState.updatesByBookId,
+                        slowDelta,
+                      );
+                });
+
+          backgroundUpdatesPromise.catch(() => undefined);
+
+          deferredBackgroundPersistence = () => {
+            void backgroundUpdatesPromise
+              .then(enrichedMap =>
+                persistBackgroundOnCreateUpdates({
+                  db,
+                  libraryId,
+                  userId,
+                  enrichedMap,
+                  opById,
+                }),
+              )
+              .catch(err => {
+                console.warn(
+                  '[BookWriteService] Background enrichOnCreate failed:',
+                  err,
+                );
               });
-
-        backgroundUpdatesPromise.catch(() => undefined);
-
-        deferredBackgroundPersistence = () => {
-          void backgroundUpdatesPromise
-            .then(enrichedMap =>
-              persistBackgroundOnCreateUpdates({
-                db,
-                libraryId,
-                userId,
-                enrichedMap,
-                opById,
-              }),
-            )
-            .catch(err => {
-              console.warn(
-                '[BookWriteService] Background enrichOnCreate failed:',
-                err,
-              );
-            });
-        };
+          };
+        }
       } else {
         const enrichmentPromise = metadataRegistry.enrichBooksOnCreate(
           booksToEnrich,
@@ -267,25 +277,29 @@ export async function batchUpsert(
         }
 
         if (!syncCompleted) {
-          enrichmentPromise.catch(() => undefined);
-          deferredBackgroundPersistence = () => {
-            void enrichmentPromise
-              .then(enrichedMap =>
-                persistBackgroundOnCreateUpdates({
-                  db,
-                  libraryId,
-                  userId,
-                  enrichedMap,
-                  opById,
-                }),
-              )
-              .catch(err => {
-                console.warn(
-                  '[BookWriteService] Background enrichOnCreate failed:',
-                  err,
-                );
-              });
-          };
+          if (isCloudTasksMode) {
+            shouldEnqueueCloudRunSlowEnrichment = true;
+          } else {
+            enrichmentPromise.catch(() => undefined);
+            deferredBackgroundPersistence = () => {
+              void enrichmentPromise
+                .then(enrichedMap =>
+                  persistBackgroundOnCreateUpdates({
+                    db,
+                    libraryId,
+                    userId,
+                    enrichedMap,
+                    opById,
+                  }),
+                )
+                .catch(err => {
+                  console.warn(
+                    '[BookWriteService] Background enrichOnCreate failed:',
+                    err,
+                  );
+                });
+            };
+          }
         }
       }
     }
@@ -409,6 +423,7 @@ export async function batchUpsert(
   }
 
   let addedCount = 0;
+  let chunkAddedCount = 0;
   let updatedCount = 0;
   let deletedCount = 0;
 
@@ -416,19 +431,133 @@ export async function batchUpsert(
   let currentBatch = db.batch();
   let currentBatchOps = 0;
 
-  const deleteOps = ops.filter(op => op.type === 'delete');
-  const reviewsByDeletedBookId = new Map<
-    string,
-    FirebaseFirestore.QuerySnapshot
-  >();
-  if (deleteOps.length > 0) {
-    await Promise.all(
-      deleteOps.map(async op => {
-        const bookRef = libraryRef.collection('books').doc(op.bookId);
-        const reviewsSnap = await bookRef.collection('reviews').get();
-        reviewsByDeletedBookId.set(op.bookId, reviewsSnap);
-      }),
-    );
+  const flushBatchWithLibraryUpdate = async (
+    forceLibraryTouch = false,
+  ): Promise<void> => {
+    if (chunkAddedCount > 0 || (forceLibraryTouch && currentBatchOps > 0)) {
+      const libUpdatePayload: Record<string, unknown> = {
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      if (chunkAddedCount > 0) {
+        libUpdatePayload.bookCount = FieldValue.increment(chunkAddedCount);
+      }
+      validateFirestoreWritePayload(
+        storedLibraryDocSchema.partial(),
+        libUpdatePayload,
+        {
+          entity: 'StoredLibraryDoc',
+          documentPath: `/libraries/${libraryId}`,
+          operation: 'update',
+        },
+      );
+      currentBatch.update(libraryRef, libUpdatePayload);
+      currentBatchOps++;
+    }
+    if (currentBatchOps > 0) {
+      await currentBatch.commit();
+      currentBatch = db.batch();
+      currentBatchOps = 0;
+      chunkAddedCount = 0;
+    }
+  };
+
+  // Deduplicate and execute delete operations atomically inside Firestore transactions
+  // (up to 100 books = 301 ops/tx) so duplicate or concurrent deletes can never
+  // double-decrement `library.bookCount`.
+  const uniqueDeleteIds = Array.from(
+    new Set(ops.filter(op => op.type === 'delete').map(op => op.bookId)),
+  );
+  const actuallyDeletedBookIds: string[] = [];
+  const deletedBooksRawById = new Map<string, Record<string, unknown>>();
+
+  if (uniqueDeleteIds.length > 0) {
+    const DELETE_TX_CHUNK = 100;
+    for (let i = 0; i < uniqueDeleteIds.length; i += DELETE_TX_CHUNK) {
+      const sliceIds = uniqueDeleteIds.slice(i, i + DELETE_TX_CHUNK);
+      const txResult = await db.runTransaction(async tx => {
+        const bookRefs = sliceIds.map(id =>
+          libraryRef.collection('books').doc(id),
+        );
+        const snaps = await Promise.all(bookRefs.map(ref => tx.get(ref)));
+        const existingInSlice: Array<{
+          id: string;
+          data: Record<string, unknown>;
+        }> = [];
+        for (let idx = 0; idx < snaps.length; idx++) {
+          const snap = snaps[idx];
+          if (snap.exists) {
+            existingInSlice.push({
+              id: sliceIds[idx],
+              data: snap.data() || {},
+            });
+          }
+        }
+        if (existingInSlice.length === 0) {
+          return existingInSlice;
+        }
+        const nowMs = Date.now();
+        for (const entry of existingInSlice) {
+          tx.delete(libraryRef.collection('books').doc(entry.id));
+          tx.delete(libraryRef.collection('bookDetails').doc(entry.id));
+          const tombstonePayload = bookTombstoneConverter.toFirestoreWrite(
+            libraryId,
+            entry.id,
+            {
+              deletedAtMs: nowMs,
+              deletedBy: userId || undefined,
+            },
+          );
+          tx.set(
+            libraryRef.collection('tombstones').doc(entry.id),
+            tombstonePayload,
+          );
+        }
+        const libDelPayload: Record<string, unknown> = {
+          updatedAt: FieldValue.serverTimestamp(),
+          bookCount: FieldValue.increment(-existingInSlice.length),
+        };
+        validateFirestoreWritePayload(
+          storedLibraryDocSchema.partial(),
+          libDelPayload,
+          {
+            entity: 'StoredLibraryDoc',
+            documentPath: `/libraries/${libraryId}`,
+            operation: 'update',
+          },
+        );
+        tx.update(libraryRef, libDelPayload);
+        return existingInSlice;
+      });
+
+      for (const entry of txResult) {
+        actuallyDeletedBookIds.push(entry.id);
+        deletedBooksRawById.set(entry.id, entry.data);
+        deletedCount++;
+      }
+    }
+
+    if (actuallyDeletedBookIds.length > 0) {
+      const reviewRefsToDelete: FirebaseFirestore.DocumentReference[] = [];
+      await Promise.all(
+        actuallyDeletedBookIds.map(async delId => {
+          const reviewsSnap = await libraryRef
+            .collection('books')
+            .doc(delId)
+            .collection('reviews')
+            .get();
+          reviewsSnap.forEach(reviewDoc => {
+            reviewRefsToDelete.push(reviewDoc.ref);
+          });
+        }),
+      );
+      for (let i = 0; i < reviewRefsToDelete.length; i += BATCH_LIMIT) {
+        const revBatch = db.batch();
+        for (const revRef of reviewRefsToDelete.slice(i, i + BATCH_LIMIT)) {
+          revBatch.delete(revRef);
+        }
+        await revBatch.commit();
+      }
+    }
   }
 
   const statusUpdateOpsNeedingBookData = userId
@@ -456,15 +585,11 @@ export async function batchUpsert(
     );
   }
 
-  // Pre-fetch existence for `delete` and `set` (both merge and overwrite) ops so
-  // `added`/`updated`/`deleted` counts and `bookCount` deltas stay exact, and so
-  // `set(..., {merge: true})` on a missing ID never writes a schema-incomplete partial doc.
+  // Pre-fetch existence for `set` (both merge and overwrite) ops so `added`/`updated`
+  // counts and `bookCount` deltas stay exact, and so `set(..., {merge: true})` on a
+  // missing ID never writes a schema-incomplete partial doc.
   const existenceCheckIds = Array.from(
-    new Set(
-      ops
-        .filter(op => op.type === 'delete' || op.type === 'set')
-        .map(op => op.bookId),
-    ),
+    new Set(ops.filter(op => op.type === 'set').map(op => op.bookId)),
   );
   const existingBooksById = new Map<string, Record<string, unknown>>();
   if (existenceCheckIds.length > 0) {
@@ -483,48 +608,15 @@ export async function batchUpsert(
   }
 
   const createdBookOps: NormalizedBatchOperation[] = [];
-  const actuallyDeletedBookIds: string[] = [];
 
   for (const op of ops) {
+    if (op.type === 'delete') {
+      continue;
+    }
     const bookRef = libraryRef.collection('books').doc(op.bookId);
     const detailRef = libraryRef.collection('bookDetails').doc(op.bookId);
 
-    if (op.type === 'delete') {
-      if (!existingBooksById.has(op.bookId)) {
-        continue;
-      }
-      currentBatch.delete(bookRef);
-      currentBatch.delete(detailRef);
-      stageBookTombstoneInBatch(
-        currentBatch,
-        libraryRef,
-        libraryId,
-        op.bookId,
-        {
-          deletedBy: userId || undefined,
-        },
-      );
-      currentBatchOps += 3;
-      deletedCount++;
-      actuallyDeletedBookIds.push(op.bookId);
-
-      const reviewsSnap = reviewsByDeletedBookId.get(op.bookId);
-      if (reviewsSnap) {
-        const reviewRefs: FirebaseFirestore.DocumentReference[] = [];
-        reviewsSnap.forEach(reviewDoc => {
-          reviewRefs.push(reviewDoc.ref);
-        });
-        for (const revRef of reviewRefs) {
-          if (currentBatchOps >= BATCH_LIMIT) {
-            await currentBatch.commit();
-            currentBatch = db.batch();
-            currentBatchOps = 0;
-          }
-          currentBatch.delete(revRef);
-          currentBatchOps++;
-        }
-      }
-    } else if (op.type === 'create' || (op.type === 'set' && !op.merge)) {
+    if (op.type === 'create' || (op.type === 'set' && !op.merge)) {
       const cleanCore = Object.fromEntries(
         Object.entries(op.coreData || {}).filter(
           ([, v]) => v !== undefined && v !== null && v !== '',
@@ -555,6 +647,7 @@ export async function batchUpsert(
         updatedCount++;
       } else {
         addedCount++;
+        chunkAddedCount++;
         createdBookOps.push(op);
       }
 
@@ -614,6 +707,7 @@ export async function batchUpsert(
         clearBookTombstoneInBatch(currentBatch, libraryRef, op.bookId);
         currentBatchOps += 2;
         addedCount++;
+        chunkAddedCount++;
         createdBookOps.push({
           ...op,
           coreData: cleanCore,
@@ -718,7 +812,7 @@ export async function batchUpsert(
       }
     }
 
-    if (userId && op.readingStatus && op.type !== 'delete') {
+    if (userId && op.readingStatus) {
       const readingStatesCol = getReadingStatesCollection(db, userId);
       if (readingStatesCol) {
         const existingData = existingBookDataByBookId.get(op.bookId) || {};
@@ -753,38 +847,64 @@ export async function batchUpsert(
     }
 
     if (currentBatchOps >= BATCH_LIMIT) {
-      await currentBatch.commit();
-      currentBatch = db.batch();
-      currentBatchOps = 0;
+      await flushBatchWithLibraryUpdate(true);
     }
   }
+
+  await flushBatchWithLibraryUpdate(ops.length > 0);
 
   const netCountDelta = addedCount - deletedCount;
-  if (netCountDelta !== 0 || ops.length > 0) {
-    const libUpdatePayload: Record<string, unknown> = {
-      updatedAt: FieldValue.serverTimestamp(),
-    };
-    if (netCountDelta !== 0) {
-      libUpdatePayload.bookCount = FieldValue.increment(netCountDelta);
+
+  if (shouldEnqueueCloudRunSlowEnrichment && createdBookOps.length > 0) {
+    const createdIds = createdBookOps.map(op => op.bookId);
+    const missingGenreIds = createdBookOps
+      .filter(
+        op =>
+          typeof op.coreData?.primaryGenre !== 'string' ||
+          !op.coreData.primaryGenre.trim(),
+      )
+      .map(op => op.bookId);
+    try {
+      const {enrichmentJobCoordinator} =
+        await import('../enrichmentJobCoordinator');
+      if (missingGenreIds.length > 0) {
+        await enrichmentJobCoordinator.startJob(
+          userId || 'system',
+          undefined,
+          {
+            libraryId,
+            enrichmentType: 'genre',
+            bookIds: missingGenreIds,
+            overwrite: false,
+            allowAiFallback: options?.allowAiFallback,
+          },
+          {skipAccessCheck: true},
+        );
+      }
+      if (
+        options?.allowAiFallback !== false &&
+        Boolean(process.env.GEMINI_API_KEY)
+      ) {
+        await enrichmentJobCoordinator.startJob(
+          userId || 'system',
+          undefined,
+          {
+            libraryId,
+            enrichmentType: 'embedding',
+            bookIds: createdIds,
+            overwrite: false,
+            allowAiFallback: options?.allowAiFallback,
+          },
+          {skipAccessCheck: true},
+        );
+      }
+    } catch (err) {
+      console.warn(
+        '[BookWriteService] Failed to enqueue Cloud Run post-create enrichment job:',
+        err,
+      );
     }
-    validateFirestoreWritePayload(
-      storedLibraryDocSchema.partial(),
-      libUpdatePayload,
-      {
-        entity: 'StoredLibraryDoc',
-        documentPath: `/libraries/${libraryId}`,
-        operation: 'update',
-      },
-    );
-    currentBatch.update(libraryRef, libUpdatePayload);
-    currentBatchOps++;
-  }
-
-  if (currentBatchOps > 0) {
-    await currentBatch.commit();
-  }
-
-  if (deferredBackgroundPersistence) {
+  } else if (deferredBackgroundPersistence) {
     deferredBackgroundPersistence();
   }
 
@@ -796,7 +916,7 @@ export async function batchUpsert(
   if (actuallyDeletedBookIds.length > 0) {
     const deletedCoverUrls: string[] = [];
     for (const delId of actuallyDeletedBookIds) {
-      const rawDeleted = existingBooksById.get(delId);
+      const rawDeleted = deletedBooksRawById.get(delId);
       if (!rawDeleted) {
         continue;
       }

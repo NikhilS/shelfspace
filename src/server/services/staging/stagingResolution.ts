@@ -65,24 +65,23 @@ export async function approveStagedBooks(
     // so concurrent approvers can never promote the same staged draft twice or drift `pendingStagedCount`.
     const nowIso = new Date().toISOString();
     const claimResult = await db.runTransaction(async tx => {
-      const stagedSnap = await tx.get(stagedCol);
-      const allStagedDocs: StoredStagedBookDoc[] = [];
+      const stagedSnap = await tx.get(
+        stagedCol.where('status', '==', 'pending'),
+      );
+      const pendingDocs: StoredStagedBookDoc[] = [];
       stagedSnap.forEach(docSnap => {
-        allStagedDocs.push(
-          stagedBookDocConverter.fromFirestore(
-            docSnap.id,
-            docSnap.data() || {},
-            `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
-          ),
+        const parsed = stagedBookDocConverter.fromFirestore(
+          docSnap.id,
+          docSnap.data() || {},
+          `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
         );
+        if (parsed.status === 'pending') {
+          pendingDocs.push(parsed);
+        }
       });
 
-      const pendingTargets = allStagedDocs.filter(
-        doc => targetIdSet.has(doc.id) && doc.status === 'pending',
-      );
-      const currentPendingTotal = allStagedDocs.filter(
-        doc => doc.status === 'pending',
-      ).length;
+      const pendingTargets = pendingDocs.filter(doc => targetIdSet.has(doc.id));
+      const currentPendingTotal = pendingDocs.length;
 
       if (pendingTargets.length === 0) {
         return {
@@ -205,7 +204,9 @@ export async function approveStagedBooks(
     } catch (promoteErr: unknown) {
       await db
         .runTransaction(async rollbackTx => {
-          const currentStagedSnap = await rollbackTx.get(stagedCol);
+          const currentStagedSnap = await rollbackTx.get(
+            stagedCol.where('status', '==', 'pending'),
+          );
           let currentPending = 0;
           currentStagedSnap.forEach(docSnap => {
             const parsed = stagedBookDocConverter.fromFirestore(
@@ -301,24 +302,23 @@ export async function rejectStagedBooks(
 
     const nowIso = new Date().toISOString();
     const txResult = await db.runTransaction(async tx => {
-      const stagedSnap = await tx.get(stagedCol);
-      const allStagedDocs: StoredStagedBookDoc[] = [];
+      const stagedSnap = await tx.get(
+        stagedCol.where('status', '==', 'pending'),
+      );
+      const pendingDocs: StoredStagedBookDoc[] = [];
       stagedSnap.forEach(docSnap => {
-        allStagedDocs.push(
-          stagedBookDocConverter.fromFirestore(
-            docSnap.id,
-            docSnap.data() || {},
-            `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
-          ),
+        const parsed = stagedBookDocConverter.fromFirestore(
+          docSnap.id,
+          docSnap.data() || {},
+          `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
         );
+        if (parsed.status === 'pending') {
+          pendingDocs.push(parsed);
+        }
       });
 
-      const pendingTargets = allStagedDocs.filter(
-        doc => targetIdSet.has(doc.id) && doc.status === 'pending',
-      );
-      const currentPendingTotal = allStagedDocs.filter(
-        doc => doc.status === 'pending',
-      ).length;
+      const pendingTargets = pendingDocs.filter(doc => targetIdSet.has(doc.id));
+      const currentPendingTotal = pendingDocs.length;
 
       if (pendingTargets.length === 0) {
         return {
@@ -576,7 +576,9 @@ export async function clearResolvedStagedBooks(
       .collection('libraries')
       .doc(libraryId)
       .collection('stagedBooks');
-    const stagedSnap = await stagedCol.get();
+    const stagedSnap = await stagedCol
+      .where('status', 'in', ['approved', 'rejected'])
+      .get();
 
     const refsToDelete: FirebaseFirestore.DocumentReference[] = [];
     stagedSnap.forEach(docSnap => {

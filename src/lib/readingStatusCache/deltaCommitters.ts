@@ -1,3 +1,4 @@
+import {mergeBookPreservingHeavyDetails} from '../../stores/entityCacheHelpers';
 import {
   useEntityCacheStore,
   type EntityRollbackSnapshot,
@@ -398,16 +399,13 @@ export function commitBookUpsertDelta(
     bookCountDelta,
   });
 
-  // 1. Upsert `book.get`
+  // 1. Upsert `book.get` (preserving heavy /bookDetails fields when absent from partial edits)
   cancelSlotIfWarm(utils.book?.get, {libraryId, bookId}, {force: true});
   utils.book?.get?.setData?.({libraryId, bookId}, (old: unknown) => {
     if (!old || typeof old !== 'object') {
       return normalizedBook;
     }
-    return {
-      ...(old as Record<string, unknown>),
-      ...normalizedBook,
-    };
+    return mergeBookPreservingHeavyDetails(old as Book, normalizedBook);
   });
 
   // 2. Upsert `book.list` (for real libraries)
@@ -422,7 +420,9 @@ export function commitBookUpsertDelta(
         if (idx !== -1) {
           return {
             next: list.map((b, i) =>
-              i === idx ? {...b, ...normalizedBook} : b,
+              i === idx
+                ? mergeBookPreservingHeavyDetails(b, normalizedBook)
+                : b,
             ),
             inserted: false,
           };

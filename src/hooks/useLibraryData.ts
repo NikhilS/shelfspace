@@ -546,9 +546,11 @@ export function useLibraryData(
 
   useEffect(() => {
     if (libraryId && !booksQuery.isLoading && books.length > 0) {
-      useEntityCacheStore.getState().hydrateLibraryBooks(libraryId, books);
+      useEntityCacheStore
+        .getState()
+        .hydrateLibraryBooks(libraryId, books, {replace: !isPaginating});
     }
-  }, [libraryId, booksQuery.isLoading, books]);
+  }, [libraryId, booksQuery.isLoading, books, isPaginating]);
 
   // 4. Navigation Guard on Fatal Error (only when online and no cached library fallback exists)
   useEffect(() => {

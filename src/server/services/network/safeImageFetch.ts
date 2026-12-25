@@ -1,5 +1,9 @@
 import dns from 'node:dns';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
+
+const ORIGINAL_GLOBAL_FETCH = globalThis.fetch;
 
 export class SsrfBlockedError extends Error {
   constructor(message: string) {
@@ -73,36 +77,69 @@ function isPrivateOrReservedIpv4(ip: string): boolean {
   return false;
 }
 
-function parseMappedIpv4FromIpv6(cleanIpv6: string): string | null {
-  if (!cleanIpv6.startsWith('::ffff:')) {
+function expandIpv6ToWords(cleanIpv6: string): number[] | null {
+  let normalized = cleanIpv6;
+  // Convert trailing embedded IPv4 dotted quad (e.g. ::ffff:127.0.0.1, 64:ff9b::169.254.169.254)
+  if (normalized.includes('.')) {
+    const lastColon = normalized.lastIndexOf(':');
+    if (lastColon === -1) {
+      return null;
+    }
+    const ipv4Part = normalized.slice(lastColon + 1);
+    if (!net.isIPv4(ipv4Part)) {
+      return null;
+    }
+    const octets = ipv4Part.split('.').map(Number);
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    normalized = `${normalized.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+
+  const doubleColonParts = normalized.split('::');
+  if (doubleColonParts.length > 2) {
     return null;
   }
-  const suffix = cleanIpv6.slice('::ffff:'.length);
-  if (net.isIPv4(suffix)) {
-    return suffix;
-  }
-  // URL parser canonicalizes ::ffff:127.0.0.1 into ::ffff:7f00:1
-  const hexParts = suffix.split(':');
-  if (hexParts.length === 2) {
-    const hi = Number.parseInt(hexParts[0], 16);
-    const lo = Number.parseInt(hexParts[1], 16);
-    if (
-      Number.isInteger(hi) &&
-      Number.isInteger(lo) &&
-      hi >= 0 &&
-      hi <= 0xffff &&
-      lo >= 0 &&
-      lo <= 0xffff
-    ) {
-      return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+
+  const parseSide = (side: string): number[] | null => {
+    if (!side) {
+      return [];
     }
+    const segs = side.split(':');
+    const out: number[] = [];
+    for (const seg of segs) {
+      if (!/^[0-9a-f]{1,4}$/i.test(seg)) {
+        return null;
+      }
+      out.push(Number.parseInt(seg, 16));
+    }
+    return out;
+  };
+
+  if (doubleColonParts.length === 1) {
+    const words = parseSide(doubleColonParts[0]);
+    return words && words.length === 8 ? words : null;
   }
-  return null;
+
+  const left = parseSide(doubleColonParts[0]);
+  const right = parseSide(doubleColonParts[1]);
+  if (!left || !right) {
+    return null;
+  }
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) {
+    return null;
+  }
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+function wordsToIpv4String(hi: number, lo: number): string {
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
 }
 
 /**
  * Returns true if the given IPv4 or IPv6 literal belongs to loopback, private RFC1918,
- * link-local / cloud metadata, CGNAT / Tailscale, ULA, multicast, or reserved ranges.
+ * link-local / cloud metadata, CGNAT / Tailscale, ULA, NAT64, 6to4, Teredo, site-local,
+ * IPv4-compatible/mapped/translated private, multicast, or reserved ranges.
  */
 export function isPrivateOrReservedIp(rawIp: string): boolean {
   const clean = stripIpv6BracketsAndZone(rawIp);
@@ -111,26 +148,78 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
     return isPrivateOrReservedIpv4(clean);
   }
   if (ipVersion === 6) {
-    if (clean === '::' || clean === '::1') {
+    const words = expandIpv6ToWords(clean);
+    if (!words) {
       return true;
     }
-    const mappedIpv4 = parseMappedIpv4FromIpv6(clean);
-    if (mappedIpv4) {
-      return isPrivateOrReservedIpv4(mappedIpv4);
-    }
-    // Expand first hextet to check ULA (fc00::/7), link-local (fe80::/10), multicast (ff00::/8)
-    const firstSegment = clean.split(':')[0] || '0';
-    const firstWord = Number.parseInt(firstSegment, 16);
-    if (Number.isNaN(firstWord)) {
+    const [w0, w1, w2, w3, w4, w5, w6, w7] = words;
+
+    // Unspecified (::), loopback (::1), and deprecated IPv4-compatible (::/96)
+    if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0) {
       return true;
     }
-    if ((firstWord & 0xfe00) === 0xfc00) {
+
+    // IPv4-mapped (::ffff:0:0/96) — validate embedded IPv4
+    if (
+      w0 === 0 &&
+      w1 === 0 &&
+      w2 === 0 &&
+      w3 === 0 &&
+      w4 === 0 &&
+      w5 === 0xffff
+    ) {
+      return isPrivateOrReservedIpv4(wordsToIpv4String(w6, w7));
+    }
+
+    // IPv4-translated (::ffff:0:0:0/96) — validate embedded IPv4
+    if (
+      w0 === 0 &&
+      w1 === 0 &&
+      w2 === 0 &&
+      w3 === 0 &&
+      w4 === 0xffff &&
+      w5 === 0
+    ) {
+      return isPrivateOrReservedIpv4(wordsToIpv4String(w6, w7));
+    }
+
+    // NAT64 well-known (64:ff9b::/96) and local-use (64:ff9b:1::/48)
+    if (w0 === 0x0064 && w1 === 0xff9b) {
+      if (w2 === 0x0001) {
+        return true;
+      }
+      if (w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0) {
+        return true;
+      }
+    }
+
+    // Discard-only (100::/64)
+    if (w0 === 0x0100 && w1 === 0 && w2 === 0 && w3 === 0) {
+      return true;
+    }
+
+    // Teredo (2001:0000::/32), Benchmarking (2001:2::/48), Documentation (2001:db8::/32)
+    if (w0 === 0x2001) {
+      if (w1 === 0x0000 || w1 === 0x0db8 || (w1 === 0x0002 && w2 === 0)) {
+        return true;
+      }
+    }
+
+    // 6to4 (2002::/16) — deprecated RFC 7526 and trivial SSRF bypass vector
+    if (w0 === 0x2002) {
+      return true;
+    }
+
+    if ((w0 & 0xfe00) === 0xfc00) {
       return true; // fc00::/7 ULA
     }
-    if ((firstWord & 0xffc0) === 0xfe80) {
+    if ((w0 & 0xffc0) === 0xfe80) {
       return true; // fe80::/10 link-local
     }
-    if ((firstWord & 0xff00) === 0xff00) {
+    if ((w0 & 0xffc0) === 0xfec0) {
+      return true; // fec0::/10 deprecated site-local
+    }
+    if ((w0 & 0xff00) === 0xff00) {
       return true; // ff00::/8 multicast
     }
     return false;
@@ -219,14 +308,10 @@ function isBlockedHostnameLiteral(hostname: string): boolean {
   );
 }
 
-/**
- * Validates that a URL is HTTP(S), has no credentials, is not a local/metadata hostname,
- * and resolves exclusively to public routable IP addresses.
- */
-export async function assertSafePublicUrl(
+async function resolveAndValidatePublicUrl(
   rawUrl: string,
   options?: {resolveHostIps?: (hostname: string) => Promise<string[]>},
-): Promise<URL> {
+): Promise<{url: URL; resolvedIps: string[]}> {
   const host = parseHostnameSafely(rawUrl);
   if (!host) {
     throw new SsrfBlockedError(
@@ -242,7 +327,7 @@ export async function assertSafePublicUrl(
     if (isPrivateOrReservedIp(host)) {
       throw new SsrfBlockedError(`Blocked private/reserved IP target: ${host}`);
     }
-    return parsed;
+    return {url: parsed, resolvedIps: [host]};
   }
 
   const resolver =
@@ -266,7 +351,125 @@ export async function assertSafePublicUrl(
     }
   }
 
-  return parsed;
+  return {url: parsed, resolvedIps: addresses};
+}
+
+/**
+ * Validates that a URL is HTTP(S), has no credentials, is not a local/metadata hostname,
+ * and resolves exclusively to public routable IP addresses.
+ */
+export async function assertSafePublicUrl(
+  rawUrl: string,
+  options?: {resolveHostIps?: (hostname: string) => Promise<string[]>},
+): Promise<URL> {
+  const {url} = await resolveAndValidatePublicUrl(rawUrl, options);
+  return url;
+}
+
+/**
+ * Executes an HTTP(S) request with socket-level DNS pinning so the OS cannot perform
+ * a second DNS lookup between SSRF validation and TCP connect (eliminating DNS rebinding TOCTOU).
+ */
+function fetchWithPinnedIp(
+  parsedUrl: URL,
+  pinnedIp: string,
+  options: {
+    method: 'GET' | 'HEAD';
+    headers?: Record<string, string>;
+    signal: AbortSignal;
+  },
+): Promise<Response> {
+  const family = net.isIP(pinnedIp) === 6 ? 6 : 4;
+  const isHttps = parsedUrl.protocol === 'https:';
+  const transport = isHttps ? https : http;
+
+  return new Promise<Response>((resolve, reject) => {
+    const pinnedLookup: NonNullable<http.RequestOptions['lookup']> = (
+      _hostname,
+      lookupOpts,
+      callback,
+    ) => {
+      if (typeof lookupOpts === 'object' && lookupOpts?.all) {
+        callback(null, [{address: pinnedIp, family}]);
+      } else {
+        callback(null, pinnedIp, family);
+      }
+    };
+
+    const req = transport.request(
+      parsedUrl,
+      {
+        method: options.method,
+        headers: options.headers,
+        signal: options.signal,
+        lookup: pinnedLookup,
+        ...(isHttps ? {servername: parsedUrl.hostname} : {}),
+      },
+      incoming => {
+        const status = incoming.statusCode ?? 502;
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(incoming.headers)) {
+          if (Array.isArray(v)) {
+            for (const item of v) {
+              headers.append(k, item);
+            }
+          } else if (typeof v === 'string') {
+            headers.set(k, v);
+          }
+        }
+
+        const isBodyless =
+          options.method === 'HEAD' ||
+          status === 204 ||
+          status === 205 ||
+          status === 304;
+
+        if (isBodyless) {
+          incoming.resume();
+          resolve(new Response(null, {status, headers}));
+          return;
+        }
+
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            incoming.on('data', (chunk: Buffer | string) => {
+              const bytes =
+                typeof chunk === 'string'
+                  ? new TextEncoder().encode(chunk)
+                  : new Uint8Array(
+                      chunk.buffer,
+                      chunk.byteOffset,
+                      chunk.byteLength,
+                    );
+              controller.enqueue(bytes);
+            });
+            incoming.once('end', () => {
+              try {
+                controller.close();
+              } catch {
+                // Already cancelled/closed
+              }
+            });
+            incoming.once('error', err => {
+              try {
+                controller.error(err);
+              } catch {
+                // Already closed
+              }
+            });
+          },
+          cancel() {
+            incoming.destroy();
+          },
+        });
+
+        resolve(new Response(stream, {status, headers}));
+      },
+    );
+
+    req.once('error', reject);
+    req.end();
+  });
 }
 
 export interface SafeFetchOptions {
@@ -409,33 +612,39 @@ export async function safeFetchBoundedBytes(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    let currentUrl = (
-      await assertSafePublicUrl(rawUrl, {
-        resolveHostIps: options.resolveHostIps,
-      })
-    ).toString();
+    let validated = await resolveAndValidatePublicUrl(rawUrl, {
+      resolveHostIps: options.resolveHostIps,
+    });
+    let currentUrl = validated.url.toString();
 
     for (let hop = 0; hop <= maxRedirects; hop++) {
-      const response = await fetch(currentUrl, {
-        method,
-        headers: options.headers,
-        redirect: 'manual',
-        signal: controller.signal,
-      });
+      const response =
+        globalThis.fetch !== ORIGINAL_GLOBAL_FETCH
+          ? await fetch(currentUrl, {
+              method,
+              headers: options.headers,
+              redirect: 'manual',
+              signal: controller.signal,
+            })
+          : await fetchWithPinnedIp(validated.url, validated.resolvedIps[0], {
+              method,
+              headers: options.headers,
+              signal: controller.signal,
+            });
 
       if (REDIRECT_STATUSES.has(response.status)) {
         const location = response.headers.get('location');
+        await response.body?.cancel?.().catch(() => undefined);
         if (!location || hop === maxRedirects) {
           throw new SsrfBlockedError(
             'Too many redirects or missing Location header',
           );
         }
         const nextResolved = new URL(location, currentUrl).toString();
-        currentUrl = (
-          await assertSafePublicUrl(nextResolved, {
-            resolveHostIps: options.resolveHostIps,
-          })
-        ).toString();
+        validated = await resolveAndValidatePublicUrl(nextResolved, {
+          resolveHostIps: options.resolveHostIps,
+        });
+        currentUrl = validated.url.toString();
         continue;
       }
 

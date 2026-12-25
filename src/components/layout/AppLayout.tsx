@@ -72,7 +72,10 @@ export function AppLayout({children}: AppLayoutProps) {
                   user?.email?.split('@')[0] ||
                   'My Account'}
               </span>
-              <span className="sr-only"> — Open profile and settings</span>
+              <span className="sr-only">
+                <span className="hidden md:inline"> — </span>
+                Open profile and settings
+              </span>
               <div
                 aria-hidden="true"
                 className="h-8 w-8 border border-outline-variant/70 shadow-2xs rounded-full bg-surface-container flex items-center justify-center overflow-hidden group-hover:border-primary/40 transition-all shrink-0"

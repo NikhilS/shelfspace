@@ -45,7 +45,10 @@ const SHARE_TARGET_ALLOWED_MIME_TYPES = new Set([
 function isShareTargetOriginAllowed(request) {
   try {
     const originHeader = request.headers.get('origin');
-    if (originHeader && originHeader !== 'null') {
+    if (originHeader !== null && originHeader !== '') {
+      if (originHeader === 'null') {
+        return false;
+      }
       if (new URL(originHeader).origin !== self.location.origin) {
         return false;
       }

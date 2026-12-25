@@ -1,3 +1,4 @@
+import {FieldValue} from 'firebase-admin/firestore';
 import {z} from 'zod';
 import {
   type CoreBookData,
@@ -100,7 +101,6 @@ export class EmbeddingMetadataProvider implements MetadataPlugin<number[]> {
     value,
     existingStatus,
     existingDetailsMeta,
-    nowIso,
   }: MetadataPersistenceContext<number[]>): MetadataPersistencePatch {
     const nextDetailsMeta = {
       ...existingDetailsMeta,
@@ -116,7 +116,7 @@ export class EmbeddingMetadataProvider implements MetadataPlugin<number[]> {
       },
       detailsUpdate: {
         embedding: value,
-        updatedAt: nowIso,
+        updatedAt: FieldValue.serverTimestamp(),
       },
       resultPreview: {
         id: book.id,

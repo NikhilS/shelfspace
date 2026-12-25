@@ -194,7 +194,12 @@ export async function mergeDuplicates(
         payload: Record<string, unknown>;
       }> = [];
       let txReviewOps = 0;
-      const MAX_IN_TX_REVIEW_MIGRATIONS = 150;
+      // Dynamically reserve room for survivor updates (3 ops) + per-duplicate deletes & tombstones (3 ops each)
+      // so the transaction always stays safely below Firestore's 500-write ceiling.
+      const maxInTxReviewMigrations = Math.max(
+        0,
+        Math.floor((490 - 3 - existingDupEntries.length * 3) / 2),
+      );
 
       for (const entry of existingDupEntries) {
         for (const reviewDoc of entry.reviewDocs) {
@@ -214,7 +219,7 @@ export async function mergeDuplicates(
               operation: 'upsert',
             },
           );
-          if (txReviewOps < MAX_IN_TX_REVIEW_MIGRATIONS) {
+          if (txReviewOps < maxInTxReviewMigrations) {
             tx.set(targetReviewRef, validatedReview, {merge: true});
             tx.delete(reviewDoc.ref);
             txReviewOps++;

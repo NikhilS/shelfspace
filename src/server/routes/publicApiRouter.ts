@@ -8,7 +8,11 @@ import {
   type PublicStageableLibrarySummary,
 } from '../../schemas/oauth';
 import {createOauthSecurityContext} from '../auth/context';
-import {createRateLimiter} from '../middleware/securityGateway';
+import {
+  createKeyedRateLimiter,
+  createRateLimiter,
+  type RateLimitStore,
+} from '../middleware/securityGateway';
 import {OauthProtocolError, OauthService} from '../services/oauth';
 import {
   buildOauthAuthorizationServerMetadata,
@@ -48,60 +52,23 @@ function sendPublicMarkdownGuide(
 export interface PublicApiRouterOptions {
   oauthTokenMaxRequestsPerMinute?: number;
   publicStagingMaxRequestsPerMinute?: number;
+  rateLimitStore?: RateLimitStore;
 }
 
-interface ClientRateBucket {
-  count: number;
-  resetAt: number;
-}
-
-function createPerClientRateLimiter(options: {
-  windowMs: number;
-  maxRequests: number;
-}) {
-  const buckets = new Map<string, ClientRateBucket>();
-
-  return function checkClientRateLimit(
-    clientId: string,
-    res: express.Response,
-  ): boolean {
-    const now = Date.now();
-    if (buckets.size > 5000) {
-      for (const [key, bucket] of buckets.entries()) {
-        if (bucket.resetAt <= now) {
-          buckets.delete(key);
-        }
-      }
-    }
-
-    let bucket = buckets.get(clientId);
-    if (!bucket || bucket.resetAt <= now) {
-      bucket = {count: 0, resetAt: now + options.windowMs};
-      buckets.set(clientId, bucket);
-    }
-
-    bucket.count += 1;
-    const remaining = Math.max(0, options.maxRequests - bucket.count);
-    res.setHeader('X-RateLimit-Limit', String(options.maxRequests));
-    res.setHeader('X-RateLimit-Remaining', String(remaining));
-
-    if (bucket.count > options.maxRequests) {
-      const retryAfterSeconds = Math.max(
-        1,
-        Math.ceil((bucket.resetAt - now) / 1000),
-      );
-      res.setHeader('Retry-After', String(retryAfterSeconds));
-      res.status(429).json({
-        error: 'rate_limit_exceeded',
-        error_description:
-          'OAuth client rate limit exceeded. Wait for Retry-After seconds before retrying.',
-        retryAfterSeconds,
-      });
-      return false;
-    }
-
-    return true;
-  };
+function sendMappedTrpcError(res: express.Response, err: TRPCError): void {
+  const status = mapTrpcErrorToHttpStatus(err.code);
+  if (err.code === 'SERVICE_UNAVAILABLE') {
+    res.status(503).json({
+      error: 'temporarily_unavailable',
+      error_description:
+        err.message || 'Service temporarily unavailable. Please retry.',
+    });
+    return;
+  }
+  res.status(status).json({
+    error: err.code.toLowerCase(),
+    error_description: err.message,
+  });
 }
 
 function setNoStoreHeaders(res: express.Response): void {
@@ -148,11 +115,14 @@ export function createPublicApiRouter(
     windowMs: 60_000,
     maxRequests: options.oauthTokenMaxRequestsPerMinute ?? 30,
     keyPrefix: 'oauth-token',
+    store: options.rateLimitStore,
   });
 
-  const checkOauthClientLimit = createPerClientRateLimiter({
+  const oauthClientLimiter = createKeyedRateLimiter({
     windowMs: 60_000,
     maxRequests: options.publicStagingMaxRequestsPerMinute ?? 60,
+    keyPrefix: 'oauth-client',
+    store: options.rateLimitStore,
   });
 
   router.get('/.well-known/oauth-authorization-server', (req, res) => {
@@ -211,6 +181,10 @@ export function createPublicApiRouter(
           res.status(err.statusCode).json(err.toJsonBody());
           return;
         }
+        if (err instanceof TRPCError) {
+          sendMappedTrpcError(res, err);
+          return;
+        }
         throw err;
       }
     })().catch(next);
@@ -231,6 +205,10 @@ export function createPublicApiRouter(
             res.setHeader('WWW-Authenticate', err.wwwAuthenticate);
           }
           res.status(err.statusCode).json(err.toJsonBody());
+          return;
+        }
+        if (err instanceof TRPCError) {
+          sendMappedTrpcError(res, err);
           return;
         }
         throw err;
@@ -258,11 +236,25 @@ export function createPublicApiRouter(
         res.status(err.statusCode).json(err.toJsonBody());
         return null;
       }
+      if (err instanceof TRPCError) {
+        sendMappedTrpcError(res, err);
+        return null;
+      }
       throw err;
     }
 
     const authDurationMs = Math.max(0, performance.now() - authStartMs);
-    if (!checkOauthClientLimit(verifiedOauth.client.id, res)) {
+    const clientQuota = await oauthClientLimiter.consume(
+      verifiedOauth.client.id,
+      res,
+    );
+    if (!clientQuota.allowed) {
+      res.status(429).json({
+        error: 'rate_limit_exceeded',
+        error_description:
+          'OAuth client rate limit exceeded. Wait for Retry-After seconds before retrying.',
+        retryAfterSeconds: clientQuota.retryAfterSeconds ?? 1,
+      });
       return null;
     }
 

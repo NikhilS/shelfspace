@@ -440,6 +440,10 @@ export function ReadStackCanvasCard({
   };
 
   const handleCanvasKeyDown = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
+    // Never hijack browser/OS navigation shortcuts (e.g. Cmd/Alt+ArrowLeft/Right)
+    if (e.metaKey || e.ctrlKey || e.altKey) {
+      return;
+    }
     if (stackBooks.length === 0) {
       return;
     }

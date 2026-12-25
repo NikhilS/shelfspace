@@ -138,4 +138,63 @@ describe('useAppPermissions auth gating, localStorage caching, and server-author
     });
     expect(typeof stored.updatedAtMs).toBe('number');
   });
+
+  it('does not overwrite stale localStorage updatedAtMs from initialData before a fresh server fetch completes', () => {
+    const staleTimestamp = 1_700_000_000_000;
+    window.localStorage.setItem(
+      'bookish_app_permissions_stale@example.com',
+      JSON.stringify({
+        isAppAllowed: true,
+        isAdmin: false,
+        hasAiPlan: false,
+        updatedAtMs: staleTimestamp,
+      }),
+    );
+    mockUseAuth.mockReturnValue({
+      user: {uid: 'u3', email: 'stale@example.com'},
+      isAuthReady: true,
+      isOptimisticShell: false,
+    });
+    mockGetPermissionsUseQuery.mockReturnValue({
+      data: {
+        isAppAllowed: true,
+        isAdmin: false,
+        hasAiPlan: false,
+        user: {uid: 'u3', email: 'stale@example.com'},
+      },
+      dataUpdatedAt: staleTimestamp,
+      isFetchedAfterMount: false,
+      isError: false,
+      isLoading: false,
+      refetch: vi.fn(),
+    });
+
+    renderHook(() => useAppPermissions());
+
+    const stored = JSON.parse(
+      window.localStorage.getItem(
+        'bookish_app_permissions_stale@example.com',
+      ) || '{}',
+    ) as {updatedAtMs?: number};
+    expect(stored.updatedAtMs).toBe(staleTimestamp);
+  });
+
+  it('surfaces isPermissionsError when cold-cache allowlist query fails transiently (503)', () => {
+    mockUseAuth.mockReturnValue({
+      user: {uid: 'u4', email: 'outage@example.com'},
+      isAuthReady: true,
+      isOptimisticShell: false,
+    });
+    mockGetPermissionsUseQuery.mockReturnValue({
+      data: undefined,
+      isError: true,
+      isLoading: false,
+      isFetchedAfterMount: true,
+      refetch: vi.fn(),
+    });
+
+    const {result} = renderHook(() => useAppPermissions());
+    expect(result.current.isPermissionsError).toBe(true);
+    expect(result.current.isAppAllowed).toBe(false);
+  });
 });

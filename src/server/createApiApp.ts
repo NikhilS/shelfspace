@@ -19,6 +19,7 @@ import {
 import {z} from 'zod';
 import {safeIdSchema} from '../schemas/common';
 import {createPublicApiRouter} from './routes/publicApiRouter';
+import {handleShareTargetFallback} from './routes/shareTargetFallback';
 import {
   createRuntimeLifecycle,
   type RuntimeLifecycle,
@@ -287,12 +288,63 @@ export function createApiApp(
 
   // Scoped 15MB parser strictly for exact authenticated image-upload / vision tRPC mutations;
   // all other routes (including unauthenticated requests) stay capped at 2MB.
+  const sharedRateLimitStore: RateLimitStore | undefined =
+    options.rateLimitStore ??
+    (process.env.RATE_LIMIT_STORE === 'firestore'
+      ? createFirestoreRateLimitStore()
+      : undefined);
+
+  const clientLogRateLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: options.clientLogMaxRequestsPerMinute ?? 20,
+    keyPrefix: 'client-log',
+    store: sharedRateLimitStore,
+  });
+  const trpcRateLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: options.trpcMaxRequestsPerMinute ?? 300,
+    keyPrefix: 'trpc',
+    store: sharedRateLimitStore,
+  });
+  const trpcUidRateLimiter = createKeyedRateLimiter({
+    windowMs: 60_000,
+    maxRequests: options.trpcMaxRequestsPerMinute ?? 300,
+    keyPrefix: 'trpc-uid',
+    store: sharedRateLimitStore,
+  });
+  const sseRateLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: options.sseMaxRequestsPerMinute ?? 30,
+    keyPrefix: 'sse',
+    store: sharedRateLimitStore,
+  });
+  const sseUidRateLimiter = createKeyedRateLimiter({
+    windowMs: 60_000,
+    maxRequests: options.sseMaxRequestsPerMinute ?? 30,
+    keyPrefix: 'sse-uid',
+    store: sharedRateLimitStore,
+  });
+  const sseConcurrencyTracker = new SseConcurrencyTracker(
+    options.sseMaxConcurrentPerUser ?? 5,
+  );
+
+  // Enforce IP rate limit on /trpc BEFORE JSON body parsing so abusive senders cannot
+  // force 15 MB body buffering ahead of rate limiting.
+  app.use('/trpc', trpcRateLimiter);
+
   const IMAGE_UPLOAD_TRPC_PROCS = new Set([
     'gemini.extractBooksFromImage',
     'library.uploadImage',
   ]);
+  const BEARER_JWT_SYNTAX_REGEX =
+    /^Bearer\s+[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
   const isExactImageUploadRequest = (req: express.Request): boolean => {
-    if (req.method !== 'POST' || !req.headers.authorization) {
+    const authHeader = req.headers.authorization;
+    if (
+      req.method !== 'POST' ||
+      typeof authHeader !== 'string' ||
+      !BEARER_JWT_SYNTAX_REGEX.test(authHeader.trim())
+    ) {
       return false;
     }
     if (!req.path.startsWith('/trpc/')) {
@@ -358,39 +410,6 @@ export function createApiApp(
     });
     next();
   });
-
-  const sharedRateLimitStore: RateLimitStore | undefined =
-    options.rateLimitStore ??
-    (process.env.RATE_LIMIT_STORE === 'firestore'
-      ? createFirestoreRateLimitStore()
-      : undefined);
-
-  const clientLogRateLimiter = createRateLimiter({
-    windowMs: 60_000,
-    maxRequests: options.clientLogMaxRequestsPerMinute ?? 20,
-    keyPrefix: 'client-log',
-    store: sharedRateLimitStore,
-  });
-  const trpcRateLimiter = createRateLimiter({
-    windowMs: 60_000,
-    maxRequests: options.trpcMaxRequestsPerMinute ?? 300,
-    keyPrefix: 'trpc',
-    store: sharedRateLimitStore,
-  });
-  const sseRateLimiter = createRateLimiter({
-    windowMs: 60_000,
-    maxRequests: options.sseMaxRequestsPerMinute ?? 30,
-    keyPrefix: 'sse',
-    store: sharedRateLimitStore,
-  });
-  const sseUidRateLimiter = createKeyedRateLimiter({
-    windowMs: 60_000,
-    maxRequests: options.sseMaxRequestsPerMinute ?? 30,
-    keyPrefix: 'sse-uid',
-  });
-  const sseConcurrencyTracker = new SseConcurrencyTracker(
-    options.sseMaxConcurrentPerUser ?? 5,
-  );
 
   // Client-side error & diagnostic log relay endpoint with rate limiting and log sanitization
   app.post('/api/client-log', clientLogRateLimiter, (req, res) => {
@@ -460,8 +479,9 @@ export function createApiApp(
     res.status(200).json({received: true});
   });
 
-  // Mount tRPC adapter with rate limiting and structured error logging
-  app.use('/trpc', trpcRateLimiter, (req, res, next) => {
+  // Mount tRPC adapter with post-auth UID rate limiting and structured error logging
+  app.use('/trpc', (req, res, next) => {
+    res.locals.trpcUidRateLimiter = trpcUidRateLimiter;
     void getBackendModules()
       .then(({trpcMiddleware}) => {
         trpcMiddleware(req, res, next);
@@ -527,7 +547,7 @@ export function createApiApp(
         return;
       }
 
-      const uidQuota = sseUidRateLimiter.consume(user.uid, res);
+      const uidQuota = await sseUidRateLimiter.consume(user.uid, res);
       if (!uidQuota.allowed) {
         res.status(429).json({
           error: 'Too Many Requests: Rate limit exceeded',
@@ -745,9 +765,12 @@ export function createApiApp(
         isDraining: () => lifecycle.isDraining(),
       });
 
-      if (result.outcome === 'draining') {
+      if (
+        result.outcome === 'draining' ||
+        result.outcome === 'already_leased'
+      ) {
         res.status(503).json({
-          status: 'draining',
+          status: result.outcome,
           retryable: true,
           jobId: result.jobId,
           libraryId: result.libraryId,
@@ -760,66 +783,8 @@ export function createApiApp(
   });
 
   // Express POST /share-target fallback for environments where the Service Worker is not yet active
-  app.post('/share-target', (req, res) => {
-    const rawOrigin = req.headers.origin;
-    const expectedHost = (req.get('host') || '').toLowerCase();
-    if (typeof rawOrigin === 'string' && rawOrigin.trim().length > 0) {
-      try {
-        const parsedOrigin = new URL(rawOrigin);
-        if (expectedHost && parsedOrigin.host.toLowerCase() !== expectedHost) {
-          res
-            .status(403)
-            .json({error: 'Forbidden: Cross-origin share target request'});
-          return;
-        }
-      } catch {
-        res.status(403).json({error: 'Forbidden: Invalid Origin header'});
-        return;
-      }
-    }
-
-    const contentLength = Number(req.headers['content-length'] || 0);
-    const MAX_SHARE_TARGET_BYTES = 20 * 1024 * 1024;
-    if (
-      Number.isFinite(contentLength) &&
-      contentLength > MAX_SHARE_TARGET_BYTES
-    ) {
-      res.status(413).json({error: 'Payload Too Large'});
-      return;
-    }
-
-    const contentType = String(req.headers['content-type'] || '').toLowerCase();
-    if (
-      contentType &&
-      !contentType.includes('multipart/form-data') &&
-      !contentType.includes('application/x-www-form-urlencoded') &&
-      !contentType.includes('application/json')
-    ) {
-      res.status(415).json({error: 'Unsupported Media Type'});
-      return;
-    }
-
-    const body =
-      req.body && typeof req.body === 'object'
-        ? (req.body as Record<string, unknown>)
-        : {};
-    const params = new URLSearchParams({fallback: '1'});
-    const safeTitle =
-      typeof body.title === 'string' ? body.title.trim().slice(0, 500) : '';
-    const safeText =
-      typeof body.text === 'string' ? body.text.trim().slice(0, 2000) : '';
-    const safeUrl =
-      typeof body.url === 'string' ? body.url.trim().slice(0, 2048) : '';
-    if (safeTitle) {
-      params.set('title', safeTitle);
-    }
-    if (safeText) {
-      params.set('text', safeText);
-    }
-    if (safeUrl) {
-      params.set('url', safeUrl);
-    }
-    res.redirect(303, `/share-target?${params.toString()}`);
+  app.post('/share-target', (req, res, next) => {
+    void handleShareTargetFallback(req, res).catch(next);
   });
 
   // Mount OAuth 2.0 discovery, token/revocation endpoints, OpenAPI 3.1.0 spec, and Public Staging REST v1
@@ -828,6 +793,7 @@ export function createApiApp(
       oauthTokenMaxRequestsPerMinute: options.oauthTokenMaxRequestsPerMinute,
       publicStagingMaxRequestsPerMinute:
         options.publicStagingMaxRequestsPerMinute,
+      rateLimitStore: sharedRateLimitStore,
     }),
   );
 
@@ -838,6 +804,53 @@ export function createApiApp(
       error: `Not Found: ${req.method} ${req.originalUrl}`,
     });
   });
+
+  // Final Express error middleware: reports unexpected 5xx exceptions and returns structured JSON for API/tRPC paths
+  app.use(
+    (
+      err: unknown,
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction,
+    ) => {
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+      const status =
+        typeof (err as {status?: unknown})?.status === 'number'
+          ? (err as {status: number}).status
+          : typeof (err as {statusCode?: unknown})?.statusCode === 'number'
+            ? (err as {statusCode: number}).statusCode
+            : 500;
+      const safeUrl = redactUrlForLog(req.originalUrl || req.url);
+      if (status >= 500) {
+        reportServerError(err, {
+          httpMethod: req.method,
+          httpUrl: safeUrl,
+          responseStatusCode: status,
+        });
+      }
+      if (
+        safeUrl.startsWith('/api/') ||
+        safeUrl.startsWith('/trpc') ||
+        safeUrl.startsWith('/share-target')
+      ) {
+        res.status(status).json({
+          error:
+            status === 413
+              ? 'Payload Too Large'
+              : status >= 500
+                ? 'Internal Server Error'
+                : err instanceof Error
+                  ? err.message
+                  : 'Request Error',
+        });
+        return;
+      }
+      next(err);
+    },
+  );
 
   return app;
 }

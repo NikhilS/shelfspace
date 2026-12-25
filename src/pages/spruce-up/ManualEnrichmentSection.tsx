@@ -539,7 +539,7 @@ export function ManualEnrichmentSection({
           <div className="flex items-center justify-between gap-3 w-full md:w-auto">
             <label
               htmlFor="spruce-enrich-target"
-              className="text-sm text-on-surface-variant whitespace-nowrap hidden sm:inline"
+              className="text-sm text-on-surface-variant whitespace-nowrap sr-only sm:not-sr-only"
             >
               Enrich with:
             </label>
@@ -710,6 +710,7 @@ function EnrichmentRunner({
     filterPredicate: alwaysIncludeSelected,
     successToastMessage: `Finished enriching ${metadataLabel}`,
     errorToastMessage: `Failed to enrich ${metadataLabel}`,
+    onCancel: onComplete,
   });
 
   useEffect(() => {

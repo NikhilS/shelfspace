@@ -504,16 +504,25 @@ export function useBook(
       if (!libraryId || !bookId || !book) {
         return undefined;
       }
-      const cargo = {
-        ...cleanForm,
-        synopsis: cleanForm.synopsis ?? undefined,
-        authorBio: cleanForm.authorBio ?? undefined,
-        embedding: cleanForm.embedding ?? undefined,
-        clusterCoordinates: cleanForm.clusterCoordinates ?? undefined,
-        updatedAt:
-          typeof cleanForm.updatedAt === 'string'
-            ? cleanForm.updatedAt
-            : undefined,
+      const {
+        synopsis,
+        authorBio,
+        embedding,
+        clusterCoordinates,
+        updatedAt,
+        ...restForm
+      } = cleanForm;
+      // Omit absent heavy-detail fields so partial edits never erase cached
+      // synopsis, authorBio, embedding, or clusterCoordinates from client caches.
+      const cargo: Partial<Book> = {
+        ...restForm,
+        ...(synopsis !== undefined && synopsis !== null ? {synopsis} : {}),
+        ...(authorBio !== undefined && authorBio !== null ? {authorBio} : {}),
+        ...(embedding !== undefined && embedding !== null ? {embedding} : {}),
+        ...(clusterCoordinates !== undefined && clusterCoordinates !== null
+          ? {clusterCoordinates}
+          : {}),
+        ...(typeof updatedAt === 'string' ? {updatedAt} : {}),
       };
 
       if (cargo.coverUrl && cargo.coverUrl.startsWith('data:')) {

@@ -40,9 +40,11 @@ Every server request executes the single-path JWT context pipeline (`src/server/
      req: express.Request;
      res: express.Response;
      user: AuthUser | null;
+     authSource?: 'firebase' | 'oauth';
      isAppAllowed: boolean;
      isAdmin: boolean;
-     hasAiPlan: boolean;
+     allowAdminOverride?: boolean;
+     hasAiPlan?: boolean;
      requestLoaders?: RequestScopedLoaders;
    }
    ```
@@ -68,8 +70,8 @@ Observability must be automatic across new features, zero-cost (`0 KB` UI bundle
    - `createDiagnosticsTrpcLink` sits on **both** `trpcClient` and `trpcVanilla` and parses `Server-Timing` headers in `customFetch` when `isDiagnosticsSinkActive()` is true (`null` pointer check when off).
 3. **Local-First Cache & Sharded IndexedDB Persister (`src/lib/queryClient.ts`, `src/lib/idbQueryShardPersister.ts`, `src/stores/entityCacheStore.ts`):**
    - Tracks Phase 1/Phase 2 `bookish-cache-v3` shard hydration, debounced shard flushes, and `zustand/middleware` `devtools` (`enabled: import.meta.env.DEV`) on `useEntityCacheStore`.
-4. **Web Workers & SSE Streams (`src/hooks/constellationDataHelpers.ts`, `src/pages/spruce-up/useSpruceUp.ts`, `src/hooks/useBulkEnrichment.ts`):**
-   - Emits `worker:span` (`umap`, `duplicate-detection`) and `sse:event` (`/api/enrichment/stream`) spans.
+4. **Web Workers & SSE Streams (`src/lib/umapWorkerAdapter.ts`, `src/lib/duplicateDetectionWorker.ts`, `src/lib/bulkEnrichmentSync.ts`):**
+   - Emits `worker:span` (`umap`, `duplicate-detection`) and `sse:event` (`/api/enrichment/stream`) spans without hook-level ESLint exemptions.
 
 ---
 
@@ -90,7 +92,7 @@ When an administrator enables **Debug HUD** (`UserProfileDialog` switch or `Ctrl
 
 ### Invariants for Offline Behavior
 - **Service Worker & Build-Versioned Tiered Asset Caching (`public/sw.js`):**
-  - Build hash cache names (`__BOOKISH_SW_VERSION__` substituted by Vite on build via `src/lib/swBuildVersion.ts`) automatically purge stale caches on deploy while preserving `POST /share-target` PWA share intake (`public/manifest.json`).
+  - Build hash cache names (`__BOOKISH_SW_VERSION__` substituted by Vite on build via `src/lib/swBuildVersion.ts`) automatically purge stale caches on deploy while preserving `POST /share-target` PWA share intake (`public/manifest.webmanifest`).
   - **App Shell (`bookish-shell-<ver>`):** HTML navigation requests (`request.mode === 'navigate'`) use Network-First with an offline fallback to the precached `/` app shell so deep links (`/library/:id`, `/library/:id/book/:bookId`, `/reading/timeline`, etc.) boot cleanly without a network connection.
   - **Static Bundles & Web Workers (`bookish-static-<ver>`):** Hashed `/assets/*` bundles, scripts, stylesheets, and Web Workers (`umap.worker`, `duplicateDetection.worker`) are cached via Cache-First / Network-First fallback and warmed during browser idle periods via Save-Data-aware `preloadCoreRouteChunks()`.
   - **Typography (`bookish-fonts-<ver>`):** Google Fonts CSS (`fonts.googleapis.com`) and WOFF2 binaries (`fonts.gstatic.com`) use Cache-First to preserve `Plus Jakarta Sans`, `Manrope`, `JetBrains Mono`, and `Playfair Display` offline.

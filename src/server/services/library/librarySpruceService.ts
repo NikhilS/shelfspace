@@ -266,7 +266,6 @@ export async function resetMetadata(
         'enrichmentStatus.genre': FieldValue.delete(),
         'fieldSources.genre': FieldValue.delete(),
         'fieldSources.primaryGenre': FieldValue.delete(),
-        skippedProviders: FieldValue.delete(),
         updatedAt: serverTs,
       };
     } else if (metadataType === 'geo') {
