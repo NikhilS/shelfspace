@@ -183,7 +183,7 @@ export function DimensionsBento() {
                     }`}
                   >
                     <span className="truncate">{shelf.label}</span>
-                    <span className="font-mono tabular-nums text-[11px] opacity-85 ml-1.5">
+                    <span className="font-mono tabular-nums text-[11px] ml-1.5">
                       {shelf.count}
                     </span>
                   </div>

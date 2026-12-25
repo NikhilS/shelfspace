@@ -238,7 +238,7 @@ module.exports = [
     },
   },
   {
-    files: ['vite.config.ts'],
+    files: ['vite.config.ts', 'playwright.config.ts'],
     rules: {
       'no-restricted-syntax': 'off',
     },

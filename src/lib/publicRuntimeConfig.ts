@@ -1,16 +1,9 @@
-export interface PublicFirebaseConfigOverrides {
-  apiKey?: string;
-  authDomain?: string;
-  projectId?: string;
-  storageBucket?: string;
-  messagingSenderId?: string;
-  appId?: string;
-}
+import type {
+  PublicFirebaseConfigOverrides,
+  PublicRuntimeConfig,
+} from '../types/publicRuntimeConfig';
 
-export interface PublicRuntimeConfig {
-  googleMapsApiKey?: string;
-  firebase?: PublicFirebaseConfigOverrides;
-}
+export type {PublicFirebaseConfigOverrides, PublicRuntimeConfig};
 
 declare global {
   interface Window {

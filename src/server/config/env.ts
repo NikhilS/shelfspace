@@ -2,7 +2,7 @@ import {z} from 'zod';
 import type {
   PublicFirebaseConfigOverrides,
   PublicRuntimeConfig,
-} from '../../lib/publicRuntimeConfig';
+} from '../../types/publicRuntimeConfig';
 
 const optionalTrimmedString = z.preprocess(
   val => (typeof val === 'string' && val.trim() === '' ? undefined : val),
@@ -231,6 +231,17 @@ export function getPublicRuntimeConfigFromEnv(
 
   if (Object.keys(firebaseOverrides).length > 0) {
     result.firebase = firebaseOverrides;
+  }
+
+  const rawAuthEmulatorHost = env.FIREBASE_AUTH_EMULATOR_HOST?.trim();
+  if (!env.K_SERVICE?.trim() && rawAuthEmulatorHost) {
+    const normalized = rawAuthEmulatorHost.replace(/^https?:\/\//i, '');
+    if (
+      normalized.startsWith('127.0.0.1:') ||
+      normalized.startsWith('localhost:')
+    ) {
+      result.authEmulatorUrl = `http://${normalized}`;
+    }
   }
 
   return result;

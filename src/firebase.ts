@@ -1,7 +1,21 @@
 import {initializeApp} from 'firebase/app';
-import {getAuth, connectAuthEmulator} from 'firebase/auth';
+import {
+  getAuth,
+  connectAuthEmulator,
+  signInWithEmailAndPassword,
+} from 'firebase/auth';
 import firebaseConfig from '../firebase-applet-config.json';
-import {resolvePublicFirebaseConfig} from './lib/publicRuntimeConfig';
+import {
+  getPublicRuntimeConfig,
+  resolvePublicFirebaseConfig,
+} from './lib/publicRuntimeConfig';
+
+interface EmulatorAuthWindow extends Window {
+  __BOOKISH_EMULATOR_SIGN_IN__?: (
+    email: string,
+    password: string,
+  ) => Promise<void>;
+}
 
 // Initialize Firebase App & Authentication for client-side OAuth token generation.
 // Runtime server-injected overrides (window.__BOOKISH_PUBLIC_CONFIG__.firebase) take precedence.
@@ -9,10 +23,24 @@ import {resolvePublicFirebaseConfig} from './lib/publicRuntimeConfig';
 export const app = initializeApp(resolvePublicFirebaseConfig(firebaseConfig));
 export const auth = getAuth(app);
 
-if (
+const runtimeAuthEmulatorUrl = getPublicRuntimeConfig().authEmulatorUrl;
+const useViteAuthEmulator =
   typeof import.meta !== 'undefined' &&
   import.meta.env &&
-  import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true'
-) {
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', {disableWarnings: true});
+  import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true';
+
+const resolvedAuthEmulatorUrl =
+  runtimeAuthEmulatorUrl ||
+  (useViteAuthEmulator ? 'http://127.0.0.1:9099' : '');
+
+if (resolvedAuthEmulatorUrl) {
+  connectAuthEmulator(auth, resolvedAuthEmulatorUrl, {disableWarnings: true});
+  if (typeof window !== 'undefined') {
+    (window as EmulatorAuthWindow).__BOOKISH_EMULATOR_SIGN_IN__ = async (
+      email: string,
+      password: string,
+    ) => {
+      await signInWithEmailAndPassword(auth, email, password);
+    };
+  }
 }

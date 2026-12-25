@@ -87,7 +87,7 @@ describe('LibraryHeader - Adaptive Density & Curated Hero Controls', () => {
 
     expect(screen.getByText('Read-Only')).toBeInTheDocument();
     expect(screen.getByText(/Shared by Alex Reader/i)).toBeInTheDocument();
-    expect(screen.queryByLabelText('Hero Art Style')).toBeNull();
+    expect(screen.queryByLabelText(/Hero Art Style/i)).toBeNull();
     expect(screen.queryByLabelText('Reshuffle Hero Books')).toBeNull();
   });
 
@@ -113,7 +113,7 @@ describe('LibraryHeader - Adaptive Density & Curated Hero Controls', () => {
     fireEvent.click(reshuffleBtn);
     expect(onReshuffleHero).toHaveBeenCalledTimes(1);
 
-    const styleBtn = screen.getByLabelText('Hero Art Style');
+    const styleBtn = screen.getByLabelText(/Hero Art Style/i);
     fireEvent.click(styleBtn);
 
     // Dialog renders in document.body portal (outside header container) so all 9 options are visible on mobile

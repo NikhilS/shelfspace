@@ -439,6 +439,45 @@ export function ReadStackCanvasCard({
     setActiveIndex(prev => (prev + 1) % stackBooks.length);
   };
 
+  const handleCanvasKeyDown = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
+    if (stackBooks.length === 0) {
+      return;
+    }
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (stackBooks.length > 1) {
+        setActiveIndex(prev => (prev + 1) % stackBooks.length);
+      }
+      return;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (stackBooks.length > 1) {
+        setActiveIndex(
+          prev => (prev - 1 + stackBooks.length) % stackBooks.length,
+        );
+      }
+      return;
+    }
+    if (e.key === 'Home') {
+      e.preventDefault();
+      setActiveIndex(0);
+      return;
+    }
+    if (e.key === 'End') {
+      e.preventDefault();
+      setActiveIndex(stackBooks.length - 1);
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      const targetBook = activeBook || stackBooks[0];
+      if (targetBook) {
+        openStackBookDetails(targetBook);
+      }
+    }
+  };
+
   return (
     <div className="bento-card p-5 sm:p-6 flex flex-col justify-between h-full min-w-0">
       {/* Header */}
@@ -496,6 +535,9 @@ export function ReadStackCanvasCard({
           <div className="relative w-full h-[210px] sm:h-[225px] flex items-center justify-center my-1 select-none">
             <canvas
               ref={canvasRef}
+              role="region"
+              tabIndex={0}
+              onKeyDown={handleCanvasKeyDown}
               onMouseMove={handleMouseMove}
               onMouseLeave={() => setHoveredIndex(null)}
               onTouchStart={handleTouchStart}
@@ -503,9 +545,20 @@ export function ReadStackCanvasCard({
               onTouchEnd={handleTouchEnd}
               onTouchCancel={handleTouchEnd}
               onClick={handleCanvasClick}
-              aria-label={`Interactive stack of your last ${stackBooks.length} finished books`}
-              className="w-full h-full block cursor-pointer touch-pan-y"
+              aria-label={`Interactive stack of your last ${stackBooks.length} finished books${activeBook ? `. Currently selected: ${toTitleCase(activeBook.title)} by ${toTitleCase(activeBook.author)}` : ''}`}
+              aria-describedby="read-stack-canvas-instructions"
+              className="w-full h-full block cursor-pointer touch-pan-y rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
             />
+            <p id="read-stack-canvas-instructions" className="sr-only">
+              Use Left and Right arrow keys to cycle through recently finished
+              books, Home or End to jump to the start or end of the stack, and
+              Enter or Space to open the selected book.
+            </p>
+            <div role="status" aria-live="polite" className="sr-only">
+              {activeBook
+                ? `Book ${safeActiveIndex + 1} of ${stackBooks.length}: ${toTitleCase(activeBook.title)} by ${toTitleCase(activeBook.author)}.`
+                : ''}
+            </div>
 
             {/* Shared-Element Cover Anchor for Top Book on Pile */}
             {activeBook && (
@@ -563,12 +616,13 @@ export function ReadStackCanvasCard({
 
           {/* Active Top-of-Stack Book Callout Footer */}
           {activeBook && (
-            <div
+            <button
+              type="button"
               onClick={() => openStackBookDetails(activeBook)}
-              className="mt-2 pt-3 border-t border-outline-variant/50 flex items-center justify-between gap-3 cursor-pointer group"
+              className="w-full text-left mt-2 pt-3 border-t border-outline-variant/50 flex items-center justify-between gap-3 cursor-pointer group rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
             >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 block">
+                <span className="flex items-center gap-2">
                   <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant">
                     {safeActiveIndex === 0
                       ? 'Most Recent Read'
@@ -581,23 +635,23 @@ export function ReadStackCanvasCard({
                         {activeBook.userRating}/5
                       </span>
                     )}
-                </div>
-                <p className="font-serif text-sm font-semibold text-on-surface group-hover:text-primary transition-colors truncate">
+                </span>
+                <span className="block font-serif text-sm font-semibold text-on-surface group-hover:text-primary transition-colors truncate">
                   {toTitleCase(activeBook.title)}
-                </p>
-                <p className="font-sans text-xs text-on-surface-variant truncate">
+                </span>
+                <span className="block font-sans text-xs text-on-surface-variant truncate">
                   {toTitleCase(activeBook.author)}
                   {' · '}
                   {activeBook.ownershipStatus === 'unowned' ||
                   activeBook.isVirtual
                     ? 'Un-owned'
                     : `In ${toTitleCase(activeBook.libraryName)}`}
-                </p>
-              </div>
+                </span>
+              </span>
               <span className="text-xs font-sans font-semibold text-primary group-hover:translate-x-0.5 transition-transform shrink-0">
                 Open →
               </span>
-            </div>
+            </button>
           )}
         </>
       )}

@@ -6,8 +6,23 @@ import {Button, buttonVariants} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
 import {useAuth} from '../../stores/authStore';
 import {trpc} from '../../lib/trpc';
+import {
+  getTabAriaProps,
+  getTabPanelAriaProps,
+  handleTablistKeyDown,
+} from '../../lib/tablistA11y';
 
 type SnippetTab = 'client_credentials' | 'authorization_code' | 'endpoints';
+
+const QUICKSTART_TABS: ReadonlyArray<{id: SnippetTab; label: string}> = [
+  {id: 'client_credentials', label: 'Client Credentials (curl)'},
+  {id: 'authorization_code', label: 'Auth Code + PKCE (curl)'},
+  {id: 'endpoints', label: 'Endpoints & Limits'},
+];
+const QUICKSTART_TAB_IDS: readonly SnippetTab[] = QUICKSTART_TABS.map(
+  tab => tab.id,
+);
+const QUICKSTART_TAB_PREFIX = 'quickstart-flow';
 
 export function PublicApiQuickstartCard() {
   const {user} = useAuth();
@@ -245,21 +260,23 @@ export function PublicApiQuickstartCard() {
         aria-label="API quickstart flow examples"
         className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-surface-container border border-outline-variant/40"
       >
-        {(
-          [
-            {id: 'client_credentials', label: 'Client Credentials (curl)'},
-            {id: 'authorization_code', label: 'Auth Code + PKCE (curl)'},
-            {id: 'endpoints', label: 'Endpoints & Limits'},
-          ] as const
-        ).map(tab => {
+        {QUICKSTART_TABS.map(tab => {
           const active = activeTab === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
-              role="tab"
-              aria-selected={active}
+              {...getTabAriaProps(QUICKSTART_TAB_PREFIX, tab.id, active)}
               onClick={() => setActiveTab(tab.id)}
+              onKeyDown={e =>
+                handleTablistKeyDown(
+                  e,
+                  QUICKSTART_TAB_IDS,
+                  activeTab,
+                  setActiveTab,
+                  {prefix: QUICKSTART_TAB_PREFIX},
+                )
+              }
               className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
                   ? 'bg-surface-container-lowest text-on-surface shadow-xs'
@@ -272,215 +289,233 @@ export function PublicApiQuickstartCard() {
         })}
       </div>
 
-      {activeTab === 'client_credentials' && (
-        <div className="space-y-5">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-on-surface">
-                01. Request a 1-hour Bearer Access Token
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  void copySnippet(
-                    clientCredentialsTokenCurl,
-                    'cc-token',
-                    'token curl command',
-                  )
-                }
-                className="h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+      <div {...getTabPanelAriaProps(QUICKSTART_TAB_PREFIX, activeTab)}>
+        {activeTab === 'client_credentials' && (
+          <div className="space-y-5">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-on-surface">
+                  01. Request a 1-hour Bearer Access Token
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    void copySnippet(
+                      clientCredentialsTokenCurl,
+                      'cc-token',
+                      'token curl command',
+                    )
+                  }
+                  className="h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  {copiedKey === 'cc-token' ? (
+                    <Check className="w-3.5 h-3.5 text-tertiary" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>Copy</span>
+                </Button>
+              </div>
+              <pre
+                tabIndex={0}
+                className="rounded-xl bg-surface-container p-4 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
               >
-                {copiedKey === 'cc-token' ? (
-                  <Check className="w-3.5 h-3.5 text-tertiary" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-                <span>Copy</span>
-              </Button>
+                <code>{clientCredentialsTokenCurl}</code>
+              </pre>
             </div>
-            <pre className="rounded-xl bg-surface-container p-4 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/40">
-              <code>{clientCredentialsTokenCurl}</code>
-            </pre>
-          </div>
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-on-surface">
-                02. List Editable Destination Libraries (Optional Discovery)
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  void copySnippet(
-                    listLibrariesCurl,
-                    'list-libs-curl',
-                    'list libraries curl command',
-                  )
-                }
-                className="h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-on-surface">
+                  02. List Editable Destination Libraries (Optional Discovery)
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    void copySnippet(
+                      listLibrariesCurl,
+                      'list-libs-curl',
+                      'list libraries curl command',
+                    )
+                  }
+                  className="h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  {copiedKey === 'list-libs-curl' ? (
+                    <Check className="w-3.5 h-3.5 text-tertiary" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>Copy</span>
+                </Button>
+              </div>
+              <pre
+                tabIndex={0}
+                className="rounded-xl bg-surface-container p-4 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
               >
-                {copiedKey === 'list-libs-curl' ? (
-                  <Check className="w-3.5 h-3.5 text-tertiary" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-                <span>Copy</span>
-              </Button>
+                <code>{listLibrariesCurl}</code>
+              </pre>
             </div>
-            <pre className="rounded-xl bg-surface-container p-4 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/40">
-              <code>{listLibrariesCurl}</code>
-            </pre>
-          </div>
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-on-surface">
-                03. Stage Purchased Books Idempotently
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  void copySnippet(
-                    stageBooksCurl,
-                    'stage-curl',
-                    'staging curl command',
-                  )
-                }
-                className="h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-on-surface">
+                  03. Stage Purchased Books Idempotently
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    void copySnippet(
+                      stageBooksCurl,
+                      'stage-curl',
+                      'staging curl command',
+                    )
+                  }
+                  className="h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  {copiedKey === 'stage-curl' ? (
+                    <Check className="w-3.5 h-3.5 text-tertiary" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>Copy</span>
+                </Button>
+              </div>
+              <pre
+                tabIndex={0}
+                className="rounded-xl bg-surface-container p-4 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
               >
-                {copiedKey === 'stage-curl' ? (
-                  <Check className="w-3.5 h-3.5 text-tertiary" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-                <span>Copy</span>
-              </Button>
+                <code>{stageBooksCurl}</code>
+              </pre>
             </div>
-            <pre className="rounded-xl bg-surface-container p-4 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/40">
-              <code>{stageBooksCurl}</code>
-            </pre>
           </div>
-        </div>
-      )}
+        )}
 
-      {activeTab === 'authorization_code' && (
-        <div className="space-y-5">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-on-surface">
-                01. Direct Browser to PKCE S256 Consent Screen
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  void copySnippet(
-                    authCodeAuthorizeUrl,
-                    'ac-url',
-                    'authorization URL',
-                  )
-                }
-                className="h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+        {activeTab === 'authorization_code' && (
+          <div className="space-y-5">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-on-surface">
+                  01. Direct Browser to PKCE S256 Consent Screen
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    void copySnippet(
+                      authCodeAuthorizeUrl,
+                      'ac-url',
+                      'authorization URL',
+                    )
+                  }
+                  className="h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  {copiedKey === 'ac-url' ? (
+                    <Check className="w-3.5 h-3.5 text-tertiary" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>Copy</span>
+                </Button>
+              </div>
+              <pre
+                tabIndex={0}
+                className="rounded-xl bg-surface-container p-4 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
               >
-                {copiedKey === 'ac-url' ? (
-                  <Check className="w-3.5 h-3.5 text-tertiary" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-                <span>Copy</span>
-              </Button>
+                <code>{authCodeAuthorizeUrl}</code>
+              </pre>
             </div>
-            <pre className="rounded-xl bg-surface-container p-4 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/40">
-              <code>{authCodeAuthorizeUrl}</code>
-            </pre>
-          </div>
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-on-surface">
-                02. Exchange Single-Use Code + Verifier for Access &amp; Refresh
-                Tokens
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  void copySnippet(
-                    authCodeExchangeCurl,
-                    'ac-exchange',
-                    'code exchange curl command',
-                  )
-                }
-                className="h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-on-surface">
+                  02. Exchange Single-Use Code + Verifier for Access &amp;
+                  Refresh Tokens
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    void copySnippet(
+                      authCodeExchangeCurl,
+                      'ac-exchange',
+                      'code exchange curl command',
+                    )
+                  }
+                  className="h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  {copiedKey === 'ac-exchange' ? (
+                    <Check className="w-3.5 h-3.5 text-tertiary" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>Copy</span>
+                </Button>
+              </div>
+              <pre
+                tabIndex={0}
+                className="rounded-xl bg-surface-container p-4 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
               >
-                {copiedKey === 'ac-exchange' ? (
-                  <Check className="w-3.5 h-3.5 text-tertiary" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-                <span>Copy</span>
-              </Button>
+                <code>{authCodeExchangeCurl}</code>
+              </pre>
             </div>
-            <pre className="rounded-xl bg-surface-container p-4 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/40">
-              <code>{authCodeExchangeCurl}</code>
-            </pre>
           </div>
-        </div>
-      )}
+        )}
 
-      {activeTab === 'endpoints' && (
-        <div className="divide-y divide-outline-variant/30 text-xs">
-          <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-            <span className="font-semibold text-on-surface">
-              List Editable Libraries
-            </span>
-            <code className="font-mono text-on-surface-variant">
-              GET {origin}/api/v1/libraries
-            </code>
+        {activeTab === 'endpoints' && (
+          <div className="divide-y divide-outline-variant/30 text-xs">
+            <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <span className="font-semibold text-on-surface">
+                List Editable Libraries
+              </span>
+              <code className="font-mono text-on-surface-variant">
+                GET {origin}/api/v1/libraries
+              </code>
+            </div>
+            <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <span className="font-semibold text-on-surface">
+                Stage Draft Books
+              </span>
+              <code className="font-mono text-on-surface-variant">
+                POST {origin}
+                /api/v1/libraries/&#123;libraryId&#125;/staged-books
+              </code>
+            </div>
+            <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <span className="font-semibold text-on-surface">
+                OAuth 2.0 Token &amp; Revocation
+              </span>
+              <code className="font-mono text-on-surface-variant">
+                POST {origin}/api/oauth/token · POST {origin}/api/oauth/revoke
+              </code>
+            </div>
+            <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <span className="font-semibold text-on-surface">
+                RFC 8414 Discovery Metadata
+              </span>
+              <code className="font-mono text-on-surface-variant">
+                GET {discoveryUrl}
+              </code>
+            </div>
+            <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <span className="font-semibold text-on-surface">
+                Operational Limits
+              </span>
+              <span className="font-mono tabular-nums text-on-surface-variant">
+                60 requests/min per client · 50 books/request · 1h access TTL ·
+                90d rotating refresh TTL
+              </span>
+            </div>
           </div>
-          <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-            <span className="font-semibold text-on-surface">
-              Stage Draft Books
-            </span>
-            <code className="font-mono text-on-surface-variant">
-              POST {origin}/api/v1/libraries/&#123;libraryId&#125;/staged-books
-            </code>
-          </div>
-          <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-            <span className="font-semibold text-on-surface">
-              OAuth 2.0 Token &amp; Revocation
-            </span>
-            <code className="font-mono text-on-surface-variant">
-              POST {origin}/api/oauth/token · POST {origin}/api/oauth/revoke
-            </code>
-          </div>
-          <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-            <span className="font-semibold text-on-surface">
-              RFC 8414 Discovery Metadata
-            </span>
-            <code className="font-mono text-on-surface-variant">
-              GET {discoveryUrl}
-            </code>
-          </div>
-          <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-            <span className="font-semibold text-on-surface">
-              Operational Limits
-            </span>
-            <span className="font-mono tabular-nums text-on-surface-variant">
-              60 requests/min per client · 50 books/request · 1h access TTL ·
-              90d rotating refresh TTL
-            </span>
-          </div>
-        </div>
-      )}
+        )}
+      </div>
     </section>
   );
 }

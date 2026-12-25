@@ -200,7 +200,6 @@ export default defineConfig(() => {
         '@vis.gl/react-google-maps',
         'react-zxing',
         'papaparse',
-        'three',
         'umap-js',
       ],
     },

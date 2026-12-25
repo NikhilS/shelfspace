@@ -29,6 +29,11 @@ import {
   setLibraryPendingStagedCountInCaches,
 } from '../lib/readingStatusCache';
 import {preloadRouteChunk} from '../lib/routePreload';
+import {
+  getTabAriaProps,
+  getTabPanelAriaProps,
+  handleTablistKeyDown,
+} from '../lib/tablistA11y';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {toTitleCase} from '../lib/utils';
 import {useAuth} from '../stores/authStore';
@@ -43,6 +48,13 @@ import {QuickStageDialog} from './staging/QuickStageDialog';
 import {StagedBookCard} from './staging/StagedBookCard';
 
 export type StagingFilterTab = 'pending' | 'duplicates' | 'resolved';
+
+const STAGING_FILTER_TAB_IDS: readonly StagingFilterTab[] = [
+  'pending',
+  'duplicates',
+  'resolved',
+];
+const STAGING_TAB_PREFIX = 'staging-filter';
 
 interface CachedStagedListData {
   items: StoredStagedBookDoc[];
@@ -718,9 +730,17 @@ export function StagingView() {
               <button
                 key={tab.id}
                 type="button"
-                role="tab"
-                aria-selected={isActive}
+                {...getTabAriaProps(STAGING_TAB_PREFIX, tab.id, isActive)}
                 onClick={() => handleSetTab(tab.id)}
+                onKeyDown={e =>
+                  handleTablistKeyDown(
+                    e,
+                    STAGING_FILTER_TAB_IDS,
+                    activeTab,
+                    handleSetTab,
+                    {prefix: STAGING_TAB_PREFIX},
+                  )
+                }
                 data-testid={`staging-tab-${tab.id}`}
                 className={`relative flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-sans font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   isActive
@@ -816,82 +836,84 @@ export function StagingView() {
       )}
 
       {/* List or Empty State */}
-      {filteredItems.length === 0 ? (
-        <div
-          data-testid="staging-empty-state"
-          className="bg-surface-container-low rounded-xl border border-outline-variant/50 py-14 px-6 text-center max-w-2xl mx-auto"
-        >
-          <div className="flex items-center justify-center mx-auto mb-3 text-on-surface">
-            {searchQuery.trim() ? (
-              <MagnifyingBookmarkIllustration className="w-20 h-16" />
-            ) : (
-              <StagingTrayIllustration className="w-24 h-18" />
-            )}
+      <div {...getTabPanelAriaProps(STAGING_TAB_PREFIX, activeTab)}>
+        {filteredItems.length === 0 ? (
+          <div
+            data-testid="staging-empty-state"
+            className="bg-surface-container-low rounded-xl border border-outline-variant/50 py-14 px-6 text-center max-w-2xl mx-auto"
+          >
+            <div className="flex items-center justify-center mx-auto mb-3 text-on-surface">
+              {searchQuery.trim() ? (
+                <MagnifyingBookmarkIllustration className="w-20 h-16" />
+              ) : (
+                <StagingTrayIllustration className="w-24 h-18" />
+              )}
+            </div>
+
+            <h2 className="font-serif text-lg sm:text-xl font-semibold text-on-surface mb-1.5">
+              {searchQuery.trim()
+                ? 'No matching drafts found'
+                : activeTab === 'duplicates'
+                  ? 'No duplicate warnings waiting'
+                  : activeTab === 'resolved'
+                    ? 'No recently resolved drafts'
+                    : 'Your staging tray is clear'}
+            </h2>
+
+            <p className="font-sans text-sm text-on-surface-variant leading-relaxed max-w-md mx-auto mb-6">
+              {searchQuery.trim()
+                ? `No staged books matched "${searchQuery.trim()}". Try clearing your search filter.`
+                : activeTab === 'duplicates'
+                  ? 'None of your pending staged books overlap with titles already on your shelf.'
+                  : activeTab === 'resolved'
+                    ? 'Books you approve onto your shelf or dismiss from staging will appear here for quick reference.'
+                    : 'Stage incoming purchases, gift ideas, or reading suggestions here to inspect cover art and check for duplicates before shelving.'}
+            </p>
+
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {searchQuery.trim() ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setSearchQuery('')}
+                  className="rounded-lg text-xs font-sans font-semibold whitespace-nowrap shrink-0"
+                >
+                  Clear Search
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  disabled={!isOnline}
+                  onClick={() => isOnline && setIsQuickStageOpen(true)}
+                  data-testid="empty-state-stage-books-btn"
+                  className="rounded-lg text-xs font-sans font-semibold whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5 mr-1.5" />
+                  <span>Stage Books</span>
+                </Button>
+              )}
+            </div>
           </div>
-
-          <h2 className="font-serif text-lg sm:text-xl font-semibold text-on-surface mb-1.5">
-            {searchQuery.trim()
-              ? 'No matching drafts found'
-              : activeTab === 'duplicates'
-                ? 'No duplicate warnings waiting'
-                : activeTab === 'resolved'
-                  ? 'No recently resolved drafts'
-                  : 'Your staging tray is clear'}
-          </h2>
-
-          <p className="font-sans text-sm text-on-surface-variant leading-relaxed max-w-md mx-auto mb-6">
-            {searchQuery.trim()
-              ? `No staged books matched "${searchQuery.trim()}". Try clearing your search filter.`
-              : activeTab === 'duplicates'
-                ? 'None of your pending staged books overlap with titles already on your shelf.'
-                : activeTab === 'resolved'
-                  ? 'Books you approve onto your shelf or dismiss from staging will appear here for quick reference.'
-                  : 'Stage incoming purchases, gift ideas, or reading suggestions here to inspect cover art and check for duplicates before shelving.'}
-          </p>
-
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            {searchQuery.trim() ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setSearchQuery('')}
-                className="rounded-lg text-xs font-sans font-semibold whitespace-nowrap shrink-0"
-              >
-                Clear Search
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                disabled={!isOnline}
-                onClick={() => isOnline && setIsQuickStageOpen(true)}
-                data-testid="empty-state-stage-books-btn"
-                className="rounded-lg text-xs font-sans font-semibold whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5 mr-1.5" />
-                <span>Stage Books</span>
-              </Button>
-            )}
+        ) : (
+          <div className="space-y-3" data-testid="staging-items-list">
+            {filteredItems.map(item => (
+              <StagedBookCard
+                key={item.id}
+                libraryId={libraryId || ''}
+                item={item}
+                isSelected={selectedIds.has(item.id)}
+                isBusy={isMutating}
+                isOnline={isOnline}
+                onToggleSelect={handleToggleSelect}
+                onEdit={draft => setEditingItem(draft)}
+                onApprove={id => void handleApproveIds([id])}
+                onReject={id => void handleRejectIds([id])}
+                onRestore={id => void handleRestoreId(id)}
+              />
+            ))}
           </div>
-        </div>
-      ) : (
-        <div className="space-y-3" data-testid="staging-items-list">
-          {filteredItems.map(item => (
-            <StagedBookCard
-              key={item.id}
-              libraryId={libraryId || ''}
-              item={item}
-              isSelected={selectedIds.has(item.id)}
-              isBusy={isMutating}
-              isOnline={isOnline}
-              onToggleSelect={handleToggleSelect}
-              onEdit={draft => setEditingItem(draft)}
-              onApprove={id => void handleApproveIds([id])}
-              onReject={id => void handleRejectIds([id])}
-              onRestore={id => void handleRestoreId(id)}
-            />
-          ))}
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Compact Sticky Batch Action Bar (strictly single-row, <= 15% mobile viewport height) */}
       {selectedIds.size > 0 && (

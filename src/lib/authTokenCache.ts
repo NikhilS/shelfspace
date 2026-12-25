@@ -42,8 +42,18 @@ function decodeBase64UrlSegment(segment: string): string | null {
     if (typeof atob === 'function') {
       return atob(padded);
     }
-    if (typeof Buffer !== 'undefined') {
-      return Buffer.from(padded, 'base64').toString('utf8');
+    const maybeBuffer = (
+      globalThis as {
+        Buffer?: {
+          from?: (
+            input: string,
+            encoding: 'base64',
+          ) => {toString: (enc: 'utf8') => string};
+        };
+      }
+    ).Buffer;
+    if (maybeBuffer && typeof maybeBuffer.from === 'function') {
+      return maybeBuffer.from(padded, 'base64').toString('utf8');
     }
     return null;
   } catch {

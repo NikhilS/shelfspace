@@ -7,6 +7,7 @@ import {Button, buttonVariants} from '@/components/ui/button';
 import {cn} from '@/lib/utils';
 import {useAuth} from '../stores/authStore';
 import {useAppPermissions} from '../hooks/useAppPermissions';
+import {SkipToContentLink} from '../components/layout/SkipToContentLink';
 import {
   buildAgentHandoffPrompt,
   buildPublicApiCodeExamples,
@@ -14,8 +15,22 @@ import {
   normalizeGuideBaseUrl,
 } from '../lib/publicApiGuide';
 import {ApiSchemaAndExamplesSection} from './developers/ApiSchemaAndExamplesSection';
+import {
+  getTabAriaProps,
+  getTabPanelAriaProps,
+  handleTablistKeyDown,
+} from '../lib/tablistA11y';
 
 type OauthFlowTab = 'client_credentials' | 'authorization_code';
+
+const OAUTH_FLOW_TABS: ReadonlyArray<{id: OauthFlowTab; label: string}> = [
+  {id: 'client_credentials', label: 'Client Credentials'},
+  {id: 'authorization_code', label: 'Auth Code + PKCE'},
+];
+const OAUTH_FLOW_TAB_IDS: readonly OauthFlowTab[] = OAUTH_FLOW_TABS.map(
+  tab => tab.id,
+);
+const OAUTH_FLOW_TAB_PREFIX = 'public-api-oauth-flow';
 
 export function ApiGettingStartedView() {
   const {user, signIn} = useAuth();
@@ -87,6 +102,7 @@ export function ApiGettingStartedView() {
 
   return (
     <div className="bg-background text-on-background font-sans antialiased selection:bg-primary/20 selection:text-primary min-h-screen flex flex-col overflow-x-hidden">
+      <SkipToContentLink />
       {/* 3-Zone Top Bar Contract */}
       <header className="sticky top-0 w-full z-30 bg-background/92 backdrop-blur-xl border-b border-outline-variant/60">
         <div className="flex items-center justify-between gap-8 h-16 px-4 sm:px-6 lg:px-8 w-full max-w-[1280px] mx-auto">
@@ -165,7 +181,11 @@ export function ApiGettingStartedView() {
         </div>
       </header>
 
-      <main className="flex-grow w-full">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-grow w-full focus:outline-none"
+      >
         {/* SECTION 1: HERO + AGENT HANDOFF STUDIO */}
         <section
           id="for-agents"
@@ -276,7 +296,10 @@ export function ApiGettingStartedView() {
                     4 env vars
                   </span>
                 </div>
-                <pre className="text-xs font-mono text-on-surface-variant whitespace-pre-wrap leading-relaxed overflow-x-auto">
+                <pre
+                  tabIndex={0}
+                  className="text-xs font-mono text-on-surface-variant whitespace-pre-wrap leading-relaxed overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-md"
+                >
                   <code>{agentPrompt}</code>
                 </pre>
               </div>
@@ -366,7 +389,10 @@ export function ApiGettingStartedView() {
                 </p>
               </div>
               <div className="lg:col-span-7">
-                <pre className="rounded-xl bg-surface-container p-4 sm:p-5 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/50">
+                <pre
+                  tabIndex={0}
+                  className="rounded-xl bg-surface-container p-4 sm:p-5 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                >
                   <code>{`export BOOKISH_BASE_URL="${origin}"
 export BOOKISH_CLIENT_ID="bk_client_..."
 export BOOKISH_CLIENT_SECRET="bk_cs_..."   # Keep server-side; never commit
@@ -400,20 +426,27 @@ export BOOKISH_LIBRARY_NAME="Home Library"`}</code>
                   aria-label="OAuth 2.0 grant flow"
                   className="mt-4 inline-flex items-center gap-1 p-1 rounded-lg bg-surface-container border border-outline-variant/50"
                 >
-                  {(
-                    [
-                      {id: 'client_credentials', label: 'Client Credentials'},
-                      {id: 'authorization_code', label: 'Auth Code + PKCE'},
-                    ] as const
-                  ).map(tab => {
+                  {OAUTH_FLOW_TABS.map(tab => {
                     const active = oauthFlowTab === tab.id;
                     return (
                       <button
                         key={tab.id}
                         type="button"
-                        role="tab"
-                        aria-selected={active}
+                        {...getTabAriaProps(
+                          OAUTH_FLOW_TAB_PREFIX,
+                          tab.id,
+                          active,
+                        )}
                         onClick={() => setOauthFlowTab(tab.id)}
+                        onKeyDown={e =>
+                          handleTablistKeyDown(
+                            e,
+                            OAUTH_FLOW_TAB_IDS,
+                            oauthFlowTab,
+                            setOauthFlowTab,
+                            {prefix: OAUTH_FLOW_TAB_PREFIX},
+                          )
+                        }
                         className={`relative px-3 py-1.5 rounded-md text-xs font-sans font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                           active
                             ? 'text-on-surface'
@@ -429,6 +462,7 @@ export BOOKISH_LIBRARY_NAME="Home Library"`}</code>
                               damping: 38,
                             }}
                             className="absolute inset-0 rounded-md bg-surface-container-lowest shadow-xs"
+                            aria-hidden="true"
                           />
                         )}
                         <span className="relative z-10">{tab.label}</span>
@@ -438,7 +472,10 @@ export BOOKISH_LIBRARY_NAME="Home Library"`}</code>
                 </div>
               </div>
 
-              <div className="lg:col-span-7">
+              <div
+                {...getTabPanelAriaProps(OAUTH_FLOW_TAB_PREFIX, oauthFlowTab)}
+                className="lg:col-span-7"
+              >
                 {oauthFlowTab === 'client_credentials' ? (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2 text-xs text-on-surface-variant">
@@ -466,7 +503,10 @@ export BOOKISH_LIBRARY_NAME="Home Library"`}</code>
                         <span>Copy</span>
                       </Button>
                     </div>
-                    <pre className="rounded-xl bg-surface-container p-4 sm:p-5 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/50">
+                    <pre
+                      tabIndex={0}
+                      className="rounded-xl bg-surface-container p-4 sm:p-5 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                    >
                       <code>{examples.clientCredentialsTokenCurl}</code>
                     </pre>
                   </div>
@@ -498,7 +538,10 @@ export BOOKISH_LIBRARY_NAME="Home Library"`}</code>
                         <span>Copy</span>
                       </Button>
                     </div>
-                    <pre className="rounded-xl bg-surface-container p-4 sm:p-5 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/50">
+                    <pre
+                      tabIndex={0}
+                      className="rounded-xl bg-surface-container p-4 sm:p-5 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                    >
                       <code>{`# 1. Direct browser to S256 PKCE consent screen\n${examples.authCodeAuthorizeUrl}\n\n# 2. Exchange 5-minute code for 1h access + 90d rotating refresh token\n${examples.authCodeExchangeCurl}`}</code>
                     </pre>
                   </div>
@@ -557,7 +600,10 @@ export BOOKISH_LIBRARY_NAME="Home Library"`}</code>
                       <span>Copy</span>
                     </Button>
                   </div>
-                  <pre className="rounded-xl bg-surface-container p-4 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/50">
+                  <pre
+                    tabIndex={0}
+                    className="rounded-xl bg-surface-container p-4 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                  >
                     <code>{examples.listLibrariesCurl}</code>
                   </pre>
                 </div>
@@ -588,7 +634,10 @@ export BOOKISH_LIBRARY_NAME="Home Library"`}</code>
                       <span>Copy</span>
                     </Button>
                   </div>
-                  <pre className="rounded-xl bg-surface-container p-4 sm:p-5 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/50">
+                  <pre
+                    tabIndex={0}
+                    className="rounded-xl bg-surface-container p-4 sm:p-5 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed border border-outline-variant/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                  >
                     <code>{examples.stageBooksCurl}</code>
                   </pre>
                 </div>

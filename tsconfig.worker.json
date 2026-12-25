@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["WebWorker", "ESNext"],
+    "types": [],
+    "noEmit": true
+  },
+  "include": [
+    "src/workers/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "build",
+    "dist",
+    "src/workers/**/*.test.ts"
+  ]
+}

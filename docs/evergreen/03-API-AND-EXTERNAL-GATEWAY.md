@@ -27,10 +27,11 @@ To eliminate split-brain security rules and redundant REST wrappers, **book(ish)
                         |                                  |
                         v                                  v
 +-----------------------------------------------+  +--------------------------------+
-|               tRPC v11 AppRouter              |  |     SSE Enrichment Stream      |
-| - library       - metadata                    |  |  Real-time job snapshots and   |
-| - book          - gemini                      |  |  item progress events          |
-| - enrichment    - auth / user                 |  |                                |
+|               tRPC v11 AppRouter (10 Routers) |  |  SSE, OAuth/Public API & Tasks |
+| - auth         - user         - library       |  |  - GET /api/enrichment/stream  |
+| - book         - readingTracker - staging     |  |  - /api/oauth/* & /api/v1/*    |
+| - enrichment   - metadata     - gemini        |  |  - POST /api/internal/         |
+| - oauth                                       |  |         enrichment/run (OIDC)  |
 +-----------------------+-----------------------+  +---------------+----------------+
                         |                                          |
                         +--------------------+---------------------+
@@ -76,7 +77,7 @@ libraryProcedure('viewer').query(...)    // Owner, Editor, or Viewer (Read-only)
 1. **Always Validate with Zod:** Every query and mutation must declare an `input(zodSchema)` using hardened primitives (`safeIdSchema`, `safeUrlSchema`, `safeEmailSchema`) and strict object schemas.
 2. **Request-Isolated Library Access & L1 Role Cache:** `libraryProcedure` captures resolved library metadata and caller roles via `AsyncLocalStorage` (`captureLibraryAccess`) backed by a bounded 60s L1 LRU+TTL cache (`LibraryMetadataCache`) with write-through invalidation on collaborator/library mutations.
 3. **Request-Scoped Batch Deduplication (`ctx.requestLoaders`):** `SecurityContext` attaches lazy per-HTTP-request loaders (`getUserLibraries`, `getUserReadingStatesMap`) so batched procedures (`library.list`, `readingTracker.getShelf`, `readingTracker.getUnreadLibraryBooks`) execute shared Firestore reads at most once per HTTP batch.
-4. **Dual-Lane Streaming Transport (`splitLink` + `httpBatchStreamLink`):** `src/lib/trpc.ts` splits Fast Lane procedures (`auth.*`, `user.*`, `library.*`, `book.*`, `readingTracker.getShelf`, `readingTracker.getUnreadLibraryBooks`, `readingTracker.trackBook`) from Slow Lane procedures (`gemini.*`, `metadata.*`, `enrichment.*`, `readingTracker.getRecommendations`, `readingTracker.searchUnified`) over independent `httpBatchStreamLink` transports, and `server.ts` bypasses `compression()` buffering when `trpc-accept: application/jsonl` is present so resolved procedures flush to the browser immediately.
+4. **Dual-Lane Transport (`splitLink` + `httpBatchLink` / `httpBatchStreamLink`) & Single-Layer Retries:** `src/lib/trpc.ts` splits Fast Lane procedures (`auth.*`, `user.*`, `library.*`, `book.*`, `readingTracker.getShelf`, `readingTracker.getUnreadLibraryBooks`, `readingTracker.trackBook`, `staging.*`, `oauth.*`) over compressed `httpBatchLink` from Slow Lane procedures (`gemini.*`, `metadata.*`, `enrichment.*`, `readingTracker.getRecommendations`, `readingTracker.searchUnified`) over streaming `httpBatchStreamLink`, and `server.ts` bypasses `compression()` buffering when `trpc-accept: application/jsonl` is present. Client queries disable retries (`retry: 0`); transient upstream retries execute exclusively inside server `ProviderQuotaScheduler`.
 5. **Standardized Error Bubbling:** Use `TRPCError` with semantic codes:
    - `BAD_REQUEST`: Failed input validation or malformed identifier/ISBN.
    - `UNAUTHORIZED`: Missing or expired Firebase ID Token (`Bearer <JWT>`).
@@ -91,14 +92,18 @@ libraryProcedure('viewer').query(...)    // Owner, Editor, or Viewer (Read-only)
 1. **Payload Size Guards:**
    - Default JSON/URL-encoded request bodies are capped at `2MB`.
    - Base64 image vision and upload endpoints (`gemini.extractBooksFromImage`, `library.uploadImage`) use a scoped `15MB` parser with a `5MB` decoded binary buffer cap and raster magic-byte verification.
-2. **Sliding-Window Rate Limiting:**
+2. **Sliding-Window Rate Limiting & Multi-Instance Backing (`RATE_LIMIT_STORE`):**
    - `/trpc`: $300\text{ req/min}$ per authenticated user/IP.
    - `/api/enrichment/stream`: $30\text{ req/min}$ per user/IP and max $5$ concurrent SSE streams per user.
+   - `/api/oauth/*` & `/api/v1/*`: dedicated per-client/IP rate limits with `sourceExternalId` staging idempotency.
    - `/api/client-log`: $20\text{ req/min}$ per IP.
    - Emits `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `Retry-After` headers on `429 Too Many Requests`.
-3. **Header-Only Bearer Auth & Log Sanitization:**
-   - All API and SSE endpoints (`/trpc` and `/api/enrichment/stream`) authenticate exclusively via `Authorization: Bearer <idToken>` headers (`?token=` query-string JWTs are rejected so tokens never leak into proxy logs or browser history).
-   - Any stray `?token=...` query parameters are still redacted (`[REDACTED]`) before HTTP access logs are written, and client error logs strip control characters (`\r`, `\n`, ANSI escapes) with strict field truncation.
+   - Backed by `memory` (Mac Mini single-instance default) or `firestore` (`RATE_LIMIT_STORE=firestore` for multi-instance Cloud Run).
+3. **Header-Only Bearer Auth, Single-Hop `trust proxy`, Strict CORS & Structured Logging:**
+   - Express configures `trust proxy = 1` (single-hop Cloud Run / Tailscale Serve) and restricts CORS origins strictly to `APP_URL` plus localhost in dev.
+   - All internal API and SSE endpoints (`/trpc` and `/api/enrichment/stream`) authenticate exclusively via `Authorization: Bearer <idToken>` headers (`?token=` query-string JWTs are rejected so tokens never leak into proxy logs or browser history).
+   - Internal Cloud Tasks continuation (`POST /api/internal/enrichment/run`) authenticates via Google OIDC JWT (`ENRICHMENT_WORKER_AUDIENCE` + `CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL`).
+   - Structured Pino logging (`src/server/services/logger.ts`) redacts `?token=...` query strings and bearer secrets, while client error logs strip control characters (`\r`, `\n`, ANSI escapes) with strict field truncation.
 
 ---
 
@@ -132,9 +137,11 @@ All Gemini and external catalog calls execute exclusively on the server via `@go
 
 Metadata enrichment pipelines avoid per-field `if (enrichmentType === ...)` branching by declaring ordered `EnrichmentPipelineStage<Output>[]` arrays (`tier: 'decision' | 'catalog' | 'generative' | 'embedding'`) directly on each `MetadataPlugin<Output>`:
 
-1. **Stateless Durable Job Persistence & Horizontal Wave Execution (`EnrichmentJobCoordinator` & `EnrichmentService`)**:
-   - Job state, lease heartbeats, cancellation flags (`cancelRequested`), and monotonically sequenced `recentBatches` are persisted in `/libraries/{libraryId}/jobs/{jobId}` (`enrichmentJobDocConverter`), allowing any Cloud Run instance to serve `/api/enrichment/stream` via Firestore `onSnapshot` without sticky sessions.
-   - Wave 0 (`decision`, micro-batch size `30`) evaluates **all** eligible books in the job first using `Title + Author` (+ any already-saved Firestore `bookDetails.synopsis` read via `db.getAll`), immediately committing and streaming `resolved` and `pruned` books over SSE (`batch:committed`).
+1. **Stateless Durable Job Persistence, Cloud Tasks Mode A & Horizontal Wave Execution (`EnrichmentJobCoordinator` & `EnrichmentService`):**
+   - Job state, lease heartbeats, cancellation flags (`cancelRequested`), transactional `commitSeq` + `stageIndex`, `queuedJobs` chaining, and TTL `expiresAt` are persisted in `/libraries/{libraryId}/jobs/{jobId}` (`enrichmentJobDocConverter`), allowing any Cloud Run instance to serve `/api/enrichment/stream` via Firestore `onSnapshot` without sticky sessions.
+   - **Mode A Cloud Run Continuation:** On Cloud Run (`CLOUD_TASKS_QUEUE` configured), `EnrichmentJobCoordinator` executes time-bounded chunks (`CLOUD_TASKS_MAX_RUN_MS`) and enqueues an OIDC-authenticated Cloud Task to `POST /api/internal/enrichment/run` (with deterministic deduplication keys) to resume seamlessly across container lifecycles and `<8s` `SIGTERM` drains. On local Mac Mini runs without `CLOUD_TASKS_QUEUE`, jobs seamlessly continue inline in-process.
+   - **Explicit User Trigger Only:** Bulk enrichment starts exclusively from explicit user action (Shelf Care buttons or missing-metadata action banners) — never automatically on route mount.
+   - Wave 0 (`decision`, micro-batch size `30`) evaluates **all** eligible books in the job first using `Title + Author` (+ any already-saved Firestore `bookDetails.synopsis` read via `db.getAll`), immediately committing and streaming `resolved` and `pruned` books over SSE (`batch:committed` triggering client `commitSyncChangesDelta`).
    - Subsequent waves (`catalog` micro-batch `10`, `generative` micro-batch `20`) dynamically batch **only** the residual books that returned `{ status: 'escalate' }` (e.g., standalone-surviving `Series` candidates, or `Genre` / `Geo` / `Temporal` books lacking a saved synopsis whose calibrated Decision confidence fell below threshold).
 2. **Split Fast/Slow On-Create Enrichment (`MetadataRegistry` & `bookBatchUpsert`)**:
    - `enrichBooksOnCreateFastTier` runs coalesced `Genre + Series Gate` Decisions within the interactive synchronous create budget (`<= 30` books, `2.5s`), while `enrichBooksOnCreateSlowTier` hydrates catalog covers/synopses/series, targeted low-confidence Genre re-passes, and embeddings asynchronously after the primary Firestore batch commit.

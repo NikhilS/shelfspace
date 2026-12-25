@@ -1,6 +1,10 @@
 import {motion} from 'motion/react';
 import {Sliders, Compass} from 'lucide-react';
 import {Book} from '../../types';
+import {getTabAriaProps, handleTablistKeyDown} from '../../lib/tablistA11y';
+
+export const TIMELINE_PRESET_TAB_PREFIX = 'timeline-preset';
+export const TIMELINE_PRESET_PANEL_ID = 'timeline-preset-panel';
 
 export const PRESETS = [
   {
@@ -68,9 +72,22 @@ export function TimelinePresetControls({
             <button
               key={p.id}
               type="button"
-              role="tab"
-              aria-selected={isActive}
+              {...getTabAriaProps(
+                TIMELINE_PRESET_TAB_PREFIX,
+                p.id,
+                isActive,
+                TIMELINE_PRESET_PANEL_ID,
+              )}
               onClick={() => onPresetSelect(p.id)}
+              onKeyDown={e =>
+                handleTablistKeyDown(
+                  e,
+                  PRESETS.map(preset => preset.id),
+                  selectedPreset,
+                  onPresetSelect,
+                  {prefix: TIMELINE_PRESET_TAB_PREFIX},
+                )
+              }
               className={`relative py-1.5 px-3 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 isActive
                   ? 'text-primary font-semibold'
@@ -83,6 +100,7 @@ export function TimelinePresetControls({
                   layoutId="timeline-preset-pill"
                   transition={{type: 'spring', stiffness: 500, damping: 38}}
                   className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
+                  aria-hidden="true"
                 />
               )}
               <span className="relative z-10">{p.label}</span>

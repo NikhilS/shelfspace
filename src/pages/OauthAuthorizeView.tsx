@@ -9,8 +9,10 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import {toast} from 'sonner';
-import {Button} from '@/components/ui/button';
+import {Button, buttonVariants} from '@/components/ui/button';
+import {cn} from '@/lib/utils';
 import {BookLoader} from '../components/book/BookLoader';
+import {SkipToContentLink} from '../components/layout/SkipToContentLink';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {trpc} from '../lib/trpc';
@@ -110,6 +112,7 @@ export function OauthAuthorizeView({
 
   const renderShell = (content: React.ReactNode) => (
     <div className="min-h-screen bg-background text-on-background flex flex-col">
+      <SkipToContentLink />
       <header className="w-full border-b border-outline-variant/50 bg-background/95">
         <div className="max-w-3xl mx-auto h-16 px-6 flex items-center justify-between gap-6">
           <Link
@@ -124,7 +127,11 @@ export function OauthAuthorizeView({
         </div>
       </header>
 
-      <main className="flex-1 flex items-center justify-center px-6 py-12">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 flex items-center justify-center px-6 py-12 focus:outline-none"
+      >
         <div className="w-full max-w-lg bg-surface-container-lowest rounded-2xl p-7 sm:p-9 border border-outline-variant/40 architectural-shadow">
           {content}
         </div>
@@ -154,14 +161,14 @@ export function OauthAuthorizeView({
           <p className="font-mono text-xs text-error pt-1">{firstIssue}</p>
         </div>
         <div className="pt-2">
-          <Link to="/">
-            <Button
-              type="button"
-              variant="outline"
-              className="rounded-lg text-xs font-semibold whitespace-nowrap shrink-0"
-            >
-              Return to Reading Room
-            </Button>
+          <Link
+            to="/"
+            className={cn(
+              buttonVariants({variant: 'outline'}),
+              'rounded-lg text-xs font-semibold whitespace-nowrap shrink-0',
+            )}
+          >
+            Return to Reading Room
           </Link>
         </div>
       </div>,
@@ -238,14 +245,14 @@ export function OauthAuthorizeView({
           >
             Switch Account
           </Button>
-          <Link to="/">
-            <Button
-              type="button"
-              variant="ghost"
-              className="rounded-lg text-xs whitespace-nowrap shrink-0"
-            >
-              Return to Reading Room
-            </Button>
+          <Link
+            to="/"
+            className={cn(
+              buttonVariants({variant: 'ghost'}),
+              'rounded-lg text-xs whitespace-nowrap shrink-0',
+            )}
+          >
+            Return to Reading Room
           </Link>
         </div>
       </div>,
@@ -280,14 +287,14 @@ export function OauthAuthorizeView({
           </p>
         </div>
         <div className="pt-2">
-          <Link to="/admin?tab=api">
-            <Button
-              type="button"
-              variant="outline"
-              className="rounded-lg text-xs font-semibold whitespace-nowrap shrink-0"
-            >
-              Open OAuth Applications
-            </Button>
+          <Link
+            to="/admin?tab=api"
+            className={cn(
+              buttonVariants({variant: 'outline'}),
+              'rounded-lg text-xs font-semibold whitespace-nowrap shrink-0',
+            )}
+          >
+            Open OAuth Applications
           </Link>
         </div>
       </div>,

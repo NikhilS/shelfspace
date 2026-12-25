@@ -69,7 +69,7 @@ The **book(ish)** monorepo follows a strict, layered folder structure with clear
    - **Catalog Sources**: Declared via `CatalogSourceProvider` implementations registered in `src/server/services/catalog/providerManifest.ts` (`createDefaultCatalogProviders()`), driving wave scheduling and structured-series authority in `CatalogOrchestrator`.
    - **Interactive Visualizers**: Declared in `src/constants/visualizerDescriptors.ts` (`VISUALIZER_DESCRIPTORS`) with per-visualizer progressive unlock readiness (`computeReadiness`).
    - See [`CONTRIBUTING.md`](../../CONTRIBUTING.md) for step-by-step plugin recipes.
-3. **1-to-1 tRPC Router Mapping:**
+3. **1-to-1 tRPC Router Mapping (10 Routers):**
    - Every top-level namespace on `appRouter` in `src/server/trpc/routers/_app.ts` must live in its own dedicated file inside `src/server/trpc/routers/`:
      - `auth` → `auth.ts`
      - `user` → `user.ts`
@@ -79,6 +79,8 @@ The **book(ish)** monorepo follows a strict, layered folder structure with clear
      - `enrichment` → `enrichmentApi.ts`
      - `metadata` → `metadata.ts`
      - `gemini` → `gemini.ts`
+     - `staging` → `stagingApi.ts`
+     - `oauth` → `oauthApi.ts`
 4. **Strict Client/Server & Feature/Diagnostics Boundaries (Enforced in `eslint.config.cjs`):**
    - Files under `src/server/` and `firebase-admin` may never be imported by browser components, hooks, or stores (except `import type {AppRouter}` in `src/lib/trpc.ts`). Shared DTOs (such as `src/types/readingTracker.ts`) must reside in `src/types/` or `src/schemas/`.
    - Feature modules (`src/pages/**`, `src/components/**`, and general `src/hooks/**`) may never import `src/debug/**` or `src/lib/diagnosticsSink.ts`; diagnostics are wired exclusively at the 4 cross-cutting architectural choke points.
@@ -112,14 +114,15 @@ The repository adheres to the official [Google TypeScript Style Guide](https://g
    - Never prefix interfaces with Hungarian `I` (`MetadataPlugin`, `CatalogSourceProvider`, `GlobalConcurrencyGovernor` — never `IMetadataPlugin`) and never prefix multi-letter generic type parameters with Hungarian `T` (`MetadataPlugin<Output>`, `SchemaValidationResult<Payload>`, or single-letter `<T>` — never `<TOutput>`). Both rules are enforced via `@typescript-eslint/naming-convention`.
 6. **Mandatory Braces on All Control Flow (`curly`):**
    - Every `if`, `else`, `for`, `while`, and `do` statement must use curly braces (`{ ... }`), even when the body is a single statement (`curly: ['error', 'all']`).
-7. **Zero `any` & Strict Type-Checked Linting Across Production & Test Files:**
-   - `tsconfig.json` enforces `"strict": true`, `"noImplicitReturns": true`, `"noFallthroughCasesInSwitch": true`, `"noImplicitOverride": true`, and `"useUnknownInCatchVariables": true` across all source and co-located test files.
+7. **Zero `any`, Split Environment `tsconfig`s & Strict Type-Checked Linting Across Production & Test Files:**
+   - `tsconfig.json` is paired with three environment-isolated configs enforced by `npm run compile`: `tsconfig.app.json` (browser `DOM` only, no `@types/node`), `tsconfig.server.json` (`@types/node` only, no `DOM`), and `tsconfig.worker.json` (`WebWorker` only, no `DOM` or `@types/node`).
+   - All configs enforce `"strict": true`, `"noImplicitReturns": true`, `"noFallthroughCasesInSwitch": true`, `"noImplicitOverride": true`, and `"useUnknownInCatchVariables": true` across all source and co-located test files.
    - `eslint.config.cjs` enforces `@typescript-eslint/no-explicit-any: 'error'` together with full type-checked `no-unsafe-*` rules (`no-unsafe-assignment`, `no-unsafe-member-access`, `no-unsafe-call`, `no-unsafe-return`, `no-unsafe-argument`), `no-unnecessary-type-assertion`, `await-thenable`, `no-misused-promises`, `only-throw-error`, and `prefer-promise-reject-errors` across 100% of the repository, including `*.test.ts` and `*.test.tsx`. Prefer `unknown` with runtime narrowing or Zod schemas, `Partial<T>`, `Parameters<typeof fn>`, and typed `vi.fn<Signature>()` helpers over `any` or redundant assertions.
    - Lint and compiler suppressions (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`) are prohibited (`@typescript-eslint/ban-ts-comment: 'error'`).
 
-### Intentional React & Vite Framework Exceptions
+### Intentional React, Vite & Playwright Framework Exceptions
 - **`PascalCase.tsx` Component Filenames:** While Google's general TypeScript guide uses `snake_case` or `camelCase` filenames, **book(ish)** follows the idiomatic React convention of `PascalCase.tsx` for React views/components and `camelCase.ts` for hooks/utilities (as defined in Section 2).
-- **Root Tooling Config (`vite.config.ts`):** Vite's configuration loader requires a default export in `vite.config.ts`; therefore, the ban on `ExportDefaultDeclaration` is scoped to `src/**/*`.
+- **Root Tooling Configs (`vite.config.ts`, `playwright.config.ts`):** Vite and Playwright configuration loaders expect default exports in their root config files; therefore, the ban on `ExportDefaultDeclaration` excludes those root config files while remaining strictly enforced across `src/**/*` and `e2e/**/*`.
 
 ---
 
@@ -135,7 +138,7 @@ The repository adheres to the official [Google TypeScript Style Guide](https://g
 2. **No Isolated `__tests__/` Subdirectories:**
    - Do not create `__tests__/` folders anywhere in `src/`. Keeping tests adjacent to implementation files ensures immediate visibility of test coverage and shallow relative imports.
 3. **1-to-1 Router, Service, Math Engine, Worker & Store Invariant:**
-   - **Routers**: Every domain router in `src/server/trpc/routers/` (`auth.ts`, `user.ts`, `libraryApi.ts`, `bookApi.ts`, `enrichmentApi.ts`, `metadata.ts`, `gemini.ts`) must have a dedicated co-located `*.test.ts` file exercising its procedures via `createCaller`.
+   - **Routers**: Every domain router in `src/server/trpc/routers/` (`auth.ts`, `user.ts`, `libraryApi.ts`, `bookApi.ts`, `readingTracker.ts`, `enrichmentApi.ts`, `metadata.ts`, `gemini.ts`, `stagingApi.ts`, `oauthApi.ts`) must have a dedicated co-located `*.test.ts` file exercising its procedures via `createCaller`.
    - **Backend Services & Auth**: Every core server service (`book`, `library`, `catalog`, `gemini`, `metadata`, `scheduler`, `telemetry`, `legacyQuarantine`, `enrichmentService`, `enrichmentJobCoordinator`, `userService`, `geolocation`) and auth module (`tokenVerifier`, `allowlistService`, `waitlistService`, `permissions`, `procedures`, `context`) must maintain a co-located unit test suite (executed in Vitest's fast `node` project pool without `jsdom` overhead).
    - **Pure Mathematical & Spatial Engines**: All clustering, geometry, chronological, and spatial modules (`clustering.ts`, `timelineMath.ts`, `worldMapMath.ts`, `duplicateDetection.ts`, `isbn.ts`, `date.ts`) and Web Workers (`umap.worker.ts`, `duplicateDetection.worker.ts`) must have deterministic unit test suites.
    - **Client RBAC, Gateway Helpers & Zustand Stores**: All client permission/gateway utilities (`permissions.ts`, `storage.ts`, `bookActions.ts`, `readingStatusCache/`, `clientCache.ts`) and Zustand stores/helpers (`authStore.ts`, `appStore.ts`, `uiStore.ts`, `entityCacheStore.ts`, `entityCacheHelpers.ts`, `coverTransitionStore.ts`, `debugStore.ts`) must have co-located unit suites.
@@ -154,6 +157,8 @@ Every pull request or feature addition must satisfy three verification pillars b
    - Outbound provider orchestrators, rate-limit governors, and batch enrichment utilities must test both happy paths and degraded/cancelled paths (`AbortSignal` propagation, 429 quota backoff, interactive slot reservation, and ring-buffer bounding).
 4. **100% Read/Write Schema & Test Fixture Compliance (`src/schemas/schemaCompliance.ts`, `FakeFirestore` & `src/lib/schema.test.ts`):**
    - Every Firestore read and write in `src/server/**` must route through a typed `*Converter` (`fromFirestore` / `toFirestoreWrite`) and shared strict validators (`validateFirestoreReadPayload`, `validateFirestoreWritePayload`, `validateIncomingApiData`).
-   - Production server services must never contain mock-appeasing runtime reflection guards (`typeof col.where === 'function'`) or silent `catch {}` blocks that swallow broken query chains. Instead, back unit and integration tests with `FakeFirestore` (`src/server/testing/fakeFirestore.ts`) and schema-compliant fixtures (`src/schemas/schemaCompliance.ts`), and ensure both `src/lib/schema.test.ts` and `src/schemas/schemaCompliance.test.ts` pass across all 12 Firestore collections.
+   - Production server services must never contain mock-appeasing runtime reflection guards (`typeof col.where === 'function'`) or silent `catch {}` blocks that swallow broken query chains. Instead, back unit and integration tests with `FakeFirestore` (`src/server/testing/fakeFirestore.ts`) and schema-compliant fixtures (`src/schemas/schemaCompliance.ts`), and ensure `src/lib/schema.test.ts`, `src/schemas/schemaCompliance.test.ts`, and `src/server/testing/firestoreEmulator.contract.test.ts` pass across all 16 Firestore collections.
+5. **Cross-Browser E2E & Accessibility (`playwright.config.ts`, `e2e/*.spec.ts`):**
+   - End-to-end journeys (Auth Emulator sign-in, shelf CRUD, non-admin editor Shelf Care, explicit banner click → SSE → `syncChanges`, staging + OAuth PKCE `S256`, offline SW reload + `POST /share-target`, and `@axe-core/playwright` light/dark WCAG audits) execute in both **Chromium** and **WebKit** against the production build (`dist/` + `build/server.cjs`) and local Firebase Auth + Firestore Emulators via `npm run test:e2e`.
 
 

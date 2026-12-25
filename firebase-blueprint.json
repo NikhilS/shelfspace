@@ -9,6 +9,19 @@
         "email": {"type": "string", "format": "email"},
         "displayName": {"type": "string"},
         "photoURL": {"type": "string"},
+        "dismissedRecommendations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {"type": "string"},
+              "title": {"type": "string"},
+              "isbn": {"type": "string"},
+              "dismissedAt": {"type": "string", "format": "date-time"}
+            },
+            "required": ["key", "dismissedAt"]
+          }
+        },
         "createdAt": {"type": "string", "format": "date-time"},
         "updatedAt": {"type": "string", "format": "date-time"}
       },
@@ -45,6 +58,8 @@
               "type": "string",
               "enum": [
                 "collector_spines",
+                "cover_mosaic",
+                "archival_illustration",
                 "vitsoe_rail",
                 "studio_knolling",
                 "ideal_stacks",
@@ -168,7 +183,15 @@
           "type": "object",
           "additionalProperties": {
             "type": "string",
-            "enum": ["pending", "completed", "failed", "skipped"]
+            "enum": [
+              "pending",
+              "in_progress",
+              "processing",
+              "completed",
+              "unsupported",
+              "failed",
+              "skipped"
+            ]
           }
         },
         "bookDetailsMetadata": {
@@ -328,11 +351,42 @@
         "skippedBooks": {"type": "number"},
         "overwrite": {"type": "boolean"},
         "cancelRequested": {"type": "boolean"},
+        "commitSeq": {"type": "number"},
+        "stageIndex": {"type": "number"},
+        "lastError": {"type": "string"},
         "leaseOwnerId": {"type": "string"},
         "leaseExpiresAtMs": {"type": "number"},
         "pendingBookIds": {
           "type": "array",
           "items": {"type": "string"}
+        },
+        "completedBookIds": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "overwriteBookIds": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "queuedJobs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "enrichmentType": {"type": "string"},
+              "bookIds": {
+                "type": "array",
+                "items": {"type": "string"}
+              },
+              "overwrite": {"type": "boolean"},
+              "customGenres": {
+                "type": "array",
+                "items": {"type": "string"}
+              },
+              "allowAiFallback": {"type": "boolean"}
+            },
+            "required": ["enrichmentType", "bookIds"]
+          }
         },
         "customGenres": {
           "type": "array",
@@ -344,8 +398,11 @@
           "properties": {
             "waveNumber": {"type": "number"},
             "totalWaves": {"type": "number"},
-            "waveSize": {"type": "number"},
-            "provider": {"type": "string"}
+            "tier": {
+              "type": "string",
+              "enum": ["decision", "catalog", "generative", "embedding"]
+            },
+            "remainingInWave": {"type": "number"}
           }
         },
         "perBookStates": {
@@ -355,6 +412,7 @@
         "startedAt": {"type": "number"},
         "completedAt": {"type": "number"},
         "updatedAtMs": {"type": "number"},
+        "expiresAt": {"type": "string", "format": "date-time"},
         "updatedAt": {"type": "string", "format": "date-time"}
       },
       "required": [
@@ -375,6 +433,7 @@
         "bookId": {"type": "string"},
         "deletedAtMs": {"type": "number"},
         "deletedBy": {"type": "string"},
+        "expiresAt": {"type": "string", "format": "date-time"},
         "updatedAt": {"type": "string", "format": "date-time"}
       },
       "required": ["bookId", "deletedAtMs"]
@@ -585,6 +644,7 @@
         "codeChallenge": {"type": "string", "maxLength": 128},
         "codeChallengeMethod": {"type": "string", "enum": ["S256"]},
         "expiresAtMs": {"type": "number"},
+        "expiresAt": {"type": "string", "format": "date-time"},
         "consumedAt": {"type": "string", "format": "date-time"},
         "createdAt": {"type": "string", "format": "date-time"}
       },
@@ -621,7 +681,9 @@
           "type": "array",
           "items": {"type": "string", "enum": ["staging:write"]}
         },
+        "active": {"type": "boolean"},
         "expiresAtMs": {"type": "number"},
+        "expiresAt": {"type": "string", "format": "date-time"},
         "consumedAt": {"type": "string", "format": "date-time"},
         "revokedAt": {"type": "string", "format": "date-time"},
         "createdAt": {"type": "string", "format": "date-time"}

@@ -27,11 +27,17 @@ import {Badge} from '@/components/ui/badge';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {
+  getTabAriaProps,
+  getTabPanelAriaProps,
+  handleTablistKeyDown,
+} from '../lib/tablistA11y';
+import {
   prefersReducedMotion,
   useCoverTransitionStore,
 } from '../stores/coverTransitionStore';
 
 type OwnershipFilter = 'all' | 'owned' | 'unowned';
+type DashboardWorkspaceTab = 'overview' | 'collection';
 
 const READING_SHELF_TABS: Array<{id: ShelfFilterTab; label: string}> = [
   {id: 'all', label: 'All Tracked'},
@@ -40,6 +46,15 @@ const READING_SHELF_TABS: Array<{id: ShelfFilterTab; label: string}> = [
   {id: 'finished', label: 'Read'},
   {id: 'abandoned', label: 'Abandoned'},
 ];
+const READING_SHELF_TAB_IDS: readonly ShelfFilterTab[] = READING_SHELF_TABS.map(
+  tab => tab.id,
+);
+const DASHBOARD_SHELF_TAB_PREFIX = 'dashboard-shelf-status';
+const DASHBOARD_WORKSPACE_TAB_IDS: readonly DashboardWorkspaceTab[] = [
+  'overview',
+  'collection',
+];
+const DASHBOARD_WORKSPACE_TAB_PREFIX = 'reading-room-workspace';
 
 const EMPTY_SELECTED_BOOKS = new Set<string>();
 const NOOP = () => {};
@@ -255,9 +270,17 @@ export function Dashboard() {
             <button
               key={tab.id}
               type="button"
-              role="tab"
-              aria-selected={isActive}
+              {...getTabAriaProps(DASHBOARD_SHELF_TAB_PREFIX, tab.id, isActive)}
               onClick={() => setCollectionShelfTab(tab.id)}
+              onKeyDown={e =>
+                handleTablistKeyDown(
+                  e,
+                  READING_SHELF_TAB_IDS,
+                  collectionShelfTab,
+                  setCollectionShelfTab,
+                  {prefix: DASHBOARD_SHELF_TAB_PREFIX},
+                )
+              }
               className={`relative px-3 py-1.5 rounded-md text-xs font-sans font-medium whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
                 isActive
                   ? 'text-primary font-semibold'
@@ -269,6 +292,7 @@ export function Dashboard() {
                   layoutId="dashboard-shelf-status-pill"
                   transition={TAB_SPRING}
                   className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
+                  aria-hidden="true"
                 />
               )}
               <span className="relative z-10">{tab.label}</span>
@@ -397,9 +421,23 @@ export function Dashboard() {
                     type="button"
                     variant="ghost"
                     size="sm"
-                    role="tab"
-                    aria-selected={filters.currentTab === 'overview'}
+                    {...getTabAriaProps(
+                      DASHBOARD_WORKSPACE_TAB_PREFIX,
+                      'overview',
+                      filters.currentTab === 'overview',
+                    )}
                     onClick={() => filters.setCurrentTab('overview')}
+                    onKeyDown={e =>
+                      handleTablistKeyDown(
+                        e,
+                        DASHBOARD_WORKSPACE_TAB_IDS,
+                        filters.currentTab === 'collection'
+                          ? 'collection'
+                          : 'overview',
+                        filters.setCurrentTab,
+                        {prefix: DASHBOARD_WORKSPACE_TAB_PREFIX},
+                      )
+                    }
                     className={`relative flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 h-8 rounded-md transition-colors hover:bg-transparent ${
                       filters.currentTab === 'overview'
                         ? 'text-primary font-semibold'
@@ -411,6 +449,7 @@ export function Dashboard() {
                         layoutId="dashboard-workspace-tab-pill"
                         transition={TAB_SPRING}
                         className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
+                        aria-hidden="true"
                       />
                     )}
                     <span className="relative z-10 flex items-center gap-1.5 sm:gap-2">
@@ -426,8 +465,11 @@ export function Dashboard() {
                     type="button"
                     variant="ghost"
                     size="sm"
-                    role="tab"
-                    aria-selected={filters.currentTab === 'collection'}
+                    {...getTabAriaProps(
+                      DASHBOARD_WORKSPACE_TAB_PREFIX,
+                      'collection',
+                      filters.currentTab === 'collection',
+                    )}
                     onMouseEnter={() => {
                       void loadLibraryCollectionModule();
                     }}
@@ -435,6 +477,17 @@ export function Dashboard() {
                       void loadLibraryCollectionModule();
                     }}
                     onClick={() => filters.setCurrentTab('collection')}
+                    onKeyDown={e =>
+                      handleTablistKeyDown(
+                        e,
+                        DASHBOARD_WORKSPACE_TAB_IDS,
+                        filters.currentTab === 'collection'
+                          ? 'collection'
+                          : 'overview',
+                        filters.setCurrentTab,
+                        {prefix: DASHBOARD_WORKSPACE_TAB_PREFIX},
+                      )
+                    }
                     className={`relative flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 h-8 rounded-md transition-colors hover:bg-transparent ${
                       filters.currentTab === 'collection'
                         ? 'text-primary font-semibold'
@@ -446,6 +499,7 @@ export function Dashboard() {
                         layoutId="dashboard-workspace-tab-pill"
                         transition={TAB_SPRING}
                         className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
+                        aria-hidden="true"
                       />
                     )}
                     <span className="relative z-10 flex items-center gap-1.5 sm:gap-2">
@@ -478,87 +532,98 @@ export function Dashboard() {
               </div>
             </div>
 
-            {isLoadingShelf ? (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6">
-                <div className="md:col-span-7 h-72 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-                <div className="md:col-span-5 h-72 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-                <div className="md:col-span-5 h-56 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-                <div className="md:col-span-7 h-56 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-              </div>
-            ) : filters.currentTab === 'collection' ? (
-              /* Shared All Books Tab (LibraryCollection + LibraryShelf with Reading Status & Ownership filters) */
-              <div className="pt-1">
-                <Suspense
-                  fallback={
-                    <div className="h-96 rounded-xl bg-surface-container/60 border border-outline-variant/40 animate-pulse" />
-                  }
-                >
-                  <LazyLibraryCollection
-                    libraryId={`virtual_${user.uid}`}
-                    books={shelfFilteredBooks}
-                    sortedBooks={filters.sortedBooks}
-                    searchQuery={filters.searchQuery}
-                    setSearchQuery={filters.setSearchQuery}
-                    sortBy={filters.sortBy}
-                    setSortBy={filters.setSortBy}
-                    sortOrder={filters.sortOrder}
-                    setSortOrder={filters.setSortOrder}
-                    viewMode={filters.viewMode}
-                    setViewMode={filters.setViewMode}
-                    isFiltersOpen={filters.isFiltersOpen}
-                    setIsFiltersOpen={filters.setIsFiltersOpen}
-                    filterGenre={filters.filterGenre}
-                    setFilterGenre={filters.setFilterGenre}
-                    filterSubgenre={filters.filterSubgenre}
-                    setFilterSubgenre={filters.setFilterSubgenre}
-                    activeSubgenres={filters.activeSubgenres}
-                    filterAuthor={filters.filterAuthor}
-                    setFilterAuthor={filters.setFilterAuthor}
-                    filterYearMin={filters.filterYearMin}
-                    setFilterYearMin={filters.setFilterYearMin}
-                    filterYearMax={filters.filterYearMax}
-                    setFilterYearMax={filters.setFilterYearMax}
-                    availableGenres={filters.availableGenres}
-                    availableAuthors={filters.availableAuthors}
-                    clearFilters={() => {
-                      filters.clearFilters();
-                      setCollectionShelfTab('all');
-                      setOwnershipFilter('all');
-                    }}
-                    canEdit={false}
-                    selectedBooks={EMPTY_SELECTED_BOOKS}
-                    toggleBookSelection={NOOP}
-                    toggleAllBooks={NOOP}
-                    handleSort={filters.setSortBy}
-                    user={user}
-                    navigate={navigate}
-                    headerSlot={readingCollectionHeaderSlot}
-                    emptyTitle="No Books on This Shelf Yet"
-                    emptyDescription="Search for a title or pick one from your libraries to start tracking your reading."
-                    onEmptyAction={
-                      isOnline
-                        ? () => openTrackBookDialog('want_to_read')
-                        : undefined
+            <div
+              {...getTabPanelAriaProps(
+                DASHBOARD_WORKSPACE_TAB_PREFIX,
+                filters.currentTab === 'collection' ? 'collection' : 'overview',
+              )}
+            >
+              {isLoadingShelf ? (
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6">
+                  <div className="md:col-span-7 h-72 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
+                  <div className="md:col-span-5 h-72 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
+                  <div className="md:col-span-5 h-56 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
+                  <div className="md:col-span-7 h-56 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
+                </div>
+              ) : filters.currentTab === 'collection' ? (
+                /* Shared All Books Tab (LibraryCollection + LibraryShelf with Reading Status & Ownership filters) */
+                <div className="pt-1">
+                  <Suspense
+                    fallback={
+                      <div className="h-96 rounded-xl bg-surface-container/60 border border-outline-variant/40 animate-pulse" />
                     }
-                    emptyActionLabel="Find a Book"
-                    disablePaddingTop
-                  />
-                </Suspense>
-              </div>
-            ) : (
-              <ReadingBento
-                mode="personal-reading"
-                books={allItems}
-                unreadLibraryBooks={unreadLibraryBooks}
-                librariesCount={libraryList.length}
-                primaryLibraryId={libraryList[0]?.id}
-                onCreateLibrary={() => setIsCreating(true)}
-                isLoading={isLoadingShelf}
-                onStatusChange={updateItemStatus}
-                onTrackBook={openTrackBookDialog}
-                onOpenShelf={openAllBooksOnShelf}
-              />
-            )}
+                  >
+                    <LazyLibraryCollection
+                      libraryId={`virtual_${user.uid}`}
+                      books={shelfFilteredBooks}
+                      sortedBooks={filters.sortedBooks}
+                      searchQuery={filters.searchQuery}
+                      setSearchQuery={filters.setSearchQuery}
+                      sortBy={filters.sortBy}
+                      setSortBy={filters.setSortBy}
+                      sortOrder={filters.sortOrder}
+                      setSortOrder={filters.setSortOrder}
+                      viewMode={filters.viewMode}
+                      setViewMode={filters.setViewMode}
+                      isFiltersOpen={filters.isFiltersOpen}
+                      setIsFiltersOpen={filters.setIsFiltersOpen}
+                      filterGenre={filters.filterGenre}
+                      setFilterGenre={filters.setFilterGenre}
+                      filterSubgenre={filters.filterSubgenre}
+                      setFilterSubgenre={filters.setFilterSubgenre}
+                      activeSubgenres={filters.activeSubgenres}
+                      filterAuthor={filters.filterAuthor}
+                      setFilterAuthor={filters.setFilterAuthor}
+                      filterYearMin={filters.filterYearMin}
+                      setFilterYearMin={filters.setFilterYearMin}
+                      filterYearMax={filters.filterYearMax}
+                      setFilterYearMax={filters.setFilterYearMax}
+                      availableGenres={filters.availableGenres}
+                      availableAuthors={filters.availableAuthors}
+                      clearFilters={() => {
+                        filters.clearFilters();
+                        setCollectionShelfTab('all');
+                        setOwnershipFilter('all');
+                      }}
+                      canEdit={false}
+                      selectedBooks={EMPTY_SELECTED_BOOKS}
+                      toggleBookSelection={NOOP}
+                      toggleAllBooks={NOOP}
+                      handleSort={filters.setSortBy}
+                      user={user}
+                      navigate={navigate}
+                      headerSlot={readingCollectionHeaderSlot}
+                      resultsPanelProps={getTabPanelAriaProps(
+                        DASHBOARD_SHELF_TAB_PREFIX,
+                        collectionShelfTab,
+                      )}
+                      emptyTitle="No Books on This Shelf Yet"
+                      emptyDescription="Search for a title or pick one from your libraries to start tracking your reading."
+                      onEmptyAction={
+                        isOnline
+                          ? () => openTrackBookDialog('want_to_read')
+                          : undefined
+                      }
+                      emptyActionLabel="Find a Book"
+                      disablePaddingTop
+                    />
+                  </Suspense>
+                </div>
+              ) : (
+                <ReadingBento
+                  mode="personal-reading"
+                  books={allItems}
+                  unreadLibraryBooks={unreadLibraryBooks}
+                  librariesCount={libraryList.length}
+                  primaryLibraryId={libraryList[0]?.id}
+                  onCreateLibrary={() => setIsCreating(true)}
+                  isLoading={isLoadingShelf}
+                  onStatusChange={updateItemStatus}
+                  onTrackBook={openTrackBookDialog}
+                  onOpenShelf={openAllBooksOnShelf}
+                />
+              )}
+            </div>
           </section>
 
           {/* Tier 2: Compact Libraries Section (On the Overview Tab) */}

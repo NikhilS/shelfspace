@@ -1,7 +1,7 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import type {PublicRuntimeConfig} from '../lib/publicRuntimeConfig';
+import type {PublicRuntimeConfig} from '../types/publicRuntimeConfig';
 import {getPublicRuntimeConfigFromEnv} from './config/env';
 
 export interface ProductionStaticOptions {

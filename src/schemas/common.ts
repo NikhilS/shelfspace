@@ -368,8 +368,13 @@ function logSchemaValidationFailure(
 
   if (context.logger) {
     context.logger(message, details);
-  } else if (process.env.NODE_ENV !== 'production') {
-    console.warn(message, details);
+  } else {
+    const maybeProcess = (
+      globalThis as {process?: {env?: Record<string, string | undefined>}}
+    ).process;
+    if (maybeProcess?.env?.NODE_ENV !== 'production') {
+      console.warn(message, details);
+    }
   }
 
   return message;

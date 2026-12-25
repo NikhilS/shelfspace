@@ -38,6 +38,14 @@ import {
 import {WorldMapCanvas} from './world-map/WorldMapCanvas';
 import {WorldMapInspector} from './world-map/WorldMapInspector';
 import {getPublicGoogleMapsApiKey} from '../lib/publicRuntimeConfig';
+import {
+  getTabAriaProps,
+  getTabPanelAriaProps,
+  handleTablistKeyDown,
+} from '../lib/tablistA11y';
+
+const WORLD_MAP_MODE_TAB_IDS: readonly WorldMapMode[] = ['map', 'heat'];
+const WORLD_MAP_MODE_TAB_PREFIX = 'world-map-mode';
 
 // Read public browser-restricted Maps API key from runtime config or Vite env
 function resolveGoogleMapsKey(): string {
@@ -279,21 +287,34 @@ export function WorldMap() {
           >
             <button
               type="button"
-              role="tab"
-              aria-selected={activeTab === 'map'}
+              {...getTabAriaProps(
+                WORLD_MAP_MODE_TAB_PREFIX,
+                'map',
+                activeTab === 'map',
+              )}
               onClick={() => setActiveTab('map')}
+              onKeyDown={e =>
+                handleTablistKeyDown(
+                  e,
+                  WORLD_MAP_MODE_TAB_IDS,
+                  activeTab,
+                  setActiveTab,
+                  {prefix: WORLD_MAP_MODE_TAB_PREFIX},
+                )
+              }
               className={`relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-sans font-semibold tracking-wide transition-colors cursor-pointer ${
                 activeTab === 'map'
                   ? 'text-primary'
                   : 'text-on-surface-variant hover:text-on-surface'
               }`}
-              id="toggle-cluster-view"
+              data-testid="toggle-cluster-view"
             >
               {activeTab === 'map' && (
                 <motion.span
                   layoutId="world-map-mode-pill"
                   transition={{type: 'spring', stiffness: 500, damping: 38}}
                   className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
+                  aria-hidden="true"
                 />
               )}
               <Grid
@@ -304,21 +325,34 @@ export function WorldMap() {
             </button>
             <button
               type="button"
-              role="tab"
-              aria-selected={activeTab === 'heat'}
+              {...getTabAriaProps(
+                WORLD_MAP_MODE_TAB_PREFIX,
+                'heat',
+                activeTab === 'heat',
+              )}
               onClick={() => setActiveTab('heat')}
+              onKeyDown={e =>
+                handleTablistKeyDown(
+                  e,
+                  WORLD_MAP_MODE_TAB_IDS,
+                  activeTab,
+                  setActiveTab,
+                  {prefix: WORLD_MAP_MODE_TAB_PREFIX},
+                )
+              }
               className={`relative flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-sans font-semibold tracking-wide transition-colors cursor-pointer ${
                 activeTab === 'heat'
                   ? 'text-primary'
                   : 'text-on-surface-variant hover:text-on-surface'
               }`}
-              id="toggle-heatmap-view"
+              data-testid="toggle-heatmap-view"
             >
               {activeTab === 'heat' && (
                 <motion.span
                   layoutId="world-map-mode-pill"
                   transition={{type: 'spring', stiffness: 500, damping: 38}}
                   className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
+                  aria-hidden="true"
                 />
               )}
               <Flame
@@ -396,7 +430,10 @@ export function WorldMap() {
       </div>
 
       {/* Primary Interactive Map Area */}
-      <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div
+        {...getTabPanelAriaProps(WORLD_MAP_MODE_TAB_PREFIX, activeTab)}
+        className="relative grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"
+      >
         <WorldMapCanvas
           isBooksLoading={isBooksLoading}
           hasMapsApiKey={hasMapsApiKey}

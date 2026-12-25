@@ -18,8 +18,20 @@ import {PageLoading} from '../components/layout/PageLoading';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {isBookMissingCoreEnrichment} from '../constants/enrichmentDescriptors';
+import {
+  getTabAriaProps,
+  getTabPanelAriaProps,
+  handleTablistKeyDown,
+} from '../lib/tablistA11y';
 
 export type ShelfCareTab = 'enrichment' | 'duplicates' | 'maintenance';
+
+const SHELF_CARE_TAB_IDS: readonly ShelfCareTab[] = [
+  'enrichment',
+  'duplicates',
+  'maintenance',
+];
+const SHELF_CARE_TAB_PREFIX = 'shelf-care';
 
 export function SpruceUpView() {
   const {id: libraryId} = useParams<{id: string}>();
@@ -108,10 +120,22 @@ export function SpruceUpView() {
       >
         <button
           type="button"
-          role="tab"
-          aria-selected={activeTab === 'enrichment'}
+          {...getTabAriaProps(
+            SHELF_CARE_TAB_PREFIX,
+            'enrichment',
+            activeTab === 'enrichment',
+          )}
           data-testid="shelf-care-tab-enrichment"
           onClick={() => setActiveTab('enrichment')}
+          onKeyDown={e =>
+            handleTablistKeyDown(
+              e,
+              SHELF_CARE_TAB_IDS,
+              activeTab,
+              setActiveTab,
+              {prefix: SHELF_CARE_TAB_PREFIX},
+            )
+          }
           className={`inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-sm font-sans font-semibold transition-all cursor-pointer ${
             activeTab === 'enrichment'
               ? 'bg-primary text-on-primary shadow-xs'
@@ -133,10 +157,22 @@ export function SpruceUpView() {
 
         <button
           type="button"
-          role="tab"
-          aria-selected={activeTab === 'duplicates'}
+          {...getTabAriaProps(
+            SHELF_CARE_TAB_PREFIX,
+            'duplicates',
+            activeTab === 'duplicates',
+          )}
           data-testid="shelf-care-tab-duplicates"
           onClick={() => setActiveTab('duplicates')}
+          onKeyDown={e =>
+            handleTablistKeyDown(
+              e,
+              SHELF_CARE_TAB_IDS,
+              activeTab,
+              setActiveTab,
+              {prefix: SHELF_CARE_TAB_PREFIX},
+            )
+          }
           className={`inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-sm font-sans font-semibold transition-all cursor-pointer ${
             activeTab === 'duplicates'
               ? 'bg-primary text-on-primary shadow-xs'
@@ -175,10 +211,22 @@ export function SpruceUpView() {
 
         <button
           type="button"
-          role="tab"
-          aria-selected={activeTab === 'maintenance'}
+          {...getTabAriaProps(
+            SHELF_CARE_TAB_PREFIX,
+            'maintenance',
+            activeTab === 'maintenance',
+          )}
           data-testid="shelf-care-tab-maintenance"
           onClick={() => setActiveTab('maintenance')}
+          onKeyDown={e =>
+            handleTablistKeyDown(
+              e,
+              SHELF_CARE_TAB_IDS,
+              activeTab,
+              setActiveTab,
+              {prefix: SHELF_CARE_TAB_PREFIX},
+            )
+          }
           className={`inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-sm font-sans font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
             activeTab === 'maintenance'
               ? 'bg-primary text-on-primary shadow-xs'
@@ -193,6 +241,7 @@ export function SpruceUpView() {
       <ErrorBoundary name="Spruce Up View Workspace">
         <motion.div
           key={activeTab}
+          {...getTabPanelAriaProps(SHELF_CARE_TAB_PREFIX, activeTab)}
           initial={{opacity: 0, y: 6}}
           animate={{opacity: 1, y: 0}}
           transition={{duration: 0.2, ease: 'easeOut'}}

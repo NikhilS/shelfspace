@@ -247,7 +247,7 @@ export function LibraryHeader({
                   onClick={() => setIsStylePickerOpen(true)}
                   aria-haspopup="dialog"
                   aria-expanded={isStylePickerOpen}
-                  aria-label="Hero Art Style"
+                  aria-label={`Hero Art Style: ${selectedStyleOption.shortLabel}`}
                   title={
                     !isOnline
                       ? 'Unavailable while offline'

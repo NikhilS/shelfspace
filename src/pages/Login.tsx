@@ -4,6 +4,7 @@ import {motion} from 'motion/react';
 import {ArrowRight, BookOpen, Library, Camera, Compass} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {BookLoader} from '../components/book/BookLoader';
+import {SkipToContentLink} from '../components/layout/SkipToContentLink';
 import {preloadRouteChunk} from '../lib/routePreload';
 
 import {HeroShowcaseCard} from './marketing/HeroShowcaseCard';
@@ -14,7 +15,11 @@ export function Login() {
 
   if (!isAuthReady) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-background text-on-background">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="min-h-screen flex flex-col items-center justify-center bg-background text-on-background focus:outline-none"
+      >
         <BookLoader
           size="lg"
           className="mb-4 animate-in fade-in zoom-in-95 duration-500"
@@ -22,7 +27,7 @@ export function Login() {
         <span className="metadata-eyebrow text-on-surface-variant animate-pulse">
           Opening your shelves...
         </span>
-      </div>
+      </main>
     );
   }
 
@@ -32,6 +37,7 @@ export function Login() {
 
   return (
     <div className="bg-background text-on-background font-body-md text-body-md antialiased selection:bg-primary/20 selection:text-primary min-h-screen flex flex-col overflow-x-hidden">
+      <SkipToContentLink />
       {/* 3-Zone Top Bar Contract */}
       <header className="sticky top-0 w-full z-30 bg-background/92 backdrop-blur-xl border-b border-outline-variant/60 transition-all">
         <div className="flex justify-between items-center h-16 px-4 sm:px-6 lg:px-8 w-full max-w-[1280px] mx-auto gap-8">
@@ -79,7 +85,11 @@ export function Login() {
         </div>
       </header>
 
-      <main className="flex-grow flex flex-col items-center w-full">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-grow flex flex-col items-center w-full focus:outline-none"
+      >
         {/* SECTION 1: HERO + INTERACTIVE MINI BENTO PREVIEW */}
         <section className="w-full max-w-[1200px] px-6 sm:px-12 pt-12 sm:pt-18 pb-14 sm:pb-20 flex flex-col items-center text-center">
           <motion.div

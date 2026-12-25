@@ -180,7 +180,7 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
   const isShared = !isOwner && !isGlobalAdmin;
 
   return (
-    <div
+    <article
       className={
         index >= 3
           ? 'h-full [content-visibility:auto] [contain-intrinsic-size:auto_340px]'
@@ -190,100 +190,98 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
     >
       <Link
         to={targetPath}
-        className="block h-full group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-xl"
+        className="bento-card-interactive flex flex-col h-full group cursor-pointer relative active:scale-[0.99] transition-transform duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-xl"
         onMouseEnter={handleMouseEnter}
         onClick={handleCardClick}
       >
-        <article className="bento-card-interactive flex flex-col h-full cursor-pointer relative active:scale-[0.99] transition-transform duration-150">
-          {/* Generous Gallery Curatorial Hero Stage */}
-          <div className="w-full aspect-[16/10] sm:aspect-[16/9] min-h-[200px] sm:min-h-[224px] max-h-[272px] relative border-b border-outline-variant/45 overflow-hidden rounded-t-[11px] bg-surface-container-low">
-            <SharedLibraryBannerFrame
-              libraryId={lib.id}
-              data-testid={`library-card-banner-${lib.id}`}
-              className="absolute inset-0 overflow-hidden rounded-t-[11px] bg-surface-container-low"
-            >
-              <div className="w-full h-full transition-transform duration-300 ease-out group-hover:scale-[1.018] will-change-transform">
-                <LibraryHeroArtStage
-                  variant="card"
-                  library={lib}
-                  books={warmFallbackBooks}
-                  collectionIndex={index}
-                />
-              </div>
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-surface/25 to-transparent"
+        {/* Generous Gallery Curatorial Hero Stage */}
+        <div className="w-full aspect-[16/10] sm:aspect-[16/9] min-h-[200px] sm:min-h-[224px] max-h-[272px] relative border-b border-outline-variant/45 overflow-hidden rounded-t-[11px] bg-surface-container-low">
+          <SharedLibraryBannerFrame
+            libraryId={lib.id}
+            data-testid={`library-card-banner-${lib.id}`}
+            className="absolute inset-0 overflow-hidden rounded-t-[11px] bg-surface-container-low"
+          >
+            <div className="w-full h-full transition-transform duration-300 ease-out group-hover:scale-[1.018] will-change-transform">
+              <LibraryHeroArtStage
+                variant="card"
+                library={lib}
+                books={warmFallbackBooks}
+                collectionIndex={index}
               />
-            </SharedLibraryBannerFrame>
-
-            {/* Curatorial Role Tag */}
-            <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5 pointer-events-none">
-              {isOwner && (
-                <Badge
-                  variant="default"
-                  size="sm"
-                  className="gap-1 bg-primary/90 text-on-primary backdrop-blur-md border-white/10 shadow-xs"
-                >
-                  <User className="w-3 h-3" />
-                  Owner
-                </Badge>
-              )}
-              {isShared && (
-                <Badge
-                  variant="secondary"
-                  size="sm"
-                  className="gap-1 bg-surface/95 text-on-surface backdrop-blur-md border-outline-variant/60 shadow-xs"
-                >
-                  <Users className="w-3 h-3 text-primary" />
-                  Shared ({toTitleCase(lib.callerRole || 'viewer')})
-                </Badge>
-              )}
-              {isGlobalAdmin && (
-                <Badge
-                  variant="default"
-                  size="sm"
-                  className="gap-1 bg-tertiary text-on-tertiary backdrop-blur-md border-white/15 shadow-xs"
-                >
-                  <Shield className="w-3 h-3" />
-                  Admin View
-                </Badge>
-              )}
             </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-surface/25 to-transparent"
+            />
+          </SharedLibraryBannerFrame>
+
+          {/* Curatorial Role Tag */}
+          <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5 pointer-events-none">
+            {isOwner && (
+              <Badge
+                variant="default"
+                size="sm"
+                className="gap-1 bg-primary/90 text-on-primary backdrop-blur-md border-white/10 shadow-xs"
+              >
+                <User className="w-3 h-3" />
+                Owner
+              </Badge>
+            )}
+            {isShared && (
+              <Badge
+                variant="secondary"
+                size="sm"
+                className="gap-1 bg-surface/95 text-on-surface backdrop-blur-md border-outline-variant/60 shadow-xs"
+              >
+                <Users className="w-3 h-3 text-primary" />
+                Shared ({toTitleCase(lib.callerRole || 'viewer')})
+              </Badge>
+            )}
+            {isGlobalAdmin && (
+              <Badge
+                variant="default"
+                size="sm"
+                className="gap-1 bg-tertiary text-on-tertiary backdrop-blur-md border-white/15 shadow-xs"
+              >
+                <Shield className="w-3 h-3" />
+                Admin View
+              </Badge>
+            )}
           </div>
+        </div>
 
-          {/* Bento Editorial Details */}
-          <div className="p-4 sm:p-5 flex flex-col flex-grow justify-between bg-surface rounded-b-[11px]">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <span className="metadata-eyebrow block mb-0.5">
-                  {isOwner
-                    ? 'Personal Archive'
-                    : `Curated by ${toTitleCase(lib.ownerName || 'Archivist')}`}
-                </span>
-                <h3 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-on-surface group-hover:text-primary transition-colors line-clamp-1">
-                  {toTitleCase(lib.name)}
-                </h3>
-              </div>
-              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-outline-variant/60 bg-surface-container-low flex items-center justify-center text-on-surface-variant group-hover:bg-primary group-hover:text-on-primary group-hover:border-primary transition-all shrink-0 mt-0.5">
-                <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between pt-3 mt-3.5 border-t border-outline-variant/50 text-xs text-on-surface-variant">
-              <div className="flex items-center gap-1.5 font-mono tabular-nums font-semibold text-on-surface">
-                <BookIcon className="w-3.5 h-3.5 text-on-surface-variant" />
-                <span>{lib.bookCount || 0} Volumes</span>
-              </div>
-
-              <span className="font-sans text-xs text-on-surface-variant truncate max-w-[160px]">
+        {/* Bento Editorial Details */}
+        <div className="p-4 sm:p-5 flex flex-col flex-grow justify-between bg-surface rounded-b-[11px]">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <span className="metadata-eyebrow block mb-0.5">
                 {isOwner
-                  ? 'Full curatorial access'
-                  : `By ${toTitleCase(lib.ownerName || 'User')}`}
+                  ? 'Personal Archive'
+                  : `Curated by ${toTitleCase(lib.ownerName || 'Archivist')}`}
               </span>
+              <h3 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-on-surface group-hover:text-primary transition-colors line-clamp-1">
+                {toTitleCase(lib.name)}
+              </h3>
+            </div>
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-outline-variant/60 bg-surface-container-low flex items-center justify-center text-on-surface-variant group-hover:bg-primary group-hover:text-on-primary group-hover:border-primary transition-all shrink-0 mt-0.5">
+              <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
           </div>
-        </article>
+
+          <div className="flex items-center justify-between pt-3 mt-3.5 border-t border-outline-variant/50 text-xs text-on-surface-variant">
+            <div className="flex items-center gap-1.5 font-mono tabular-nums font-semibold text-on-surface">
+              <BookIcon className="w-3.5 h-3.5 text-on-surface-variant" />
+              <span>{lib.bookCount || 0} Volumes</span>
+            </div>
+
+            <span className="font-sans text-xs text-on-surface-variant truncate max-w-[160px]">
+              {isOwner
+                ? 'Full curatorial access'
+                : `By ${toTitleCase(lib.ownerName || 'User')}`}
+            </span>
+          </div>
+        </div>
       </Link>
-    </div>
+    </article>
   );
 }

@@ -303,7 +303,7 @@ export function DuplicateSection({
               {duplicates.length === 1 ? 'duplicate group' : 'duplicate groups'}{' '}
               requiring review
             </span>
-            <span className="text-[11px] text-on-surface-variant/70 italic">
+            <span className="text-[11px] text-on-surface-variant italic">
               Use &ldquo;Merge Records&rdquo; to combine metadata &amp; reading
               history side-by-side
             </span>

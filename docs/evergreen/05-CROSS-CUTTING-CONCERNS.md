@@ -22,7 +22,8 @@ Access control operates on two distinct layers: **Platform Administration** and 
 +-------------------------------------------------------------------------------+
 | LAYER 2: LIBRARY-LEVEL ABAC (Attribute-Based Access Control)                  |
 | - Owner: User ID matches `library.ownerId`. Full read/write/delete/share.     |
-| - Editor: `library.access[email] == 'editor'`. Read/add/edit books & metadata.|
+| - Editor: `library.access[email] == 'editor'`. Read/add/edit books, staging & |
+|   Shelf Care (`SpruceUpView`) maintenance.                                    |
 | - Viewer: `library.access[email] == 'viewer'`. Read-only catalog view.        |
 +-------------------------------------------------------------------------------+
 ```
@@ -88,11 +89,12 @@ When an administrator enables **Debug HUD** (`UserProfileDialog` switch or `Ctrl
 ## 4. Progressive Web App (PWA) & Offline Resiliency
 
 ### Invariants for Offline Behavior
-- **Service Worker & Tiered Asset Caching (`public/sw.js`):**
-  - **App Shell (`bookish-shell-v1`):** HTML navigation requests (`request.mode === 'navigate'`) use Network-First with an offline fallback to the precached `/` app shell so deep links (`/library/:id`, `/library/:id/book/:bookId`, `/reading/timeline`, etc.) boot cleanly without a network connection.
-  - **Static Bundles & Web Workers (`bookish-static-v1`):** Hashed `/assets/*` bundles, scripts, stylesheets, and Web Workers (`umap.worker`, `duplicateDetection.worker`) are cached via Cache-First / Network-First fallback and warmed during browser idle periods via `preloadAllRouteChunks()`.
-  - **Typography (`bookish-fonts-v2`):** Google Fonts CSS (`fonts.googleapis.com`) and WOFF2 binaries (`fonts.gstatic.com`) use Cache-First to preserve `Plus Jakarta Sans`, `Manrope`, `JetBrains Mono`, and `Playfair Display` offline.
-  - **Book Covers (`bookish-covers-v1`):** Cross-origin book cover images use Stale-While-Revalidate with a bounded 500-entry FIFO cache. Uncached covers fall back to `<MonographCoverFallback />` via `onError` handlers.
+- **Service Worker & Build-Versioned Tiered Asset Caching (`public/sw.js`):**
+  - Build hash cache names (`__BOOKISH_SW_VERSION__` substituted by Vite on build via `src/lib/swBuildVersion.ts`) automatically purge stale caches on deploy while preserving `POST /share-target` PWA share intake (`public/manifest.json`).
+  - **App Shell (`bookish-shell-<ver>`):** HTML navigation requests (`request.mode === 'navigate'`) use Network-First with an offline fallback to the precached `/` app shell so deep links (`/library/:id`, `/library/:id/book/:bookId`, `/reading/timeline`, etc.) boot cleanly without a network connection.
+  - **Static Bundles & Web Workers (`bookish-static-<ver>`):** Hashed `/assets/*` bundles, scripts, stylesheets, and Web Workers (`umap.worker`, `duplicateDetection.worker`) are cached via Cache-First / Network-First fallback and warmed during browser idle periods via Save-Data-aware `preloadCoreRouteChunks()`.
+  - **Typography (`bookish-fonts-<ver>`):** Google Fonts CSS (`fonts.googleapis.com`) and WOFF2 binaries (`fonts.gstatic.com`) use Cache-First to preserve `Plus Jakarta Sans`, `Manrope`, `JetBrains Mono`, and `Playfair Display` offline.
+  - **Book Covers (`bookish-covers-<ver>`):** Cross-origin book cover images use Stale-While-Revalidate with a bounded 500-entry FIFO cache. Uncached covers fall back to `<MonographCoverFallback />` via `onError` handlers.
 - **Two-Phase UID-Indexed Sharded IndexedDB Hydration & Fast Offline Short-Circuit:**
   - `src/lib/idbQueryShardPersister.ts` and `src/lib/queryClient.ts` store TanStack Query state in native structured-clone IndexedDB shards (`bookish-cache-v3` with `by_uid` index -> `core-shell`, `reading-room`, `editorial-daily`, `library:<id>`, `book-detail:<libId>:<bookId>`) with two-phase restoration: Phase 1 hydrates priority shards for `window.location.pathname` (`150ms` online / `600ms` offline safety cap) before `PrivateRoute` evaluates optimistic/offline guards, and Phase 2 hydrates remaining user shards via `IDBKeyRange.only(uid)` in `requestIdleCallback`.
   - `src/lib/trpc.ts` reads the synchronous in-memory JWT cache (`0ms`) and immediately short-circuits outbound `/trpc` fetches when `navigator.onLine === false` so React Query never spins in retry loops offline.
@@ -114,11 +116,20 @@ When an administrator enables **Debug HUD** (`UserProfileDialog` switch or `Ctrl
 ### Mandatory Normalized Entity & Cross-Query Patching
 Because React Query treats `staleTime` as a trust window unless a query key is updated via `setData`, every mutation modifying an entity rendered across multiple query keys **must** synchronize `useEntityCacheStore` (`src/stores/entityCacheStore.ts`) and the entire query family via `src/lib/readingStatusCache/`:
 1. **Optimistic + Surgical Delta Helpers (`src/lib/readingStatusCache/`):**
-   - Apply `applyOptimisticReadingStatusPatch`, `applyOptimisticBookEditPatch`, or `removeBookFromReadingCaches` before the network call (with monotonic version guards against stale rollbacks) and commit the server's authoritative delta via `commitReadingStatusDelta`, `commitBookUpsertDelta`, `commitBookDeleteDelta`, `commitBookReviewDelta`, or `clearLibraryEnrichmentField` on success—eliminating post-mutation full-collection refetch storms.
+   - Apply `applyOptimisticReadingStatusPatch`, `applyOptimisticBookEditPatch`, or `removeBookFromReadingCaches` before the network call (with monotonic version guards against stale rollbacks) and commit the server's authoritative delta via `commitReadingStatusDelta`, `commitBookUpsertDelta`, `commitBookDeleteDelta`, `commitBookReviewDelta`, `commitSyncChangesDelta`, or `clearLibraryEnrichmentField` on success—eliminating post-mutation full-collection refetch storms.
 2. **Synchronized Query Keys for Reading Status & Books:**
    - `readingTracker.getShelf({ shelf: 'all' })` (Personal Reading Room Bento, Currently Reading Card, Reading Lists, Stats, Timeline, World Map, Constellation Map)
    - `readingTracker.getUnreadLibraryBooks()` (Start Reading from Your Shelves & Swipe Review queue)
    - `book.list({ libraryId })` (Library Overview Currently Reading card & Catalog grid)
    - `book.get({ libraryId, bookId })` & `book.listReviews({ libraryId, bookId })` (Book Details view)
    - `library.list()` / `library.get({ libraryId })` (in-place `bookCount` updates)
+
+---
+
+## 6. Accessibility (WAI-ARIA & WCAG 2.1 AA)
+
+- **Landmarks & Skip Navigation:** Both the authenticated `AppLayout` shell and public standalone routes (`/login`, `/developers`, `/oauth/authorize`, including loading states) provide a visible-on-focus skip-to-content link targeting `<main id="main-content" tabIndex={-1}>`.
+- **Roving-Focus Tablists (`src/lib/tablistA11y.ts`):** Every `role="tablist"` widget wires `role="tab"`, `id`, `aria-selected`, roving `tabIndex` (`0` active / `-1` inactive), `aria-controls` ↔ `role="tabpanel"` `id` + `aria-labelledby`, and `ArrowLeft` / `ArrowRight` / `Home` / `End` keyboard navigation.
+- **Interactive Canvases:** `ConstellationChart` and `ReadStackCanvasCard` expose keyboard focus (`tabIndex={0}`), arrow/Enter/zoom controls, semantic button controls (never clickable `<div>`s), and `aria-live="polite"` status announcements.
+- **Automated Verification:** `src/lib/tablistA11y.test.tsx` and the Playwright `@axe-core/playwright` suite enforce zero critical/serious WCAG violations across light and dark archival themes in both Chromium and WebKit.
 

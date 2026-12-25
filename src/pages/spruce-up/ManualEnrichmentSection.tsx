@@ -487,9 +487,12 @@ export function ManualEnrichmentSection({
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-on-surface-variant mr-2">
+            <label
+              htmlFor="spruce-filter-missing"
+              className="text-sm font-medium text-on-surface-variant mr-2"
+            >
               Show Missing:
-            </span>
+            </label>
             <Select
               value={filterMissing}
               onValueChange={val => {
@@ -501,8 +504,11 @@ export function ManualEnrichmentSection({
                 }
               }}
             >
-              <SelectTrigger className="bg-surface text-sm border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface h-10 w-[180px]">
-                <SelectValue />
+              <SelectTrigger
+                id="spruce-filter-missing"
+                className="bg-surface text-sm border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface h-10 w-[180px]"
+              >
+                <SelectValue placeholder="Show All Books" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Show All Books</SelectItem>
@@ -531,15 +537,21 @@ export function ManualEnrichmentSection({
           </span>
           <div className="hidden md:block h-4 w-px bg-outline/30" />
           <div className="flex items-center justify-between gap-3 w-full md:w-auto">
-            <span className="text-sm text-on-surface-variant whitespace-nowrap hidden sm:inline">
+            <label
+              htmlFor="spruce-enrich-target"
+              className="text-sm text-on-surface-variant whitespace-nowrap hidden sm:inline"
+            >
               Enrich with:
-            </span>
+            </label>
             <Select
               value={targetMetadata}
               onValueChange={val => setTargetMetadata(val as MetadataKey)}
             >
-              <SelectTrigger className="bg-surface text-sm border-outline/30 rounded-lg px-3 py-1.5 text-on-surface flex-1 md:min-w-[140px] h-9">
-                <SelectValue />
+              <SelectTrigger
+                id="spruce-enrich-target"
+                className="bg-surface text-sm border-outline/30 rounded-lg px-3 py-1.5 text-on-surface flex-1 md:min-w-[140px] h-9"
+              >
+                <SelectValue placeholder="Select detail" />
               </SelectTrigger>
               <SelectContent>
                 {ENRICHMENT_DESCRIPTORS.map(descriptor => (
@@ -632,7 +644,7 @@ export function ManualEnrichmentSection({
             {filteredBooks.length === 1 ? 'book' : 'books'} shown
             {selectedBookIds.size > 0 && ` (${selectedBookIds.size} selected)`}
           </span>
-          <span className="text-[11px] text-on-surface-variant/70 italic">
+          <span className="text-[11px] text-on-surface-variant italic">
             Scroll inside table to browse • Headers stay pinned
           </span>
         </div>

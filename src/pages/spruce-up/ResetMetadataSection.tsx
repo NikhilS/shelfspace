@@ -232,7 +232,7 @@ export function ResetMetadataSection({
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-on-surface-variant/80 mt-2 font-sans leading-relaxed max-w-xl">
+          <p className="text-xs text-on-surface-variant mt-2 font-sans leading-relaxed max-w-xl">
             {currentOption.description}
           </p>
           {isAiOnlyWithoutPlan && (

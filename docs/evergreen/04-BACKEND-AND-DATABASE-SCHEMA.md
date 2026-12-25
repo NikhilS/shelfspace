@@ -76,14 +76,19 @@ The database follows a hierarchical subcollection structure designed to guarante
   │     ├── clusterCoordinates: { x: number, y: number }
   │     └── embedding: number[] (Semantic vector embedding for clustering)
   │
+  ├── /stagedBooks/{stagedBookId} (Subcollection: draft & OAuth-staged books awaiting curator approval)
   ├── /allowedDuplicates/{allowedId} (Subcollection: dismissed duplicate book groupings)
-  ├── /jobs/{jobId} (Subcollection: durable multi-instance enrichment job state, lease heartbeat & recentBatches)
-  └── /tombstones/{bookId} (Subcollection: durable hard-delete tombstones for incremental book.syncChanges)
+  ├── /jobs/{jobId} (Subcollection: durable multi-instance enrichment job state, commitSeq/stageIndex, queuedJobs, lease heartbeat & TTL expiresAt)
+  └── /tombstones/{bookId} (Subcollection: durable hard-delete tombstones with TTL expiresAt for incremental book.syncChanges)
 
 /geolocationCache/{locationKey}
   ├── locationName: string
   ├── coordinates: { lat: number, lng: number }
   └── createdAt: Timestamp / ISO date string
+
+/oauthClients/{clientId} (Registered OAuth 2.0 applications; scrypt secret hash + salt only)
+/oauthAuthCodes/{codeHash} (SHA-256 single-use PKCE S256 auth codes with TTL expiresAt)
+/oauthTokens/{tokenHash} (SHA-256 opaque access/refresh tokens with TTL expiresAt)
 
 /appSettings
   ├── /allowlist/users/{email}: { email, role: "admin" | "user", hasAiPlan?: boolean, grantedAt, grantedBy }
@@ -114,7 +119,7 @@ Because Firestore is accessed via `firebase-admin` on the server, the backend Ty
 
 ### 3.1 Three-Layer Schema Taxonomy (100% Read/Write Compliance)
 
-All 12 persisted Firestore collections have canonical `.strict()` Zod definitions located in `src/schemas/` and enforce a strict three-layer separation between:
+All 16 persisted Firestore collections have canonical `.strict()` Zod definitions located in `src/schemas/` and enforce a strict three-layer separation between:
 
 1. **Stored Document Schemas (`stored*DocSchema` / `Stored*Doc`):** The exact on-disk shape persisted in Cloud Firestore, validated on every read and write.
 2. **Mutation & API Input Schemas (`*InputSchema`):** Strictly bounded request payloads accepted by tRPC v11 procedures (stripping immutable server-owned fields like `ownerId` or `createdAt`).
@@ -134,6 +139,10 @@ All 12 persisted Firestore collections have canonical `.strict()` Zod definition
 | **Access Allowlist** (`/appSettings/allowlist/users/{email}`)          | `storedAllowlistUserDocSchema` (`src/schemas/waitlist.ts`)          | `allowlistDocConverter` (`allowlistService.ts`)                      | `StoredAllowlistUserDoc`                                                               |
 | **Access Waitlist** (`/appSettings/waitlist/entries/{email}`)          | `storedWaitlistEntryDocSchema` (`src/schemas/waitlist.ts`)          | `waitlistDocConverter` (`waitlistService.ts`)                        | `WaitlistEntry`                                                                        |
 | **Geolocation Cache** (`/geolocationCache/{slug}`)                     | `storedGeolocationCacheDocSchema` (`src/schemas/geolocation.ts`)    | `geolocationCacheConverter` (`geolocation.ts`)                       | `GeolocationCoordinates`                                                               |
+| **Staged Book** (`/libraries/{id}/stagedBooks/{stagedBookId}`)         | `storedStagedBookDocSchema` (`src/schemas/staging.ts`)              | `stagedBookDocConverter` (`stagingService.ts`)                       | `StagedBook`                                                                           |
+| **OAuth Client** (`/oauthClients/{clientId}`)                          | `storedOauthClientDocSchema` (`src/schemas/oauth.ts`)               | `oauthClientDocConverter` (`oauthService.ts`)                        | `OauthClientSummary`                                                                   |
+| **OAuth Auth Code** (`/oauthAuthCodes/{codeHash}`)                     | `storedOauthAuthCodeDocSchema` (`src/schemas/oauth.ts`)             | `oauthAuthCodeDocConverter` (`oauthService.ts`)                      | Internal OAuth exchange record                                                         |
+| **OAuth Token** (`/oauthTokens/{tokenHash}`)                           | `storedOauthTokenDocSchema` (`src/schemas/oauth.ts`)                | `oauthTokenDocConverter` (`oauthService.ts`)                         | Opaque bearer access / refresh token                                                   |
 
 ---
 
@@ -313,18 +322,20 @@ Because the browser never talks directly to Firestore (`firestore.rules` is perm
 4. **Seamless Compatibility with Firestore Atomic Sentinels:**
    By stripping `FieldValue` transforms (`serverTimestamp()`, `delete()`, `increment()`, `arrayUnion()`, `arrayRemove()`) on an ephemeral clone inside `validateFirestoreWritePayload`, we retain 100% `.strict()` schema checking on domain fields without sacrificing native Firestore atomic operations.
 5. **Automated Architectural Regression Enforcement (`src/lib/schema.test.ts` & `src/schemas/schemaCompliance.test.ts`):**
-   Our architectural test suites iterate through all 12 Firestore collections, verify converter round-trips (`fromFirestore` / `toFirestore*`) against `STORED_DOCUMENT_SCHEMAS`, reject schema drift on both read and write, and statically scan `src/server/**` to ensure every `getAdminDb()` and `.collection(...)` call maps to a registered strict Zod schema and typed converter.
+   Our architectural test suites iterate through all 16 Firestore collections, verify converter round-trips (`fromFirestore` / `toFirestore*`) against `STORED_DOCUMENT_SCHEMAS`, reject schema drift on both read and write, and statically scan `src/server/**` to ensure every `getAdminDb()` and `.collection(...)` call maps to a registered strict Zod schema and typed converter.
 
 ---
 
-## 4. Background Processing & Cloud Run Scalability
+## 4. Background Processing, Cloud Run Mode A & Dual-Target Deployment
 
-### Multi-Container Statelessness
+### Multi-Container Statelessness & Dual-Target Coexistence
 
-The application deploys to Google Cloud Run containers that scale from zero to multiple active instances without sticky session affinity.
+The application runs seamlessly across **two coexisting deployment targets**:
+1. **Google Cloud Run (Mode A Production):** `Dockerfile` builds the client into `dist/` and the Node server into an isolated `build/server.cjs` (never inside `dist/`; HTTP requests to `*.map` or `server.*` return `404`). `src/server/productionStatic.ts` injects browser-safe runtime config (`window.__BOOKISH_PUBLIC_CONFIG__`) into `index.html` without leaking server secrets, `GET /api/health` and `GET /api/ready` power Cloud Run probes, and `SIGTERM` triggers a `<8s` graceful drain (`server.ts`) that closes SSE streams, releases active enrichment leases cleanly, and lets Cloud Tasks resume work on a healthy replica.
+2. **Mac Mini Local + Tailscale Serve:** Runs `node --enable-source-maps build/server.cjs` via LaunchAgent (`com.shelfspace.app`) on `127.0.0.1:3000` behind Tailscale Serve with in-memory rate limiting (`RATE_LIMIT_STORE=memory`) and inline enrichment job continuation when `CLOUD_TASKS_QUEUE` is unset.
 
 - **Rule:** **Never store authoritative job queues, delete tombstones, or geocoding caches in local Node memory or container disk.** Container filesystems and maps are wiped during cold starts and diverge across instances.
-- **Durable Jobs & Tombstones:** Background enrichment jobs persist to `/libraries/{libraryId}/jobs/{jobId}` (`src/server/services/enrichmentJobCoordinator/` with a 15s `unref()`'d lease heartbeat, 45s lease TTL, transactional lease fencing on batch/terminal writes, automatic cross-instance takeover of remaining `queued` books when a worker lease expires, and direct `jobsQuery.onSnapshot` SSE relay), hard-delete tombstones persist to `/libraries/{libraryId}/tombstones/{bookId}` (`BookTombstoneLedger`), and geocoding uses bounded L1 LRU + `/geolocationCache`.
+- **Durable Jobs, TTLs & Tombstones:** Background enrichment jobs persist to `/libraries/{libraryId}/jobs/{jobId}` (`src/server/services/enrichmentJobCoordinator/` with 15s `unref()`'d lease heartbeats, 45s lease TTL, transactional `commitSeq` + `stageIndex` + lease fencing, `queuedJobs` chaining, Cloud Tasks continuation via `POST /api/internal/enrichment/run`, and direct `jobsQuery.onSnapshot` SSE relay). Short-lived operational collections (`jobs`, `tombstones`, `oauthAuthCodes`, `oauthTokens`) include Firestore TTL `expiresAt` fields (`firestore.indexes.json`), and geocoding uses bounded L1 LRU + `/geolocationCache`.
 
 ### Firestore Batch Limits (The 500-Write Rule)
 

@@ -15,33 +15,43 @@ Browser SPA (React 19 + TanStack Query + Zustand)
 Unified tRPC v11 Gateway (`server.ts` → `src/server/trpc/routers/_app.ts`)
         │  Zod Input Validation + RBAC/ABAC Permission Guards
         ▼
-Domain Services (`book`, `library`, `readingTracker`, `enrichment`, `catalog`, `metadata`, `gemini`)
+Domain Services (`auth`, `user`, `book`, `library`, `readingTracker`, `staging`, `oauth`, `enrichment`, `catalog`, `metadata`, `gemini`)
         │  Typed Firestore Converters (`fromFirestore` / `toFirestoreWrite`)
         ▼
 Cloud Firestore via `firebase-admin/firestore` (`firestore.rules` permanently sealed: `if false`)
+        │  Mode A Cloud Run (`build/server.cjs`, Cloud Tasks worker, runtime `window.__BOOKISH_PUBLIC_CONFIG__`)
+        ▼
+Dual-Target Deployment: Cloud Run (Production) + Mac Mini LaunchAgent / Tailscale (Local Validation)
 ```
 
-### Non-Negotiable Architectural Boundaries (Enforced by ESLint)
+### Non-Negotiable Architectural Boundaries (Enforced by ESLint & Split `tsconfig`)
 1. **Zero Client Firestore SDK**: Browser bundles never import `firebase/firestore` or `@firebase/firestore`, and `firestore.rules` remains `allow read, write: if false;`.
-2. **Strict Client-Server Isolation**: Files outside `src/server/` (except `src/lib/trpc.ts` importing `type AppRouter`) never import from `src/server/**` or `firebase-admin`. Shared contracts live in `src/types/`, `src/schemas/`, and `src/constants/`.
-3. **Single-Barrel Package Encapsulation**: Multi-file packages (`src/types/`, `src/lib/clustering/`, `src/lib/telemetry/`, `src/server/services/book/`, `src/server/services/library/`, `src/server/services/readingTracker/`, `src/server/services/catalog/`, `src/server/services/metadata/`, `src/server/services/gemini/`) expose a single `index.ts` barrel. Never create sibling re-export shims, and never deep-import individual provider files from outside their package.
-4. **100% Firestore Converter & Zod Compliance**: Every read and write across all 10 persisted collections passes through a typed `*Converter` and `validateFirestoreReadPayload` / `validateFirestoreWritePayload`.
+2. **Strict Client-Server-Worker Isolation**: Split `tsconfig.app.json` (DOM), `tsconfig.server.json` (`@types/node`), and `tsconfig.worker.json` (`WebWorker`) prevent cross-environment globals, and ESLint enforces that files outside `src/server/` (except `src/lib/trpc.ts` importing `type AppRouter`) never import from `src/server/**` or `firebase-admin`. Shared contracts live in `src/types/`, `src/schemas/`, and `src/constants/`.
+3. **Single-Barrel Package Encapsulation**: Multi-file packages (`src/types/`, `src/lib/clustering/`, `src/lib/readingStatusCache/`, `src/server/services/book/`, `src/server/services/library/`, `src/server/services/readingTracker/`, `src/server/services/enrichmentJobCoordinator/`, `src/server/services/catalog/`, `src/server/services/metadata/`, `src/server/services/gemini/`) expose a single `index.ts` barrel. Never create sibling re-export shims, and never deep-import individual provider files from outside their package.
+4. **100% Firestore Converter & Zod Compliance**: Every read and write across all 16 persisted collections (`users`, `readingStates`, `libraries`, `books`, `bookDetails`, `stagedBooks`, `reviews`, `allowedDuplicates`, `jobs`, `tombstones`, `allowlist`, `waitlist`, `geolocationCache`, `oauthClients`, `oauthAuthCodes`, `oauthTokens`) passes through a typed `*Converter` and `validateFirestoreReadPayload` / `validateFirestoreWritePayload`.
+5. **Banner-First Read-Only Mounts & Explicit Enrichment**: Route mounts (`BookDetailsView`, `TimelineView`, `WorldMap`, `ConstellationMap`, `LibraryOverview`, `SpruceUpView`) must never auto-fire enrichment mutations on view load. Missing metadata surfaces an action banner that requires explicit user confirmation before launching durable background enrichment jobs.
 
 ---
 
-## 2. Pre-PR Quality Gate (3 Commands)
+## 2. Pre-PR Quality Gate
 
-Before opening or merging any change, all three checks must pass with **zero errors**:
+Before opening or merging any change, these checks must pass with **zero errors**:
 
 ```bash
-# 1. Full TypeScript compiler verification across production and test files
-npx tsc --noEmit
+# 1. Split TypeScript compiler verification (app DOM, server Node, worker WebWorker, root)
+npm run compile
 
 # 2. Google TypeScript Style Guide (gts) + Architectural Boundary ESLint check
 npm run lint
 
-# 3. Co-located unit, router, schema-compliance, and worker test suites
-npx vitest run
+# 3. Co-located unit, router, schema-compliance, a11y, and worker test suites
+npm test
+
+# 4. Real Firestore Emulator contract & index verification (requires Java 21)
+npm run test:emulator
+
+# 5. Chromium + WebKit Playwright & @axe-core/playwright E2E suite against production build
+npm run build && npm run test:e2e
 ```
 
 ---

@@ -13,8 +13,16 @@ import {
   BarChart3,
 } from 'lucide-react';
 import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
+import {
+  getTabAriaProps,
+  getTabPanelAriaProps,
+  handleTablistKeyDown,
+} from '../../lib/tablistA11y';
 
 type PreviewTab = 'reading' | 'shelf';
+
+const PREVIEW_TAB_IDS: readonly PreviewTab[] = ['reading', 'shelf'];
+const PREVIEW_TAB_PREFIX = 'hero-showcase';
 
 const CURRENTLY_READING_BOOKS = [
   {
@@ -132,9 +140,21 @@ export function HeroShowcaseCard() {
           >
             <button
               type="button"
-              role="tab"
-              aria-selected={activeTab === 'reading'}
+              {...getTabAriaProps(
+                PREVIEW_TAB_PREFIX,
+                'reading',
+                activeTab === 'reading',
+              )}
               onClick={() => setActiveTab('reading')}
+              onKeyDown={e =>
+                handleTablistKeyDown(
+                  e,
+                  PREVIEW_TAB_IDS,
+                  activeTab,
+                  setActiveTab,
+                  {prefix: PREVIEW_TAB_PREFIX},
+                )
+              }
               className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-sans font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'reading'
                   ? 'text-primary'
@@ -155,9 +175,21 @@ export function HeroShowcaseCard() {
 
             <button
               type="button"
-              role="tab"
-              aria-selected={activeTab === 'shelf'}
+              {...getTabAriaProps(
+                PREVIEW_TAB_PREFIX,
+                'shelf',
+                activeTab === 'shelf',
+              )}
               onClick={() => setActiveTab('shelf')}
+              onKeyDown={e =>
+                handleTablistKeyDown(
+                  e,
+                  PREVIEW_TAB_IDS,
+                  activeTab,
+                  setActiveTab,
+                  {prefix: PREVIEW_TAB_PREFIX},
+                )
+              }
               className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-sans font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'shelf'
                   ? 'text-primary'
@@ -179,7 +211,10 @@ export function HeroShowcaseCard() {
         </div>
 
         {/* Interactive Body */}
-        <div className="p-4 sm:p-6 bg-background/75">
+        <div
+          {...getTabPanelAriaProps(PREVIEW_TAB_PREFIX, activeTab)}
+          className="p-4 sm:p-6 bg-background/75"
+        >
           {activeTab === 'reading' ? (
             <motion.div
               key="reading-bento"

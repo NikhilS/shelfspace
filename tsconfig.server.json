@@ -1,0 +1,28 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ESNext"],
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": [
+    "server.ts",
+    "vite.config.ts",
+    "src/server/**/*.ts",
+    "src/schemas/**/*.ts",
+    "src/constants/**/*.ts",
+    "src/types/**/*.ts",
+    "src/lib/swBuildVersion.ts",
+    "src/lib/duplicateDetection.ts",
+    "src/lib/clustering/**/*.ts",
+    "firebase-applet-config.json"
+  ],
+  "exclude": [
+    "node_modules",
+    "build",
+    "dist",
+    "src/constants/visualizerDescriptors.ts",
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx"
+  ]
+}

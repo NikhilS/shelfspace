@@ -3,8 +3,23 @@ import {motion} from 'motion/react';
 import {Check, Copy} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {buildPublicApiCodeExamples} from '../../lib/publicApiGuide';
+import {
+  getTabAriaProps,
+  getTabPanelAriaProps,
+  handleTablistKeyDown,
+} from '../../lib/tablistA11y';
 
 type ExampleLanguage = 'curl' | 'typescript' | 'python';
+
+const WORKER_LANG_TABS: ReadonlyArray<{id: ExampleLanguage; label: string}> = [
+  {id: 'typescript', label: 'TypeScript / Node.js'},
+  {id: 'python', label: 'Python 3'},
+  {id: 'curl', label: 'curl'},
+];
+const WORKER_LANG_TAB_IDS: readonly ExampleLanguage[] = WORKER_LANG_TABS.map(
+  tab => tab.id,
+);
+const WORKER_LANG_TAB_PREFIX = 'public-api-guide-lang';
 
 export interface ApiSchemaAndExamplesSectionProps {
   origin: string;
@@ -265,7 +280,10 @@ export function ApiSchemaAndExamplesSection({
             </span>
           </div>
 
-          <div className="overflow-x-auto">
+          <div
+            tabIndex={0}
+            className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50"
+          >
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-outline-variant/60 text-xs font-sans font-semibold text-on-surface-variant">
@@ -370,7 +388,10 @@ export function ApiSchemaAndExamplesSection({
                 <span>Copy</span>
               </Button>
             </div>
-            <pre className="p-5 text-xs font-mono tabular-nums text-on-surface overflow-x-auto leading-relaxed">
+            <pre
+              tabIndex={0}
+              className="p-5 text-xs font-mono tabular-nums text-on-surface overflow-x-auto leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50"
+            >
               <code>{SAMPLE_RESPONSE_JSON}</code>
             </pre>
           </div>
@@ -403,21 +424,23 @@ export function ApiSchemaAndExamplesSection({
             aria-label="Worker code language"
             className="inline-flex items-center gap-1 p-1 rounded-lg bg-surface-container border border-outline-variant/50 self-start shrink-0"
           >
-            {(
-              [
-                {id: 'typescript', label: 'TypeScript / Node.js'},
-                {id: 'python', label: 'Python 3'},
-                {id: 'curl', label: 'curl'},
-              ] as const
-            ).map(tab => {
+            {WORKER_LANG_TABS.map(tab => {
               const active = activeLang === tab.id;
               return (
                 <button
                   key={tab.id}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
+                  {...getTabAriaProps(WORKER_LANG_TAB_PREFIX, tab.id, active)}
                   onClick={() => setActiveLang(tab.id)}
+                  onKeyDown={e =>
+                    handleTablistKeyDown(
+                      e,
+                      WORKER_LANG_TAB_IDS,
+                      activeLang,
+                      setActiveLang,
+                      {prefix: WORKER_LANG_TAB_PREFIX},
+                    )
+                  }
                   className={`relative px-3.5 py-1.5 rounded-md text-xs font-sans font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'text-on-surface'
@@ -429,6 +452,7 @@ export function ApiSchemaAndExamplesSection({
                       layoutId="public-api-guide-lang-pill"
                       transition={{type: 'spring', stiffness: 500, damping: 38}}
                       className="absolute inset-0 rounded-md bg-surface-container-lowest shadow-xs"
+                      aria-hidden="true"
                     />
                   )}
                   <span className="relative z-10">{tab.label}</span>
@@ -438,7 +462,10 @@ export function ApiSchemaAndExamplesSection({
           </div>
         </div>
 
-        <div className="mt-6 bento-card rounded-2xl overflow-hidden">
+        <div
+          {...getTabPanelAriaProps(WORKER_LANG_TAB_PREFIX, activeLang)}
+          className="mt-6 bento-card rounded-2xl overflow-hidden"
+        >
           <div className="px-5 sm:px-6 py-3.5 border-b border-outline-variant/60 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs font-sans text-on-surface-variant">
               <span className="font-semibold text-on-surface">
@@ -474,7 +501,10 @@ export function ApiSchemaAndExamplesSection({
               <span>Copy Code</span>
             </Button>
           </div>
-          <pre className="p-5 sm:p-6 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed">
+          <pre
+            tabIndex={0}
+            className="p-5 sm:p-6 text-xs font-mono text-on-surface overflow-x-auto leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50"
+          >
             <code>{activeSnippet}</code>
           </pre>
         </div>

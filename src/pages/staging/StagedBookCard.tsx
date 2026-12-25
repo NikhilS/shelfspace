@@ -250,7 +250,7 @@ export function StagedBookCard({
             )}
 
             {/* Provenance & Staging Note row */}
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-on-surface-variant/75 font-sans">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-on-surface-variant font-sans">
               {provenanceSegments.map((seg, index) => (
                 <React.Fragment key={seg.key}>
                   {index > 0 && (
@@ -274,7 +274,7 @@ export function StagedBookCard({
             </div>
 
             {item.synopsis && (
-              <p className="pt-1 font-sans text-xs text-on-surface-variant/85 leading-relaxed line-clamp-2 max-w-3xl">
+              <p className="pt-1 font-sans text-xs text-on-surface-variant leading-relaxed line-clamp-2 max-w-3xl">
                 {item.synopsis}
               </p>
             )}

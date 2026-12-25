@@ -547,6 +547,80 @@ export function ConstellationChart({
     return () => canvas.removeEventListener('wheel', onWheel);
   }, [zoomAtScreenPoint]);
 
+  const handleCanvasKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLCanvasElement>) => {
+      if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        handleZoomStep(1.35);
+        return;
+      }
+      if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        handleZoomStep(0.75);
+        return;
+      }
+      if (e.key === '0' || e.key === 'Escape') {
+        e.preventDefault();
+        setSelectedStarId(null);
+        setActiveClusterId(null);
+        handleResetView();
+        return;
+      }
+
+      if (plotData.length === 0) {
+        return;
+      }
+
+      const currentIdx = selectedStarId
+        ? plotData.findIndex(
+            point => (point.id || point.book.id) === selectedStarId,
+          )
+        : -1;
+
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % plotData.length;
+        focusOnStar(plotData[nextIdx]);
+        return;
+      }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prevIdx =
+          currentIdx < 0
+            ? plotData.length - 1
+            : (currentIdx - 1 + plotData.length) % plotData.length;
+        focusOnStar(plotData[prevIdx]);
+        return;
+      }
+      if (e.key === 'Home') {
+        e.preventDefault();
+        focusOnStar(plotData[0]);
+        return;
+      }
+      if (e.key === 'End') {
+        e.preventDefault();
+        focusOnStar(plotData[plotData.length - 1]);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (selectedStar) {
+          setIsDrawerOpen(true);
+        } else {
+          focusOnStar(plotData[0]);
+        }
+      }
+    },
+    [
+      focusOnStar,
+      handleResetView,
+      handleZoomStep,
+      plotData,
+      selectedStar,
+      selectedStarId,
+    ],
+  );
+
   return (
     <div className="flex flex-col gap-3">
       <ConstellationToolbar
@@ -569,17 +643,32 @@ export function ConstellationChart({
         >
           <canvas
             ref={canvasRef}
+            role="region"
+            tabIndex={0}
+            aria-label={`Interactive literary constellation map with ${plotData.length} books across ${clustersGeometry.length} constellations`}
+            aria-describedby="constellation-canvas-instructions"
+            onKeyDown={handleCanvasKeyDown}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
             onDoubleClick={handleDoubleClick}
-            className={`w-full h-full block touch-none ${
+            className={`w-full h-full block touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60 ${
               hoveredStarId
                 ? 'cursor-pointer'
                 : 'cursor-grab active:cursor-grabbing'
             }`}
           />
+          <p id="constellation-canvas-instructions" className="sr-only">
+            Use Left and Right arrow keys to step between books, Home or End to
+            jump to the first or last book, Enter to open the inspector, Plus or
+            Minus to zoom, and Escape or 0 to reset the view.
+          </p>
+          <div role="status" aria-live="polite" className="sr-only">
+            {selectedStar
+              ? `Selected book: ${selectedStar.book.title}${selectedStar.book.author ? ` by ${selectedStar.book.author}` : ''}${clusterNames[selectedStar.clusterId] ? `, constellation ${clusterNames[selectedStar.clusterId]}` : ''}.`
+              : ''}
+          </div>
 
           <ConstellationSemanticOverlay
             plotData={plotData}

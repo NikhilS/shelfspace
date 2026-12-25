@@ -1,0 +1,260 @@
+import {test, expect, type Page} from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import {
+  resetEmulators,
+  seedBook,
+  seedEmulatorUser,
+  seedLibrary,
+  signInViaEmulator,
+} from './emulatorHelpers';
+
+async function setArchivalTheme(
+  page: Page,
+  theme: 'light' | 'dark',
+): Promise<void> {
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.evaluate(mode => {
+    const root = document.documentElement;
+    if (mode === 'dark') {
+      root.classList.add('dark');
+      root.setAttribute('data-theme', 'dark');
+    } else {
+      root.classList.remove('dark');
+      root.setAttribute('data-theme', 'light');
+    }
+  }, theme);
+  // Wait for CSS color transitions and Framer Motion entrance fades to settle
+  await page.waitForTimeout(450);
+  await page.evaluate(async () => {
+    if (typeof document.getAnimations === 'function') {
+      await Promise.all(
+        document.getAnimations().map(anim => anim.finished.catch(() => {})),
+      );
+    }
+  });
+}
+
+async function assertZeroAxeViolations(
+  page: Page,
+  routeLabel: string,
+  theme: 'light' | 'dark',
+): Promise<void> {
+  await setArchivalTheme(page, theme);
+  const results = await new AxeBuilder({page})
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+
+  const actionable = results.violations.filter(
+    v => v.impact === 'critical' || v.impact === 'serious',
+  );
+  expect(
+    actionable,
+    `Expected 0 critical/serious WCAG violations on ${routeLabel} (${theme}), found:\n${JSON.stringify(
+      actionable.map(v => ({
+        id: v.id,
+        impact: v.impact,
+        help: v.help,
+        nodes: v.nodes.slice(0, 3).map(n => ({
+          html: n.html,
+          failureSummary: n.failureSummary,
+        })),
+      })),
+      null,
+      2,
+    )}`,
+  ).toEqual([]);
+}
+
+test.describe('WCAG Accessibility (Light & Dark) & Offline SW / Share Target', () => {
+  test.beforeEach(async () => {
+    await resetEmulators();
+  });
+
+  test('passes WCAG 2.1 AA contrast, tablist, and landmark audits across public and authenticated routes in light and dark archival themes', async ({
+    page,
+  }) => {
+    // 1. Public routes: /login, /developers, /oauth/authorize
+    await page.goto('/login', {waitUntil: 'domcontentloaded'});
+    await expect(
+      page.getByRole('heading', {
+        name: /Your physical bookshelves and your reading life/i,
+      }),
+    ).toBeVisible();
+    await assertZeroAxeViolations(page, '/login', 'light');
+    await assertZeroAxeViolations(page, '/login', 'dark');
+
+    await page.goto('/developers', {waitUntil: 'domcontentloaded'});
+    await expect(page.getByRole('main')).toHaveAttribute('id', 'main-content');
+    await assertZeroAxeViolations(page, '/developers', 'light');
+    await assertZeroAxeViolations(page, '/developers', 'dark');
+
+    await page.goto('/oauth/authorize', {waitUntil: 'domcontentloaded'});
+    await expect(
+      page.getByRole('heading', {name: /Invalid Authorization Request/i}),
+    ).toBeVisible();
+    await assertZeroAxeViolations(page, '/oauth/authorize', 'light');
+    await assertZeroAxeViolations(page, '/oauth/authorize', 'dark');
+
+    // 2. Authenticated routes: Reading Room (/), Library (/library/:id), Shelf Care, Staging
+    await seedEmulatorUser({
+      uid: 'a11y-reader-1',
+      email: 'a11y@bookish.test',
+      password: 'Password123!',
+      displayName: 'Ada Reader',
+      role: 'user',
+      hasAiPlan: false,
+    });
+    await seedLibrary({
+      libraryId: 'lib-a11y',
+      name: 'Archival Folio Room',
+      ownerId: 'a11y-reader-1',
+      ownerName: 'Ada Reader',
+      ownerEmail: 'a11y@bookish.test',
+      bookCount: 1,
+    });
+    await seedBook({
+      libraryId: 'lib-a11y',
+      bookId: 'book-a11y-1',
+      title: 'Piranesi',
+      author: 'Susanna Clarke',
+      addedBy: 'a11y-reader-1',
+      primaryGenre: 'Fantasy',
+      publishedDate: '2020',
+    });
+
+    await signInViaEmulator(page, 'a11y@bookish.test', 'Password123!');
+    await expect(
+      page.getByRole('heading', {name: /Ada's Reading Room/i}),
+    ).toBeVisible();
+    await assertZeroAxeViolations(page, '/', 'light');
+    await assertZeroAxeViolations(page, '/', 'dark');
+
+    await page.goto('/library/lib-a11y', {waitUntil: 'domcontentloaded'});
+    await expect(
+      page.getByRole('heading', {name: /Archival Folio Room/i}),
+    ).toBeVisible();
+    await assertZeroAxeViolations(page, '/library/lib-a11y', 'light');
+    await assertZeroAxeViolations(page, '/library/lib-a11y', 'dark');
+
+    await page.goto('/library/lib-a11y/spruce-up', {
+      waitUntil: 'domcontentloaded',
+    });
+    await expect(page.getByRole('heading', {name: 'Shelf Care'})).toBeVisible();
+    await assertZeroAxeViolations(page, '/library/lib-a11y/spruce-up', 'light');
+    await assertZeroAxeViolations(page, '/library/lib-a11y/spruce-up', 'dark');
+
+    await page.goto('/library/lib-a11y/staging', {
+      waitUntil: 'domcontentloaded',
+    });
+    await expect(
+      page.getByRole('heading', {level: 1, name: /Staging Queue/i}),
+    ).toBeVisible();
+    await assertZeroAxeViolations(page, '/library/lib-a11y/staging', 'light');
+    await assertZeroAxeViolations(page, '/library/lib-a11y/staging', 'dark');
+  });
+
+  test('caches app shell for offline Service Worker reload and handles POST /share-target', async ({
+    page,
+    context,
+    request,
+    baseURL,
+  }) => {
+    const origin = baseURL || 'http://127.0.0.1:3100';
+
+    // 1. Verify Express POST /share-target fallback directly returns 303 -> /share-target?fallback=1
+    const fallbackRes = await request.post(`${origin}/share-target`, {
+      maxRedirects: 0,
+      headers: {
+        Origin: origin,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      data: 'title=Piranesi&text=ISBN+9781635575637',
+    });
+    expect(fallbackRes.status()).toBe(303);
+    expect(fallbackRes.headers().location).toContain(
+      '/share-target?fallback=1',
+    );
+
+    // 2. Visit /developers online so the production Service Worker registers & controls the page
+    await page.goto('/developers', {waitUntil: 'networkidle'});
+    const hasServiceWorker = await page.evaluate(async () => {
+      if (!('serviceWorker' in navigator)) {
+        return false;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      return Boolean(reg.active);
+    });
+    expect(hasServiceWorker).toBe(true);
+
+    // Reload once online so the active SW claims & caches the app shell + hashed bundles
+    await page.reload({waitUntil: 'networkidle'});
+    const isControlled = await page.evaluate(() =>
+      Boolean(navigator.serviceWorker?.controller),
+    );
+    expect(isControlled).toBe(true);
+
+    // 3. Submit same-origin POST /share-target through the active Service Worker
+    const swShareResult = await page.evaluate(async () => {
+      const form = new FormData();
+      form.append('title', 'The Left Hand of Darkness');
+      form.append('text', 'ISBN 9780441478125');
+      const res = await fetch('/share-target', {
+        method: 'POST',
+        body: form,
+        redirect: 'manual',
+      });
+      const locationHeader = res.headers.get('location') || '';
+      const storedPayload = await new Promise<Record<string, unknown> | null>(
+        resolve => {
+          const openReq = indexedDB.open('bookish-share-target-v1', 1);
+          openReq.onsuccess = () => {
+            const db = openReq.result;
+            if (!db.objectStoreNames.contains('incoming')) {
+              db.close();
+              resolve(null);
+              return;
+            }
+            const tx = db.transaction('incoming', 'readonly');
+            const getReq = tx.objectStore('incoming').get('latest');
+            getReq.onsuccess = () => {
+              db.close();
+              resolve((getReq.result as Record<string, unknown>) || null);
+            };
+            getReq.onerror = () => {
+              db.close();
+              resolve(null);
+            };
+          };
+          openReq.onerror = () => resolve(null);
+        },
+      );
+      return {
+        status: res.status,
+        type: res.type,
+        locationHeader,
+        storedPayload,
+      };
+    });
+
+    // Manual fetch redirect yields either 303 with Location or opaque redirect + IndexedDB record
+    expect(
+      swShareResult.status === 303 || swShareResult.type === 'opaqueredirect',
+    ).toBe(true);
+    expect(swShareResult.storedPayload?.title).toBe(
+      'The Left Hand of Darkness',
+    );
+
+    // 4. Switch offline and reload — Service Worker must serve the cached app shell cleanly
+    await context.setOffline(true);
+    try {
+      await page.reload({waitUntil: 'domcontentloaded'});
+      await expect(page.getByRole('main')).toHaveAttribute(
+        'id',
+        'main-content',
+      );
+      await expect(page.locator('#root')).not.toBeEmpty();
+    } finally {
+      await context.setOffline(false);
+    }
+  });
+});

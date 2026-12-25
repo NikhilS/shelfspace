@@ -230,7 +230,7 @@ export class EnrichmentService {
     const registry = MetadataRegistry.getInstance();
     const provider = registry.getProvider(metadataKey);
 
-    if (!provider || !provider.isAvailable()) {
+    if (!provider) {
       throw new TRPCError({
         code: 'PRECONDITION_FAILED',
         message: `Metadata provider for '${statusKey}' is currently unavailable.`,
@@ -406,6 +406,13 @@ export class EnrichmentService {
           processedCount: 0,
           results: [],
         };
+      }
+
+      if (!provider.isAvailable()) {
+        throw new TRPCError({
+          code: 'PRECONDITION_FAILED',
+          message: `Metadata provider for '${statusKey}' is currently unavailable.`,
+        });
       }
 
       const fetchOptions: MetadataBulkFetchOptions = {

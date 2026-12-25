@@ -19,10 +19,13 @@ import {BookLoader} from '../components/book/BookLoader';
 import {Book} from '../types';
 import {
   PRESETS,
+  TIMELINE_PRESET_PANEL_ID,
+  TIMELINE_PRESET_TAB_PREFIX,
   formatYear,
   TimelinePresetControls,
   TimelineScrubber,
 } from './timeline/TimelineControls';
+import {getTabPanelAriaProps} from '../lib/tablistA11y';
 import {computeRiverGeometry} from './timeline/TimelineEraMarker';
 import {
   TimelineDesktopEpochDrawer,
@@ -400,7 +403,14 @@ export function TimelineView() {
       )}
 
       {/* 3. Primary Interactive Meandering River Stage & Epoch Curatorial Drawer */}
-      <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div
+        {...getTabPanelAriaProps(
+          TIMELINE_PRESET_TAB_PREFIX,
+          selectedPreset,
+          TIMELINE_PRESET_PANEL_ID,
+        )}
+        className="relative grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
+      >
         <div
           className={`transition-all duration-300 ${
             selectedCluster ? 'lg:col-span-8' : 'lg:col-span-12'

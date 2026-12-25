@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {trpc} from '../../lib/trpc';
 import {Button} from '../ui/button';
 import {BookLoader} from '../book/BookLoader';
+import {SkipToContentLink} from '../layout/SkipToContentLink';
 import {
   BookOpen,
   Clock,
@@ -99,6 +100,7 @@ export function WaitlistScreen({
       id="waitlist-page-container"
       className="min-h-screen bg-background text-on-surface antialiased flex flex-col justify-between selection:bg-primary/20 selection:text-primary"
     >
+      <SkipToContentLink />
       {/* Top Brand Bar */}
       <header className="w-full border-b border-outline-variant/30 bg-surface/80 backdrop-blur-md px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -129,7 +131,11 @@ export function WaitlistScreen({
       </header>
 
       {/* Main Content Card */}
-      <main className="flex-1 flex items-center justify-center px-4 sm:px-6 py-10 sm:py-16">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 flex items-center justify-center px-4 sm:px-6 py-10 sm:py-16 focus:outline-none"
+      >
         <div
           id="waitlist-card"
           className="w-full max-w-lg bento-card p-6 sm:p-10 shadow-elevation-2 text-center space-y-6"

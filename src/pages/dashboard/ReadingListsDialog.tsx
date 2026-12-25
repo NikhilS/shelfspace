@@ -13,6 +13,11 @@ import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
 import {MagnifyingBookmarkIllustration} from '@/components/ui/empty-state-illustrations';
 import {ReadingShelfCard} from './ReadingShelfCard';
+import {
+  getTabAriaProps,
+  getTabPanelAriaProps,
+  handleTablistKeyDown,
+} from '../../lib/tablistA11y';
 import type {ShelfFilterTab} from './useReadingShelf';
 import type {
   TrackedBookItem,
@@ -42,6 +47,8 @@ const SHELF_TABS: Array<{id: ShelfFilterTab; label: string}> = [
   {id: 'finished', label: 'Books I’ve Read'},
   {id: 'abandoned', label: 'Abandoned'},
 ];
+const SHELF_TAB_IDS: readonly ShelfFilterTab[] = SHELF_TABS.map(tab => tab.id);
+const READING_LISTS_TAB_PREFIX = 'reading-lists-shelf';
 
 export function ReadingListsDialog({
   isOpen,
@@ -139,9 +146,21 @@ export function ReadingListsDialog({
                   <button
                     key={tab.id}
                     type="button"
-                    role="tab"
-                    aria-selected={isActive}
+                    {...getTabAriaProps(
+                      READING_LISTS_TAB_PREFIX,
+                      tab.id,
+                      isActive,
+                    )}
                     onClick={() => setActiveTab(tab.id)}
+                    onKeyDown={e =>
+                      handleTablistKeyDown(
+                        e,
+                        SHELF_TAB_IDS,
+                        activeTab,
+                        setActiveTab,
+                        {prefix: READING_LISTS_TAB_PREFIX},
+                      )
+                    }
                     className={`relative px-3 py-1.5 text-xs font-sans font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
                       isActive
                         ? 'text-on-surface'
@@ -157,6 +176,7 @@ export function ReadingListsDialog({
                           damping: 38,
                         }}
                         className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/60"
+                        aria-hidden="true"
                       />
                     )}
                     <span className="relative z-10">{tab.label}</span>
@@ -205,7 +225,10 @@ export function ReadingListsDialog({
         </div>
 
         {/* Scrollable Shelf Grid */}
-        <div className="flex-1 overflow-y-auto pr-1 pt-2 min-h-[280px]">
+        <div
+          {...getTabPanelAriaProps(READING_LISTS_TAB_PREFIX, activeTab)}
+          className="flex-1 overflow-y-auto pr-1 pt-2 min-h-[280px]"
+        >
           {filteredItems.length === 0 ? (
             <div className="py-16 text-center bg-surface-container-low rounded-xl border border-outline-variant/40">
               <MagnifyingBookmarkIllustration className="mx-auto mb-2.5" />

@@ -24,6 +24,11 @@ import {ExLibrisStampIllustration} from '@/components/ui/empty-state-illustratio
 import {BookSwipeDeck, type BookSwipeDeckHandle} from './BookSwipeDeck';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {navigateWithCoverTransition} from '../../lib/bookCoverTransition';
+import {
+  getTabAriaProps,
+  getTabPanelAriaProps,
+  handleTablistKeyDown,
+} from '../../lib/tablistA11y';
 import {useCoverTransitionStore} from '../../stores/coverTransitionStore';
 import type {
   BookRecommendationItem,
@@ -485,9 +490,17 @@ export function SuggestedNextReadsCard({
                 <button
                   key={tab.id}
                   type="button"
-                  role="tab"
-                  aria-selected={isActive}
+                  {...getTabAriaProps('suggestions-filter', tab.id, isActive)}
                   onClick={() => handleFilterSelect(tab.id)}
+                  onKeyDown={e =>
+                    handleTablistKeyDown(
+                      e,
+                      FILTER_TABS.map(item => item.id),
+                      activeFilter,
+                      handleFilterSelect,
+                      {prefix: 'suggestions-filter'},
+                    )
+                  }
                   className={`relative px-2.5 py-1 rounded-md text-xs font-sans font-medium whitespace-nowrap transition-colors cursor-pointer ${
                     isActive
                       ? 'text-primary font-semibold'
@@ -499,6 +512,7 @@ export function SuggestedNextReadsCard({
                       layoutId="suggestions-filter-pill"
                       transition={{type: 'spring', stiffness: 500, damping: 38}}
                       className="absolute inset-0 rounded-md bg-surface shadow-2xs border border-outline-variant/50"
+                      aria-hidden="true"
                     />
                   )}
                   <span className="relative z-10">{tab.label}</span>
@@ -603,113 +617,143 @@ export function SuggestedNextReadsCard({
       )}
 
       {/* Body */}
-      {isLoading ? (
-        <div className="w-full flex flex-col items-center justify-center gap-3 py-8 z-10">
-          <BookLoader size="sm" />
-          <p className="font-sans text-xs text-on-surface-variant animate-pulse">
-            Curating next reads from your reading history and shelves...
-          </p>
-        </div>
-      ) : !activeItem ? (
-        <div className="w-full flex flex-col items-center justify-center gap-2 py-6 text-center z-10 px-4">
-          <ExLibrisStampIllustration className="w-14 h-12 mb-0.5" />
-          <p className="font-serif text-base sm:text-lg font-semibold text-on-surface">
-            {activeFilter === 'from_shelves'
-              ? 'No Unread Books Waiting on Your Shelves'
-              : activeFilter === 'series_and_authors'
-                ? 'No Unfinished Series or Author Backlists Found Yet'
-                : 'Ready to Curate Your Next Read'}
-          </p>
-          <p className="font-sans text-xs text-on-surface-variant max-w-md">
-            {activeFilter !== 'all' && totalCount > 0
-              ? 'Switch back to All Suggestions to browse every curated recommendation.'
-              : 'Track a few books you have read or enjoyed, and we will weave together new discoveries, series continuations, and unread gems from your shelves.'}
-          </p>
-          <div className="mt-2 flex items-center gap-2">
-            {activeFilter !== 'all' && totalCount > 0 ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => handleFilterSelect('all')}
-                className="h-8 px-3.5 rounded-lg text-xs font-semibold"
-              >
-                Show All Suggestions ({totalCount})
-              </Button>
-            ) : (
-              onTrackBook && (
+      <div
+        {...getTabPanelAriaProps('suggestions-filter', activeFilter)}
+        className="z-10"
+      >
+        {isLoading ? (
+          <div className="w-full flex flex-col items-center justify-center gap-3 py-8 z-10">
+            <BookLoader size="sm" />
+            <p className="font-sans text-xs text-on-surface-variant animate-pulse">
+              Curating next reads from your reading history and shelves...
+            </p>
+          </div>
+        ) : !activeItem ? (
+          <div className="w-full flex flex-col items-center justify-center gap-2 py-6 text-center z-10 px-4">
+            <ExLibrisStampIllustration className="w-14 h-12 mb-0.5" />
+            <p className="font-serif text-base sm:text-lg font-semibold text-on-surface">
+              {activeFilter === 'from_shelves'
+                ? 'No Unread Books Waiting on Your Shelves'
+                : activeFilter === 'series_and_authors'
+                  ? 'No Unfinished Series or Author Backlists Found Yet'
+                  : 'Ready to Curate Your Next Read'}
+            </p>
+            <p className="font-sans text-xs text-on-surface-variant max-w-md">
+              {activeFilter !== 'all' && totalCount > 0
+                ? 'Switch back to All Suggestions to browse every curated recommendation.'
+                : 'Track a few books you have read or enjoyed, and we will weave together new discoveries, series continuations, and unread gems from your shelves.'}
+            </p>
+            <div className="mt-2 flex items-center gap-2">
+              {activeFilter !== 'all' && totalCount > 0 ? (
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={!isOnline}
-                  onClick={onTrackBook}
-                  className="h-8 px-3.5 rounded-lg text-xs font-semibold gap-1.5"
+                  onClick={() => handleFilterSelect('all')}
+                  className="h-8 px-3.5 rounded-lg text-xs font-semibold"
                 >
-                  <BookOpen className="w-3.5 h-3.5" />
-                  <span>Track Books You&apos;ve Read</span>
+                  Show All Suggestions ({totalCount})
                 </Button>
-              )
+              ) : (
+                onTrackBook && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!isOnline}
+                    onClick={onTrackBook}
+                    className="h-8 px-3.5 rounded-lg text-xs font-semibold gap-1.5"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>Track Books You&apos;ve Read</span>
+                  </Button>
+                )
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="z-10 flex flex-col gap-3">
+            {recommendations.length > 1 ? (
+              <>
+                <div
+                  {...getTabPanelAriaProps(
+                    'suggestions-rec',
+                    (recommendations[displayedIndex] || activeItem).id,
+                  )}
+                >
+                  <BookSwipeDeck
+                    ref={deckRef}
+                    bookIds={itemIds}
+                    activeIndex={safeIndex}
+                    autoHeight
+                    enablePointerDrag
+                    onIndexPreview={nextIdx => setPreviewIndex(nextIdx)}
+                    onIndexCommit={committedIdx => {
+                      setPreviewIndex(null);
+                      setSelectedIndex(committedIdx);
+                    }}
+                    renderSlide={({index, isActive}) => {
+                      const slideItem = recommendations[index] || activeItem;
+                      return renderRecommendationSlide(slideItem, isActive);
+                    }}
+                  />
+                </div>
+
+                {/* Synchronized Pill Strip */}
+                <div
+                  data-testid="suggestions-pill-strip"
+                  className="flex items-center gap-1.5 pt-2 border-t border-outline-variant/40 overflow-x-auto hide-scrollbar"
+                  role="tablist"
+                  aria-label="Select book recommendation"
+                >
+                  {recommendations.map((rec, idx) => {
+                    const isActive = idx === displayedIndex;
+                    return (
+                      <button
+                        key={rec.id}
+                        type="button"
+                        {...getTabAriaProps(
+                          'suggestions-rec',
+                          rec.id,
+                          isActive,
+                        )}
+                        onClick={() => {
+                          setPreviewIndex(null);
+                          setSelectedIndex(idx);
+                        }}
+                        onKeyDown={e =>
+                          handleTablistKeyDown(
+                            e,
+                            itemIds,
+                            (recommendations[displayedIndex] || activeItem).id,
+                            nextId => {
+                              const nextIdx = itemIds.indexOf(nextId);
+                              if (nextIdx >= 0) {
+                                setPreviewIndex(null);
+                                setSelectedIndex(nextIdx);
+                              }
+                            },
+                            {prefix: 'suggestions-rec'},
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded text-[11px] font-sans font-medium truncate max-w-[160px] transition-colors cursor-pointer shrink-0 ${
+                          isActive
+                            ? 'bg-primary/12 text-primary font-semibold border border-primary/30'
+                            : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface border border-transparent'
+                        }`}
+                      >
+                        {toTitleCase(rec.title)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              renderRecommendationSlide(activeItem, true)
             )}
           </div>
-        </div>
-      ) : (
-        <div className="z-10 flex flex-col gap-3">
-          {recommendations.length > 1 ? (
-            <>
-              <BookSwipeDeck
-                ref={deckRef}
-                bookIds={itemIds}
-                activeIndex={safeIndex}
-                autoHeight
-                enablePointerDrag
-                onIndexPreview={nextIdx => setPreviewIndex(nextIdx)}
-                onIndexCommit={committedIdx => {
-                  setPreviewIndex(null);
-                  setSelectedIndex(committedIdx);
-                }}
-                renderSlide={({index, isActive}) => {
-                  const slideItem = recommendations[index] || activeItem;
-                  return renderRecommendationSlide(slideItem, isActive);
-                }}
-              />
-
-              {/* Synchronized Pill Strip */}
-              <div
-                data-testid="suggestions-pill-strip"
-                className="flex items-center gap-1.5 pt-2 border-t border-outline-variant/40 overflow-x-auto hide-scrollbar"
-                role="tablist"
-                aria-label="Select book recommendation"
-              >
-                {recommendations.map((rec, idx) => {
-                  const isActive = idx === displayedIndex;
-                  return (
-                    <button
-                      key={rec.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      onClick={() => {
-                        setPreviewIndex(null);
-                        setSelectedIndex(idx);
-                      }}
-                      className={`px-2.5 py-1 rounded text-[11px] font-sans font-medium truncate max-w-[160px] transition-colors cursor-pointer shrink-0 ${
-                        isActive
-                          ? 'bg-primary/12 text-primary font-semibold border border-primary/30'
-                          : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface border border-transparent'
-                      }`}
-                    >
-                      {toTitleCase(rec.title)}
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          ) : (
-            renderRecommendationSlide(activeItem, true)
-          )}
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

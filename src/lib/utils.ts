@@ -108,25 +108,29 @@ export function getFirestoreTime(
   return isNaN(d.getTime()) ? 0 : d.getTime();
 }
 
+interface HapticsCapableGlobal {
+  matchMedia?: (query: string) => {matches: boolean};
+  navigator?: {vibrate?: (pattern: number | number[]) => boolean};
+}
+
 /**
  * Triggers haptic feedback on supported devices while respecting reduced-motion preferences.
  */
 export function triggerHaptics(pattern: number | number[]) {
-  if (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function'
-  ) {
+  const host = globalThis as HapticsCapableGlobal;
+  if (typeof host.matchMedia === 'function') {
     try {
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (host.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         return;
       }
     } catch {
       // Ignore matchMedia errors
     }
   }
-  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+  const vibrate = host.navigator?.vibrate;
+  if (typeof vibrate === 'function') {
     try {
-      navigator.vibrate(pattern);
+      vibrate.call(host.navigator, pattern);
     } catch {
       // Ignore user-activation or permission errors on restricted browsers
     }

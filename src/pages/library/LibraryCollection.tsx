@@ -34,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../components/ui/select';
+import type {TabPanelAriaProps} from '../../lib/tablistA11y';
 
 interface LibraryCollectionProps {
   libraryId: string;
@@ -71,6 +72,7 @@ interface LibraryCollectionProps {
   user: User | null;
   navigate: NavigateFunction;
   headerSlot?: React.ReactNode;
+  resultsPanelProps?: TabPanelAriaProps;
   emptyTitle?: string;
   emptyDescription?: string;
   onEmptyAction?: () => void;
@@ -113,6 +115,7 @@ export function LibraryCollection({
   user,
   navigate,
   headerSlot,
+  resultsPanelProps,
   emptyTitle,
   emptyDescription,
   onEmptyAction,
@@ -472,7 +475,8 @@ export function LibraryCollection({
         </DialogContent>
       </Dialog>
 
-      <main
+      <div
+        {...resultsPanelProps}
         className={
           disablePaddingTop
             ? 'w-full flex flex-col lg:flex-row gap-6 sm:gap-8 pt-5'
@@ -547,7 +551,7 @@ export function LibraryCollection({
             </div>
           )}
         </div>
-      </main>
+      </div>
     </>
   );
 }
