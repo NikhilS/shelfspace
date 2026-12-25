@@ -1,10 +1,12 @@
 import {initializeApp} from 'firebase/app';
 import {getAuth, connectAuthEmulator} from 'firebase/auth';
 import firebaseConfig from '../firebase-applet-config.json';
+import {resolvePublicFirebaseConfig} from './lib/publicRuntimeConfig';
 
 // Initialize Firebase App & Authentication for client-side OAuth token generation.
+// Runtime server-injected overrides (window.__BOOKISH_PUBLIC_CONFIG__.firebase) take precedence.
 // All Firestore and Cloud Storage operations route exclusively through the server tRPC Gateway.
-export const app = initializeApp(firebaseConfig);
+export const app = initializeApp(resolvePublicFirebaseConfig(firebaseConfig));
 export const auth = getAuth(app);
 
 if (

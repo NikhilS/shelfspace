@@ -1,3 +1,4 @@
+import * as firestoreAdmin from 'firebase-admin/firestore';
 import {
   SchemaValidationError,
   validateFirestoreReadPayload,
@@ -22,6 +23,17 @@ import {
 const MAX_PERSISTED_BOOK_STATES = 500;
 const MAX_PERSISTED_BOOK_ID_ARRAY = 5000;
 const MAX_QUEUED_JOBS = 16;
+export const ENRICHMENT_JOB_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+
+function toFirestoreTtlTimestamp(ms: number): unknown {
+  const timestampCtor = (
+    firestoreAdmin as {Timestamp?: {fromMillis?: (value: number) => unknown}}
+  ).Timestamp;
+  if (typeof timestampCtor?.fromMillis === 'function') {
+    return timestampCtor.fromMillis(ms);
+  }
+  return new Date(ms).toISOString();
+}
 
 export function isTerminalBookStage(stage: string): boolean {
   return stage === 'completed' || stage === 'skipped' || stage === 'failed';
@@ -227,6 +239,9 @@ export const enrichmentJobConverter = {
         ? {completedAt: input.completedAt}
         : {}),
       updatedAtMs: input.updatedAtMs,
+      expiresAt: toFirestoreTtlTimestamp(
+        input.updatedAtMs + ENRICHMENT_JOB_TTL_MS,
+      ) as string,
       updatedAt: input.updatedAt || new Date(input.updatedAtMs).toISOString(),
     };
 
@@ -244,6 +259,7 @@ export const enrichmentJobConverter = {
     raw: Record<string, unknown>,
   ): StoredEnrichmentJobDoc {
     const updatedAt = normalizeFirestoreTimestamp(raw.updatedAt);
+    const expiresAt = normalizeFirestoreTimestamp(raw.expiresAt);
     const candidate: Record<string, unknown> = {
       ...raw,
       id: jobId,
@@ -256,6 +272,11 @@ export const enrichmentJobConverter = {
       candidate.updatedAt = updatedAt;
     } else {
       delete candidate.updatedAt;
+    }
+    if (expiresAt !== undefined) {
+      candidate.expiresAt = expiresAt;
+    } else {
+      delete candidate.expiresAt;
     }
     if (
       Object.prototype.hasOwnProperty.call(raw, 'leaseOwnerInstanceId') &&
@@ -462,6 +483,7 @@ export interface PersistJobMetadata {
   stageIndex?: number;
   lastError?: string;
   allowCancelOverride?: boolean;
+  unleased?: boolean;
 }
 
 export interface PersistJobResult {
@@ -620,11 +642,15 @@ export async function persistJobSnapshotToFirestore(
         ? 'running'
         : nonIdleStatus;
       const effectiveLeaseOwnerId =
-        effectiveStatus === 'running'
+        effectiveStatus === 'running' && !meta.unleased
           ? (meta.verifyLeaseOwnerId ?? snapshot.leaseOwnerId)
           : undefined;
       const effectiveLeaseExpiresAtMs =
-        effectiveStatus === 'running' ? now + JOB_LEASE_TTL_MS : undefined;
+        effectiveStatus === 'running'
+          ? meta.unleased
+            ? 0
+            : now + JOB_LEASE_TTL_MS
+          : undefined;
       const nextCommitSeq =
         Math.max(existing?.commitSeq ?? 0, snapshot.commitSeq ?? 0) +
         (meta.incrementCommitSeq ? 1 : 0);
@@ -853,6 +879,7 @@ export async function tryMergeBooksIntoHealthyRemoteJob(
     overwrite?: boolean;
     allowAiFallback?: boolean;
     queueDifferentDimension?: QueuedEnrichmentJobSpec;
+    allowUnleased?: boolean;
   } = {},
   nowMs = Date.now(),
 ): Promise<StoredEnrichmentJobDoc | null> {
@@ -874,11 +901,18 @@ export async function tryMergeBooksIntoHealthyRemoteJob(
         snap.id,
         snap.data() || {},
       );
+      const isHealthyLease =
+        typeof stored.leaseExpiresAtMs === 'number' &&
+        stored.leaseExpiresAtMs > nowMs;
+      const isPendingUnleased =
+        Boolean(options.allowUnleased) &&
+        !stored.leaseOwnerId &&
+        (stored.leaseExpiresAtMs === undefined ||
+          stored.leaseExpiresAtMs === 0);
       if (
         stored.status !== 'running' ||
         stored.cancelRequested ||
-        typeof stored.leaseExpiresAtMs !== 'number' ||
-        stored.leaseExpiresAtMs <= nowMs
+        (!isHealthyLease && !isPendingUnleased)
       ) {
         return null;
       }
@@ -1006,12 +1040,14 @@ export async function tryClaimExpiredRemoteJob(
         snap.id,
         snap.data() || {},
       );
+      const hasActiveOtherLease =
+        typeof stored.leaseExpiresAtMs === 'number' &&
+        stored.leaseExpiresAtMs > nowMs;
       if (
         stored.status !== 'running' ||
         stored.cancelRequested ||
         stored.leaseOwnerId === newWorkerId ||
-        typeof stored.leaseExpiresAtMs !== 'number' ||
-        stored.leaseExpiresAtMs > nowMs
+        hasActiveOtherLease
       ) {
         return null;
       }
@@ -1112,5 +1148,91 @@ export async function tryClaimExpiredRemoteJob(
       throw err;
     }
     return null;
+  }
+}
+
+/**
+ * Transactionally releases this worker's active Firestore lease while keeping
+ * `status: 'running'` and all unfinished `pendingBookIds` intact so another
+ * Cloud Run replica or Cloud Tasks retry can immediately resume without waiting
+ * for the 45s lease TTL.
+ */
+export async function releaseJobLeaseForHandoff(
+  job: InternalJobState,
+  workerId: string,
+  nowMs = Date.now(),
+): Promise<boolean> {
+  try {
+    const db = getAdminDb();
+    const jobRef = db
+      .collection('libraries')
+      .doc(job.libraryId)
+      .collection('jobs')
+      .doc(job.jobId);
+
+    return await db.runTransaction(async tx => {
+      const snap = await tx.get(jobRef);
+      if (!snap.exists) {
+        return false;
+      }
+      const stored = enrichmentJobConverter.fromFirestore(
+        job.libraryId,
+        snap.id,
+        snap.data() || {},
+      );
+      if (stored.status !== 'running' || stored.cancelRequested) {
+        return false;
+      }
+      if (
+        stored.leaseOwnerId &&
+        stored.leaseOwnerId !== workerId &&
+        (stored.leaseExpiresAtMs ?? 0) > nowMs
+      ) {
+        return false;
+      }
+
+      absorbRemotePendingBookIds(job, stored, nowMs);
+
+      const perBookRecord: Record<string, BookJobTelemetryEntry> = {};
+      for (const [bookId, entry] of job.perBookStates.entries()) {
+        perBookRecord[bookId] = entry;
+      }
+      const counters = computeJobProgressCounters(job);
+      const unfinished = computeUnfinishedBookIdsForJob(job);
+
+      const handoffPayload = enrichmentJobConverter.toFirestoreWrite(
+        job.libraryId,
+        job.jobId,
+        {
+          ...stored,
+          status: 'running',
+          leaseOwnerId: undefined,
+          leaseExpiresAtMs: 0,
+          totalBooks: Math.max(stored.totalBooks, counters.totalBooks),
+          completedBooks: Math.max(
+            stored.completedBooks,
+            counters.completedBooks,
+          ),
+          failedBooks: Math.max(stored.failedBooks, counters.failedBooks),
+          skippedBooks: Math.max(stored.skippedBooks, counters.skippedBooks),
+          pendingBookIds: unfinished,
+          completedBookIds: Array.from(job.completedBookIds),
+          overwriteBookIds: Array.from(job.overwriteBookIds),
+          queuedJobs: job.queuedJobs,
+          commitSeq: Math.max(stored.commitSeq ?? 0, job.commitSeq),
+          stageIndex: job.stageIndex,
+          activeWave: job.activeWave,
+          perBookStates: perBookRecord,
+          updatedAtMs: nowMs,
+        },
+      );
+      tx.set(jobRef, handoffPayload);
+      return true;
+    });
+  } catch (err) {
+    if (err instanceof SchemaValidationError) {
+      throw err;
+    }
+    return false;
   }
 }

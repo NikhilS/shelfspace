@@ -1,7 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {renderHook} from '@testing-library/react';
 import {useAppPermissions} from './useAppPermissions';
-import {SUPERADMIN_EMAIL} from '../constants/auth';
 
 const mockUseAuth = vi.fn<() => unknown>();
 const mockGetPermissionsUseQuery = vi.fn<(...args: unknown[]) => unknown>();
@@ -20,7 +19,7 @@ vi.mock('../lib/trpc', () => ({
   },
 }));
 
-describe('useAppPermissions auth gating, localStorage caching, and superadmin shortcut', () => {
+describe('useAppPermissions auth gating, localStorage caching, and server-authoritative admin checks', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
@@ -67,18 +66,28 @@ describe('useAppPermissions auth gating, localStorage caching, and superadmin sh
     expect(result.current.isLoadingPermissions).toBe(true);
   });
 
-  it('grants full permissions to SUPERADMIN_EMAIL without firing getPermissions query', () => {
+  it('resolves admin privileges strictly from server getPermissions rather than hardcoded client emails', () => {
     mockUseAuth.mockReturnValue({
-      user: {uid: 'admin-1', email: SUPERADMIN_EMAIL.toUpperCase()},
+      user: {uid: 'admin-1', email: 'ADMIN@EXAMPLE.COM'},
       isAuthReady: true,
       isOptimisticShell: false,
+    });
+    mockGetPermissionsUseQuery.mockReturnValue({
+      data: {
+        isAppAllowed: true,
+        isAdmin: true,
+        hasAiPlan: true,
+        user: {uid: 'admin-1', email: 'admin@example.com'},
+      },
+      isLoading: false,
+      refetch: vi.fn(),
     });
 
     const {result} = renderHook(() => useAppPermissions());
 
     expect(mockGetPermissionsUseQuery).toHaveBeenCalledWith(
       undefined,
-      expect.objectContaining({enabled: false}),
+      expect.objectContaining({enabled: true}),
     );
     expect(result.current.isAppAllowed).toBe(true);
     expect(result.current.isAdmin).toBe(true);

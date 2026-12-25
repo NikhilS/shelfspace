@@ -125,6 +125,7 @@ export const storedBookTombstoneDocSchema = z
     bookId: safeIdSchema,
     deletedAtMs: z.number().int().nonnegative(),
     deletedBy: safeIdSchema.optional(),
+    expiresAt: z.string().max(100).optional(),
     updatedAt: z.string().max(100).optional(),
   })
   .strict();

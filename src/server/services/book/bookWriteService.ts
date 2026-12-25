@@ -18,6 +18,7 @@ import type {
   UserReadingStateBookSnapshot,
 } from '../../../types';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
+import {deleteOwnedCoverBlobs} from '../library/coverStorageCleanup';
 import {scheduleLibraryHeroEvolution} from '../library/libraryHeroCurator';
 import {LibraryMetadataCache} from '../library/libraryMetadataCache';
 import {batchUpsert} from './bookBatchUpsert';
@@ -698,8 +699,16 @@ export async function deleteBook(
         return {
           existed: false,
           overflowRefs: [] as FirebaseFirestore.DocumentReference[],
+          coverUrlsToDelete: [] as string[],
         };
       }
+
+      const deletedRaw = (bookSnap.data() || {}) as Record<string, unknown>;
+      const coverUrlsToDelete = [
+        deletedRaw.coverUrl,
+        deletedRaw.coverUrlRaw,
+        deletedRaw.spineImageUrl,
+      ].filter((u): u is string => typeof u === 'string' && u.length > 0);
 
       const reviewRefs: FirebaseFirestore.DocumentReference[] = [];
       reviewsSnap.forEach(docSnap => {
@@ -724,7 +733,7 @@ export async function deleteBook(
       }
       tx.update(libraryRef, libDeleteUpdate);
 
-      return {existed: true, overflowRefs};
+      return {existed: true, overflowRefs, coverUrlsToDelete};
     });
 
     existed = txResult.existed;
@@ -744,6 +753,7 @@ export async function deleteBook(
     if (existed) {
       LibraryMetadataCache.adjustBookCount(libraryId, -1);
       LibraryMetadataCache.recordDeletedBooks(libraryId, [bookId]);
+      await deleteOwnedCoverBlobs(libraryId, txResult.coverUrlsToDelete);
       scheduleLibraryHeroEvolution({
         kind: 'removed',
         libraryId,

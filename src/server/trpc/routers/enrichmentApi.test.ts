@@ -4,7 +4,7 @@ import {EnrichmentService} from '../../services/enrichmentService';
 import {enrichmentJobCoordinator} from '../../services/enrichmentJobCoordinator';
 import {PermissionService} from '../../auth/permissions';
 import type {SecurityContext} from '../../auth/types';
-import {SUPERADMIN_EMAIL} from '../../../constants/auth';
+import {SUPERADMIN_EMAIL} from '../../auth/superAdmin';
 
 import {
   adjudicateDuplicateGroups,

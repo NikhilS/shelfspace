@@ -272,6 +272,21 @@ export function stripFirestoreSentinels(value: unknown, depth = 0): unknown {
   if (value instanceof Date) {
     return value.toISOString();
   }
+  if (
+    value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    typeof (value as {toDate?: unknown}).toDate === 'function'
+  ) {
+    try {
+      const d = (value as {toDate: () => Date}).toDate();
+      if (d instanceof Date && !Number.isNaN(d.getTime())) {
+        return d.toISOString();
+      }
+    } catch {
+      // Fall through to normal object traversal
+    }
+  }
   if (Array.isArray(value)) {
     return value
       .map(item => stripFirestoreSentinels(item, depth + 1))

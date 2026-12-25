@@ -13,7 +13,6 @@ import {
   bookDocConverter,
   bookDetailsDocConverter,
   computePrimaryGenreLower,
-  normalizeFirestoreTimestamp,
 } from './bookPartitioner';
 import {extractRescuedLegacyBookDetails} from '../legacyQuarantine';
 import {
@@ -482,26 +481,18 @@ export async function listBooks(
     canonicalMissingFlag || targetGenreLower || hasStatusFilter,
   );
 
-  let appliedNativeGenreFilter = false;
-  let appliedNativeMissingFilter = false;
-
   if (targetGenreLower) {
     query = query.where('primaryGenreLower', '==', targetGenreLower);
-    appliedNativeGenreFilter = true;
   }
   if (canonicalMissingFlag) {
     query = query.where('missingFlags', 'array-contains', canonicalMissingFlag);
-    appliedNativeMissingFilter = true;
   }
 
-  const appliedAnyNativeWhere =
-    appliedNativeGenreFilter || appliedNativeMissingFilter;
+  // Native composite indexes in firestore.indexes.json back `.orderBy('addedAt', 'desc')`
+  // for unfiltered, genre-filtered, missingFlags-filtered, and combined queries.
+  query = query.orderBy('addedAt', 'desc');
 
-  if (!appliedAnyNativeWhere) {
-    query = query.orderBy('addedAt', 'desc');
-  }
-
-  if (options?.cursor && !appliedAnyNativeWhere) {
+  if (options?.cursor) {
     const cursorSnap = await booksCollection.doc(options.cursor).get();
     if (cursorSnap.exists) {
       query = query.startAfter(cursorSnap);
@@ -512,9 +503,7 @@ export async function listBooks(
   const fetchLimit = hasStatusFilter
     ? Math.min(2000, limitCount * 3)
     : limitCount + 1;
-  if (!appliedAnyNativeWhere) {
-    query = query.limit(fetchLimit);
-  }
+  query = query.limit(fetchLimit);
 
   const countAggregatePromise =
     !hasAnyFilter && !options?.cursor
@@ -562,20 +551,6 @@ export async function listBooks(
     });
     return overlayReadingStateOnBook(merged, state);
   });
-
-  if (appliedAnyNativeWhere) {
-    books.sort((a, b) =>
-      (normalizeFirestoreTimestamp(b.addedAt) || '').localeCompare(
-        normalizeFirestoreTimestamp(a.addedAt) || '',
-      ),
-    );
-    if (options?.cursor) {
-      const cursorIdx = books.findIndex(b => b.id === options.cursor);
-      if (cursorIdx >= 0) {
-        books = books.slice(cursorIdx + 1);
-      }
-    }
-  }
 
   if (targetGenreLower) {
     books = books.filter(

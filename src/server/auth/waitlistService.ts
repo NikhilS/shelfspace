@@ -1,7 +1,7 @@
 import {TRPCError} from '@trpc/server';
 import {getAdminDb} from '../services/firebaseAdmin';
 import {AllowlistService, allowlistDocConverter} from './allowlistService';
-import {SUPERADMIN_EMAIL} from '../../constants/auth';
+import {SUPERADMIN_EMAIL} from './superAdmin';
 import {
   SchemaValidationError,
   validateAndNormalizeEmail,

@@ -1,6 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {AllowlistService} from './allowlistService';
-import {SUPERADMIN_EMAIL} from '../../constants/auth';
+import {SUPERADMIN_EMAIL} from './superAdmin';
 
 const mockDocGet = vi.fn();
 const mockDocSet = vi.fn();

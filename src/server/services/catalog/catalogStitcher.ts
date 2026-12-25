@@ -14,6 +14,37 @@ import {
 } from '../network/safeImageFetch';
 
 export const GOOGLE_BOOKS_PLACEHOLDER_BYTE_LENGTH = 9103;
+export const DEFAULT_MAX_COVER_VALIDITY_CACHE_ENTRIES = 2_000;
+
+function setBoundedCoverValidityCache(
+  cache: Map<string, CatalogCacheEntry<boolean>>,
+  key: string,
+  value: boolean,
+  ttlMs: number,
+  maxEntries: number,
+): void {
+  const now = Date.now();
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= maxEntries) {
+    for (const [entryKey, entry] of cache.entries()) {
+      if (entry.expiresAt <= now) {
+        cache.delete(entryKey);
+      }
+    }
+    while (cache.size >= maxEntries) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey === undefined) {
+        break;
+      }
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, {
+    value,
+    expiresAt: now + ttlMs,
+  });
+}
 
 const COVER_TIER_SCORE: Record<'ultra' | 'high' | 'standard', number> = {
   ultra: 300,
@@ -65,23 +96,34 @@ export async function verifyCatalogCoverUrl(
   coverValidityCache: Map<string, CatalogCacheEntry<boolean>>,
   coverValidityTtlMs: number,
   signal?: AbortSignal,
+  maxCacheEntries = DEFAULT_MAX_COVER_VALIDITY_CACHE_ENTRIES,
 ): Promise<boolean> {
   if (!url || !url.startsWith('http')) {
     return false;
   }
+  const now = Date.now();
   const cached = coverValidityCache.get(url);
-  if (cached && Date.now() <= cached.expiresAt) {
-    return cached.value;
+  if (cached) {
+    if (now <= cached.expiresAt) {
+      // Touch LRU recency
+      coverValidityCache.delete(url);
+      coverValidityCache.set(url, cached);
+      return cached.value;
+    }
+    coverValidityCache.delete(url);
   }
 
   const isGoogleBooksCover = isGoogleBooksCoverHost(url);
   const needsVerification = isTrustedAuditableCoverHost(url);
 
   if (!needsVerification) {
-    coverValidityCache.set(url, {
-      value: true,
-      expiresAt: Date.now() + coverValidityTtlMs,
-    });
+    setBoundedCoverValidityCache(
+      coverValidityCache,
+      url,
+      true,
+      coverValidityTtlMs,
+      maxCacheEntries,
+    );
     return true;
   }
 
@@ -94,10 +136,13 @@ export async function verifyCatalogCoverUrl(
     });
     const response = headFetched.response;
     if (!response.ok) {
-      coverValidityCache.set(url, {
-        value: false,
-        expiresAt: Date.now() + coverValidityTtlMs,
-      });
+      setBoundedCoverValidityCache(
+        coverValidityCache,
+        url,
+        false,
+        coverValidityTtlMs,
+        maxCacheEntries,
+      );
       return false;
     }
     const contentLengthHeader =
@@ -106,10 +151,13 @@ export async function verifyCatalogCoverUrl(
     if (contentLengthHeader) {
       const byteLength = Number(contentLengthHeader);
       if (isPlaceholderCoverByteSize(byteLength)) {
-        coverValidityCache.set(url, {
-          value: false,
-          expiresAt: Date.now() + coverValidityTtlMs,
-        });
+        setBoundedCoverValidityCache(
+          coverValidityCache,
+          url,
+          false,
+          coverValidityTtlMs,
+          maxCacheEntries,
+        );
         return false;
       }
     } else if (isGoogleBooksCover) {
@@ -122,10 +170,13 @@ export async function verifyCatalogCoverUrl(
       });
       const getResponse = getFetched.response;
       if (!getResponse.ok) {
-        coverValidityCache.set(url, {
-          value: false,
-          expiresAt: Date.now() + coverValidityTtlMs,
-        });
+        setBoundedCoverValidityCache(
+          coverValidityCache,
+          url,
+          false,
+          coverValidityTtlMs,
+          maxCacheEntries,
+        );
         return false;
       }
       const getLengthHeader =
@@ -135,26 +186,35 @@ export async function verifyCatalogCoverUrl(
         getLengthHeader &&
         isPlaceholderCoverByteSize(Number(getLengthHeader))
       ) {
-        coverValidityCache.set(url, {
-          value: false,
-          expiresAt: Date.now() + coverValidityTtlMs,
-        });
+        setBoundedCoverValidityCache(
+          coverValidityCache,
+          url,
+          false,
+          coverValidityTtlMs,
+          maxCacheEntries,
+        );
         return false;
       }
       if (!getLengthHeader && !getFetched.truncated) {
         if (isPlaceholderCoverByteSize(getFetched.bytes.byteLength)) {
-          coverValidityCache.set(url, {
-            value: false,
-            expiresAt: Date.now() + coverValidityTtlMs,
-          });
+          setBoundedCoverValidityCache(
+            coverValidityCache,
+            url,
+            false,
+            coverValidityTtlMs,
+            maxCacheEntries,
+          );
           return false;
         }
       }
     }
-    coverValidityCache.set(url, {
-      value: true,
-      expiresAt: Date.now() + coverValidityTtlMs,
-    });
+    setBoundedCoverValidityCache(
+      coverValidityCache,
+      url,
+      true,
+      coverValidityTtlMs,
+      maxCacheEntries,
+    );
     return true;
   } catch {
     return false;

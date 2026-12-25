@@ -52,17 +52,15 @@ describe('Firestore timestamp normalization & mixed-format sorting', () => {
     });
   });
 
-  describe('listBooks native where filter + mixed addedAt timestamp sorting & cursor pagination', () => {
-    it('sorts books descending across ISO string, {toDate()}, {_seconds}, and Date formats without crashing', async () => {
+  describe('listBooks native composite-indexed filter + addedAt DESC ordering & cursor pagination', () => {
+    it('paginates genre-filtered books in descending addedAt order using native startAfter cursors', async () => {
       fake.seedDoc('libraries/lib-1/books/b-oldest', {
         id: 'b-oldest',
         title: 'Oldest Sci-Fi',
         author: 'Author 1',
         primaryGenre: 'Science Fiction',
         primaryGenreLower: 'science fiction',
-        addedAt: {
-          _seconds: Math.floor(Date.parse('2026-01-01T00:00:00Z') / 1000),
-        },
+        addedAt: '2026-01-01T00:00:00.000Z',
       });
       fake.seedDoc('libraries/lib-1/books/b-middle', {
         id: 'b-middle',
@@ -78,9 +76,7 @@ describe('Firestore timestamp normalization & mixed-format sorting', () => {
         author: 'Author 3',
         primaryGenre: 'Science Fiction',
         primaryGenreLower: 'science fiction',
-        addedAt: {
-          toDate: () => new Date('2026-03-01T00:00:00.000Z'),
-        },
+        addedAt: '2026-03-01T00:00:00.000Z',
       });
       fake.seedDoc('libraries/lib-1/books/b-other-genre', {
         id: 'b-other-genre',

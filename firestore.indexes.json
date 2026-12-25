@@ -1,0 +1,132 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "books",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "primaryGenreLower", "order": "ASCENDING"},
+        {"fieldPath": "addedAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "books",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "missingFlags", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "addedAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "books",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "primaryGenreLower", "order": "ASCENDING"},
+        {"fieldPath": "missingFlags", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "addedAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "stagedBooks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "stagedAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "stagedBooks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "cleanIsbn", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "stagedBooks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "dedupeKey", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "oauthTokens",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "clientId", "order": "ASCENDING"},
+        {"fieldPath": "active", "order": "ASCENDING"},
+        {"fieldPath": "expiresAtMs", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "readingStates",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        {"fieldPath": "libraryId", "order": "ASCENDING"},
+        {"fieldPath": "bookId", "order": "ASCENDING"}
+      ]
+    }
+  ],
+  "fieldOverrides": [
+    {
+      "collectionGroup": "bookDetails",
+      "fieldPath": "embedding",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "bookDetails",
+      "fieldPath": "synopsis",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "bookDetails",
+      "fieldPath": "authorBio",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "bookDetails",
+      "fieldPath": "clusterCoordinates",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "books",
+      "fieldPath": "coverCandidates",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "perBookStates",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "oauthTokens",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "oauthAuthCodes",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "tombstones",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "jobs",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "rateLimits",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    }
+  ]
+}

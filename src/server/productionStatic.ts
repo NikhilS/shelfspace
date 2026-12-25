@@ -1,8 +1,12 @@
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
+import type {PublicRuntimeConfig} from '../lib/publicRuntimeConfig';
+import {getPublicRuntimeConfigFromEnv} from './config/env';
 
 export interface ProductionStaticOptions {
   distPath: string;
+  getPublicRuntimeConfig?: () => PublicRuntimeConfig;
   recordDiagnosticBootLog?: (entry: {
     source: 'server' | 'client';
     level: string;
@@ -50,14 +54,86 @@ export function isBlockedProductionArtifactPath(parsedPath: string): boolean {
 }
 
 /**
+ * Serializes ONLY public browser runtime config into an XSS-safe inline `<script>` tag
+ * escaping `<`, `>`, `&`, U+2028, and U+2029 so untrusted characters can never break out
+ * of `<script>` context.
+ */
+export function serializePublicRuntimeConfigScript(
+  config: PublicRuntimeConfig,
+): string {
+  const safeJson = JSON.stringify(config)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+  return `<script>window.__BOOKISH_PUBLIC_CONFIG__=${safeJson};</script>`;
+}
+
+/**
+ * Synchronously injects `window.__BOOKISH_PUBLIC_CONFIG__` into HTML `<head>` so
+ * client bundles read runtime overrides before Firebase / Maps initialization.
+ */
+export function injectPublicRuntimeConfigHtml(
+  rawHtml: string,
+  config: PublicRuntimeConfig,
+): string {
+  const scriptTag = serializePublicRuntimeConfigScript(config);
+  const headOpenMatch = rawHtml.match(/<head[^>]*>/i);
+  if (headOpenMatch && headOpenMatch.index !== undefined) {
+    const insertIdx = headOpenMatch.index + headOpenMatch[0].length;
+    return `${rawHtml.slice(0, insertIdx)}\n    ${scriptTag}${rawHtml.slice(insertIdx)}`;
+  }
+  const headCloseIdx = rawHtml.toLowerCase().indexOf('</head>');
+  if (headCloseIdx >= 0) {
+    return `${rawHtml.slice(0, headCloseIdx)}    ${scriptTag}\n  ${rawHtml.slice(headCloseIdx)}`;
+  }
+  return `${scriptTag}\n${rawHtml}`;
+}
+
+/**
  * Mounts hardened production static asset serving and SPA fallback routing.
- * Explicitly refuses to serve `*.map` files and `server.*` bundles.
+ * Explicitly refuses to serve `*.map` files and `server.*` bundles, and injects
+ * `window.__BOOKISH_PUBLIC_CONFIG__` synchronously on BOTH `GET /index.html`
+ * (mounted before `express.static`) and the SPA fallback (`GET /` and client routes).
  */
 export function mountProductionStaticRoutes(
   app: express.Express,
   options: ProductionStaticOptions,
 ): void {
-  const {distPath, recordDiagnosticBootLog} = options;
+  const {
+    distPath,
+    getPublicRuntimeConfig = () => getPublicRuntimeConfigFromEnv(process.env),
+    recordDiagnosticBootLog,
+  } = options;
+  const indexHtmlPath = path.join(distPath, 'index.html');
+  let cachedIndexTemplate: string | null = null;
+
+  const readIndexTemplate = (): string => {
+    if (cachedIndexTemplate === null) {
+      cachedIndexTemplate = fs.readFileSync(indexHtmlPath, 'utf-8');
+    }
+    return cachedIndexTemplate;
+  };
+
+  const sendInjectedIndexHtml = (
+    req: express.Request,
+    res: express.Response,
+  ): void => {
+    if (typeof req.query._cb === 'string' && req.query._cb.length > 0) {
+      res.setHeader('Clear-Site-Data', '"cache"');
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader(
+      'Cache-Control',
+      'no-store, no-cache, must-revalidate, max-age=0',
+    );
+    const rendered = injectPublicRuntimeConfigHtml(
+      readIndexTemplate(),
+      getPublicRuntimeConfig(),
+    );
+    res.status(200).send(rendered);
+  };
 
   app.use((req, res, next) => {
     const rawUrl = req.originalUrl || req.url;
@@ -73,6 +149,16 @@ export function mountProductionStaticRoutes(
       return;
     }
     next();
+  });
+
+  // Mount BEFORE express.static so direct requests for `/index.html` and `/`
+  // always receive runtime-injected `window.__BOOKISH_PUBLIC_CONFIG__`.
+  app.get(['/', '/index.html'], (req, res, next) => {
+    try {
+      sendInjectedIndexHtml(req, res);
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.use(
@@ -95,7 +181,7 @@ export function mountProductionStaticRoutes(
     }),
   );
 
-  app.get('/{*splat}', (req, res) => {
+  app.get('/{*splat}', (req, res, next) => {
     const url = req.originalUrl || req.url;
     const parsedPath = url.split('?')[0];
     const ext = path.extname(parsedPath).toLowerCase();
@@ -127,13 +213,10 @@ export function mountProductionStaticRoutes(
       res.status(404).type('text/plain').send(`Not Found: ${parsedPath}`);
       return;
     }
-    if (typeof req.query._cb === 'string' && req.query._cb.length > 0) {
-      res.setHeader('Clear-Site-Data', '"cache"');
+    try {
+      sendInjectedIndexHtml(req, res);
+    } catch (err) {
+      next(err);
     }
-    res.setHeader(
-      'Cache-Control',
-      'no-store, no-cache, must-revalidate, max-age=0',
-    );
-    res.sendFile(path.join(distPath, 'index.html'));
   });
 }

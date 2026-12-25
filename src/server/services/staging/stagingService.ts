@@ -23,7 +23,10 @@ import {
   applyEditableFieldsToStagedDoc,
   assertNonVirtualLibrary,
   buildValidatedLibraryPendingCountUpdate,
+  countPendingStagedBooks,
   loadLibraryDuplicatePool,
+  loadStagedDocsByExternalIds,
+  loadTargetedLiveBookCandidates,
   type ApproveStagedBooksResult,
   type ClearResolvedStagedBooksResult,
   type ListStagedBooksResult,
@@ -61,15 +64,15 @@ export async function stageBooks(
     const libRef = db.collection('libraries').doc(libraryId);
     const stagedCol = libRef.collection('stagedBooks');
 
-    const {liveCandidates, allStagedDocs, pendingCount} =
-      await loadLibraryDuplicatePool(db, libraryId);
+    const incomingExternalIds = input.books
+      .map(item => item.sourceExternalId?.trim())
+      .filter((id): id is string => Boolean(id));
 
-    const existingByExternalId = new Map<string, StoredStagedBookDoc>();
-    for (const doc of allStagedDocs) {
-      if (doc.sourceExternalId) {
-        existingByExternalId.set(doc.sourceExternalId, doc);
-      }
-    }
+    const existingByExternalId = await loadStagedDocsByExternalIds(
+      db,
+      libraryId,
+      incomingExternalIds,
+    );
 
     const returnedDocs: StoredStagedBookDoc[] = [];
     const itemsToCreate: Array<{
@@ -99,6 +102,7 @@ export async function stageBooks(
     }
 
     if (itemsToCreate.length === 0) {
+      const pendingCount = await countPendingStagedBooks(db, libraryId);
       return {
         staged: returnedDocs,
         deduplicatedCount,
@@ -115,14 +119,41 @@ export async function stageBooks(
       },
     );
 
+    // Indexed lookup against `/books` strictly for incoming ISBNs / dedupeKeys / tokens (0 full-collection scans)
+    const liveCandidates = await loadTargetedLiveBookCandidates(
+      db,
+      libraryId,
+      enrichedDrafts.map(draft => ({
+        title: draft.title,
+        author: draft.author,
+        isbn: draft.isbn,
+        cleanIsbn: draft.cleanIsbn,
+        dedupeKey: draft.dedupeKey,
+      })),
+    );
+
     const baseMs = Date.now();
+    const createExternalIds = Array.from(seenBatchExternalIds);
 
     // Commit staged drafts, external-ID dedupe checks, and `pendingStagedCount` atomically
-    // inside a Firestore transaction (after network enrichment finishes outside the tx).
+    // inside a Firestore transaction querying ONLY pending staged docs + incoming external IDs.
     const txOutcome = await db.runTransaction(async tx => {
-      const [libSnap, liveStagedSnap] = await Promise.all([
+      const pendingQuery = stagedCol.where('status', '==', 'pending');
+      const extIdQueries: FirebaseFirestore.Query[] = [];
+      for (let i = 0; i < createExternalIds.length; i += 30) {
+        extIdQueries.push(
+          stagedCol.where(
+            'sourceExternalId',
+            'in',
+            createExternalIds.slice(i, i + 30),
+          ),
+        );
+      }
+
+      const [libSnap, pendingStagedSnap, ...extSnaps] = await Promise.all([
         tx.get(libRef),
-        tx.get(stagedCol),
+        tx.get(pendingQuery),
+        ...extIdQueries.map(q => tx.get(q)),
       ]);
       if (!libSnap.exists) {
         throw new TRPCError({
@@ -131,30 +162,38 @@ export async function stageBooks(
         });
       }
 
-      const txAllStagedDocs: StoredStagedBookDoc[] = [];
+      const txPendingDocs: StoredStagedBookDoc[] = [];
       const txExistingByExternalId = new Map<string, StoredStagedBookDoc>();
-      let txLivePendingCount = 0;
 
-      liveStagedSnap.forEach(docSnap => {
+      pendingStagedSnap.forEach(docSnap => {
         const parsed = stagedBookDocConverter.fromFirestore(
           docSnap.id,
           docSnap.data() || {},
           `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
         );
-        txAllStagedDocs.push(parsed);
-        if (parsed.status === 'pending') {
-          txLivePendingCount++;
-        }
+        txPendingDocs.push(parsed);
         if (parsed.sourceExternalId) {
           txExistingByExternalId.set(parsed.sourceExternalId, parsed);
         }
       });
 
+      for (const extSnap of extSnaps) {
+        extSnap.forEach(docSnap => {
+          const parsed = stagedBookDocConverter.fromFirestore(
+            docSnap.id,
+            docSnap.data() || {},
+            `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
+          );
+          if (parsed.sourceExternalId) {
+            txExistingByExternalId.set(parsed.sourceExternalId, parsed);
+          }
+        });
+      }
+
+      const txLivePendingCount = txPendingDocs.length;
       const runningComparisonPool: DuplicateComparisonCandidate[] = [
         ...liveCandidates,
-        ...txAllStagedDocs
-          .filter(d => d.status === 'pending')
-          .map(buildDuplicateComparisonCandidateFromStagedBook),
+        ...txPendingDocs.map(buildDuplicateComparisonCandidateFromStagedBook),
       ];
 
       const txCreatedDocs: StoredStagedBookDoc[] = [];
@@ -435,18 +474,21 @@ export async function updateStagedBook(
     const db = getAdminDb();
     const libRef = db.collection('libraries').doc(libraryId);
     const stagedRef = libRef.collection('stagedBooks').doc(stagedBookId);
-
-    const {liveCandidates, allStagedDocs} = await loadLibraryDuplicatePool(
-      db,
-      libraryId,
-    );
-    const existing = allStagedDocs.find(d => d.id === stagedBookId);
-    if (!existing) {
+    const [existingSnap, pendingPeerSnap] = await Promise.all([
+      stagedRef.get(),
+      libRef.collection('stagedBooks').where('status', '==', 'pending').get(),
+    ]);
+    if (!existingSnap.exists) {
       throw new TRPCError({
         code: 'NOT_FOUND',
         message: 'Staged book not found.',
       });
     }
+    const existing = stagedBookDocConverter.fromFirestore(
+      existingSnap.id,
+      existingSnap.data() || {},
+      `/libraries/${libraryId}/stagedBooks/${stagedBookId}`,
+    );
     if (existing.status !== 'pending') {
       throw new TRPCError({
         code: 'BAD_REQUEST',
@@ -461,11 +503,32 @@ export async function updateStagedBook(
       nowIso,
     );
 
+    const liveCandidates = await loadTargetedLiveBookCandidates(db, libraryId, [
+      {
+        title: updatedBase.title,
+        author: updatedBase.author,
+        isbn: updatedBase.isbn,
+        cleanIsbn: updatedBase.cleanIsbn,
+        dedupeKey: updatedBase.dedupeKey,
+      },
+    ]);
+
+    const pendingPeers: StoredStagedBookDoc[] = [];
+    pendingPeerSnap.forEach(docSnap => {
+      if (docSnap.id !== stagedBookId) {
+        pendingPeers.push(
+          stagedBookDocConverter.fromFirestore(
+            docSnap.id,
+            docSnap.data() || {},
+            `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
+          ),
+        );
+      }
+    });
+
     const comparisonPool: DuplicateComparisonCandidate[] = [
       ...liveCandidates,
-      ...allStagedDocs
-        .filter(d => d.status === 'pending' && d.id !== stagedBookId)
-        .map(buildDuplicateComparisonCandidateFromStagedBook),
+      ...pendingPeers.map(buildDuplicateComparisonCandidateFromStagedBook),
     ];
     const duplicateMatch = matchStagedCandidateDuplicate(
       {

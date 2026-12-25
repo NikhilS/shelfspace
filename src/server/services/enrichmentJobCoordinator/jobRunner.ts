@@ -25,8 +25,12 @@ import {
   SSE_TELEMETRY_DEBOUNCE_MS,
 } from './jobTypes';
 
+export type WaveLoopExitReason =
+  'completed' | 'cancelled' | 'failed' | 'fenced' | 'draining' | 'time_budget';
+
 export interface RunJobWaveLoopCallbacks {
   workerId: string;
+  maxRunMs?: number;
   isCurrentActiveJob: (job: InternalJobState) => boolean;
   emitLibraryEvent: (libraryId: string, event: EnrichmentSseEvent) => void;
   markJobFencedInMemory: (job: InternalJobState) => void;
@@ -57,9 +61,10 @@ function serializeJobTx<Result>(
 export async function runEnrichmentJobWaveLoop(
   job: InternalJobState,
   callbacks: RunJobWaveLoopCallbacks,
-): Promise<void> {
+): Promise<WaveLoopExitReason> {
   const {
     workerId,
+    maxRunMs,
     isCurrentActiveJob,
     emitLibraryEvent,
     markJobFencedInMemory,
@@ -67,6 +72,11 @@ export async function runEnrichmentJobWaveLoop(
     persistJobState,
     onJobTerminal,
   } = callbacks;
+  const loopStartedAtMs = Date.now();
+  const isTimeBudgetExceeded = (): boolean =>
+    typeof maxRunMs === 'number' &&
+    maxRunMs > 0 &&
+    Date.now() - loopStartedAtMs >= maxRunMs;
 
   let emittedTerminalEvent = false;
   let lastProgressEmitMs = 0;
@@ -103,7 +113,12 @@ export async function runEnrichmentJobWaveLoop(
 
   const heartbeatTimer = setInterval(() => {
     void serializeJobTx(job, async () => {
-      if (job.status !== 'running' || job.fenced || !isCurrentActiveJob(job)) {
+      if (
+        job.status !== 'running' ||
+        job.fenced ||
+        job.draining ||
+        !isCurrentActiveJob(job)
+      ) {
         return;
       }
       const leaseState = await renewJobLeaseInFirestore(job, workerId);
@@ -137,14 +152,20 @@ export async function runEnrichmentJobWaveLoop(
     outerLoop: while (
       job.status === 'running' &&
       !job.fenced &&
+      !job.draining &&
       !job.abortController.signal.aborted
     ) {
       while (
         job.pendingQueue.length > 0 &&
         job.status === 'running' &&
         !job.fenced &&
+        !job.draining &&
         !job.abortController.signal.aborted
       ) {
+        if (isTimeBudgetExceeded()) {
+          job.stopReason = 'time_budget';
+          break outerLoop;
+        }
         const initialWaveIds = job.pendingQueue.splice(
           0,
           job.pendingQueue.length,
@@ -185,10 +206,25 @@ export async function runEnrichmentJobWaveLoop(
             if (
               job.status !== 'running' ||
               job.fenced ||
+              job.draining ||
               job.abortController.signal.aborted ||
               !isCurrentActiveJob(job)
             ) {
               break;
+            }
+            if (isTimeBudgetExceeded()) {
+              // Return remaining wave IDs back to pendingQueue for continuation task handoff
+              const remainingWave = [
+                ...waveBookIds.slice(offset),
+                ...nextWaveIds,
+              ];
+              for (const remId of remainingWave) {
+                if (!job.pendingQueue.includes(remId)) {
+                  job.pendingQueue.push(remId);
+                }
+              }
+              job.stopReason = 'time_budget';
+              break outerLoop;
             }
 
             const preCheck = await serializeJobTx(job, () =>
@@ -467,6 +503,8 @@ export async function runEnrichmentJobWaveLoop(
 
       if (
         job.fenced ||
+        job.draining ||
+        job.stopReason === 'time_budget' ||
         job.status !== 'running' ||
         job.abortController.signal.aborted ||
         !isCurrentActiveJob(job)
@@ -545,7 +583,13 @@ export async function runEnrichmentJobWaveLoop(
       break outerLoop;
     }
 
-    if (!job.fenced && !emittedTerminalEvent && isCurrentActiveJob(job)) {
+    if (
+      !job.fenced &&
+      !job.draining &&
+      job.stopReason !== 'time_budget' &&
+      !emittedTerminalEvent &&
+      isCurrentActiveJob(job)
+    ) {
       job.activeWave = undefined;
       if (job.status === 'running') {
         job.status = job.abortController.signal.aborted
@@ -570,6 +614,22 @@ export async function runEnrichmentJobWaveLoop(
         emittedTerminalEvent = true;
       }
     }
+    if (job.draining) {
+      return 'draining';
+    }
+    if (job.stopReason === 'time_budget') {
+      return 'time_budget';
+    }
+    if (job.fenced) {
+      return 'fenced';
+    }
+    if (job.status === 'cancelled') {
+      return 'cancelled';
+    }
+    if (job.status === 'failed') {
+      return 'failed';
+    }
+    return 'completed';
   } finally {
     clearInterval(heartbeatTimer);
     if (pendingTelemetryTimer !== null) {
@@ -577,7 +637,12 @@ export async function runEnrichmentJobWaveLoop(
       pendingTelemetryTimer = null;
     }
     unsubscribeGovernor();
-    if (!job.fenced && isCurrentActiveJob(job)) {
+    if (
+      !job.fenced &&
+      !job.draining &&
+      job.stopReason !== 'time_budget' &&
+      isCurrentActiveJob(job)
+    ) {
       onJobTerminal?.(job, pendingQueuedToDrain);
     }
   }

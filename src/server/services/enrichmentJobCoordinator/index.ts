@@ -12,4 +12,16 @@ export {
   type ActiveEnrichmentJobLeaseSummary,
   enrichmentJobCoordinator,
   EnrichmentJobCoordinatorService,
+  type WorkerTaskExecutionResult,
 } from './jobCoordinator';
+export {
+  type CloudTasksConfig,
+  type CloudTasksDispatcher,
+  type CloudTasksOidcVerifier,
+  defaultCloudTasksDispatcher,
+  type DispatchedCloudTaskResult,
+  type EnrichmentWorkerTaskPayload,
+  getCloudTasksConfig,
+  type OidcVerificationResult,
+  verifyCloudTasksOidcToken,
+} from './cloudTasksDispatcher';

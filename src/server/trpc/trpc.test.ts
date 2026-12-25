@@ -6,7 +6,7 @@ import {
   protectedProcedure,
   adminProcedure,
 } from './trpc';
-import {SUPERADMIN_EMAIL} from '../../constants/auth';
+import {SUPERADMIN_EMAIL} from '../auth/superAdmin';
 import type {SecurityContext} from '../auth/types';
 import {TRPCError} from '@trpc/server';
 

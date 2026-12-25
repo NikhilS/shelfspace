@@ -11,6 +11,7 @@ import {
 import {storedLibraryDocSchema} from '../../../schemas/libraryApi';
 import type {Book, ReadingStatusValue} from '../../../types';
 import {getAdminDb} from '../firebaseAdmin';
+import {deleteOwnedCoverBlobs} from '../library/coverStorageCleanup';
 import {scheduleLibraryHeroEvolution} from '../library/libraryHeroCurator';
 import {LibraryMetadataCache} from '../library/libraryMetadataCache';
 import {mergeOnCreateUpdateMaps, metadataRegistry} from '../metadata';
@@ -793,7 +794,24 @@ export async function batchUpsert(
     LibraryMetadataCache.invalidate(libraryId);
   }
   if (actuallyDeletedBookIds.length > 0) {
+    const deletedCoverUrls: string[] = [];
+    for (const delId of actuallyDeletedBookIds) {
+      const rawDeleted = existingBooksById.get(delId);
+      if (!rawDeleted) {
+        continue;
+      }
+      for (const candidateUrl of [
+        rawDeleted.coverUrl,
+        rawDeleted.coverUrlRaw,
+        rawDeleted.spineImageUrl,
+      ]) {
+        if (typeof candidateUrl === 'string' && candidateUrl.length > 0) {
+          deletedCoverUrls.push(candidateUrl);
+        }
+      }
+    }
     LibraryMetadataCache.recordDeletedBooks(libraryId, actuallyDeletedBookIds);
+    await deleteOwnedCoverBlobs(libraryId, deletedCoverUrls);
     scheduleLibraryHeroEvolution({
       kind: 'removed',
       libraryId,

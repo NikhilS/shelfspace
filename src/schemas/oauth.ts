@@ -191,6 +191,7 @@ export const storedOauthAuthCodeDocSchema = z
     codeChallenge: pkceCodeChallengeSchema,
     codeChallengeMethod: z.literal('S256'),
     expiresAtMs: z.number().int().positive(),
+    expiresAt: z.string().max(100).optional(),
     consumedAt: z.string().max(100).optional(),
     createdAt: z.string().max(100),
   })
@@ -215,7 +216,9 @@ export const storedOauthTokenDocSchema = z
     userEmail: safeEmailSchema,
     userName: z.string().max(200).optional(),
     scopes: z.array(oauthScopeEnum).min(1).max(10),
+    active: z.boolean().optional(),
     expiresAtMs: z.number().int().positive(),
+    expiresAt: z.string().max(100).optional(),
     consumedAt: z.string().max(100).optional(),
     revokedAt: z.string().max(100).optional(),
     createdAt: z.string().max(100),

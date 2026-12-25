@@ -11,6 +11,7 @@ import {
 import {storedLibraryDocSchema} from '../../../schemas/libraryApi';
 import type {StoredBookDoc, UserReadingState} from '../../../types';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
+import {deleteOwnedCoverBlobs} from '../library/coverStorageCleanup';
 import {scheduleLibraryHeroEvolution} from '../library/libraryHeroCurator';
 import {LibraryMetadataCache} from '../library/libraryMetadataCache';
 import {
@@ -127,6 +128,7 @@ export async function mergeDuplicates(
       const existingDupEntries: Array<{
         dupId: string;
         cleanIsbn?: string;
+        coverUrls: string[];
         reviewDocs: Array<{
           id: string;
           data: () => Record<string, unknown> | undefined;
@@ -148,12 +150,18 @@ export async function mergeDuplicates(
         dupReviewSnaps[i]?.forEach(docSnap => {
           reviewDocs.push(docSnap);
         });
+        const dupCoverUrls = [
+          dupRaw.coverUrl,
+          dupRaw.coverUrlRaw,
+          dupRaw.spineImageUrl,
+        ].filter((u): u is string => typeof u === 'string' && u.length > 0);
         existingDupEntries.push({
           dupId: cleanDupIds[i],
           cleanIsbn:
             typeof dupRaw.cleanIsbn === 'string' && dupRaw.cleanIsbn
               ? dupRaw.cleanIsbn
               : undefined,
+          coverUrls: dupCoverUrls,
           reviewDocs,
         });
       }
@@ -257,6 +265,7 @@ export async function mergeDuplicates(
         survivorData,
         snapshotCore,
         deletedDupIds: existingDupEntries.map(e => e.dupId),
+        deletedDupCoverUrls: existingDupEntries.flatMap(e => e.coverUrls),
         dupCleanIsbns: existingDupEntries
           .map(e => e.cleanIsbn)
           .filter((isbn): isbn is string => Boolean(isbn)),
@@ -268,6 +277,7 @@ export async function mergeDuplicates(
       survivorData: survivorDataForStates,
       snapshotCore: cleanCoreForSnapshot,
       deletedDupIds,
+      deletedDupCoverUrls,
       dupCleanIsbns,
       overflowReviews: overflowReviewMigrations,
     } = txOutcome;
@@ -301,8 +311,21 @@ export async function mergeDuplicates(
     }
 
     if (deletedDupIds.length > 0) {
+      const survivorKeptUrls = new Set<string>(
+        [
+          mergedFields.coverUrl,
+          mergedFields.coverUrlRaw,
+          mergedFields.spineImageUrl,
+          survivorDataForStates?.coverUrl,
+          survivorDataForStates?.coverUrlRaw,
+          survivorDataForStates?.spineImageUrl,
+        ].filter((u): u is string => typeof u === 'string' && u.length > 0),
+      );
       LibraryMetadataCache.adjustBookCount(libraryId, -deletedDupIds.length);
       LibraryMetadataCache.recordDeletedBooks(libraryId, deletedDupIds);
+      await deleteOwnedCoverBlobs(libraryId, deletedDupCoverUrls, {
+        excludeUrls: survivorKeptUrls,
+      });
       scheduleLibraryHeroEvolution({
         kind: 'removed',
         libraryId,

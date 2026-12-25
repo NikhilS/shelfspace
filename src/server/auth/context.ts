@@ -1,5 +1,6 @@
 import type express from 'express';
-import {TokenVerifier} from './tokenVerifier';
+import {TRPCError} from '@trpc/server';
+import {AuthServiceUnavailableError, TokenVerifier} from './tokenVerifier';
 import {AllowlistService} from './allowlistService';
 import type {AuthUser, RequestScopedLoaders, SecurityContext} from './types';
 
@@ -74,7 +75,18 @@ export async function createSecurityContext({
 
   const jwtToken = TokenVerifier.extractTokenFromHeader(authHeader);
   if (jwtToken) {
-    user = await TokenVerifier.verify(jwtToken);
+    try {
+      user = await TokenVerifier.verify(jwtToken);
+    } catch (err) {
+      if (err instanceof AuthServiceUnavailableError) {
+        throw new TRPCError({
+          code: 'SERVICE_UNAVAILABLE',
+          message:
+            'Authentication service temporarily unavailable. Please retry.',
+        });
+      }
+      throw err;
+    }
   }
 
   if (user && user.email) {

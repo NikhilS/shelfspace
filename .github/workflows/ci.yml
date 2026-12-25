@@ -50,3 +50,82 @@ jobs:
 
       - name: Audit production dependencies
         run: npm audit --omit=dev
+
+  firestore-emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Setup Java 21 for Firebase Firestore Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Run Firestore Emulator contract suite
+        run: >-
+          npx -y firebase-tools@14.27.0 emulators:exec --only firestore
+          --project demo-shelfspace
+          "npx vitest run src/server/testing/firestoreEmulator.contract.test.ts"
+
+  docker-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build linux/amd64 production Docker image
+        run: docker build --platform=linux/amd64 -t shelfspace:ci .
+
+      - name: Smoke test container readiness, config injection, sourcemap block, and <8s SIGTERM drain
+        run: |
+          set -euo pipefail
+          CID=$(docker run -d --rm -p 18080:8080 \
+            -e PORT=8080 \
+            -e K_SERVICE=bookish-ci \
+            -e VITE_GOOGLE_MAPS_API_KEY=public-maps-ci-key \
+            -e GOOGLE_MAPS_API_KEY=private-server-maps-secret \
+            -e GEMINI_API_KEY=private-gemini-secret \
+            shelfspace:ci)
+          trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18080/api/ready >/dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
+
+          curl -sf http://127.0.0.1:18080/api/health | grep -q '"ok"'
+          curl -sf http://127.0.0.1:18080/api/ready | grep -q '"ready"'
+
+          MAP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18080/server.cjs.map)
+          test "$MAP_STATUS" = "404"
+
+          for route in "/" "/index.html"; do
+            HTML=$(curl -sf "http://127.0.0.1:18080${route}")
+            echo "$HTML" | grep -q "__BOOKISH_PUBLIC_CONFIG__"
+            echo "$HTML" | grep -q "public-maps-ci-key"
+            ! echo "$HTML" | grep -q "private-server-maps-secret"
+            ! echo "$HTML" | grep -q "private-gemini-secret"
+          done
+
+          START_S=$(date +%s)
+          docker kill --signal=SIGTERM "$CID" >/dev/null
+          EXIT_CODE=$(docker wait "$CID" || echo "0")
+          END_S=$(date +%s)
+          ELAPSED=$((END_S - START_S))
+          echo "Container exited with code=${EXIT_CODE} in ${ELAPSED}s"
+          test "$ELAPSED" -lt 8

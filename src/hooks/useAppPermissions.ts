@@ -1,6 +1,5 @@
 import {useEffect} from 'react';
 import {useAuth} from '../stores/authStore';
-import {SUPERADMIN_EMAIL} from '../constants/auth';
 import {trpc} from '../lib/trpc';
 
 const PERMISSIONS_CACHE_PREFIX = 'bookish_app_permissions_';
@@ -90,14 +89,11 @@ function writeCachedPermissions(
 export function useAppPermissions() {
   const {user, isAuthReady, isOptimisticShell = false} = useAuth() ?? {};
   const email = user?.email?.toLowerCase().trim();
-  const isSuperAdmin = email === SUPERADMIN_EMAIL.toLowerCase().trim();
 
   const cached = readCachedPermissions(email);
 
   const queryResult = trpc.auth.getPermissions.useQuery(undefined, {
-    enabled: Boolean(
-      isAuthReady && !isOptimisticShell && email && !isSuperAdmin,
-    ),
+    enabled: Boolean(isAuthReady && !isOptimisticShell && email),
     initialData: () =>
       cached?.isAppAllowed && user?.uid && email
         ? {
@@ -128,16 +124,6 @@ export function useAppPermissions() {
       });
     }
   }, [email, data]);
-
-  if (isSuperAdmin) {
-    return {
-      isAppAllowed: true,
-      isAdmin: true,
-      hasAiPlan: true,
-      isLoadingPermissions: false,
-      refetchPermissions: async () => {},
-    };
-  }
 
   const effectiveData = data ?? cached;
   const resolvedIsAdmin = effectiveData?.isAdmin ?? false;

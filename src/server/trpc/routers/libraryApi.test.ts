@@ -3,7 +3,7 @@ import {libraryApiRouter} from './libraryApi';
 import {LibraryService} from '../../services/library';
 import {PermissionService} from '../../auth/permissions';
 import type {SecurityContext} from '../../auth/types';
-import {SUPERADMIN_EMAIL} from '../../../constants/auth';
+import {SUPERADMIN_EMAIL} from '../../auth/superAdmin';
 
 vi.mock('../../services/library', () => ({
   LibraryService: {

@@ -24,6 +24,35 @@ import {
   collectDeprecatedLibraryFieldDeletes,
   scheduleLibrarySelfHeal,
 } from '../legacyQuarantine';
+import {deleteAllLibraryStorageBlobs} from './coverStorageCleanup';
+
+/**
+ * Redacts collaborator PII (`access` map) when returning library metadata to a `viewer`.
+ * Owners, editors, and platform admins retain collaborator visibility; viewers see ONLY
+ * their own entry (never other collaborators' emails).
+ */
+function redactAccessMapForCaller(
+  accessMap: Record<string, 'owner' | 'editor' | 'viewer'>,
+  callerRole: 'owner' | 'editor' | 'viewer' | 'admin' | null,
+  normalizedCallerEmail: string | undefined,
+): Record<string, 'owner' | 'editor' | 'viewer'> {
+  if (
+    callerRole === 'owner' ||
+    callerRole === 'editor' ||
+    callerRole === 'admin'
+  ) {
+    return accessMap;
+  }
+  if (!normalizedCallerEmail) {
+    return {};
+  }
+  for (const [rawEmail, role] of Object.entries(accessMap)) {
+    if (rawEmail.trim().toLowerCase() === normalizedCallerEmail) {
+      return {[normalizedCallerEmail]: role};
+    }
+  }
+  return {};
+}
 
 export interface LibraryApiRecord {
   id: string;
@@ -356,7 +385,11 @@ export async function getUserLibraries(
             ownerName: storedLib.ownerName || undefined,
             callerRole,
             ownershipType,
-            access: accessMap,
+            access: redactAccessMapForCaller(
+              accessMap,
+              callerRole,
+              normalizedEmail,
+            ),
             heroImageUrl: storedLib.heroImageUrl || undefined,
             heroConfig: storedLib.heroConfig ?? undefined,
             bookCount: storedLib.bookCount,
@@ -460,14 +493,27 @@ export async function getLibrary(
     (libraryId === `virtual_${userId}`
       ? 'owner'
       : evaluateRoleFromLibraryData(userId, userEmail, storedLib));
+  const normalizedCallerEmail = userEmail?.trim().toLowerCase();
+  const safeAccessMap = redactAccessMapForCaller(
+    accessMap,
+    callerRole,
+    normalizedCallerEmail,
+  );
+  const {collaboratorEmails: storedCollaboratorEmails, ...restStoredLib} =
+    storedLib;
+  const includeCollaboratorEmails =
+    callerRole === 'owner' || callerRole === 'editor';
 
   return {
-    ...storedLib,
+    ...restStoredLib,
+    ...(includeCollaboratorEmails && storedCollaboratorEmails
+      ? {collaboratorEmails: storedCollaboratorEmails}
+      : {}),
     id: libraryId,
     name: storedLib.name,
     ownerId,
     ownerName: storedLib.ownerName || '',
-    access: accessMap,
+    access: safeAccessMap,
     isVirtual: Boolean(storedLib.isVirtual || libraryId.startsWith('virtual_')),
     callerRole,
     isOwner: callerRole === 'owner',
@@ -851,6 +897,7 @@ export async function deleteLibrary(
 
     await batch.commit();
     LibraryMetadataCache.invalidate(libraryId);
+    await deleteAllLibraryStorageBlobs(libraryId);
     return {success: true};
   } catch (err: unknown) {
     const errMsg = formatFirestoreAdminError(err);

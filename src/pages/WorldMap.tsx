@@ -37,10 +37,11 @@ import {
 } from './world-map/worldMapMath';
 import {WorldMapCanvas} from './world-map/WorldMapCanvas';
 import {WorldMapInspector} from './world-map/WorldMapInspector';
+import {getPublicGoogleMapsApiKey} from '../lib/publicRuntimeConfig';
 
-// Read API keys from the environment securely
+// Read public browser-restricted Maps API key from runtime config or Vite env
 function resolveGoogleMapsKey(): string {
-  return (import.meta.env && import.meta.env.VITE_GOOGLE_MAPS_API_KEY) || '';
+  return getPublicGoogleMapsApiKey();
 }
 
 export function WorldMap() {

@@ -11,29 +11,36 @@ if (
 }
 
 import {
+  getPublicRuntimeConfigFromEnv,
+  validateRuntimeEnv,
+} from './src/server/config/env';
+import {
   createApiApp,
   getDefaultBackendModules,
   recordDiagnosticBootLog,
 } from './src/server/createApiApp';
 import {
+  injectPublicRuntimeConfigHtml,
   isMissingStaticAssetRequest,
   mountProductionStaticRoutes,
 } from './src/server/productionStatic';
+import {createRuntimeLifecycle} from './src/server/runtimeLifecycle';
 
 async function startServer() {
-  const PORT = Number(process.env.PORT) || 3000;
-  const HOST =
-    process.env.HOST || (process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1');
-  const isProd = process.env.NODE_ENV === 'production';
+  const runtimeEnv = validateRuntimeEnv(process.env);
+  const PORT = runtimeEnv.port;
+  const HOST = runtimeEnv.host;
+  const isProd = runtimeEnv.isProd;
   const serverBootId = Date.now().toString(36);
+  const lifecycle = createRuntimeLifecycle({initialState: 'booting'});
 
   console.log(
-    `[server] Booting book(ish) server (mode=${isProd ? 'production' : 'development'}, bootId=${serverBootId}, node=${process.version}, pid=${process.pid})`,
+    `[server] Booting book(ish) server (mode=${isProd ? 'production' : 'development'}, bootId=${serverBootId}, node=${process.version}, pid=${process.pid}, host=${HOST}, port=${PORT})`,
   );
 
-  const app = createApiApp({isProd});
+  const app = createApiApp({isProd, lifecycle});
 
-  // Vite middleware for development (lazy-memoized and warmed after port 3000 binds so TCP/health probes succeed immediately)
+  // Vite middleware for development (lazy-memoized and warmed after port binds so TCP/health probes succeed immediately)
   let viteServerPromise: Promise<import('vite').ViteDevServer> | null = null;
   const getViteServer = (): Promise<import('vite').ViteDevServer> => {
     if (!viteServerPromise) {
@@ -164,6 +171,10 @@ async function startServer() {
             'utf-8',
           );
           template = await vite.transformIndexHtml(url, template);
+          template = injectPublicRuntimeConfigHtml(
+            template,
+            getPublicRuntimeConfigFromEnv(process.env),
+          );
           // Stamp the dev entry module URL per server boot so mobile HTTP caches never reuse stale entry graphs
           template = template.replace(
             'src="/src/main.tsx"',
@@ -192,39 +203,66 @@ async function startServer() {
     });
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    mountProductionStaticRoutes(app, {distPath, recordDiagnosticBootLog});
+    mountProductionStaticRoutes(app, {
+      distPath,
+      getPublicRuntimeConfig: () => getPublicRuntimeConfigFromEnv(process.env),
+      recordDiagnosticBootLog,
+    });
   }
 
   let activeServer: ReturnType<typeof app.listen> | null = null;
   let shuttingDown = false;
 
-  const shutdownGracefully = () => {
+  const shutdownGracefully = (signal: 'SIGTERM' | 'SIGINT') => {
     if (shuttingDown) {
       return;
     }
     shuttingDown = true;
-    activeServer?.close();
-    if (viteServerPromise) {
-      void viteServerPromise.then(vite => vite.close()).catch(() => undefined);
-    }
+    console.log(`[server] Received ${signal}; beginning <8s graceful drain...`);
+    void lifecycle.beginDrain({
+      reason: signal.toLowerCase(),
+      server: activeServer,
+      timeoutMs: 7_500,
+      releaseLeases: async () => {
+        const modules = await getDefaultBackendModules().catch(() => null);
+        await modules?.enrichmentJobCoordinator?.releaseActiveLeasesForShutdown?.();
+      },
+      onDrainExtra: async () => {
+        if (viteServerPromise) {
+          await viteServerPromise
+            .then(vite => vite.close())
+            .catch(() => undefined);
+        }
+      },
+      exitProcess: code => {
+        process.exit(code);
+      },
+    });
   };
 
-  process.once('SIGTERM', shutdownGracefully);
-  process.once('SIGINT', shutdownGracefully);
+  process.once('SIGTERM', () => shutdownGracefully('SIGTERM'));
+  process.once('SIGINT', () => shutdownGracefully('SIGINT'));
 
   const listenWithRetry = (retries = 20, delay = 500) => {
     const server = app
       .listen(PORT, HOST, () => {
         activeServer = server;
-        console.log(`[server] Ready and listening on http://${HOST}:${PORT}`);
+        console.log(`[server] Listening on http://${HOST}:${PORT}`);
 
-        // Stagger Vite 8 and tRPC/Firebase Admin warmup after port 3000 is bound
-        // so TCP/HTTP readiness probes succeed in <150ms without main-thread starvation.
+        // Warm backend modules right after bind and flip /api/ready -> 200 once initialized
         setImmediate(() => {
           const warmBackend = () => {
-            void getDefaultBackendModules().catch(err => {
-              console.error('[server] Error pre-warming backend modules:', err);
-            });
+            void getDefaultBackendModules()
+              .then(() => {
+                lifecycle.markReady();
+                console.log('[server] Backend modules ready (/api/ready=200)');
+              })
+              .catch(err => {
+                console.error(
+                  '[server] Error pre-warming backend modules:',
+                  err,
+                );
+              });
           };
           if (!isProd) {
             void getViteServer()
@@ -246,7 +284,8 @@ async function startServer() {
             listenWithRetry(retries - 1, delay);
           }, delay);
         } else {
-          console.error(`[server] Failed to bind to port ${PORT}:`, err);
+          console.error(`[server] Failed to bind to ${HOST}:${PORT}:`, err);
+          process.exit(1);
         }
       });
     activeServer = server;

@@ -74,32 +74,228 @@ export function assertNonVirtualLibrary(libraryId: string): string {
   return safeId;
 }
 
+const FIRESTORE_IN_QUERY_LIMIT = 30;
+const FUZZY_SEARCH_TOKEN_LIMIT = 30;
+const FUZZY_LIVE_BOOK_RESULT_LIMIT = 100;
+
+export interface DuplicateLookupProbe {
+  title?: string;
+  author?: string;
+  isbn?: string;
+  cleanIsbn?: string;
+  dedupeKey?: string;
+}
+
+function chunkArray<Item>(items: readonly Item[], chunkSize: number): Item[][] {
+  const chunks: Item[][] = [];
+  for (let i = 0; i < items.length; i += chunkSize) {
+    chunks.push(items.slice(i, i + chunkSize));
+  }
+  return chunks;
+}
+
+function extractDistinctiveSearchTokens(
+  title?: string,
+  author?: string,
+): string[] {
+  const combined = `${title || ''} ${author || ''}`.toLowerCase();
+  const rawTokens = combined.split(/[^a-z0-9]+/).filter(t => t.length >= 4);
+  const stopWords = new Set([
+    'with',
+    'from',
+    'that',
+    'this',
+    'have',
+    'about',
+    'edition',
+    'book',
+    'novel',
+    'series',
+    'unknown',
+    'author',
+    'untitled',
+  ]);
+  const distinctive: string[] = [];
+  for (const token of rawTokens) {
+    if (!stopWords.has(token) && !distinctive.includes(token)) {
+      distinctive.push(token);
+    }
+    if (distinctive.length >= 3) {
+      break;
+    }
+  }
+  return distinctive;
+}
+
+/**
+ * Loads ONLY matching candidate live books from `/libraries/{libraryId}/books` via indexed
+ * `cleanIsbn`, `dedupeKey`, and bounded `searchTokens` queries — eliminating 100% full-collection
+ * `/books` scans during staging ingestion, listing, editing, and restoration.
+ */
+export async function loadTargetedLiveBookCandidates(
+  db: FirebaseFirestore.Firestore,
+  libraryId: string,
+  probes: readonly DuplicateLookupProbe[],
+): Promise<DuplicateComparisonCandidate[]> {
+  if (probes.length === 0) {
+    return [];
+  }
+
+  const cleanIsbns = new Set<string>();
+  const dedupeKeys = new Set<string>();
+  const searchTokens = new Set<string>();
+
+  for (const probe of probes) {
+    const cleanIsbn =
+      probe.cleanIsbn?.trim() || normalizeIsbnForDedupe(probe.isbn);
+    if (cleanIsbn && cleanIsbn.length >= 10) {
+      cleanIsbns.add(cleanIsbn);
+    }
+    const dedupeKey =
+      probe.dedupeKey?.trim() ||
+      computeBookDedupeKey(probe.title || '', probe.author || '');
+    if (dedupeKey) {
+      dedupeKeys.add(dedupeKey);
+    }
+    for (const token of extractDistinctiveSearchTokens(
+      probe.title,
+      probe.author,
+    )) {
+      searchTokens.add(token);
+    }
+  }
+
+  const booksCol = db
+    .collection('libraries')
+    .doc(libraryId)
+    .collection('books');
+  const queryPromises: Array<Promise<FirebaseFirestore.QuerySnapshot>> = [];
+
+  for (const isbnChunk of chunkArray(
+    Array.from(cleanIsbns),
+    FIRESTORE_IN_QUERY_LIMIT,
+  )) {
+    queryPromises.push(booksCol.where('cleanIsbn', 'in', isbnChunk).get());
+  }
+
+  for (const keyChunk of chunkArray(
+    Array.from(dedupeKeys),
+    FIRESTORE_IN_QUERY_LIMIT,
+  )) {
+    queryPromises.push(booksCol.where('dedupeKey', 'in', keyChunk).get());
+  }
+
+  for (const tokenChunk of chunkArray(
+    Array.from(searchTokens).slice(0, FUZZY_SEARCH_TOKEN_LIMIT * 2),
+    FUZZY_SEARCH_TOKEN_LIMIT,
+  )) {
+    queryPromises.push(
+      booksCol
+        .where('searchTokens', 'array-contains-any', tokenChunk)
+        .limit(FUZZY_LIVE_BOOK_RESULT_LIMIT)
+        .get(),
+    );
+  }
+
+  if (queryPromises.length === 0) {
+    return [];
+  }
+
+  const snapshots = await Promise.all(queryPromises);
+  const seenIds = new Set<string>();
+  const candidates: DuplicateComparisonCandidate[] = [];
+
+  for (const snap of snapshots) {
+    snap.forEach(docSnap => {
+      if (seenIds.has(docSnap.id)) {
+        return;
+      }
+      seenIds.add(docSnap.id);
+      const raw = (docSnap.data() || {}) as Record<string, unknown>;
+      const parsedBook = bookDocConverter.fromFirestore(
+        docSnap.id,
+        raw,
+        `/libraries/${libraryId}/books/${docSnap.id}`,
+      );
+      candidates.push(
+        buildDuplicateComparisonCandidateFromLiveBook(parsedBook),
+      );
+    });
+  }
+
+  return candidates;
+}
+
+/**
+ * Loads existing staged books matching a batch of `sourceExternalId` keys via indexed `in` queries.
+ */
+export async function loadStagedDocsByExternalIds(
+  db: FirebaseFirestore.Firestore,
+  libraryId: string,
+  externalIds: readonly string[],
+): Promise<Map<string, StoredStagedBookDoc>> {
+  const uniqueIds = Array.from(
+    new Set(externalIds.map(id => id.trim()).filter(Boolean)),
+  );
+  const result = new Map<string, StoredStagedBookDoc>();
+  if (uniqueIds.length === 0) {
+    return result;
+  }
+
+  const stagedCol = db
+    .collection('libraries')
+    .doc(libraryId)
+    .collection('stagedBooks');
+  const snaps = await Promise.all(
+    chunkArray(uniqueIds, FIRESTORE_IN_QUERY_LIMIT).map(chunk =>
+      stagedCol.where('sourceExternalId', 'in', chunk).get(),
+    ),
+  );
+
+  for (const snap of snaps) {
+    snap.forEach(docSnap => {
+      const parsed = stagedBookDocConverter.fromFirestore(
+        docSnap.id,
+        docSnap.data() || {},
+        `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
+      );
+      if (parsed.sourceExternalId) {
+        result.set(parsed.sourceExternalId, parsed);
+      }
+    });
+  }
+
+  return result;
+}
+
+/**
+ * Counts currently pending staged books using Firestore's `.count()` aggregation query.
+ */
+export async function countPendingStagedBooks(
+  db: FirebaseFirestore.Firestore,
+  libraryId: string,
+): Promise<number> {
+  const aggSnap = await db
+    .collection('libraries')
+    .doc(libraryId)
+    .collection('stagedBooks')
+    .where('status', '==', 'pending')
+    .count()
+    .get();
+  return aggSnap.data().count;
+}
+
 export async function loadLibraryDuplicatePool(
   db: FirebaseFirestore.Firestore,
   libraryId: string,
+  probes?: readonly DuplicateLookupProbe[],
 ): Promise<{
   liveCandidates: DuplicateComparisonCandidate[];
   allStagedDocs: StoredStagedBookDoc[];
   pendingCount: number;
 }> {
   const libRef = db.collection('libraries').doc(libraryId);
-  const [booksSnap, stagedSnap] = await Promise.all([
-    libRef.collection('books').get(),
-    libRef.collection('stagedBooks').get(),
-  ]);
-
-  const liveCandidates: DuplicateComparisonCandidate[] = [];
-  booksSnap.forEach(docSnap => {
-    const raw = (docSnap.data() || {}) as Record<string, unknown>;
-    const parsedBook = bookDocConverter.fromFirestore(
-      docSnap.id,
-      raw,
-      `/libraries/${libraryId}/books/${docSnap.id}`,
-    );
-    liveCandidates.push(
-      buildDuplicateComparisonCandidateFromLiveBook(parsedBook),
-    );
-  });
+  const stagedSnap = await libRef.collection('stagedBooks').get();
 
   const allStagedDocs: StoredStagedBookDoc[] = [];
   stagedSnap.forEach(docSnap => {
@@ -112,12 +308,26 @@ export async function loadLibraryDuplicatePool(
     allStagedDocs.push(parsedStaged);
   });
 
-  const pendingCount = allStagedDocs.filter(d => d.status === 'pending').length;
+  const pendingDocs = allStagedDocs.filter(d => d.status === 'pending');
+  const effectiveProbes: DuplicateLookupProbe[] = probes
+    ? [...probes]
+    : pendingDocs.map(doc => ({
+        title: doc.title,
+        author: doc.author,
+        isbn: doc.isbn,
+        cleanIsbn: doc.cleanIsbn,
+        dedupeKey: doc.dedupeKey,
+      }));
+  const liveCandidates = await loadTargetedLiveBookCandidates(
+    db,
+    libraryId,
+    effectiveProbes,
+  );
 
   return {
     liveCandidates,
     allStagedDocs,
-    pendingCount,
+    pendingCount: pendingDocs.length,
   };
 }
 

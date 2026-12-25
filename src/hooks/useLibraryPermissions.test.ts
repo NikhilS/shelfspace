@@ -2,7 +2,6 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {renderHook} from '@testing-library/react';
 import {useLibraryPermissions} from './useLibraryPermissions';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
-import {SUPERADMIN_EMAIL} from '../constants/auth';
 
 const mockUseAuth =
   vi.fn<
@@ -76,7 +75,7 @@ describe('useLibraryPermissions', () => {
     expect(virtualHook.result.current.canEdit).toBe(true);
 
     mockUseAuth.mockReturnValue({
-      user: {uid: 'u-admin', email: SUPERADMIN_EMAIL},
+      user: {uid: 'u-admin', email: 'admin@example.com'},
       isAuthReady: true,
     });
     renderHook(() => useLibraryPermissions('lib-any', 'u-admin'));

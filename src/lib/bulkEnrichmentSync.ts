@@ -249,6 +249,12 @@ export function dispatchEnrichmentSseFrame(
     });
   }
 
+  if (frame.event === 'server:draining') {
+    // Graceful server shutdown signal (e.g. Cloud Run SIGTERM): allow stream close
+    // to reconnect with backoff without settling the job as terminal.
+    return false;
+  }
+
   if (frame.event === 'job:snapshot') {
     try {
       const snap = parseSseJson<SseJobSnapshotPayload>(frame.data);

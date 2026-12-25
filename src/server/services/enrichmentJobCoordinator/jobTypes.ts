@@ -122,6 +122,8 @@ export interface InternalJobState {
   overwrite: boolean;
   cancelRequested: boolean;
   fenced: boolean;
+  draining?: boolean;
+  stopReason?: 'draining' | 'time_budget';
   commitSeq: number;
   stageIndex: number;
   lastError?: string;

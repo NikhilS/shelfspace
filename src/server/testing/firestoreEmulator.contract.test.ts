@@ -1,0 +1,361 @@
+// @vitest-environment node
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+import {deleteApp, getApps, initializeApp, type App} from 'firebase-admin/app';
+import {
+  FieldValue,
+  getFirestore,
+  Timestamp,
+  type Firestore,
+} from 'firebase-admin/firestore';
+import * as adminModule from '../services/firebaseAdmin';
+import {listBooks, syncChanges} from '../services/book/bookReadService';
+import {bookTombstoneConverter} from '../services/book/bookTombstoneLedger';
+import {LibraryMetadataCache} from '../services/library/libraryMetadataCache';
+import {enrichmentJobConverter} from '../services/enrichmentJobCoordinator/jobStore';
+import {
+  oauthAuthCodeDocConverter,
+  oauthTokenDocConverter,
+} from '../services/oauth/oauthConverters';
+
+const HAS_EMULATOR = Boolean(process.env.FIRESTORE_EMULATOR_HOST?.trim());
+const EMULATOR_PROJECT_ID =
+  process.env.GCLOUD_PROJECT ||
+  process.env.FIREBASE_PROJECT_ID ||
+  'demo-shelfspace';
+
+describe.runIf(HAS_EMULATOR)(
+  'Real Firebase Firestore Emulator Contract Suite',
+  () => {
+    let app: App;
+    let db: Firestore;
+    let runNamespace: string;
+
+    beforeAll(() => {
+      runNamespace = `emu_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      app = initializeApp(
+        {projectId: EMULATOR_PROJECT_ID},
+        `emulator-contract-${runNamespace}`,
+      );
+      db = getFirestore(app);
+      db.settings({ignoreUndefinedProperties: true});
+    });
+
+    beforeEach(() => {
+      vi.restoreAllMocks();
+      LibraryMetadataCache.clear();
+      vi.spyOn(adminModule, 'getAdminDb').mockReturnValue(db);
+    });
+
+    afterAll(async () => {
+      if (app) {
+        await deleteApp(app).catch(() => undefined);
+      } else {
+        for (const existing of getApps()) {
+          if (existing.name.startsWith('emulator-contract-')) {
+            await deleteApp(existing).catch(() => undefined);
+          }
+        }
+      }
+    });
+
+    it('executes firestore.indexes.json composite filtered listBooks queries with native addedAt DESC ordering and cursor pagination', async () => {
+      const libId = `${runNamespace}_list`;
+      const libRef = db.collection('libraries').doc(libId);
+      await libRef.set({
+        name: 'Emulator Composite Index Shelf',
+        ownerId: 'u-emu',
+        access: {'emu@example.com': 'owner'},
+        collaboratorEmails: ['emu@example.com'],
+        bookCount: 4,
+      });
+
+      const booksCol = libRef.collection('books');
+      await Promise.all([
+        booksCol.doc('b1').set({
+          id: 'b1',
+          title: 'Dune',
+          author: 'Frank Herbert',
+          primaryGenre: 'Science Fiction',
+          primaryGenreLower: 'science fiction',
+          missingFlags: ['geo', 'temporal'],
+          addedAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: Timestamp.fromMillis(1_700_000_001_000),
+        }),
+        booksCol.doc('b2').set({
+          id: 'b2',
+          title: 'Neuromancer',
+          author: 'William Gibson',
+          primaryGenre: 'Science Fiction',
+          primaryGenreLower: 'science fiction',
+          missingFlags: ['geo'],
+          addedAt: '2026-02-01T00:00:00.000Z',
+          updatedAt: Timestamp.fromMillis(1_700_000_002_000),
+        }),
+        booksCol.doc('b3').set({
+          id: 'b3',
+          title: 'Hyperion',
+          author: 'Dan Simmons',
+          primaryGenre: 'Science Fiction',
+          primaryGenreLower: 'science fiction',
+          missingFlags: ['temporal'],
+          addedAt: '2026-03-01T00:00:00.000Z',
+          updatedAt: Timestamp.fromMillis(1_700_000_003_000),
+        }),
+        booksCol.doc('b4').set({
+          id: 'b4',
+          title: 'Piranesi',
+          author: 'Susanna Clarke',
+          primaryGenre: 'Fantasy',
+          primaryGenreLower: 'fantasy',
+          missingFlags: ['geo'],
+          addedAt: '2026-04-01T00:00:00.000Z',
+          updatedAt: Timestamp.fromMillis(1_700_000_004_000),
+        }),
+      ]);
+
+      // 1. primaryGenreLower + addedAt DESC + cursor pagination
+      const genrePage1 = await listBooks('u-emu', libId, {
+        filters: {primaryGenre: 'Science Fiction'},
+        limit: 2,
+      });
+      expect(genrePage1.books.map(b => b.id)).toEqual(['b3', 'b2']);
+      expect(genrePage1.nextCursor).toBe('b2');
+
+      const genrePage2 = await listBooks('u-emu', libId, {
+        filters: {primaryGenre: 'Science Fiction'},
+        limit: 2,
+        cursor: genrePage1.nextCursor,
+      });
+      expect(genrePage2.books.map(b => b.id)).toEqual(['b1']);
+      expect(genrePage2.nextCursor).toBeUndefined();
+
+      // 2. missingFlags array-contains + addedAt DESC
+      const missingGeo = await listBooks('u-emu', libId, {
+        filters: {missingMetadata: 'geo'},
+        limit: 10,
+      });
+      expect(missingGeo.books.map(b => b.id)).toEqual(['b4', 'b2', 'b1']);
+
+      // 3. Combined primaryGenreLower + missingFlags + addedAt DESC
+      const combined = await listBooks('u-emu', libId, {
+        filters: {primaryGenre: 'Science Fiction', missingMetadata: 'geo'},
+        limit: 10,
+      });
+      expect(combined.books.map(b => b.id)).toEqual(['b2', 'b1']);
+    });
+
+    it('drains >500 books via syncChanges cursor pagination without truncation or drops', async () => {
+      const libId = `${runNamespace}_sync520`;
+      const libRef = db.collection('libraries').doc(libId);
+      await libRef.set({
+        name: 'Large Sync Shelf',
+        ownerId: 'u-emu',
+        access: {'emu@example.com': 'owner'},
+        collaboratorEmails: ['emu@example.com'],
+        bookCount: 520,
+      });
+
+      const baseMs = 1_750_000_000_000;
+      const booksCol = libRef.collection('books');
+      for (let start = 0; start < 520; start += 400) {
+        const batch = db.batch();
+        const end = Math.min(520, start + 400);
+        for (let i = start; i < end; i++) {
+          const id = `bk_${String(i).padStart(4, '0')}`;
+          batch.set(booksCol.doc(id), {
+            id,
+            title: `Volume ${i}`,
+            author: 'Archive Author',
+            addedAt: new Date(baseMs + i * 1000).toISOString(),
+            updatedAt: Timestamp.fromMillis(baseMs + (i + 1) * 1000),
+          });
+        }
+        await batch.commit();
+      }
+
+      const page1 = await syncChanges('u-emu', libId, {
+        sinceUpdatedAtMs: baseMs,
+        exactCursor: true,
+      });
+      expect(page1.upsertedBooks).toHaveLength(500);
+      expect(page1.hasMore).toBe(true);
+      expect(typeof page1.nextCursorMs).toBe('number');
+
+      const page2 = await syncChanges('u-emu', libId, {
+        sinceUpdatedAtMs: page1.nextCursorMs!,
+        exactCursor: true,
+      });
+      expect(page2.upsertedBooks).toHaveLength(20);
+      expect(page2.hasMore).toBe(false);
+
+      const allIds = new Set([
+        ...page1.upsertedBooks.map(b => b.id),
+        ...page2.upsertedBooks.map(b => b.id),
+      ]);
+      expect(allIds.size).toBe(520);
+    }, 30_000);
+
+    it('enforces real Firestore atomic batch NOT_FOUND failure, collectionGroup(readingStates), .count() aggregation, and native Timestamp TTLs', async () => {
+      const libId = `${runNamespace}_atomic`;
+      const libRef = db.collection('libraries').doc(libId);
+      const existingRef = libRef.collection('books').doc('exists-1');
+      const missingRef = libRef.collection('books').doc('missing-1');
+
+      await existingRef.set({
+        id: 'exists-1',
+        title: 'Existing Book',
+        author: 'Author A',
+        addedAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      // 1. Atomic WriteBatch with update() on missing doc MUST reject the entire batch
+      const badBatch = db.batch();
+      badBatch.update(existingRef, {primaryGenre: 'ShouldRollBack'});
+      badBatch.update(missingRef, {primaryGenre: 'Ghost'});
+      await expect(badBatch.commit()).rejects.toThrow();
+
+      const afterFailedBatch = await existingRef.get();
+      expect(afterFailedBatch.data()?.primaryGenre).toBeUndefined();
+
+      // 2. collectionGroup('readingStates') query matches collaborator state
+      const stateRef = db
+        .collection('users')
+        .doc(`u_collab_${runNamespace}`)
+        .collection('readingStates')
+        .doc(`book:${libId}:exists-1`);
+      await stateRef.set({
+        userId: `u_collab_${runNamespace}`,
+        keyType: 'book',
+        libraryId: libId,
+        bookId: 'exists-1',
+        status: 'reading',
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      const groupSnap = await db
+        .collectionGroup('readingStates')
+        .where('libraryId', '==', libId)
+        .where('bookId', 'in', ['exists-1'])
+        .get();
+      expect(groupSnap.size).toBe(1);
+      expect(groupSnap.docs[0]?.id).toBe(`book:${libId}:exists-1`);
+
+      // 3. OAuth token .count() aggregation & native Timestamp `expiresAt` TTL fields
+      const clientId = `cli_${runNamespace}`;
+      const nowMs = Date.now();
+      const activeHash = 'a'.repeat(64);
+      const revokedHash = 'b'.repeat(64);
+      await db
+        .collection('oauthTokens')
+        .doc(activeHash)
+        .set(
+          oauthTokenDocConverter.toFirestoreWrite(activeHash, {
+            id: activeHash,
+            tokenType: 'access',
+            grantId: 'g1',
+            grantType: 'client_credentials',
+            clientId,
+            userId: 'u-emu',
+            userEmail: 'emu@example.com',
+            scopes: ['staging:write'],
+            active: true,
+            expiresAtMs: nowMs + 3_600_000,
+            createdAt: new Date(nowMs).toISOString(),
+          }),
+        );
+      await db
+        .collection('oauthTokens')
+        .doc(revokedHash)
+        .set(
+          oauthTokenDocConverter.toFirestoreWrite(revokedHash, {
+            id: revokedHash,
+            tokenType: 'access',
+            grantId: 'g2',
+            grantType: 'client_credentials',
+            clientId,
+            userId: 'u-emu',
+            userEmail: 'emu@example.com',
+            scopes: ['staging:write'],
+            active: false,
+            revokedAt: new Date(nowMs).toISOString(),
+            expiresAtMs: nowMs + 3_600_000,
+            createdAt: new Date(nowMs).toISOString(),
+          }),
+        );
+
+      const countSnap = await db
+        .collection('oauthTokens')
+        .where('clientId', '==', clientId)
+        .where('active', '==', true)
+        .where('expiresAtMs', '>', nowMs)
+        .count()
+        .get();
+      expect(countSnap.data().count).toBe(1);
+
+      const storedToken = await db
+        .collection('oauthTokens')
+        .doc(activeHash)
+        .get();
+      expect(storedToken.data()?.expiresAt).toBeInstanceOf(Timestamp);
+
+      // Verify auth code, tombstone, and job TTL timestamps persist as genuine Firestore Timestamps
+      const codeHash = 'c'.repeat(64);
+      await db
+        .collection('oauthAuthCodes')
+        .doc(codeHash)
+        .set(
+          oauthAuthCodeDocConverter.toFirestoreWrite(codeHash, {
+            id: codeHash,
+            clientId,
+            userId: 'u-emu',
+            userEmail: 'emu@example.com',
+            redirectUri: 'https://example.com/cb',
+            scopes: ['staging:write'],
+            codeChallenge: 'A'.repeat(43),
+            codeChallengeMethod: 'S256',
+            expiresAtMs: nowMs + 300_000,
+            createdAt: new Date(nowMs).toISOString(),
+          }),
+        );
+      expect(
+        (await db.collection('oauthAuthCodes').doc(codeHash).get()).data()
+          ?.expiresAt,
+      ).toBeInstanceOf(Timestamp);
+
+      const tombRef = libRef.collection('tombstones').doc('deleted-1');
+      await tombRef.set(
+        bookTombstoneConverter.toFirestoreWrite(libId, 'deleted-1', {
+          deletedAtMs: nowMs,
+          deletedBy: 'u-emu',
+        }),
+      );
+      expect((await tombRef.get()).data()?.expiresAt).toBeInstanceOf(Timestamp);
+
+      const jobRef = libRef.collection('jobs').doc('job-ttl-1');
+      await jobRef.set(
+        enrichmentJobConverter.toFirestoreWrite(libId, 'job-ttl-1', {
+          enrichmentType: 'genre',
+          status: 'completed',
+          totalBooks: 1,
+          completedBooks: 1,
+          failedBooks: 0,
+          skippedBooks: 0,
+          overwrite: false,
+          startedAt: nowMs,
+          completedAt: nowMs,
+          updatedAtMs: nowMs,
+        }),
+      );
+      expect((await jobRef.get()).data()?.expiresAt).toBeInstanceOf(Timestamp);
+    });
+  },
+);

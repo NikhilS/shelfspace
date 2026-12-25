@@ -1,3 +1,4 @@
+import * as firestoreAdmin from 'firebase-admin/firestore';
 import {
   validateFirestoreReadPayload,
   validateFirestoreWritePayload,
@@ -119,6 +120,16 @@ export const oauthClientDocConverter = {
   },
 };
 
+function toFirestoreTtlTimestamp(ms: number): unknown {
+  const timestampCtor = (
+    firestoreAdmin as {Timestamp?: {fromMillis?: (value: number) => unknown}}
+  ).Timestamp;
+  if (typeof timestampCtor?.fromMillis === 'function') {
+    return timestampCtor.fromMillis(ms);
+  }
+  return new Date(ms).toISOString();
+}
+
 export const oauthAuthCodeDocConverter = {
   fromFirestore(
     docId: string,
@@ -128,6 +139,7 @@ export const oauthAuthCodeDocConverter = {
     const candidate = stripUndefinedFields({
       ...raw,
       id: docId,
+      expiresAt: normalizeTimestampField(raw.expiresAt),
       consumedAt: normalizeTimestampField(raw.consumedAt),
       createdAt: normalizeTimestampField(raw.createdAt),
     });
@@ -148,9 +160,11 @@ export const oauthAuthCodeDocConverter = {
     operation: 'create' | 'upsert' = 'create',
     documentPath = `/oauthAuthCodes/${docId}`,
   ): Record<string, unknown> {
+    const ttlMs = doc.expiresAtMs + 24 * 60 * 60 * 1000;
     const payload = stripUndefinedFields({
       ...doc,
       id: docId,
+      expiresAt: toFirestoreTtlTimestamp(ttlMs),
     });
     validateFirestoreWritePayload(storedOauthAuthCodeDocSchema, payload, {
       entity: 'StoredOauthAuthCodeDoc',
@@ -188,6 +202,7 @@ export const oauthTokenDocConverter = {
     const candidate = stripUndefinedFields({
       ...raw,
       id: docId,
+      expiresAt: normalizeTimestampField(raw.expiresAt),
       consumedAt: normalizeTimestampField(raw.consumedAt),
       revokedAt: normalizeTimestampField(raw.revokedAt),
       createdAt: normalizeTimestampField(raw.createdAt),
@@ -205,9 +220,13 @@ export const oauthTokenDocConverter = {
     operation: 'create' | 'upsert' = 'create',
     documentPath = `/oauthTokens/${docId}`,
   ): Record<string, unknown> {
+    const ttlMs = doc.expiresAtMs + 7 * 24 * 60 * 60 * 1000;
+    const isActive = doc.active ?? (!doc.revokedAt && !doc.consumedAt);
     const payload = stripUndefinedFields({
       ...doc,
       id: docId,
+      active: isActive,
+      expiresAt: toFirestoreTtlTimestamp(ttlMs),
     });
     validateFirestoreWritePayload(storedOauthTokenDocSchema, payload, {
       entity: 'StoredOauthTokenDoc',

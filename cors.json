@@ -1,8 +1,13 @@
 [
   {
-    "origin": ["*"],
+    "origin": [
+      "https://bookish.ai.studio",
+      "https://nikhils-mac-mini.tailabd1c3.ts.net",
+      "http://localhost:3000",
+      "http://127.0.0.1:3000"
+    ],
     "method": ["GET", "HEAD", "OPTIONS"],
-    "maxAgeSeconds": 3600,
-    "responseHeader": ["Content-Type", "Content-Length", "Cache-Control"]
+    "responseHeader": ["Content-Type", "Content-Length", "Cache-Control", "ETag"],
+    "maxAgeSeconds": 3600
   }
 ]

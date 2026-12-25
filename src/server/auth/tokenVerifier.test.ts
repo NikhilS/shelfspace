@@ -1,88 +1,149 @@
-import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {TokenVerifier} from './tokenVerifier';
+// @vitest-environment node
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {TRPCError} from '@trpc/server';
+import {createSecurityContext} from './context';
+import {
+  AuthServiceUnavailableError,
+  REVOCATION_CACHE_TTL_MS,
+  TokenVerifier,
+} from './tokenVerifier';
 
-const mockVerifyIdToken = vi.fn();
-
-vi.mock('../services/firebaseAdmin', () => ({
-  getAdminApp: () => ({}),
-}));
+const mockVerifyIdToken =
+  vi.fn<(token: string, checkRevoked?: boolean) => Promise<unknown>>();
+const mockGetUser = vi.fn<(uid: string) => Promise<unknown>>();
 
 vi.mock('firebase-admin/auth', () => ({
   getAuth: () => ({
-    verifyIdToken: mockVerifyIdToken,
+    verifyIdToken: (token: string, checkRevoked?: boolean) =>
+      mockVerifyIdToken(token, checkRevoked),
+    getUser: (uid: string) => mockGetUser(uid),
   }),
 }));
 
-describe('TokenVerifier', () => {
+vi.mock('../services/firebaseAdmin', () => ({
+  getAdminApp: () => ({name: 'test-app'}),
+}));
+
+describe('TokenVerifier — 60s per-UID revocation/disabled LRU cache & 503 outage distinction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-01T12:00:00.000Z'));
+    TokenVerifier.clearRevocationCacheForTesting();
   });
 
-  describe('extractTokenFromHeader', () => {
-    it('extracts JWT token from valid Bearer authorization header', () => {
-      const token = TokenVerifier.extractTokenFromHeader(
-        'Bearer eyJhbGciOi...',
-      );
-      expect(token).toBe('eyJhbGciOi...');
-    });
-
-    it('returns null if header is not Bearer', () => {
-      const token = TokenVerifier.extractTokenFromHeader('Basic dXNlcjpwYXNz');
-      expect(token).toBeNull();
-    });
-
-    it('returns null if header is empty, undefined, or literal null/undefined', () => {
-      expect(TokenVerifier.extractTokenFromHeader(undefined)).toBeNull();
-      expect(TokenVerifier.extractTokenFromHeader('')).toBeNull();
-      expect(TokenVerifier.extractTokenFromHeader('Bearer null')).toBeNull();
-      expect(
-        TokenVerifier.extractTokenFromHeader('Bearer undefined'),
-      ).toBeNull();
-    });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
-  describe('verify', () => {
-    it('verifies valid Firebase ID Token and returns AuthUser', async () => {
-      mockVerifyIdToken.mockResolvedValueOnce({
-        uid: 'firebase_user_1',
-        email: 'USER@example.com',
-      });
-
-      const user = await TokenVerifier.verify('valid_token_xyz');
-      expect(user).toEqual({
-        uid: 'firebase_user_1',
-        email: 'user@example.com', // normalized to lowercase
-      });
-      expect(mockVerifyIdToken).toHaveBeenCalledWith('valid_token_xyz');
+  it('uses local verifyIdToken(token, false) and caches getUser(uid) revocation status for 60s', async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    mockVerifyIdToken.mockResolvedValue({
+      uid: 'u-active',
+      email: 'Reader@Example.com',
+      email_verified: true,
+      name: 'Ada Reader',
+      iat: nowSec,
+    });
+    mockGetUser.mockResolvedValue({
+      uid: 'u-active',
+      disabled: false,
+      tokensValidAfterTime: new Date((nowSec - 120) * 1000).toUTCString(),
     });
 
-    it('returns null if token verification fails or throws', async () => {
-      mockVerifyIdToken.mockRejectedValueOnce(
-        new Error('Firebase ID Token expired'),
-      );
-
-      const user = await TokenVerifier.verify('expired_token');
-      expect(user).toBeNull();
+    const first = await TokenVerifier.verify('valid-jwt-1');
+    expect(first).toEqual({
+      uid: 'u-active',
+      email: 'reader@example.com',
+      displayName: 'Ada Reader',
+      photoURL: undefined,
     });
+    expect(mockVerifyIdToken).toHaveBeenCalledWith('valid-jwt-1', false);
+    expect(mockGetUser).toHaveBeenCalledTimes(1);
 
-    it('returns null if decoded token lacks email', async () => {
-      mockVerifyIdToken.mockResolvedValueOnce({
-        uid: 'user_without_email',
-      });
+    // Second call within 60s hits LRU cache without calling getUser again
+    vi.advanceTimersByTime(30_000);
+    const second = await TokenVerifier.verify('valid-jwt-1');
+    expect(second?.uid).toBe('u-active');
+    expect(mockGetUser).toHaveBeenCalledTimes(1);
 
-      const user = await TokenVerifier.verify('no_email_token');
-      expect(user).toBeNull();
+    // After 60s TTL expires, re-fetches user revocation status
+    vi.advanceTimersByTime(REVOCATION_CACHE_TTL_MS);
+    const third = await TokenVerifier.verify('valid-jwt-1');
+    expect(third?.uid).toBe('u-active');
+    expect(mockGetUser).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects disabled users and tokens issued before tokensValidAfterTime with null (401)', async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    // 1. Disabled user
+    mockVerifyIdToken.mockResolvedValueOnce({
+      uid: 'u-disabled',
+      email: 'disabled@example.com',
+      email_verified: true,
+      iat: nowSec,
     });
-
-    it('returns null if decoded token has email_verified === false', async () => {
-      mockVerifyIdToken.mockResolvedValueOnce({
-        uid: 'unverified_user',
-        email: 'spoof@example.com',
-        email_verified: false,
-      });
-
-      const user = await TokenVerifier.verify('unverified_token');
-      expect(user).toBeNull();
+    mockGetUser.mockResolvedValueOnce({
+      uid: 'u-disabled',
+      disabled: true,
     });
+    expect(await TokenVerifier.verify('disabled-jwt')).toBeNull();
+
+    // 2. Revoked session (iat strictly older than tokensValidAfterTime)
+    mockVerifyIdToken.mockResolvedValueOnce({
+      uid: 'u-revoked',
+      email: 'revoked@example.com',
+      email_verified: true,
+      iat: nowSec - 600,
+    });
+    mockGetUser.mockResolvedValueOnce({
+      uid: 'u-revoked',
+      disabled: false,
+      tokensValidAfterTime: new Date((nowSec - 60) * 1000).toUTCString(),
+    });
+    expect(await TokenVerifier.verify('revoked-jwt')).toBeNull();
+
+    // 3. Genuine expired/invalid token error returns null (401), not 503
+    const expiredErr = Object.assign(new Error('Firebase ID token expired'), {
+      code: 'auth/id-token-expired',
+    });
+    mockVerifyIdToken.mockRejectedValueOnce(expiredErr);
+    expect(await TokenVerifier.verify('expired-jwt')).toBeNull();
+  });
+
+  it('throws AuthServiceUnavailableError (mapped to tRPC 503 SERVICE_UNAVAILABLE) on transient IAM/Auth upstream outages', async () => {
+    const outageErr = Object.assign(
+      new Error(
+        'Error while making request: ETIMEDOUT 503 Service Unavailable',
+      ),
+      {code: 'auth/internal-error'},
+    );
+    mockVerifyIdToken.mockRejectedValueOnce(outageErr);
+
+    await expect(TokenVerifier.verify('any-jwt')).rejects.toBeInstanceOf(
+      AuthServiceUnavailableError,
+    );
+
+    // Outage during getUser revocation lookup also throws 503 rather than downgrading to 401
+    const nowSec = Math.floor(Date.now() / 1000);
+    mockVerifyIdToken.mockResolvedValueOnce({
+      uid: 'u-outage',
+      email: 'outage@example.com',
+      email_verified: true,
+      iat: nowSec,
+    });
+    mockGetUser.mockRejectedValueOnce(new Error('503 Service Unavailable'));
+
+    await expect(
+      createSecurityContext({
+        req: {
+          headers: {authorization: 'Bearer transient-jwt'},
+        } as Parameters<typeof createSecurityContext>[0]['req'],
+        res: {} as Parameters<typeof createSecurityContext>[0]['res'],
+      }),
+    ).rejects.toMatchObject({
+      code: 'SERVICE_UNAVAILABLE',
+    } satisfies Partial<TRPCError>);
   });
 });

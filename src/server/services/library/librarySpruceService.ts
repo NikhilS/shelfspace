@@ -924,10 +924,13 @@ export async function uploadImage(
 
   try {
     const app = getAdminApp();
+    const resolvedProjectId =
+      process.env.FIREBASE_PROJECT_ID?.trim() || firebaseConfig?.projectId;
     const bucketName =
+      process.env.FIREBASE_STORAGE_BUCKET?.trim() ||
       firebaseConfig?.storageBucket ||
-      (firebaseConfig?.projectId
-        ? `${firebaseConfig.projectId}.firebasestorage.app`
+      (resolvedProjectId
+        ? `${resolvedProjectId}.firebasestorage.app`
         : undefined);
     const bucket = getStorage(app).bucket(bucketName);
     const file = bucket.file(path);

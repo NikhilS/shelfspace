@@ -20,6 +20,44 @@ const MAX_COVER_CACHE_ENTRIES = 500;
 const SHARE_TARGET_DB_NAME = 'bookish-share-target-v1';
 const SHARE_TARGET_STORE_NAME = 'incoming';
 const SHARE_TARGET_LATEST_KEY = 'latest';
+const SHARE_TARGET_MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB per file
+const SHARE_TARGET_MAX_TOTAL_BYTES = 20 * 1024 * 1024; // 20 MB total
+const SHARE_TARGET_MAX_TEXT_CHARS = 16_384;
+const SHARE_TARGET_ALLOWED_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+  'image/gif',
+  'text/plain',
+]);
+
+function isShareTargetOriginAllowed(request) {
+  try {
+    const originHeader = request.headers.get('origin');
+    if (originHeader && originHeader !== 'null') {
+      if (new URL(originHeader).origin !== self.location.origin) {
+        return false;
+      }
+    }
+    const referrer = request.referrer || request.headers.get('referer') || '';
+    if (
+      referrer &&
+      referrer !== 'about:client' &&
+      referrer !== 'no-referrer' &&
+      (referrer.startsWith('http://') || referrer.startsWith('https://'))
+    ) {
+      if (new URL(referrer).origin !== self.location.origin) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function openShareTargetDb() {
   return new Promise((resolve, reject) => {
@@ -195,19 +233,80 @@ self.addEventListener('fetch', event => {
   ) {
     event.respondWith(
       (async () => {
+        if (!isShareTargetOriginAllowed(request)) {
+          return new Response('Forbidden: Cross-origin share target request', {
+            status: 403,
+            headers: {'Content-Type': 'text/plain; charset=utf-8'},
+          });
+        }
         try {
+          const contentLengthHeader = request.headers.get('content-length');
+          if (contentLengthHeader) {
+            const declaredBytes = Number(contentLengthHeader);
+            if (
+              Number.isFinite(declaredBytes) &&
+              declaredBytes > SHARE_TARGET_MAX_TOTAL_BYTES
+            ) {
+              return new Response('Payload Too Large', {
+                status: 413,
+                headers: {'Content-Type': 'text/plain; charset=utf-8'},
+              });
+            }
+          }
+
           const formData = await request.formData();
-          const title = String(formData.get('title') || '').trim();
-          const text = String(formData.get('text') || '').trim();
-          const sharedUrl = String(formData.get('url') || '').trim();
+          const title = String(formData.get('title') || '')
+            .trim()
+            .slice(0, SHARE_TARGET_MAX_TEXT_CHARS);
+          const text = String(formData.get('text') || '')
+            .trim()
+            .slice(0, SHARE_TARGET_MAX_TEXT_CHARS);
+          const sharedUrl = String(formData.get('url') || '')
+            .trim()
+            .slice(0, 2048);
           const files = formData.getAll('photos');
-          const primaryFile = files.find(
-            item =>
-              item &&
-              typeof item === 'object' &&
-              'size' in item &&
-              item.size > 0,
-          );
+          let totalFileBytes = 0;
+          let primaryFile = null;
+
+          for (const item of files) {
+            if (!item || typeof item !== 'object' || !('size' in item)) {
+              continue;
+            }
+            const fileSize = Number(item.size || 0);
+            if (!Number.isFinite(fileSize) || fileSize <= 0) {
+              continue;
+            }
+            if (fileSize > SHARE_TARGET_MAX_FILE_BYTES) {
+              return new Response('Shared file exceeds 10MB limit', {
+                status: 413,
+                headers: {'Content-Type': 'text/plain; charset=utf-8'},
+              });
+            }
+            totalFileBytes += fileSize;
+            if (totalFileBytes > SHARE_TARGET_MAX_TOTAL_BYTES) {
+              return new Response('Total shared payload exceeds 20MB limit', {
+                status: 413,
+                headers: {'Content-Type': 'text/plain; charset=utf-8'},
+              });
+            }
+            const rawMime =
+              typeof item.type === 'string'
+                ? item.type.split(';')[0].trim().toLowerCase()
+                : '';
+            if (!rawMime || !SHARE_TARGET_ALLOWED_MIME_TYPES.has(rawMime)) {
+              return new Response(
+                `Unsupported shared media type: ${rawMime || 'unknown'}`,
+                {
+                  status: 415,
+                  headers: {'Content-Type': 'text/plain; charset=utf-8'},
+                },
+              );
+            }
+            if (!primaryFile) {
+              primaryFile = item;
+            }
+          }
+
           await saveIncomingSharePayload({
             title,
             text,
@@ -223,9 +322,18 @@ self.addEventListener('fetch', event => {
                 : '',
             receivedAtMs: Date.now(),
           });
-          return Response.redirect('/share-target?received=1', 303);
+          return Response.redirect(
+            new URL(
+              '/share-target?received=1',
+              self.location.origin,
+            ).toString(),
+            303,
+          );
         } catch {
-          return Response.redirect('/share-target?error=1', 303);
+          return Response.redirect(
+            new URL('/share-target?error=1', self.location.origin).toString(),
+            303,
+          );
         }
       })(),
     );

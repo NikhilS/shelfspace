@@ -7,7 +7,7 @@ import {
 import {AllowlistService} from '../../auth/allowlistService';
 import {metadataRouter} from '../../trpc/routers/metadata';
 import {authRouter} from '../../trpc/routers/auth';
-import {SUPERADMIN_EMAIL} from '../../../constants/auth';
+import {SUPERADMIN_EMAIL} from '../../auth/superAdmin';
 import type {SecurityContext} from '../../auth/types';
 
 const mockLibGet = vi.fn<(libId: string) => Promise<unknown>>();

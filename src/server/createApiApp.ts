@@ -2,15 +2,32 @@ import express from 'express';
 import compression from 'compression';
 import path from 'path';
 import {
+  createFirestoreRateLimitStore,
   createKeyedRateLimiter,
   createRateLimiter,
+  type RateLimitStore,
   redactUrlForLog,
   sanitizeLogField,
   securityHeadersMiddleware,
   SseConcurrencyTracker,
 } from './middleware/securityGateway';
+import {
+  reportServerError,
+  requestLogContextMiddleware,
+  serverLogger,
+} from './logging/logger';
+import {z} from 'zod';
 import {safeIdSchema} from '../schemas/common';
 import {createPublicApiRouter} from './routes/publicApiRouter';
+import {
+  createRuntimeLifecycle,
+  type RuntimeLifecycle,
+} from './runtimeLifecycle';
+import {
+  type CloudTasksOidcVerifier,
+  verifyCloudTasksOidcToken,
+} from './services/enrichmentJobCoordinator/cloudTasksDispatcher';
+import {AuthServiceUnavailableError} from './auth/tokenVerifier';
 
 export interface LoadedBackendModules {
   trpcMiddleware: express.RequestHandler;
@@ -23,6 +40,9 @@ export interface LoadedBackendModules {
 export interface CreateApiAppOptions {
   isProd?: boolean;
   trustProxy?: boolean | number | string | string[];
+  lifecycle?: RuntimeLifecycle;
+  rateLimitStore?: RateLimitStore;
+  verifyWorkerOidcToken?: CloudTasksOidcVerifier;
   loadBackendModules?: () => Promise<LoadedBackendModules>;
   sseMaxConcurrentPerUser?: number;
   clientLogMaxRequestsPerMinute?: number;
@@ -100,9 +120,10 @@ export function getDefaultBackendModules(): Promise<LoadedBackendModules> {
         trpcExpress,
         {appRouter},
         {createContext},
-        {getAdminApp, firebaseConfig},
+        firebaseAdminMod,
         {TokenVerifier, AllowlistService},
         {LibraryService},
+        {enrichmentJobCoordinator},
       ] = await Promise.all([
         import('@trpc/server/adapters/express'),
         import('./trpc/routers/_app'),
@@ -110,12 +131,21 @@ export function getDefaultBackendModules(): Promise<LoadedBackendModules> {
         import('./services/firebaseAdmin'),
         import('./auth'),
         import('./services/library'),
+        import('./services/enrichmentJobCoordinator'),
       ]);
 
       try {
-        getAdminApp();
+        firebaseAdminMod.getAdminApp();
+        const resolvedProjectId =
+          process.env.FIREBASE_PROJECT_ID?.trim() ||
+          firebaseAdminMod.firebaseConfig?.projectId ||
+          'default';
+        const resolvedDbId =
+          process.env.FIRESTORE_DATABASE_ID?.trim() ||
+          firebaseAdminMod.firebaseConfig?.firestoreDatabaseId ||
+          '(default)';
         console.log(
-          `[server] Firebase Admin initialized (project=${firebaseConfig?.projectId || 'default'}, db=${firebaseConfig?.firestoreDatabaseId || '(default)'})`,
+          `[server] Firebase Admin initialized (project=${resolvedProjectId}, db=${resolvedDbId})`,
         );
       } catch (err) {
         console.error(
@@ -133,11 +163,21 @@ export function getDefaultBackendModules(): Promise<LoadedBackendModules> {
           const singleLineMsg = (error.message || '')
             .replace(/\s+/g, ' ')
             .trim();
-          console.error(
-            `[tRPC Error] ${type} ${procPath || '<unknown>'} -> ${error.code} (user=${userLabel}): ${singleLineMsg}`,
-          );
-          if (error.code === 'INTERNAL_SERVER_ERROR' && error.stack) {
-            console.error(error.stack);
+          if (error.code === 'INTERNAL_SERVER_ERROR') {
+            reportServerError(error, {
+              user: userLabel,
+              procedure: procPath || '<unknown>',
+            });
+          } else {
+            serverLogger.warn(
+              {
+                procedure: procPath || '<unknown>',
+                type,
+                code: error.code,
+                user: userLabel,
+              },
+              singleLineMsg,
+            );
           }
         },
       });
@@ -147,6 +187,7 @@ export function getDefaultBackendModules(): Promise<LoadedBackendModules> {
         TokenVerifier,
         AllowlistService,
         LibraryService,
+        enrichmentJobCoordinator,
       };
     })();
   }
@@ -165,17 +206,34 @@ export function createApiApp(
   const getBackendModules =
     options.loadBackendModules ?? getDefaultBackendModules;
   const sseHeartbeatIntervalMs = options.sseHeartbeatIntervalMs ?? 15_000;
+  const lifecycle =
+    options.lifecycle ?? createRuntimeLifecycle({initialState: 'ready'});
+  const verifyWorkerOidcToken =
+    options.verifyWorkerOidcToken ?? verifyCloudTasksOidcToken;
 
   app.disable('x-powered-by');
   app.set(
     'trust proxy',
     options.trustProxy ?? (process.env.K_SERVICE ? 1 : 'loopback'),
   );
+  app.use(requestLogContextMiddleware);
   app.use(securityHeadersMiddleware);
 
-  // Unauthenticated health check endpoints MUST be defined before any auth middleware
+  // Unauthenticated health & readiness probe endpoints MUST be defined before any auth middleware
   app.get(['/api/health', '/health'], (_req, res) => {
     res.status(200).json({status: 'ok'});
+  });
+
+  app.get('/api/ready', (_req, res) => {
+    if (lifecycle.isReady()) {
+      res.status(200).json({status: 'ready'});
+      return;
+    }
+    const state = lifecycle.getState();
+    res.status(503).json({
+      status: state === 'draining' ? 'draining' : 'not_ready',
+      state,
+    });
   });
 
   // Serve the offline PWA Service Worker in production; in development, serve
@@ -279,7 +337,8 @@ export function createApiApp(
         !path.extname(req.path);
 
       if (status >= 400) {
-        console.warn(
+        serverLogger.warn(
+          {method: req.method, url: safeUrl, status, durationMs},
           `[HTTP ${status}] ${req.method} ${safeUrl} (${durationMs}ms)`,
         );
         if (status >= 500) {
@@ -291,7 +350,8 @@ export function createApiApp(
           });
         }
       } else if (isApiOrTrpc || isDocNavigation) {
-        console.log(
+        serverLogger.info(
+          {method: req.method, url: safeUrl, status, durationMs},
           `[HTTP ${status}] ${req.method} ${safeUrl} (${durationMs}ms)`,
         );
       }
@@ -299,20 +359,29 @@ export function createApiApp(
     next();
   });
 
+  const sharedRateLimitStore: RateLimitStore | undefined =
+    options.rateLimitStore ??
+    (process.env.RATE_LIMIT_STORE === 'firestore'
+      ? createFirestoreRateLimitStore()
+      : undefined);
+
   const clientLogRateLimiter = createRateLimiter({
     windowMs: 60_000,
     maxRequests: options.clientLogMaxRequestsPerMinute ?? 20,
     keyPrefix: 'client-log',
+    store: sharedRateLimitStore,
   });
   const trpcRateLimiter = createRateLimiter({
     windowMs: 60_000,
     maxRequests: options.trpcMaxRequestsPerMinute ?? 300,
     keyPrefix: 'trpc',
+    store: sharedRateLimitStore,
   });
   const sseRateLimiter = createRateLimiter({
     windowMs: 60_000,
     maxRequests: options.sseMaxRequestsPerMinute ?? 30,
     keyPrefix: 'sse',
+    store: sharedRateLimitStore,
   });
   const sseUidRateLimiter = createKeyedRateLimiter({
     windowMs: 60_000,
@@ -366,14 +435,27 @@ export function createApiApp(
       ...(cleanMeta ? {meta: cleanMeta} : {}),
     });
 
-    console.error(
-      `${prefix} ${cleanMessage} | url=${cleanUrl} | ua=${cleanUa}`,
+    serverLogger.error(
+      {
+        source: 'client',
+        level: cleanLevel,
+        url: cleanUrl,
+        userAgent: cleanUa,
+        ...(cleanStack ? {stack: cleanStack} : {}),
+        ...(cleanMeta ? {meta: cleanMeta} : {}),
+      },
+      `${prefix} ${cleanMessage}`,
     );
-    if (cleanStack) {
-      console.error(`${prefix} stack: ${cleanStack}`);
-    }
-    if (cleanMeta) {
-      console.error(`${prefix} meta: ${cleanMeta}`);
+    if (!process.env.K_SERVICE) {
+      console.error(
+        `${prefix} ${cleanMessage} | url=${cleanUrl} | ua=${cleanUa}`,
+      );
+      if (cleanStack) {
+        console.error(`${prefix} stack: ${cleanStack}`);
+      }
+      if (cleanMeta) {
+        console.error(`${prefix} meta: ${cleanMeta}`);
+      }
     }
     res.status(200).json({received: true});
   });
@@ -389,6 +471,12 @@ export function createApiApp(
 
   // Server-Sent Events (SSE) live stream for background bulk enrichment jobs
   app.get('/api/enrichment/stream', sseRateLimiter, (req, res, next) => {
+    if (lifecycle.isDraining()) {
+      res.status(503).json({
+        error: 'Service Unavailable: Server is draining for shutdown',
+      });
+      return;
+    }
     void (async () => {
       const loadedModules = await getBackendModules();
       const {TokenVerifier, AllowlistService, LibraryService} = loadedModules;
@@ -421,7 +509,19 @@ export function createApiApp(
       }
       const libraryId = parsedLibId.data;
 
-      const user = await TokenVerifier.verify(token);
+      let user: Awaited<ReturnType<typeof TokenVerifier.verify>>;
+      try {
+        user = await TokenVerifier.verify(token);
+      } catch (verifyErr) {
+        if (verifyErr instanceof AuthServiceUnavailableError) {
+          res.status(503).json({
+            error:
+              'Service Unavailable: Authentication verification unavailable',
+          });
+          return;
+        }
+        throw verifyErr;
+      }
       if (!user) {
         res.status(401).json({error: 'Unauthorized'});
         return;
@@ -478,6 +578,7 @@ export function createApiApp(
       let closed = Boolean(req.destroyed || res.writableEnded);
       let cleanedUp = false;
       let unsubscribe: (() => void) | null = null;
+      let unregisterLifecycle: (() => void) | null = null;
       let heartbeat: ReturnType<typeof setInterval> | null = null;
 
       const cleanupStream = () => {
@@ -493,6 +594,10 @@ export function createApiApp(
         if (unsubscribe) {
           unsubscribe();
           unsubscribe = null;
+        }
+        if (unregisterLifecycle) {
+          unregisterLifecycle();
+          unregisterLifecycle = null;
         }
         releaseSseSlot();
       };
@@ -522,6 +627,27 @@ export function createApiApp(
             `event: ${eventType}\ndata: ${JSON.stringify(payload)}\n\n`,
           );
         };
+
+        unregisterLifecycle = lifecycle.registerSseStream({
+          notifyDraining: reason => {
+            writeEvent('server:draining', {reason});
+          },
+          close: () => {
+            cleanupStream();
+            if (!res.writableEnded) {
+              res.end();
+            }
+          },
+        });
+
+        if (lifecycle.isDraining()) {
+          writeEvent('server:draining', {reason: 'draining'});
+          cleanupStream();
+          if (!res.writableEnded) {
+            res.end();
+          }
+          return;
+        }
 
         // Subscribe BEFORE reading initial snapshot so events emitted while `getJobStatus`
         // is in flight are buffered and flushed in strict order (closing the subscribe-after-snapshot gap).
@@ -571,6 +697,129 @@ export function createApiApp(
         throw streamErr;
       }
     })().catch(next);
+  });
+
+  const workerTaskBodySchema = z.object({
+    libraryId: safeIdSchema,
+    jobId: safeIdSchema,
+    continuationCount: z.number().int().min(0).max(100).optional(),
+    maxRunMs: z.number().int().positive().max(1_800_000).optional(),
+  });
+
+  // Mode A Cloud Tasks OIDC-authenticated enrichment worker endpoint.
+  // Returns 503 during SIGTERM drain so Cloud Tasks retries cleanly on a healthy instance.
+  app.post('/api/internal/enrichment/worker', (req, res, next) => {
+    void (async () => {
+      if (lifecycle.isDraining()) {
+        res.status(503).json({
+          error: 'Service Unavailable: Server is draining; retry task',
+        });
+        return;
+      }
+
+      const authResult = await verifyWorkerOidcToken(req.headers.authorization);
+      if (!authResult.ok) {
+        res.status(authResult.status).json({error: authResult.error});
+        return;
+      }
+
+      const parsedBody = workerTaskBodySchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        res.status(400).json({
+          error: 'Invalid worker task payload',
+        });
+        return;
+      }
+
+      const loadedModules = await getBackendModules();
+      const coordinator =
+        loadedModules.enrichmentJobCoordinator ??
+        (await import('./services/enrichmentJobCoordinator'))
+          .enrichmentJobCoordinator;
+
+      const result = await coordinator.executeDispatchedWorkerTask({
+        libraryId: parsedBody.data.libraryId,
+        jobId: parsedBody.data.jobId,
+        continuationCount: parsedBody.data.continuationCount,
+        maxRunMs: parsedBody.data.maxRunMs,
+        isDraining: () => lifecycle.isDraining(),
+      });
+
+      if (result.outcome === 'draining') {
+        res.status(503).json({
+          status: 'draining',
+          retryable: true,
+          jobId: result.jobId,
+          libraryId: result.libraryId,
+        });
+        return;
+      }
+
+      res.status(200).json(result);
+    })().catch(next);
+  });
+
+  // Express POST /share-target fallback for environments where the Service Worker is not yet active
+  app.post('/share-target', (req, res) => {
+    const rawOrigin = req.headers.origin;
+    const expectedHost = (req.get('host') || '').toLowerCase();
+    if (typeof rawOrigin === 'string' && rawOrigin.trim().length > 0) {
+      try {
+        const parsedOrigin = new URL(rawOrigin);
+        if (expectedHost && parsedOrigin.host.toLowerCase() !== expectedHost) {
+          res
+            .status(403)
+            .json({error: 'Forbidden: Cross-origin share target request'});
+          return;
+        }
+      } catch {
+        res.status(403).json({error: 'Forbidden: Invalid Origin header'});
+        return;
+      }
+    }
+
+    const contentLength = Number(req.headers['content-length'] || 0);
+    const MAX_SHARE_TARGET_BYTES = 20 * 1024 * 1024;
+    if (
+      Number.isFinite(contentLength) &&
+      contentLength > MAX_SHARE_TARGET_BYTES
+    ) {
+      res.status(413).json({error: 'Payload Too Large'});
+      return;
+    }
+
+    const contentType = String(req.headers['content-type'] || '').toLowerCase();
+    if (
+      contentType &&
+      !contentType.includes('multipart/form-data') &&
+      !contentType.includes('application/x-www-form-urlencoded') &&
+      !contentType.includes('application/json')
+    ) {
+      res.status(415).json({error: 'Unsupported Media Type'});
+      return;
+    }
+
+    const body =
+      req.body && typeof req.body === 'object'
+        ? (req.body as Record<string, unknown>)
+        : {};
+    const params = new URLSearchParams({fallback: '1'});
+    const safeTitle =
+      typeof body.title === 'string' ? body.title.trim().slice(0, 500) : '';
+    const safeText =
+      typeof body.text === 'string' ? body.text.trim().slice(0, 2000) : '';
+    const safeUrl =
+      typeof body.url === 'string' ? body.url.trim().slice(0, 2048) : '';
+    if (safeTitle) {
+      params.set('title', safeTitle);
+    }
+    if (safeText) {
+      params.set('text', safeText);
+    }
+    if (safeUrl) {
+      params.set('url', safeUrl);
+    }
+    res.redirect(303, `/share-target?${params.toString()}`);
   });
 
   // Mount OAuth 2.0 discovery, token/revocation endpoints, OpenAPI 3.1.0 spec, and Public Staging REST v1

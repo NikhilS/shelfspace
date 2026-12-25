@@ -26,7 +26,7 @@ import {
   applyEditableFieldsToStagedDoc,
   assertNonVirtualLibrary,
   buildValidatedLibraryPendingCountUpdate,
-  loadLibraryDuplicatePool,
+  loadTargetedLiveBookCandidates,
   type ApproveStagedBooksResult,
   type ClearResolvedStagedBooksResult,
   type RejectStagedBooksResult,
@@ -409,14 +409,41 @@ export async function restoreStagedBooks(
     const libRef = db.collection('libraries').doc(libraryId);
     const stagedCol = libRef.collection('stagedBooks');
 
-    const {liveCandidates} = await loadLibraryDuplicatePool(db, libraryId);
+    const targetRefs = Array.from(targetIdSet).map(id => stagedCol.doc(id));
+    const targetSnaps =
+      targetRefs.length > 0 ? await db.getAll(...targetRefs) : [];
+    const targetProbes = targetSnaps
+      .filter(s => s.exists)
+      .map(s => {
+        const parsed = stagedBookDocConverter.fromFirestore(
+          s.id,
+          s.data() || {},
+          `/libraries/${libraryId}/stagedBooks/${s.id}`,
+        );
+        return {
+          title: parsed.title,
+          author: parsed.author,
+          isbn: parsed.isbn,
+          cleanIsbn: parsed.cleanIsbn,
+          dedupeKey: parsed.dedupeKey,
+        };
+      });
+
+    const liveCandidates = await loadTargetedLiveBookCandidates(
+      db,
+      libraryId,
+      targetProbes,
+    );
 
     const nowIso = new Date().toISOString();
     const txResult = await db.runTransaction(async tx => {
-      const stagedSnap = await tx.get(stagedCol);
-      const allStagedDocs: StoredStagedBookDoc[] = [];
-      stagedSnap.forEach(docSnap => {
-        allStagedDocs.push(
+      const [pendingSnap, ...txTargetSnaps] = await Promise.all([
+        tx.get(stagedCol.where('status', '==', 'pending')),
+        ...targetRefs.map(ref => tx.get(ref)),
+      ]);
+      const pendingDocs: StoredStagedBookDoc[] = [];
+      pendingSnap.forEach(docSnap => {
+        pendingDocs.push(
           stagedBookDocConverter.fromFirestore(
             docSnap.id,
             docSnap.data() || {},
@@ -425,12 +452,21 @@ export async function restoreStagedBooks(
         );
       });
 
-      const pendingCount = allStagedDocs.filter(
-        d => d.status === 'pending',
-      ).length;
-      const rejectedTargets = allStagedDocs.filter(
-        doc => targetIdSet.has(doc.id) && doc.status === 'rejected',
-      );
+      const pendingCount = pendingDocs.length;
+      const rejectedTargets: StoredStagedBookDoc[] = [];
+      for (const docSnap of txTargetSnaps) {
+        if (!docSnap.exists) {
+          continue;
+        }
+        const parsed = stagedBookDocConverter.fromFirestore(
+          docSnap.id,
+          docSnap.data() || {},
+          `/libraries/${libraryId}/stagedBooks/${docSnap.id}`,
+        );
+        if (parsed.status === 'rejected') {
+          rejectedTargets.push(parsed);
+        }
+      }
       if (rejectedTargets.length === 0) {
         return {
           restoredIds: [] as string[],
@@ -441,9 +477,7 @@ export async function restoreStagedBooks(
       const nextPendingCount = pendingCount + rejectedTargets.length;
       const runningPool: DuplicateComparisonCandidate[] = [
         ...liveCandidates,
-        ...allStagedDocs
-          .filter(d => d.status === 'pending')
-          .map(buildDuplicateComparisonCandidateFromStagedBook),
+        ...pendingDocs.map(buildDuplicateComparisonCandidateFromStagedBook),
       ];
 
       for (const staged of rejectedTargets) {

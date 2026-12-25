@@ -1,6 +1,6 @@
 import {TRPCError} from '@trpc/server';
 import {getAdminDb, FieldValue} from '../services/firebaseAdmin';
-import {SUPERADMIN_EMAIL} from '../../constants/auth';
+import {SUPERADMIN_EMAIL} from './superAdmin';
 import {
   SchemaValidationError,
   validateAndNormalizeEmail,

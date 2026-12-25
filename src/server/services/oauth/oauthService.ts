@@ -58,16 +58,27 @@ export interface ApproveOauthAuthorizationResult {
 
 async function countActiveTokensByClient(
   db: FirebaseFirestore.Firestore,
+  clientIds: readonly string[],
   nowMs: number,
 ): Promise<Map<string, number>> {
-  const snap = await db.collection('oauthTokens').get();
   const counts = new Map<string, number>();
-  for (const doc of snap.docs) {
-    const token = oauthTokenDocConverter.fromFirestore(doc.id, doc.data());
-    if (!token.revokedAt && !token.consumedAt && token.expiresAtMs > nowMs) {
-      counts.set(token.clientId, (counts.get(token.clientId) ?? 0) + 1);
-    }
+  const uniqueIds = Array.from(new Set(clientIds.filter(Boolean)));
+  if (uniqueIds.length === 0) {
+    return counts;
   }
+
+  const tokensCol = db.collection('oauthTokens');
+  await Promise.all(
+    uniqueIds.map(async clientId => {
+      const aggSnap = await tokensCol
+        .where('clientId', '==', clientId)
+        .where('active', '==', true)
+        .where('expiresAtMs', '>', nowMs)
+        .count()
+        .get();
+      counts.set(clientId, aggSnap.data().count);
+    }),
+  );
   return counts;
 }
 
@@ -122,24 +133,30 @@ export async function listOauthClients(ownerUid: string): Promise<{
 }> {
   const db = getAdminDb();
   const nowMs = Date.now();
-  const [clientsSnap, activeCounts] = await Promise.all([
-    db.collection('oauthClients').where('ownerUid', '==', ownerUid).get(),
-    countActiveTokensByClient(db, nowMs),
-  ]);
+  const clientsSnap = await db
+    .collection('oauthClients')
+    .where('ownerUid', '==', ownerUid)
+    .get();
 
-  const clients: OauthClientSummary[] = [];
+  const ownedClients: StoredOauthClientDoc[] = [];
   for (const doc of clientsSnap.docs) {
     const parsed = oauthClientDocConverter.fromFirestore(doc.id, doc.data());
-    if (parsed.ownerUid !== ownerUid) {
-      continue;
+    if (parsed.ownerUid === ownerUid) {
+      ownedClients.push(parsed);
     }
-    clients.push(
-      oauthClientDocConverter.toPublicSummary(
-        parsed,
-        activeCounts.get(parsed.id) ?? 0,
-      ),
-    );
   }
+
+  const activeCounts = await countActiveTokensByClient(
+    db,
+    ownedClients.map(c => c.id),
+    nowMs,
+  );
+  const clients = ownedClients.map(parsed =>
+    oauthClientDocConverter.toPublicSummary(
+      parsed,
+      activeCounts.get(parsed.id) ?? 0,
+    ),
+  );
 
   clients.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return {clients};
@@ -201,7 +218,11 @@ export async function rotateOauthClientSecret(
     updatedAt: nowIso,
   };
 
-  const activeCounts = await countActiveTokensByClient(db, Date.now());
+  const activeCounts = await countActiveTokensByClient(
+    db,
+    [clientId],
+    Date.now(),
+  );
   return {
     client: oauthClientDocConverter.toPublicSummary(
       updated,
@@ -250,7 +271,10 @@ export async function revokeOauthClientTokens(
     for (const ref of slice) {
       batch.update(
         ref,
-        oauthTokenDocConverter.toUpdatePayload(ref.id, {revokedAt: nowIso}),
+        oauthTokenDocConverter.toUpdatePayload(ref.id, {
+          revokedAt: nowIso,
+          active: false,
+        }),
       );
     }
     await batch.commit();

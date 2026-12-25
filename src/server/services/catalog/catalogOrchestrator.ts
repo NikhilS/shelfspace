@@ -23,6 +23,7 @@ import {
 } from './providerManifest';
 import {
   type CatalogCacheEntry,
+  DEFAULT_MAX_COVER_VALIDITY_CACHE_ENTRIES,
   normalizeProviderHits,
   scoreCoverCandidate,
   stitchProviderBookHits,
@@ -58,8 +59,17 @@ export class CatalogOrchestrator {
   >();
   private readonly searchCacheTtlMs = 15 * 60 * 1000;
   private readonly coverValidityTtlMs = 60 * 60 * 1000;
+  private readonly maxCoverValidityCacheEntries: number;
 
-  constructor(providers?: CatalogSourceProvider[]) {
+  constructor(
+    providers?: CatalogSourceProvider[],
+    options?: {maxCoverValidityCacheEntries?: number},
+  ) {
+    this.maxCoverValidityCacheEntries = Math.max(
+      1,
+      options?.maxCoverValidityCacheEntries ??
+        DEFAULT_MAX_COVER_VALIDITY_CACHE_ENTRIES,
+    );
     this.providers = providers ?? createDefaultCatalogProviders();
     for (const provider of this.providers) {
       this.coverAuthorityBySource.set(provider.name, provider.authorityWeight);
@@ -92,6 +102,10 @@ export class CatalogOrchestrator {
   clearCaches(): void {
     this.searchCache.clear();
     this.coverValidityCache.clear();
+  }
+
+  getCoverValidityCacheSizeForTesting(): number {
+    return this.coverValidityCache.size;
   }
 
   private getCachedSearch(key: string): OrchestratorSearchResult | null {
@@ -141,6 +155,7 @@ export class CatalogOrchestrator {
       this.coverValidityCache,
       this.coverValidityTtlMs,
       signal,
+      this.maxCoverValidityCacheEntries,
     );
   }
 

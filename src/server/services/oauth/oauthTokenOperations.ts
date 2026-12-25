@@ -211,7 +211,10 @@ export async function revokeGrantFamily(
     for (const ref of slice) {
       batch.update(
         ref,
-        oauthTokenDocConverter.toUpdatePayload(ref.id, {revokedAt: nowIso}),
+        oauthTokenDocConverter.toUpdatePayload(ref.id, {
+          revokedAt: nowIso,
+          active: false,
+        }),
       );
     }
     await batch.commit();
@@ -530,6 +533,7 @@ export async function exchangeOauthToken(params: {
       refreshRef,
       oauthTokenDocConverter.toUpdatePayload(refreshHash, {
         consumedAt: nowIso,
+        active: false,
       }),
     );
     existingRefresh = tokenDoc;
@@ -667,7 +671,10 @@ export async function revokeOauthToken(params: {
 
   if (!tokenDoc.revokedAt) {
     await tokenRef.update(
-      oauthTokenDocConverter.toUpdatePayload(tokenHash, {revokedAt: nowIso}),
+      oauthTokenDocConverter.toUpdatePayload(tokenHash, {
+        revokedAt: nowIso,
+        active: false,
+      }),
     );
   }
 }

@@ -1,3 +1,4 @@
+import * as firestoreAdmin from 'firebase-admin/firestore';
 import {
   validateFirestoreReadPayload,
   validateFirestoreWritePayload,
@@ -9,6 +10,17 @@ import {
 import {normalizeFirestoreTimestamp} from './bookPartitioner';
 
 export const TOMBSTONE_SYNC_QUERY_LIMIT = 1000;
+export const TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
+
+function toTtlTimestamp(ms: number): unknown {
+  const timestampCtor = (
+    firestoreAdmin as {Timestamp?: {fromMillis?: (value: number) => unknown}}
+  ).Timestamp;
+  if (typeof timestampCtor?.fromMillis === 'function') {
+    return timestampCtor.fromMillis(ms);
+  }
+  return new Date(ms).toISOString();
+}
 
 export const bookTombstoneConverter = {
   toFirestoreWrite(
@@ -19,13 +31,15 @@ export const bookTombstoneConverter = {
       deletedBy?: string;
       updatedAt?: string;
     },
-  ): StoredBookTombstoneDoc {
-    const payload: StoredBookTombstoneDoc = {
+  ): Record<string, unknown> {
+    const cleanDeletedAtMs = Math.max(0, Math.trunc(input.deletedAtMs));
+    const payload: Record<string, unknown> = {
       id: bookId,
       bookId,
-      deletedAtMs: Math.max(0, Math.trunc(input.deletedAtMs)),
+      deletedAtMs: cleanDeletedAtMs,
       ...(input.deletedBy ? {deletedBy: input.deletedBy} : {}),
-      updatedAt: input.updatedAt || new Date(input.deletedAtMs).toISOString(),
+      expiresAt: toTtlTimestamp(cleanDeletedAtMs + TOMBSTONE_TTL_MS),
+      updatedAt: input.updatedAt || new Date(cleanDeletedAtMs).toISOString(),
     };
     validateFirestoreWritePayload(storedBookTombstoneDocSchema, payload, {
       entity: 'StoredBookTombstoneDoc',
@@ -41,6 +55,7 @@ export const bookTombstoneConverter = {
     raw: Record<string, unknown>,
   ): StoredBookTombstoneDoc {
     const updatedAt = normalizeFirestoreTimestamp(raw.updatedAt);
+    const expiresAt = normalizeFirestoreTimestamp(raw.expiresAt);
     const candidate: Record<string, unknown> = {
       ...raw,
       id: docId,
@@ -50,6 +65,11 @@ export const bookTombstoneConverter = {
       candidate.updatedAt = updatedAt;
     } else {
       delete candidate.updatedAt;
+    }
+    if (expiresAt !== undefined) {
+      candidate.expiresAt = expiresAt;
+    } else {
+      delete candidate.expiresAt;
     }
     if (Object.prototype.hasOwnProperty.call(raw, 'libraryId')) {
       delete candidate.libraryId;

@@ -210,6 +210,7 @@ export const storedEnrichmentJobDocSchema = z
     startedAt: z.number().int().nonnegative(),
     completedAt: z.number().int().nonnegative().optional(),
     updatedAtMs: z.number().int().nonnegative(),
+    expiresAt: z.string().max(100).optional(),
     updatedAt: z.string().max(100).optional(),
   })
   .strict();

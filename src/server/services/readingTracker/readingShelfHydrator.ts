@@ -22,6 +22,7 @@ import type {
 
 const DEFAULT_UNREAD_LIBRARY_BOOKS_LIMIT = 80;
 const MIN_PER_LIBRARY_UNREAD_CAP = 25;
+const MAX_UNREAD_PAGES_PER_LIBRARY = 20;
 const LIVE_BOOK_HYDRATION_CHUNK_SIZE = 250;
 
 export function normalizeShelfStatus(
@@ -387,28 +388,59 @@ export async function getUnreadLibraryBooks(
     return [];
   }
 
-  const perLibraryCap = Math.max(
+  const pageSize = Math.max(
     MIN_PER_LIBRARY_UNREAD_CAP,
     Math.ceil((totalLimit * 2) / Math.max(1, nonVirtualLibraries.length)),
   );
 
-  const [librarySnaps, readingStatesMap] = await Promise.all([
-    Promise.all(
-      nonVirtualLibraries.map(async lib => {
-        const snap = await db
-          .collection('libraries')
-          .doc(lib.id)
-          .collection('books')
-          .orderBy('addedAt', 'desc')
-          .limit(perLibraryCap)
-          .get();
-        return {
-          libId: lib.id,
-          libName: lib.name || 'Untitled Library',
-          docs: snap.docs || [],
-        };
-      }),
-    ),
+  interface LibraryUnreadPager {
+    libId: string;
+    libName: string;
+    booksCol: FirebaseFirestore.CollectionReference;
+    docs: FirebaseFirestore.QueryDocumentSnapshot[];
+    cursorIdx: number;
+    lastDocSnap: FirebaseFirestore.QueryDocumentSnapshot | null;
+    exhausted: boolean;
+    pagesFetched: number;
+  }
+
+  const fetchNextPage = async (pager: LibraryUnreadPager): Promise<void> => {
+    if (pager.exhausted || pager.pagesFetched >= MAX_UNREAD_PAGES_PER_LIBRARY) {
+      pager.exhausted = true;
+      return;
+    }
+    let query: FirebaseFirestore.Query = pager.booksCol
+      .orderBy('addedAt', 'desc')
+      .limit(pageSize);
+    if (pager.lastDocSnap) {
+      query = query.startAfter(pager.lastDocSnap);
+    }
+    const snap = await query.get();
+    const fetchedDocs = snap.docs || [];
+    pager.docs = fetchedDocs;
+    pager.cursorIdx = 0;
+    pager.pagesFetched += 1;
+    if (fetchedDocs.length < pageSize) {
+      pager.exhausted = true;
+    }
+    if (fetchedDocs.length > 0) {
+      pager.lastDocSnap = fetchedDocs[fetchedDocs.length - 1];
+    }
+  };
+
+  const pagers: LibraryUnreadPager[] = nonVirtualLibraries.map(lib => ({
+    libId: lib.id,
+    libName: lib.name || 'Untitled Library',
+    booksCol: db.collection('libraries').doc(lib.id).collection('books'),
+    docs: [],
+    cursorIdx: 0,
+    lastDocSnap: null,
+    exhausted: false,
+    pagesFetched: 0,
+  }));
+
+  const [, readingStatesMap] = await Promise.all([
+    Promise.all(pagers.map(pager => fetchNextPage(pager))),
     options?.requestLoaders
       ? options.requestLoaders.getUserReadingStatesMap(userId)
       : fetchUserReadingStatesProjection(db, userId),
@@ -416,31 +448,41 @@ export async function getUnreadLibraryBooks(
 
   const unreadItems: UnreadLibraryBookItem[] = [];
   const seenIdentities = new Set<string>();
-  const cursors = librarySnaps.map(() => 0);
 
   let progressed = true;
   while (unreadItems.length < totalLimit && progressed) {
     progressed = false;
-    for (let libIdx = 0; libIdx < librarySnaps.length; libIdx++) {
+    for (const pager of pagers) {
       if (unreadItems.length >= totalLimit) {
         break;
       }
-      const {libId, libName, docs} = librarySnaps[libIdx];
-      while (cursors[libIdx] < docs.length) {
-        const docSnap = docs[cursors[libIdx]];
-        cursors[libIdx] += 1;
+
+      let foundForLibrary = false;
+      while (!foundForLibrary) {
+        if (pager.cursorIdx >= pager.docs.length) {
+          if (pager.exhausted) {
+            break;
+          }
+          await fetchNextPage(pager);
+          if (pager.docs.length === 0) {
+            break;
+          }
+        }
+
+        const docSnap = pager.docs[pager.cursorIdx];
+        pager.cursorIdx += 1;
 
         const rawData = bookDocConverter.fromFirestore(
           docSnap.id,
           docSnap.data() || {},
-          `/libraries/${libId}/books/${docSnap.id}`,
+          `/libraries/${pager.libId}/books/${docSnap.id}`,
         );
         if (rawData.ownershipStatus === 'unowned') {
           continue;
         }
         const merged = BookPartitioner.mergeBookAndDetails(docSnap.id, rawData);
         const state = resolveReadingStateFromMap(readingStatesMap, {
-          libraryId: libId,
+          libraryId: pager.libId,
           bookId: merged.id,
           isbn: merged.isbn,
           cleanIsbn: merged.cleanIsbn,
@@ -453,7 +495,7 @@ export async function getUnreadLibraryBooks(
 
         const dedupeIdentity = merged.cleanIsbn
           ? `cleanIsbn:${merged.cleanIsbn}`
-          : `book:${libId}:${merged.id}`;
+          : `book:${pager.libId}:${merged.id}`;
         if (seenIdentities.has(dedupeIdentity)) {
           continue;
         }
@@ -461,8 +503,8 @@ export async function getUnreadLibraryBooks(
 
         unreadItems.push({
           ...merged,
-          libraryId: libId,
-          libraryName: libName,
+          libraryId: pager.libId,
+          libraryName: pager.libName,
           readingStatus: status,
           ...(typeof state?.rating === 'number'
             ? {userRating: state.rating}
@@ -472,7 +514,7 @@ export async function getUnreadLibraryBooks(
             : {}),
         });
         progressed = true;
-        break;
+        foundForLibrary = true;
       }
     }
   }
