@@ -104,7 +104,7 @@ describe('Security Hygiene & Secret Leak Prevention', () => {
     expect(gitleaksConfig).toContain('bookish-oauth-access-token');
     expect(preCommitHook).toContain('scripts/secret-scan.mjs --staged');
     expect(preCommitHook).toContain('gitleaks protect --staged');
-    expect(workflow).toContain('gitleaks/gitleaks-action');
+    expect(workflow).toContain('gitleaks detect');
     expect(workflow).toContain('security:scan:dist');
   });
 
