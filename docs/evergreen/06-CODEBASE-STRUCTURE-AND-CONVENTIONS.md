@@ -12,32 +12,36 @@ The **book(ish)** monorepo follows a strict, layered folder structure with clear
 ```text
 /
 ├── server.ts                         # Express + tRPC v11 + SSE server entry point
+├── public/                           # Static PWA shell assets (`sw.js`, `boot-recovery.js`, `manifest.webmanifest`)
+├── scripts/                          # CI gate & build verification scripts (`check-bundle-budgets.mjs`, `secret-scan.mjs`)
 ├── docs/
 │   └── evergreen/                    # Authoritative living architecture documentation
 └── src/
     ├── components/
-    │   ├── ui/                       # Foundational UI primitives (kebab-case.tsx)
+    │   ├── ui/                       # Foundational UI primitives (kebab-case.tsx: `segmented-control`, `inline-notice-banner`, `search-input`, `compact-book-row`, `lazy-markdown`, spot illustrations)
+    │   ├── visualizer/               # Shared visualizer frame (`VisualizerWorkspaceLayout.tsx`)
     │   └── <domain>/                 # Shared domain components (PascalCase.tsx)
     ├── pages/
     │   ├── <ViewName>.tsx            # Top-level route views (PascalCase.tsx)
     │   └── <feature-slug>/           # View-scoped sub-components, math engines & hooks
-    ├── hooks/                        # Shared React hooks (use*.ts)
+    ├── hooks/                        # Shared React hooks (use*.ts, incl. `usePanZoomCamera.ts`)
     ├── stores/                       # Ephemeral Zustand UI stores (*Store.ts)
     ├── workers/                      # Web Workers (*.worker.ts)
-    ├── debug/                        # Lazy-loaded admin diagnostics runtime, pill/popover, cache drift auditor & DevTools bridges
-    ├── lib/                          # Pure client utilities, clustering/cache packages, diagnosticsSink & gateway helpers
+    ├── debug/                        # Lazy-loaded admin diagnostics runtime, pill/popover, build metadata badge, cache drift auditor & DevTools bridges
+    ├── lib/                          # Pure client utilities (`motion.ts`, `viewTransitions.ts`, `archivalPalette.ts`, `buildInfo.ts`), clustering/cache packages, diagnosticsSink & Node build helpers (`swBuildVersion.ts`, `buildPostProcess.ts`, `resolveBuildInfo.ts`)
     ├── services/                     # Browser lifecycle listeners (authListener.ts)
     ├── constants/                    # Immutable domain constants, taxonomies, Decisions catalogs & plugin descriptors (enrichmentDescriptors.ts, visualizerDescriptors.ts)
     ├── types/                        # Shared TypeScript domain interfaces & DTOs (index.ts barrel, readingTracker.ts, metadata.ts)
-    ├── schemas/                      # Shared Zod runtime validation schemas (common.ts, book.ts, libraryApi.ts, decisions.ts)
+    ├── schemas/                      # Shared Zod runtime validation schemas (common.ts, book.ts, libraryApi.ts, constellation.ts, recommendation.ts, pickOfTheDay.ts, decisions.ts)
     └── server/                       # Server-only boundary (NEVER imported by browser code; enforced by ESLint)
         ├── auth/                     # JWT verification, RBAC/ABAC permissions & procedures
-        ├── middleware/               # Express security headers, rate limiting & SSE guards
+        ├── middleware/               # Express security headers, nonce CSP, post-auth per-UID rate limiting & SSE guards
+        ├── routes/                   # REST v1 Staging, OAuth 2.0, `/api/media/cover` WebP proxy, `/api/ai/book-insights/stream`, `/api/enrichment/stream`
         ├── trpc/
         │   ├── trpc.ts               # tRPC initialization & procedure re-exports
         │   └── routers/              # 1-to-1 domain routers + _app.ts root router (`readingTracker`, `enrichment`, `metadata`, etc.)
         ├── testing/                  # Spec-compliant in-memory FakeFirestore engine (`fakeFirestore.ts`, `fakeFirestoreHelpers.ts`)
-        └── services/                 # Modular server domain service packages (`book/`, `library/`, `readingTracker/`, `enrichmentJobCoordinator/`, `catalog/`, `metadata/`, `gemini/`, `legacyQuarantine/`)
+        └── services/                 # Modular server domain service packages (`book/`, `library/`, `readingTracker/`, `recommendations/`, `enrichmentJobCoordinator/`, `catalog/`, `metadata/`, `gemini/`, `legacyQuarantine/`)
 ```
 
 ---
@@ -115,7 +119,7 @@ The repository adheres to the official [Google TypeScript Style Guide](https://g
 6. **Mandatory Braces on All Control Flow (`curly`):**
    - Every `if`, `else`, `for`, `while`, and `do` statement must use curly braces (`{ ... }`), even when the body is a single statement (`curly: ['error', 'all']`).
 7. **Zero `any`, Split Environment `tsconfig`s & Strict Type-Checked Linting Across Production & Test Files:**
-   - `tsconfig.json` is paired with three environment-scoped configs enforced by `npm run compile`: `tsconfig.app.json` (browser application), `tsconfig.server.json` (`@types/node` only, no `DOM`), and `tsconfig.worker.json` (`WebWorker` only, no `DOM` or `@types/node`).
+   - `tsconfig.json` is paired with three environment-scoped configs enforced by `npm run compile`: `tsconfig.app.json` (browser application; excludes Node-only build helpers `src/lib/swBuildVersion.ts`, `src/lib/buildPostProcess.ts`, and `src/lib/resolveBuildInfo.ts`), `tsconfig.server.json` (`@types/node` only, no `DOM`; includes `server.ts`, `vite.config.ts`, `src/server/**`, and those three build helpers), and `tsconfig.worker.json` (`WebWorker` only, no `DOM` or `@types/node`).
    - All configs enforce `"strict": true`, `"noImplicitReturns": true`, `"noFallthroughCasesInSwitch": true`, `"noImplicitOverride": true`, and `"useUnknownInCatchVariables": true` across all source and co-located test files.
    - `eslint.config.cjs` enforces `@typescript-eslint/no-explicit-any: 'error'` together with full type-checked `no-unsafe-*` rules (`no-unsafe-assignment`, `no-unsafe-member-access`, `no-unsafe-call`, `no-unsafe-return`, `no-unsafe-argument`), `no-unnecessary-type-assertion`, `await-thenable`, `no-misused-promises`, `only-throw-error`, and `prefer-promise-reject-errors` across 100% of the repository, including `*.test.ts` and `*.test.tsx`. Prefer `unknown` with runtime narrowing or Zod schemas, `Partial<T>`, `Parameters<typeof fn>`, and typed `vi.fn<Signature>()` helpers over `any` or redundant assertions.
    - Lint and compiler suppressions (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`) are prohibited (`@typescript-eslint/ban-ts-comment: 'error'`).
@@ -156,9 +160,12 @@ Every pull request or feature addition must satisfy three verification pillars b
 3. **Asynchronous Resilience & Cancellation:**
    - Outbound provider orchestrators, rate-limit governors, and batch enrichment utilities must test both happy paths and degraded/cancelled paths (`AbortSignal` propagation, 429 quota backoff, interactive slot reservation, and ring-buffer bounding).
 4. **100% Read/Write Schema & Test Fixture Compliance (`src/schemas/schemaCompliance.ts`, `FakeFirestore` & `src/lib/schema.test.ts`):**
-   - Every Firestore read and write in `src/server/**` must route through a typed `*Converter` (`fromFirestore` / `toFirestoreWrite`) and shared strict validators (`validateFirestoreReadPayload`, `validateFirestoreWritePayload`, `validateIncomingApiData`).
-   - Production server services must never contain mock-appeasing runtime reflection guards (`typeof col.where === 'function'`) or silent `catch {}` blocks that swallow broken query chains. Instead, back unit and integration tests with `FakeFirestore` (`src/server/testing/fakeFirestore.ts`) and schema-compliant fixtures (`src/schemas/schemaCompliance.ts`), and ensure `src/lib/schema.test.ts`, `src/schemas/schemaCompliance.test.ts`, and `src/server/testing/firestoreEmulator.contract.test.ts` pass across all 16 Firestore collections.
-5. **Cross-Browser E2E & Accessibility (`playwright.config.ts`, `e2e/*.spec.ts`):**
-   - End-to-end journeys (Auth Emulator sign-in, shelf CRUD, non-admin editor Shelf Care, explicit banner click → SSE → `syncChanges`, staging + OAuth PKCE `S256`, offline SW reload + `POST /share-target`, and `@axe-core/playwright` light/dark WCAG audits) execute in both **Chromium** and **WebKit** against the production build (`dist/` + `build/server.cjs`) and local Firebase Auth + Firestore Emulators via `npm run test:e2e`.
+   - Every Firestore read and write in `src/server/**` must route through a typed `*Converter` (`fromFirestore` / `toFirestoreWrite`) and shared strict validators (`validateFirestoreReadPayload`, `validateFirestoreWritePayload`, `validateIncomingApiData`), with production bulk-list `allowFastReadPath` strictly retaining 5% strict Zod read auditing and 100% strict validation on writes, single-doc reads, and dev/test runs.
+   - Production server services must never contain mock-appeasing runtime reflection guards (`typeof col.where === 'function'`) or silent `catch {}` blocks that swallow broken query chains. Instead, back unit and integration tests with `FakeFirestore` (`src/server/testing/fakeFirestore.ts`) and schema-compliant fixtures (`src/schemas/schemaCompliance.ts`), and ensure `src/lib/schema.test.ts`, `src/schemas/schemaCompliance.test.ts`, and `src/server/testing/firestoreEmulator.contract.test.ts` pass across all 19 registered Firestore schemas.
+5. **Cross-Browser E2E, Nonce CSP & Accessibility (`playwright.config.ts`, `e2e/*.spec.ts`):**
+   - End-to-end journeys (Auth Emulator sign-in, shelf CRUD, non-admin editor Shelf Care, explicit banner click → SSE → `syncChanges`, staging + OAuth PKCE `S256`, offline SW reload + `POST /share-target`, strict nonce CSP validation, and `@axe-core/playwright` light/dark WCAG audits) execute in both **Chromium** and **WebKit** against the production build (`dist/` + `build/server.cjs`) and local Firebase Auth + Firestore Emulators via `npm run test:e2e`.
+6. **Automated Bundle, Pre-Compression, Offline Manifest & Firestore Read Budgets (`scripts/check-bundle-budgets.mjs`, `firestoreReadBudgets.test.ts`):**
+   - Every build runs `src/lib/buildPostProcess.ts` to emit `dist/offline-chunks.json` and Brotli q11 (`.br`) + Gzip 9 (`.gz`) companions. `npm run budget:check` (enforced in CI `verify`) asserts `dist/index.html <= 8.0 KB` raw, root entry JS+CSS excl. Firebase `<= 235 KB gz` (`index-*.js <= 60 KB gz`, `index-*.css <= 35 KB gz`), lazy route chunks `<= 300 KB gz`, valid `dist/offline-chunks.json` with zero forbidden ZXing/Admin/sourcemap chunks, and complete `.br`/`.gz` companions.
+   - `src/server/services/book/firestoreReadBudgets.test.ts` enforces Firestore RPC/query ceilings (`book.get <= 2` RPCs / `0` queries, `book.syncChanges <= 3` queries, `BOOK_LIST_PROJECTION_FIELDS` projection hygiene).
 
 

@@ -20,12 +20,12 @@
 
 | Area | Capabilities |
 | :--- | :--- |
-| **Reading Room & Shared Shelves** | Personal reading ledger (`reading`, `want_to_read`, `finished`, ratings, private reviews, swipe triage) plus collaborative multi-library shelves with `owner`, `editor`, and `viewer` RBAC and curated hero galleries. |
-| **Multi-Modal Book Capture** | Gemini Vision bookshelf photo scanning with automatic spine detection & cropping, live ISBN barcode scanning, manual search, lossless JSON/CSV import & export, and Android PWA Web Share Target ingestion (`POST /share-target`). |
-| **Interactive Perspectives** | **Literary World Map** (real-world settings + non-Earth archive), **Historical River Timeline** (D3 + Canvas century scrubber), **Semantic Constellations** (Web Worker UMAP + K-Means++ over book embeddings), and **3-Pillar Suggested Next Reads**. |
+| **Reading Room & Shared Shelves** | Personal reading ledger (`reading`, `want_to_read`, `finished`, ratings, private reviews, swipe triage), global `Cmd/Ctrl+K` Command Palette with instant local search, plus collaborative multi-library shelves with `owner`, `editor`, and `viewer` RBAC and curated hero galleries. |
+| **Multi-Modal Book Capture** | Gemini Vision bookshelf photo scanning with automatic spine detection, cropping & Cloud Storage offloading, live ISBN barcode scanning, manual search, lossless JSON/CSV import & export, and Android PWA Web Share Target ingestion (`POST /share-target`) with offline preservation & reconnect auto-resume. |
+| **Interactive Perspectives & AI** | Unified `<VisualizerWorkspaceLayout>` housing the **Archival Vector Atlas** (pan/zoom vector world map + non-Earth archive, zero client Maps SDK), **Historical River Timeline** (D3 + Canvas century scrubber with Era/Pub toggle), **Semantic Constellations** (precomputed topology + Web Worker UMAP/K-Means++ + 60fps pan/zoom camera), **3-Pillar Suggested Next Reads**, and streaming **AI Book Insights** (`POST /api/ai/book-insights/stream`). |
 | **Shelf Care & Multi-Wave Enrichment** | Banner-first, explicit user-triggered metadata backfill across 9 canonical dimensions (`geo`, `temporal`, `genre`, `synopsis`, `authorBio`, `embedding`, `series`, `basicInfo`, `coverImage`) using a 3-tier **Decisions → External Catalog → Generative AI** wave sieve, plus fuzzy duplicate detection & merge. |
 | **Staging Queue & Public REST API** | Review incoming recommendations or automated book-receipt imports before adding them to a shelf. Powered by standards-compliant **OAuth 2.0** (`S256` PKCE & Client Credentials), `/api/v1/openapi.json`, `/llms.txt`, and an interactive `/developers` portal. |
-| **Local-First PWA & Diagnostics** | Instant cached boot via UID-indexed sharded IndexedDB (`bookish-cache-v3`), incremental cursor sync (`book.syncChanges`), build-stamped Service Worker, and a `0 KB`-default lazy admin Diagnostics Pill (`Ctrl/Cmd + Shift + D`) emitting W3C `Server-Timing` headers. |
+| **Local-First PWA & Diagnostics** | Lean `< 8 KB` HTML shell + strict per-request nonce CSP, build-time `.br`/`.gz` pre-compressed assets, responsive WebP cover proxy (`/api/media/cover`), UID-indexed sharded IndexedDB (`bookish-cache-v3`), incremental cursor sync (`book.syncChanges`), idle SW `WARM_OFFLINE_CHUNKS` with pinned cover/font caches, and a `0 KB`-default lazy admin Diagnostics Pill (`Ctrl/Cmd + Shift + D`) showing W3C `Server-Timing` headers plus build commit SHA & last-change timestamp. |
 
 ---
 
@@ -36,22 +36,22 @@ Every browser read and write flows through a single type-safe Express 5 + tRPC v
 ```mermaid
 flowchart TB
   subgraph Client["Browser SPA (React 19 · Vite 8 · Tailwind CSS v4)"]
-    UI["Views & WAI-ARIA Tabs<br/>Reading Room · Shelves · Visualizers · Shelf Care"]
+    UI["Views, Cmd+K Palette & WAI-ARIA Tabs<br/>Reading Room · Shelves · Visualizers · Shelf Care"]
     State["TanStack Query + Normalized Entity Store<br/>Sharded IndexedDB (bookish-cache-v3) · Web Workers"]
-    Transport["Dual-Lane tRPC v11 Client<br/>Fast Lane (httpBatchLink) · Slow Lane (JSONL Stream) · Fetch SSE"]
+    Transport["3-Lane tRPC v11 Client (Fast Batch · AI/Catalog Stream · Mutate)<br/>Fetch SSE · Responsive /api/media/cover"]
     UI --> State --> Transport
   end
 
   subgraph Server["Node.js 24 Server (Express 5 · build/server.cjs)"]
-    Gateway["Security & Auth Gateway<br/>Firebase ID Token · OAuth 2.0 Bearer · Rate Limiter"]
-    Routers["10 tRPC Routers + REST v1 Staging API<br/>OpenAPI · /llms.txt · /api/enrichment/stream"]
+    Gateway["Security & Auth Gateway · Nonce CSP · Pre-Compressed Static (.br/.gz)<br/>Firebase ID Token · OAuth 2.0 Bearer · Post-Auth Per-UID Rate Limiter"]
+    Routers["10 tRPC Routers + REST v1 Staging API · /api/media/cover<br/>OpenAPI · /llms.txt · /api/ai/book-insights/stream · /api/enrichment/stream"]
     Services["Domain Services & Plugin Registries<br/>MetadataRegistry · CatalogOrchestrator · GlobalProviderGovernor"]
     Workers["EnrichmentJobCoordinator<br/>Cloud Tasks OIDC Worker (Cloud Run) / In-Process (Local)"]
     Gateway --> Routers --> Services --> Workers
   end
 
   subgraph Cloud["Data & AI Backing Services"]
-    Firestore[("Cloud Firestore (Admin SDK Only)<br/>16 Strict Zod-Validated Collections · Native TTLs")]
+    Firestore[("Cloud Firestore Enterprise (Admin SDK Only)<br/>19 Strict Zod Schemas · 25 Explicit Indexes · 5 Native TTLs")]
     Storage[("Firebase Cloud Storage<br/>Covers · Spines · Hero Artwork")]
     Tasks["Google Cloud Tasks<br/>Mode A Scale-to-Zero Continuations"]
     External["Gemini API + External Catalogs<br/>Google Books · Open Library · Hardcover · PRH · Wikipedia"]
@@ -69,7 +69,7 @@ flowchart TB
 ### Core Engineering Invariants
 
 - **Strict Client–Server–Worker Isolation:** Four `tsconfig` boundaries ([`tsconfig.app.json`](./tsconfig.app.json), [`tsconfig.server.json`](./tsconfig.server.json), [`tsconfig.worker.json`](./tsconfig.worker.json), [`tsconfig.json`](./tsconfig.json)) plus ESLint import rules enforce zero server/Admin imports in browser code and zero DOM usage in server or worker code.
-- **100% Typed Firestore Converters:** All 16 collections read and write through Zod-validated converters (`fromFirestore` / `toFirestoreWrite`) with native Firestore `expiresAt` TTL fields on ephemeral collections (`jobs`, `tombstones`, `oauthAuthCodes`, `oauthTokens`, `rateLimits`).
+- **100% Typed Firestore Converters:** All 19 registered domain schemas (`STORED_DOCUMENT_SCHEMAS`, plus `/rateLimits` distributed counters) read and write through Zod-validated converters (`fromFirestore` / `toFirestoreWrite`) with native Firestore `expiresAt` TTL fields on ephemeral collection groups (`jobs`, `tombstones`, `oauthAuthCodes`, `oauthTokens`, `rateLimits`).
 - **Read-Only Route Mounts:** Visualizers and detail pages never mutate on mount; missing metadata renders a two-state action banner that requires explicit user confirmation before launching durable background enrichment jobs.
 - **Google TypeScript Style Guide (`gts`):** Zero `any`, zero `@ts-*` / `eslint-disable` suppressions, zero non-null assertions (`!`) in production code, `noUnusedLocals` & `noUnusedParameters`, named exports only, and `--max-warnings=0`.
 
@@ -79,10 +79,10 @@ flowchart TB
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Frontend** | React 19, TypeScript 5.9, Vite 8 (Rolldown), Tailwind CSS v4, Radix UI, Framer Motion (`motion`), Lucide Icons, React Router 7, React Virtuoso |
-| **State & Offline** | TanStack Query v5, Zustand v5 (normalized entity store), sharded IndexedDB, Web Workers (UMAP & duplicate detection), Service Worker PWA |
-| **Backend & API** | Node.js 24, Express 5, tRPC v11, Zod v4, Pino structured logging, esbuild (`build/server.cjs` isolated from static `dist/`) |
-| **Data & AI** | Firebase Auth, `firebase-admin` v14 (Cloud Firestore + Storage), Google Gemini (`@google/genai`), Google Cloud Tasks, Google Maps Platform |
+| **Frontend** | React 19, TypeScript 5.9, Vite 8 (Rolldown), Tailwind CSS v4, Radix UI, Motion (`<LazyMotion strict>` + View Transitions), Lucide Icons, React Router 7, React Virtuoso, Archival Vector Atlas |
+| **State & Offline** | TanStack Query v5, Zustand v5 (normalized entity store), sharded IndexedDB, Web Workers (UMAP & duplicate detection), Service Worker PWA (`WARM_OFFLINE_CHUNKS` + pinned caches) |
+| **Backend & API** | Node.js 24, Express 5, tRPC v11, Zod v4, Pino structured logging, Sharp WebP cover proxy, `.br`/`.gz` pre-compression, nonce CSP, esbuild (`build/server.cjs` isolated from static `dist/`) |
+| **Data & AI** | Firebase Auth, `firebase-admin` v14 (Cloud Firestore Enterprise + Storage), Google Gemini (`@google/genai`), Google Cloud Tasks, Google Maps Geocoding API (server-only) |
 | **Testing & CI** | Vitest 5 (isolated `node` & `browser` projects), Firebase Auth & Firestore Emulators, Playwright (Chromium + WebKit), `@axe-core/playwright` (WCAG 2.1 AA), Docker smoke tests |
 
 ---
@@ -116,8 +116,7 @@ cp .env.example .env
 | `GEMINI_API_KEY` | Yes | Gemini AI models (shelf scanning, metadata decisions, recommendations, embeddings). |
 | `APP_URL` | Yes | Canonical public origin (e.g. `http://localhost:3000` or your Cloud Run / Tailscale URL) for OAuth callbacks and self-referential links. |
 | `FIREBASE_SERVICE_ACCOUNT_KEY` | Local | Service account JSON string (or rely on Application Default Credentials on Cloud Run). |
-| `VITE_GOOGLE_MAPS_API_KEY` | Optional | HTTP-referrer-restricted browser key for the Literary World Map (injected at runtime via `window.__BOOKISH_PUBLIC_CONFIG__`, never baked with server secrets). |
-| `GOOGLE_MAPS_API_KEY` | Optional | Server-side Geocoding API key (kept strictly server-only). |
+| `GOOGLE_MAPS_API_KEY` | Optional | Server-side Geocoding API key (kept strictly server-only; the World Map renders via the built-in Pan/Zoom Archival Vector Atlas with no browser Maps key). |
 | `BOOKS_API_KEY`, `HARDCOVER_API_KEY`, `PRH_API_KEY` | Optional | Higher-quota external book catalog metadata & cover providers. |
 | `CLOUD_TASKS_QUEUE`, `CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL`, `ENRICHMENT_WORKER_AUDIENCE` | Cloud Run | Enables Mode A Cloud Tasks enrichment continuation; leave unset locally for in-process execution. |
 
@@ -140,16 +139,18 @@ Health & readiness endpoints:
 
 ## Verification & Quality Gates
 
-All checks run automatically across 4 parallel GitHub Actions jobs (`verify`, `firestore-emulator`, `docker-smoke`, `playwright-e2e`) in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml):
+All checks run automatically across 5 CI jobs across [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (`verify`, `firestore-emulator`, `docker-smoke`, `playwright-e2e`) and [`.github/workflows/secret-scan.yml`](./.github/workflows/secret-scan.yml) (`Secret Scan`):
 
 | Command | What It Checks |
 | :--- | :--- |
 | `npm run compile` | Strict typecheck across all 4 isolated TypeScript projects (`app`, `server`, `worker`, root). |
 | `npm run lint` | Google TypeScript Style Guide (`gts`), strict type-checked rules, architectural boundary rules, and zero warnings. |
-| `npm test` | Full Vitest 5 suite (214 suites, 1,015+ tests across `node` and `browser` projects) followed by `lint`. |
+| `npm test` | Full Vitest 5 suite (230 suites, 1,088+ tests across `node` and `browser` projects, including Firestore read-count budgets) followed by `lint`. |
 | `npm run test:coverage` | Vitest suite with V8 coverage enforcement thresholds. |
-| `npm run test:emulator` | Real Firebase Firestore Emulator contract tests verifying converters, composite indexes, and sealed `firestore.rules`. |
-| `npm run build && npm run test:e2e` | Production bundle build + Chromium & WebKit Playwright E2E + `@axe-core/playwright` WCAG 2.1 AA accessibility audits against Auth & Firestore Emulators. |
+| `npm run budget:check` | Production artifact budgets: `< 8 KB` `dist/index.html`, gzipped root/lazy bundle ceilings, `.br`/`.gz` pre-compression companions, and `dist/offline-chunks.json` integrity. |
+| `npm run test:emulator` | Real Firebase Firestore Emulator contract tests verifying converters, Enterprise indexes, and sealed `firestore.rules`. |
+| `npm run build && npm run test:e2e` | Production bundle build + Chromium & WebKit Playwright E2E, strict nonce CSP, offline SW reload, and `@axe-core/playwright` WCAG 2.1 AA accessibility audits against Auth & Firestore Emulators. |
+| `npm run security:scan && npm run security:scan:dist` | Repository & built client-bundle secret/leak verification (paired with Gitleaks in CI). |
 | `npm run deps:audit` | Production dependency vulnerability audit (`npm audit --omit=dev`). |
 
 ---

@@ -13,7 +13,8 @@ To avoid state fragmentation and dual-state synchronization bugs, **book(ish)** 
 +-----------------------------------------------------------------------------+
 | TIER 1: URL ROUTE & SEARCH PARAMETERS (Single Source of Truth for Navigation) |
 | - Library filters: Search `q`, genres, subgenres, authors, year range, sort  |
-| - Active view: Grid, List, Table, Spatial Constellations, Timeline           |
+| - Active view: Grid, List, Table, Spatial Constellations, Timeline, Map      |
+| - Visualizer lenses: era/mode/zoom/status/colorBy/realm/selectedBook params  |
 | - Modal state: `?editBook=ID`, `?scanner=open`                               |
 +-----------------------------------------------------------------------------+
                                        |
@@ -118,16 +119,22 @@ When applying mutations (toggling reading status, adding/editing/deleting a book
 
 ---
 
-## 4. Heavy Computing Offloading (Web Workers)
+## 4. Heavy Computing Offloading, 60fps Pan/Zoom Visualizers & Streaming AI
 
-The main browser thread must remain silky smooth ($60\text{fps}$). Any mathematical or vector computation that exceeds $10\text{ms}$ execution time must be delegated to a dedicated Web Worker:
+The main browser thread must remain silky smooth ($60\text{fps}$). Any mathematical or vector computation that exceeds $10\text{ms}$ execution time must be delegated to a dedicated Web Worker, and interactive spatial viewports must avoid React re-renders during drag/pan/zoom frames:
 
-- **Spatial Constellations & UMAP Dimensionality Reduction:**
-  High-dimensional book vector projections (embedding distance calculations, 2D/3D coordinate generation) run inside `src/workers/umap.worker.ts`.
-- **Worker Communication Protocol:**
-  Components dispatch raw book vectors through a typed worker bridge, display a lightweight skeleton or progress indicator, and receive normalized $(x, y)$ coordinates asynchronously.
-- **Worker Termination:**
-  Workers must be gracefully terminated on unmount using standard `useEffect` teardown routines to avoid memory leaks.
+- **Spatial Constellations & Precomputed Topology (`book.getConstellationTopology`, `src/workers/umap.worker.ts`):**
+  - Warm visits to **Thematic Constellations** (both Library and Personal Reading Room scopes) load a single precomputed Firestore document (`~80 KB` cached in `/libraries/{id}/computed/constellation` or `/users/{uid}/computed/readingConstellation` and persisted in priority IDB shards) for `< 350ms` offline-capable startup—never refetching raw 3072-d embeddings on warm opens.
+  - Cold recomputation runs UMAP dimensionality reduction and K-Means++ clustering inside `src/workers/umap.worker.ts` and persists cluster coordinates via `book.saveClusterCoordinates` (`bookDetails`-only write that preserves `books.updatedAt`).
+  - Canvas rendering uses offscreen star sprite stamps, ref-driven `usePanZoomCamera` (`src/hooks/usePanZoomCamera.ts`), and rAF `translate3d` DOM overlay plates (committing React state only on LOD threshold changes or camera settle—0 React commits per drag/glide frame).
+- **Historical Timeline & Literary World Map (`VisualizerWorkspaceLayout`):**
+  - All three visualizers share `<VisualizerWorkspaceLayout>` (stable desktop inspector rail that never resizes the canvas + mobile `<Dialog>` sheet + cross-visualizer navigation) and synchronize active lenses/selections to URL search parameters.
+  - **Historical Timeline** supports Story Setting Era vs. Publication Year mode, semantic `<SegmentedControl>` zoom (`1x / 5x / 20x`), chronological gap markers, interactive `spanArcs`, and Reading Status filtering.
+  - **Literary World Map** uses the ref-driven Pan/Zoom **Archival Vector Atlas** (`scaleClusters` count badges, click-to-zoom, heat halos, Earth vs. non-Earth toggle, and Atlas Insights).
+- **Worker Termination & Duplicate Detection (`src/workers/duplicateDetection.worker.ts`):**
+  - Workers must be gracefully terminated on unmount using standard `useEffect` teardown routines to avoid memory leaks.
+- **Progressive Streaming AI Insights (`POST /api/ai/book-insights/stream`):**
+  - `BookDetailsView` (`useBookInsights` + `AiInsightsPanel`) streams Gemini book-insight tokens progressively via `fetch` `ReadableStream` SSE for sub-second TTFT without blocking tRPC batch lanes.
 
 ---
 
@@ -165,7 +172,9 @@ To support multi-thousand-volume libraries without sacrificing first-paint speed
 3. **Lookahead Pagination & Self-Healing `library.bookCount` (`BookService.listBooks`):**
    - Server queries use `limit + 1` lookahead to set `nextCursor` only when a $(N+1)\text{th}$ document exists, and asynchronously self-heal `libraries/{libraryId}.bookCount` whenever an unfiltered read detects drift between the stored count and actual collection count.
 4. **Incremental Warm Delta Sync (`book.syncChanges` & `commitSyncChangesDelta`):**
-   - Once a library's initial catalog is cached in memory or hydrated from its `library:<id>` IndexedDB shard, `useLibraryData` extends `book.list` freshness to 60 minutes and reconciles collaborator/cross-device changes via `trpcVanilla.book.syncChanges.query({ libraryId, sinceUpdatedAtMs, knownCount })` (throttled to 45s per library), downloading only modified `books` documents, durable `/libraries/{libraryId}/tombstones` deletions (`BookTombstoneLedger`), and canonical `book:<libraryId>:<bookId>` reading-state overlays (`0` book documents transferred when unchanged).
+   - Once a library's initial catalog is cached in memory or hydrated from its `library:<id>` IndexedDB shard, `useLibraryData` extends `book.list` freshness to 60 minutes and reconciles collaborator/cross-device changes via `trpcVanilla.book.syncChanges.query({ libraryId, sinceUpdatedAtMs, knownCount })` (throttled to 45s per library), downloading only `.select(...)`-projected modified `books` documents, Timestamp-filtered `readingStates` deltas (`updatedAt > cutoff`, forwarding `startedAt`/`finishedAt`), and durable `/libraries/{libraryId}/tombstones` deletions (`<= 3` Firestore queries when unchanged or single-edited; `0` spurious `activeBookIds` scans).
    - `useLibraryData`, `useBulkEnrichment` (triggered on SSE `batch:committed` wakeups), and `useSpruceUp` all apply `book.syncChanges` payloads through the single shared `commitSyncChangesDelta` reconciler (`src/lib/readingStatusCache/syncChangesDelta.ts`) so `useEntityCacheStore`, `book.list`, `book.get`, `library.list`, `library.get`, and reading-shelf projections stay 100% consistent.
+5. **Global Instant Search (`Cmd+K` Command Palette):**
+   - `CommandPaletteDialog` queries warm `useEntityCacheStore` (`librariesById` + `booksByKey`) synchronously at `0ms` for books, shelves, and actions, falling back after a `220ms` debounce to `trpcVanilla.readingTracker.searchUnified.query` only when online and local hits are sparse (`< 5`).
 
 

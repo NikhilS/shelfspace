@@ -24,7 +24,7 @@ Store private secrets in Secret Manager and mount via `--set-secrets` (never bak
 - `GEMINI_API_KEY`
 - `BOOKS_API_KEY`
 - `HARDCOVER_API_KEY` (if enabled)
-- `GOOGLE_MAPS_API_KEY` (server-side only; never exposed in `window.__BOOKISH_PUBLIC_CONFIG__`)
+- `GOOGLE_MAPS_API_KEY` (server-side Geocoding API only; never exposed in `window.__BOOKISH_PUBLIC_CONFIG__` — the World Map uses the built-in Pan/Zoom Archival Vector Atlas and requires no browser Maps key)
 
 Runtime non-secret environment variables (`--set-env-vars`):
 - `NODE_ENV=production`
@@ -32,12 +32,13 @@ Runtime non-secret environment variables (`--set-env-vars`):
 - `FIREBASE_PROJECT_ID=ai-studio-project-491616`
 - `FIRESTORE_DATABASE_ID=ai-studio-6fef0e30-0700-498b-b173-2d35028684f8`
 - `FIREBASE_STORAGE_BUCKET=ai-studio-project-491616.firebasestorage.app`
-- `VITE_GOOGLE_MAPS_API_KEY=<HTTP-referrer-restricted browser key>`
 - `CLOUD_TASKS_QUEUE=projects/ai-studio-project-491616/locations/us-central1/queues/bookish-enrichment`
 - `CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL=bookish-tasks-invoker@ai-studio-project-491616.iam.gserviceaccount.com`
 - `ENRICHMENT_WORKER_AUDIENCE=https://<your-cloud-run-or-custom-domain>`
 - `RATE_LIMIT_STORE=firestore`
 - `LOG_FORMAT=json`
+
+> **Production Static Serving & Nonce CSP:** `src/server/productionStatic.ts` automatically serves build-time `.br` (Brotli q11) / `.gz` (Gzip 9) pre-compressed static assets (`Vary: Accept-Encoding`), injects `window.__BOOKISH_PUBLIC_CONFIG__` and a per-request cryptographic CSP nonce (`nonce="__CSP_NONCE__"`, zero `'unsafe-inline'` scripts) into `< 8 KB` `dist/index.html`, and returns `404` for `*.map`, `/.vite/*`, and `server.*` paths.
 
 ## 3. Recommended Cloud Run Service Flags
 
@@ -69,9 +70,8 @@ Configure startup/liveness probes:
    ```
 2. **Domain Allowlists:**
    - Firebase Authentication → Authorized Domains: add the Cloud Run / custom domain alongside `nikhils-mac-mini.tailabd1c3.ts.net` and `localhost`.
-   - Browser Google Maps key (`VITE_GOOGLE_MAPS_API_KEY`): restrict by HTTP referrer to the same explicit origins.
-3. **Firestore Indexes, PITR & Native TTL Policies:**
-   - Deploy `firestore.indexes.json` to database `ai-studio-6fef0e30-0700-498b-b173-2d35028684f8`.
+3. **Firestore Enterprise Indexes, PITR & Native TTL Policies:**
+   - Deploy `firestore.indexes.json` (**25 explicit Firestore Enterprise Edition indexes** using `SPARSE_ANY` sparse density on optional fields + **5 native TTL field overrides**) to database `ai-studio-6fef0e30-0700-498b-b173-2d35028684f8`.
    - Enable Point-in-Time Recovery (PITR) and scheduled daily backups on the Firestore database.
-   - Enable Firestore TTL policies on the `expiresAt` Timestamp field for collection groups:
+   - Verify Firestore TTL policies on the `expiresAt` Timestamp field for collection groups:
      `oauthTokens`, `oauthAuthCodes`, `tombstones`, `jobs`, and `rateLimits`.

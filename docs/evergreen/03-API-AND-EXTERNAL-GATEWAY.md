@@ -27,11 +27,14 @@ To eliminate split-brain security rules and redundant REST wrappers, **book(ish)
                         |                                  |
                         v                                  v
 +-----------------------------------------------+  +--------------------------------+
-|               tRPC v11 AppRouter (10 Routers) |  |  SSE, OAuth/Public API & Tasks |
+|               tRPC v11 AppRouter (10 Routers) |  |  SSE, Media, OAuth & Tasks     |
 | - auth         - user         - library       |  |  - GET /api/enrichment/stream  |
-| - book         - readingTracker - staging     |  |  - /api/oauth/* & /api/v1/*    |
-| - enrichment   - metadata     - gemini        |  |  - POST /api/internal/         |
-| - oauth                                       |  |       enrichment/worker (OIDC) |
+| - book         - readingTracker - staging     |  |  - POST /api/ai/book-insights/ |
+| - enrichment   - metadata     - gemini        |  |         stream (SSE tokens)    |
+| - oauth                                       |  |  - GET /api/media/cover (WebP) |
+|                                               |  |  - /api/oauth/* & /api/v1/*    |
+|                                               |  |  - POST /api/internal/         |
+|                                               |  |         enrichment/worker      |
 +-----------------------+-----------------------+  +---------------+----------------+
                         |                                          |
                         +--------------------+---------------------+
@@ -76,8 +79,12 @@ libraryProcedure('viewer').query(...)    // Owner, Editor, or Viewer (Read-only)
 ### Procedure Conventions
 1. **Always Validate with Zod:** Every query and mutation must declare an `input(zodSchema)` using hardened primitives (`safeIdSchema`, `safeUrlSchema`, `safeEmailSchema`) and strict object schemas.
 2. **Request-Isolated Library Access & L1 Role Cache:** `libraryProcedure` captures resolved library metadata and caller roles via `AsyncLocalStorage` (`captureLibraryAccess`) backed by a bounded 60s L1 LRU+TTL cache (`LibraryMetadataCache`) with write-through invalidation on collaborator/library mutations.
-3. **Request-Scoped Batch Deduplication (`ctx.requestLoaders`):** `SecurityContext` attaches lazy per-HTTP-request loaders (`getUserLibraries`, `getUserReadingStatesMap`) so batched procedures (`library.list`, `readingTracker.getShelf`, `readingTracker.getUnreadLibraryBooks`) execute shared Firestore reads at most once per HTTP batch.
-4. **Dual-Lane Transport (`splitLink` + `httpBatchLink` / `httpBatchStreamLink`) & Single-Layer Retries:** `src/lib/trpc.ts` splits Fast Lane procedures (`auth.*`, `user.*`, `library.*`, `book.*`, `readingTracker.getShelf`, `readingTracker.getUnreadLibraryBooks`, `readingTracker.trackBook`, `staging.*`, `oauth.*`) over compressed `httpBatchLink` from Slow Lane procedures (`gemini.*`, `metadata.*`, `enrichment.*`, `readingTracker.getRecommendations`, `readingTracker.searchUnified`) over streaming `httpBatchStreamLink`, and `server.ts` bypasses `compression()` buffering when `trpc-accept: application/jsonl` is present. TanStack Query disables retries (`retry: false`), confining idempotent GET transport retries to `customFetch` and transient upstream retries to server `ProviderQuotaScheduler`.
+3. **Request-Scoped Batch Deduplication (`ctx.requestLoaders`):** `SecurityContext` attaches lazy per-HTTP-request loaders (`getUserLibraries`, split overlay vs. snapshot `getUserReadingStatesMap`) so batched procedures (`library.list`, `readingTracker.getShelf`, `readingTracker.getUnreadLibraryBooks`) execute shared Firestore reads at most once per HTTP batch.
+4. **3-Lane Transport (`splitLink` + Compressed Bulk & Slow Streaming) & Single-Layer Retries:** `src/lib/trpc.ts` routes calls across three isolated lanes:
+   - **Fast Metadata Lane (`httpBatchLink`):** Lightweight auth, user, library metadata, single-book reads, mutations, reading shelf, staging, and OAuth procedures—gzip/brotli compressed and batched together.
+   - **Bulk Compressed Lane (`httpBatchLink`):** Larger catalog & topology reads (`book.list`, `book.syncChanges`, `book.getBookDetailsChunk` with optional `fields` projection, `book.getConstellationTopology`) kept compressed without blocking fast metadata requests.
+   - **Slow AI/Catalog Lane (`httpBatchStreamLink`):** Long-running `gemini.*`, `metadata.*`, `enrichment.*`, `readingTracker.getRecommendations`, `readingTracker.searchUnified`, and `library.generateAndSaveAiHero` calls streamed incrementally as uncompressed JSONL (`compression()` bypassed when `trpc-accept: application/jsonl` is present).
+   - TanStack Query disables retries (`retry: false`), confining idempotent GET transport retries to `customFetch` and transient upstream retries to server `ProviderQuotaScheduler`.
 5. **Standardized Error Bubbling:** Use `TRPCError` with semantic codes:
    - `BAD_REQUEST`: Failed input validation or malformed identifier/ISBN.
    - `UNAUTHORIZED`: Missing or expired Firebase ID Token (`Bearer <JWT>`).
@@ -93,15 +100,17 @@ libraryProcedure('viewer').query(...)    // Owner, Editor, or Viewer (Read-only)
    - Default JSON/URL-encoded request bodies are capped at `2MB`.
    - Base64 image vision and upload endpoints (`gemini.extractBooksFromImage`, `library.uploadImage`) use a scoped `15MB` parser with a `5MB` decoded binary buffer cap and raster magic-byte verification.
 2. **Sliding-Window Rate Limiting & Multi-Instance Backing (`RATE_LIMIT_STORE`):**
-   - `/trpc`: $300\text{ req/min}$ per authenticated user/IP.
-   - `/api/enrichment/stream`: $30\text{ req/min}$ per user/IP and max $5$ concurrent SSE streams per user.
+   - `/trpc`: IP gateway ceiling paired with post-authentication per-UID rate limiting in tRPC middleware ($300\text{ req/min}$).
+   - `/api/enrichment/stream` & `/api/ai/book-insights/stream`: $30\text{ req/min}$ per user/IP and max $5$ concurrent SSE streams per user (`compression()` bypassed).
+   - `/api/media/cover`: allowlisted SSRF-protected responsive WebP cover proxy (`w=160|320|640&fmt=webp`, `sharp`, bounded LRU cache, `Cache-Control: public, max-age=31536000, immutable`, explicit CORS headers) so covers land as non-opaque entries in the Service Worker `COVER_CACHE` and support responsive `srcSet` (`ArchivalCoverImage` / `src/lib/coverProxy.ts`).
    - `/api/oauth/*` & `/api/v1/*`: dedicated per-client/IP rate limits with `sourceExternalId` staging idempotency.
    - `/api/client-log`: $20\text{ req/min}$ per IP.
    - Emits `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `Retry-After` headers on `429 Too Many Requests`.
    - Backed by `memory` (Mac Mini single-instance default) or `firestore` (`RATE_LIMIT_STORE=firestore` for multi-instance Cloud Run).
-3. **Header-Only Bearer Auth, Single-Hop `trust proxy`, Strict CORS & Structured Logging:**
+3. **Header-Only Bearer Auth, Single-Hop `trust proxy`, Strict Nonce CSP, Pre-Compressed Static Serving & Structured Logging:**
    - Express configures `trust proxy` as `process.env.K_SERVICE ? 1 : 'loopback'` (single-hop Cloud Run / local loopback Tailscale Serve) and resolves public OAuth/OpenAPI base URLs from validated `APP_URL` first.
-   - All internal API and SSE endpoints (`/trpc` and `/api/enrichment/stream`) authenticate exclusively via `Authorization: Bearer <idToken>` headers (`?token=` query-string JWTs are rejected so tokens never leak into proxy logs or browser history).
+   - Production static serving (`src/server/productionStatic.ts`) negotiates build-time pre-compressed `.br` (Brotli q11) and `.gz` (Gzip level 9) assets ahead of `express.static` (`Vary: Accept-Encoding`, `public, max-age=31536000, immutable` on `/assets/*`, `public, max-age=300, must-revalidate` on `manifest.webmanifest`), explicitly 404-blocks `*.map`, `server.*`, `/.vite/*`, and their `.br`/`.gz` companions, and stamps every `no-store` production HTML response with a per-request cryptographic CSP nonce (`buildProductionHtmlCsp` in `src/server/middleware/securityGateway.ts`: `script-src 'self' 'nonce-...' https://apis.google.com`, zero `'unsafe-inline'`/`'unsafe-eval'` in `script-src`, `object-src 'none'`, `base-uri 'none'`, `form-action 'self'`, `frame-ancestors 'none'`, `Cross-Origin-Resource-Policy: same-origin`).
+   - All internal API and SSE endpoints (`/trpc`, `/api/enrichment/stream`, `/api/ai/book-insights/stream`) authenticate exclusively via `Authorization: Bearer <idToken>` headers (`?token=` query-string JWTs are rejected so tokens never leak into proxy logs or browser history).
    - Internal Cloud Tasks continuation (`POST /api/internal/enrichment/worker`) authenticates via Google OIDC JWT (`ENRICHMENT_WORKER_AUDIENCE` + `CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL`).
    - Structured Pino logging (`src/server/logging/logger.ts`) redacts `?token=...` query strings and bearer secrets, while client error logs strip control characters (`\r`, `\n`, ANSI escapes) with strict field truncation.
 

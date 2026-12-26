@@ -33,6 +33,7 @@ The database follows a hierarchical subcollection structure designed to guarante
         ├── readStatusReviewedAt?: string (ISO-8601 timestamp when last triaged in Have You Read It)
         ├── bookSnapshot?: MinimalBookStub (< 2KB fallback stub: title, author, isbn?, cleanIsbn?, coverUrl?, publishedDate?, primaryGenre?, series?, format?, libraryId?, libraryName?, bookId?, ownershipStatus?)
         └── updatedAt: string (ISO-8601 timestamp)
+  └── /computed/{docId} (Subcollection - User-scoped derived caches: `readingConstellation`, `recommendations`, `pickOfTheDay`)
 
 /libraries/{libraryId}  (Standard collections or deterministic virtual_{userId} personal reading shelf)
   ├── id: string
@@ -79,7 +80,8 @@ The database follows a hierarchical subcollection structure designed to guarante
   ├── /stagedBooks/{stagedBookId} (Subcollection: draft & OAuth-staged books awaiting curator approval)
   ├── /allowedDuplicates/{allowedId} (Subcollection: dismissed duplicate book groupings)
   ├── /jobs/{jobId} (Subcollection: durable multi-instance enrichment job state, commitSeq/stageIndex, queuedJobs, lease heartbeat & TTL expiresAt)
-  └── /tombstones/{bookId} (Subcollection: durable hard-delete tombstones with TTL expiresAt for incremental book.syncChanges)
+  ├── /tombstones/{bookId} (Subcollection: durable hard-delete tombstones with TTL expiresAt for incremental book.syncChanges)
+  └── /computed/constellation (Document: cached library semantic constellation topology)
 
 /geolocationCache/{locationKey}
   ├── locationName: string
@@ -89,6 +91,7 @@ The database follows a hierarchical subcollection structure designed to guarante
 /oauthClients/{clientId} (Registered OAuth 2.0 applications; scrypt secret hash + salt only)
 /oauthAuthCodes/{codeHash} (SHA-256 single-use PKCE S256 auth codes with TTL expiresAt)
 /oauthTokens/{tokenHash} (SHA-256 opaque access/refresh tokens with TTL expiresAt)
+/rateLimits/{windowKey} (Distributed sliding-window rate-limit counters with TTL expiresAt when RATE_LIMIT_STORE=firestore)
 
 /appSettings
   ├── /allowlist/users/{email}: { email, role: "admin" | "user", hasAiPlan?: boolean, grantedAt, grantedBy }
@@ -119,7 +122,7 @@ Because Firestore is accessed via `firebase-admin` on the server, the backend Ty
 
 ### 3.1 Three-Layer Schema Taxonomy (100% Read/Write Compliance)
 
-All 16 persisted Firestore collections have canonical `.strict()` Zod definitions located in `src/schemas/` and enforce a strict three-layer separation between:
+All 19 persisted domain schemas registered in `STORED_DOCUMENT_SCHEMAS` (`src/schemas/schemaCompliance.ts`, plus `/rateLimits` sliding-window counters when `RATE_LIMIT_STORE=firestore`) have canonical `.strict()` Zod definitions located in `src/schemas/` and enforce a strict three-layer separation between:
 
 1. **Stored Document Schemas (`stored*DocSchema` / `Stored*Doc`):** The exact on-disk shape persisted in Cloud Firestore, validated on every read and write.
 2. **Mutation & API Input Schemas (`*InputSchema`):** Strictly bounded request payloads accepted by tRPC v11 procedures (stripping immutable server-owned fields like `ownerId` or `createdAt`).
@@ -143,6 +146,9 @@ All 16 persisted Firestore collections have canonical `.strict()` Zod definition
 | **OAuth Client** (`/oauthClients/{clientId}`)                          | `storedOauthClientDocSchema` (`src/schemas/oauth.ts`)               | `oauthClientDocConverter` (`oauthConverters.ts`)                     | `OauthClientSummary`                                                                   |
 | **OAuth Auth Code** (`/oauthAuthCodes/{codeHash}`)                     | `storedOauthAuthCodeDocSchema` (`src/schemas/oauth.ts`)             | `oauthAuthCodeDocConverter` (`oauthConverters.ts`)                   | Internal OAuth exchange record                                                         |
 | **OAuth Token** (`/oauthTokens/{tokenHash}`)                           | `storedOauthTokenDocSchema` (`src/schemas/oauth.ts`)                | `oauthTokenDocConverter` (`oauthConverters.ts`)                      | Opaque bearer access / refresh token                                                   |
+| **Constellation Topology** (`.../computed/{constellation,readingConstellation}`) | `storedConstellationTopologyDocSchema` (`src/schemas/constellation.ts`) | `constellationTopologyConverter` (`constellationTopologyService.ts`) | Cached 2D UMAP/K-Means cluster topology                                                |
+| **Recommendations Cache** (`/users/{uid}/computed/recommendations`)    | `storedRecommendationsCacheDocSchema` (`src/schemas/recommendation.ts`) | `recommendationCacheConverter` (`recommendationCache.ts`)            | Cached 3-pillar Suggested Next Reads payload                                           |
+| **Pick of the Day Cache** (`/users/{uid}/computed/pickOfTheDay`)       | `storedPickOfTheDayCacheDocSchema` (`src/schemas/pickOfTheDay.ts`)  | `pickOfTheDayCacheConverter` (`pickOfTheDayCache.ts`)                | Daily cached Curator's Pick selection                                                  |
 
 ---
 
@@ -305,7 +311,10 @@ export const userProfileConverter = {
 #### Specialized Multi-Collection Converter Patterns
 
 - **Partitioned Book Persistence (`BookPartitioner` in `src/server/services/book/bookPartitioner.ts`):** Splits a single domain `Book` into lightweight catalog metadata (`storedBookDocSchema` at `/libraries/{libraryId}/books/{bookId}`, including computed index fields `cleanIsbn`, `dedupeKey`, `searchTokens`, `primaryGenreLower`, and `missingFlags`) and heavy semantic details (`storedBookDetailsDocSchema` at `/libraries/{libraryId}/bookDetails/{bookId}` for `synopsis`, `authorBio`, `embedding`, and `clusterCoordinates`). Both partitions are independently validated via `validateFirestoreWritePayload` on write and `validateFirestoreReadPayload` on read before being merged into the client `Book` DTO.
+- **Projected Bulk List Reads & Audited Fast-Read Path (`BOOK_LIST_PROJECTION_FIELDS`, `allowFastReadPath`):** `book.list`, `book.syncChanges`, and `readingShelfHydrator` pass `.select(...BOOK_LIST_PROJECTION_FIELDS)` (or `fieldMask` on `db.getAll`) so catalog queries never deserialize oversized fields. On production bulk list loops (`1,000`-doc pages), `bookDocConverter.fromFirestore(..., {isPartialProjection: true, allowFastReadPath: true})` runs a lightweight structural key/type check on 19 of every 20 documents while auditing every 20th document (`5%`) with full strict Zod; development, Vitest suites, single-document reads (`book.get`), and 100% of writes always execute full strict Zod validation.
 - **User-Centric Reading Ledger (`readingStateConverter` in `src/server/services/book/readingStateLedger.ts`):** Persists per-user reading state at `/users/{userId}/readingStates/{stateKey}` using an immutable canonical key (`book:<libraryId>:<bookId>` for library books, `ext:<identifier>` for standalone external tracks), embeds at most a `< 2KB` `MinimalBookStub`, hydrates live `books` + `bookDetails` via `db.getAll` in `getPersonalReadingShelf`, and uses `.select(...)` field projections when overlaying status onto catalog lists.
+- **Precomputed Derived Caches (`constellationTopology`, `recommendationsCache`, `pickOfTheDayCache`):** Persisted under `/libraries/{libraryId}/computed/constellation` and `/users/{userId}/computed/{readingConstellation,recommendations,pickOfTheDay}` through strict converters (`constellationTopologyConverter`, `recommendationCacheConverter`, `pickOfTheDayCacheConverter`) so Constellation Map, Suggested Next Reads, and Curator's Pick hydrate instantaneously across cold starts without redundant UMAP runs or Gemini calls. Writing constellation coordinates updates `bookDetails` and `computed/constellation` without bumping `books.updatedAt`, avoiding spurious `book.syncChanges` deltas.
+- **Firebase Storage Spine Offloading (`uploadSpineDataUriToStorage` in `src/server/services/library/coverStorageCleanup.ts`):** Converts cropped `data:image/*;base64,...` bookshelf spine strips into immutable 1-year cached objects at `libraries/{libraryId}/spines/{bookId}.webp` in Firebase Cloud Storage and stores the tokenized download URL on the `books` document (gracefully preserving the original string if Storage is unconfigured).
 
 ---
 
@@ -322,7 +331,7 @@ Because the browser never talks directly to Firestore (`firestore.rules` is perm
 4. **Seamless Compatibility with Firestore Atomic Sentinels:**
    By stripping `FieldValue` transforms (`serverTimestamp()`, `delete()`, `increment()`, `arrayUnion()`, `arrayRemove()`) on an ephemeral clone inside `validateFirestoreWritePayload`, we retain 100% `.strict()` schema checking on domain fields without sacrificing native Firestore atomic operations.
 5. **Automated Architectural Regression Enforcement (`src/lib/schema.test.ts` & `src/schemas/schemaCompliance.test.ts`):**
-   Our architectural test suites iterate through all 16 Firestore collections, verify converter round-trips (`fromFirestore` / `toFirestore*`) against `STORED_DOCUMENT_SCHEMAS`, reject schema drift on both read and write, and statically scan `src/server/**` to ensure every `getAdminDb()` and `.collection(...)` call maps to a registered strict Zod schema and typed converter.
+   Our architectural test suites iterate through all 19 registered `STORED_DOCUMENT_SCHEMAS`, verify converter round-trips (`fromFirestore` / `toFirestore*`), reject schema drift on both read and write, and statically scan `src/server/**` to ensure every `getAdminDb()` and `.collection(...)` call maps to a registered strict Zod schema and typed converter.
 
 ---
 
@@ -330,12 +339,13 @@ Because the browser never talks directly to Firestore (`firestore.rules` is perm
 
 ### Multi-Container Statelessness & Dual-Target Coexistence
 
-The application runs seamlessly across **two coexisting deployment targets**:
-1. **Google Cloud Run (Mode A Production):** `Dockerfile` builds the client into `dist/` and the Node server into an isolated `build/server.cjs` (never inside `dist/`; HTTP requests to `*.map` or `server.*` return `404`). `src/server/productionStatic.ts` injects browser-safe runtime config (`window.__BOOKISH_PUBLIC_CONFIG__`) into `index.html` without leaking server secrets, `GET /api/health` and `GET /api/ready` power Cloud Run probes, and `SIGTERM` triggers a `<8s` graceful drain (`server.ts`) that closes SSE streams, releases active enrichment leases cleanly, and lets Cloud Tasks resume work on a healthy replica.
-2. **Mac Mini Local + Tailscale Serve:** Runs `node --enable-source-maps build/server.cjs` via LaunchAgent (`com.shelfspace.app`) on `127.0.0.1:3000` behind Tailscale Serve with in-memory rate limiting (`RATE_LIMIT_STORE=memory`) and inline enrichment job continuation when `CLOUD_TASKS_QUEUE` is unset.
+The application runs seamlessly across **two coexisting deployment targets** (full GCP deployment runbook in [`docs/cloud-run-deploy.md`](../cloud-run-deploy.md)):
+1. **Google Cloud Run (Mode A Production):** `Dockerfile` builds the client into `dist/` (with build-time Brotli q11 `.br` and Gzip 9 `.gz` pre-compressed companions and `dist/offline-chunks.json`) and the Node server into an isolated `build/server.cjs` (never inside `dist/`; HTTP requests to `*.map`, `/.vite/*`, or `server.*`, including percent-encoded paths and `.br`/`.gz` variants, return `404`). `src/server/productionStatic.ts` serves pre-compressed assets with `Vary: Accept-Encoding`, injects browser-safe runtime config (`window.__BOOKISH_PUBLIC_CONFIG__`) and a per-request cryptographic CSP nonce (`nonce="__CSP_NONCE__"`, zero `'unsafe-inline'` in `script-src`) into `index.html`, exposes `GET /api/health` and `GET /api/ready` probes, and drains gracefully on `SIGTERM` in `<8s` (`server.ts`, verified in CI `docker-smoke` with strict `EXIT_CODE=0`) so SSE streams close and Cloud Tasks resume work on a healthy replica.
+2. **Self-Hosted Local / Reverse-Proxy Node 24 Deployment:** Runs `node --enable-source-maps --env-file-if-exists=.env build/server.cjs` on `127.0.0.1:3000` behind a single-hop reverse proxy (such as Tailscale Serve) with in-memory rate limiting (`RATE_LIMIT_STORE=memory`) and automatic in-process enrichment job continuation whenever `CLOUD_TASKS_QUEUE` is unset.
 
 - **Rule:** **Never store authoritative job queues, delete tombstones, or geocoding caches in local Node memory or container disk.** Container filesystems and maps are wiped during cold starts and diverge across instances.
-- **Durable Jobs, TTLs & Tombstones:** Background enrichment jobs persist to `/libraries/{libraryId}/jobs/{jobId}` (`src/server/services/enrichmentJobCoordinator/` with 15s `unref()`'d lease heartbeats, 45s lease TTL, transactional `commitSeq` + `stageIndex` + lease fencing, `queuedJobs` chaining, Cloud Tasks continuation via `POST /api/internal/enrichment/worker`, and direct `jobsQuery.onSnapshot` SSE relay). Short-lived operational collections (`jobs`, `tombstones`, `oauthAuthCodes`, `oauthTokens`, `rateLimits`) include Firestore TTL `expiresAt` fields (`firestore.indexes.json`), and geocoding uses bounded L1 LRU + `/geolocationCache`.
+- **Firestore Enterprise Indexes, Durable Jobs, TTLs & Emulator Contract:** `firestore.indexes.json` declares **25 explicit Firestore Enterprise Edition indexes** (using `SPARSE_ANY` sparse density on optional fields across `libraries`, `books` filtered composites `primaryGenreLower`/`missingFlags`/`addedAt DESC`, `stagedBooks`, `readingStates.updatedAt` + `COLLECTION_GROUP (libraryId, bookId)`, `tombstones.deletedAtMs`, `jobs.startedAt`, `reviews.createdAt`, and `oauth*`) plus **5 native TTL policies** on `expiresAt` (`oauthTokens`, `oauthAuthCodes`, `tombstones`, `jobs`, `rateLimits`). Background enrichment jobs persist to `/libraries/{libraryId}/jobs/{jobId}` (`src/server/services/enrichmentJobCoordinator/` with 15s `unref()`'d lease heartbeats, 45s lease TTL, transactional `commitSeq` + `stageIndex` + lease fencing, `queuedJobs` chaining, Cloud Tasks continuation via `POST /api/internal/enrichment/worker`, and direct `jobsQuery.onSnapshot` SSE relay), and geocoding uses bounded L1 LRU + `/geolocationCache`. Keep `firebase.json`'s `"firestore"` block as a **single object** (not an array, which emits emulator configuration warnings) so `npm run test:emulator` verifies all indexes, composite `(updatedAt, __name__)` pagination cursors, atomic batch semantics, and TTL fields cleanly against the real Firestore Emulator.
+- **Cascading Library Cleanup & Firestore Read-Count CI Budgets:** `libraryCrudService.ts` delegates library deletion to native `db.recursiveDelete(libRef)` when available (with batched subcollection fallback in unit mocks) to guarantee zero orphaned subcollections (`books`, `bookDetails`, `reviews`, `stagedBooks`, `allowedDuplicates`, `jobs`, `tombstones`, `computed`). `src/server/services/book/firestoreReadBudgets.test.ts` guards critical read ceilings in CI (`book.get <= 2` Firestore RPCs and `0` collection queries; `book.syncChanges <= 3` queries with zero full-collection scans; strict `BOOK_LIST_PROJECTION_FIELDS` hygiene).
 
 ### Firestore Batch Limits (The 500-Write Rule)
 

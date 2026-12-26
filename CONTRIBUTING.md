@@ -28,7 +28,7 @@ Dual-Target Deployment: Cloud Run (Production) + Mac Mini LaunchAgent / Tailscal
 1. **Zero Client Firestore SDK**: Browser bundles never import `firebase/firestore` or `@firebase/firestore`, and `firestore.rules` remains `allow read, write: if false;`.
 2. **Strict Client-Server-Worker Isolation**: Split `tsconfig.app.json` (browser app), `tsconfig.server.json` (`@types/node` only, no `DOM`), and `tsconfig.worker.json` (`WebWorker` only, no `DOM` or `@types/node`) catch cross-environment regressions, and ESLint enforces that files outside `src/server/` (except `src/lib/trpc.ts` importing `type AppRouter`) never import from `src/server/**` or `firebase-admin`. Shared contracts live in `src/types/`, `src/schemas/`, and `src/constants/`.
 3. **Single-Barrel Package Encapsulation**: Multi-file packages (`src/types/`, `src/lib/clustering/`, `src/lib/readingStatusCache/`, `src/server/services/book/`, `src/server/services/library/`, `src/server/services/readingTracker/`, `src/server/services/enrichmentJobCoordinator/`, `src/server/services/catalog/`, `src/server/services/metadata/`, `src/server/services/gemini/`) expose a single `index.ts` barrel. Never create sibling re-export shims, and never deep-import individual provider files from outside their package.
-4. **100% Firestore Converter & Zod Compliance**: Every read and write across all 16 persisted collections (`users`, `readingStates`, `libraries`, `books`, `bookDetails`, `stagedBooks`, `reviews`, `allowedDuplicates`, `jobs`, `tombstones`, `allowlist`, `waitlist`, `geolocationCache`, `oauthClients`, `oauthAuthCodes`, `oauthTokens`) passes through a typed `*Converter` and `validateFirestoreReadPayload` / `validateFirestoreWritePayload`.
+4. **100% Firestore Converter & Zod Compliance**: Every read and write across all 19 registered domain schemas (`users`, `readingStates`, `libraries`, `books`, `bookDetails`, `stagedBooks`, `reviews`, `allowedDuplicates`, `jobs`, `tombstones`, `allowlist`, `waitlist`, `geolocationCache`, `oauthClients`, `oauthAuthCodes`, `oauthTokens`, `constellationTopology`, `recommendationsCache`, `pickOfTheDayCache`, plus `/rateLimits` distributed counters) passes through a typed `*Converter` and `validateFirestoreReadPayload` / `validateFirestoreWritePayload`.
 5. **Banner-First Read-Only Mounts & Explicit Enrichment**: Route mounts (`BookDetailsView`, `TimelineView`, `WorldMap`, `ConstellationMap`, `LibraryOverview`, `SpruceUpView`) must never auto-fire enrichment mutations on view load. Missing metadata surfaces an action banner that requires explicit user confirmation before launching durable background enrichment jobs.
 
 ---
@@ -50,8 +50,8 @@ npm test
 # 4. Real Firestore Emulator contract & index verification (requires Java 21)
 npm run test:emulator
 
-# 5. Chromium + WebKit Playwright & @axe-core/playwright E2E suite against production build
-npm run build && npm run test:e2e
+# 5. Production build, bundle/HTML/pre-compression/offline-manifest budget gate & Chromium + WebKit Playwright E2E
+npm run build && npm run budget:check && npm run test:e2e
 
 # 6. Zero-dependency secret & client-bundle leak scan
 npm run security:scan && npm run security:scan:dist
@@ -112,7 +112,8 @@ Federated ISBN, title/author, and cover lookups are orchestrated by `CatalogOrch
 Visualizers on the Reading Room and Library Overview strips (`Timeline`, `World Map`, `Constellation`, `Unread Triage`) are rendered from `VISUALIZER_DESCRIPTORS` with progressive unlock readiness.
 
 1. **Build the Route View**:
-   - Create `src/pages/<VisualizerName>View.tsx` (keeping pure math/layout helpers and session hooks in `src/pages/<visualizer-slug>/` with co-located `*.test.ts` suites and keeping each file well under 1,000 LOC).
+   - Create `src/pages/<VisualizerName>View.tsx` wrapped in `<VisualizerWorkspaceLayout>` (`src/components/visualizer/VisualizerWorkspaceLayout.tsx`) for consistent header, inline filter rail, and viewport framing (keeping pure math/layout helpers and session hooks such as `usePanZoomCamera` in `src/pages/<visualizer-slug>/` with co-located `*.test.ts` suites and keeping each file well under 1,000 LOC).
+   - Reuse shared UI primitives (`<SegmentedControl>`, `<InlineNoticeBanner>`, `<SearchInput>`, `<CompactBookRow>`, `<LazyMarkdown>`), use `m.*` components under `<LazyMotion strict>` with `src/lib/motion.ts` presets, and pull palette accents from `src/lib/archivalPalette.ts` / semantic CSS tokens (`--color-success`, `--color-warning`, `--color-rating`, `--color-atlas`).
 2. **Register `VisualizerDescriptor`**:
    - Append a `VisualizerDescriptor` to `VISUALIZER_DESCRIPTORS` in `src/constants/visualizerDescriptors.ts` with `id`, `title`, `routeSuffix`, `libraryRoutePath`, optional `readingRoutePath`, `requiredPermission`, `iconName`, `scopes` (`['readingRoom', 'library']`), `loadComponent` (lazy dynamic import), and `evaluateReadiness(books)` returning `{isReady, badgeLabel, subtitleText, chartedCount, minBooksRequired}`.
    - `App.tsx` route registration, `routePreload.ts` chunk preloading, `ExplorePerspectivesStrip`, and `ReadingOnboardingStudio` automatically wire up the new route, RBAC guard, readiness badge, and progressive unlock hint!
