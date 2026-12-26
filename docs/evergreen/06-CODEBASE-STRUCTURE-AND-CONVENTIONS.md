@@ -11,10 +11,18 @@ The **book(ish)** monorepo follows a strict, layered folder structure with clear
 
 ```text
 /
-├── server.ts                         # Express + tRPC v11 + SSE server entry point
+├── README.md                         # Repository overview, architecture diagram, Quick Start & quality gates
+├── CONTRIBUTING.md                   # Plugin extension recipes, secret-scan hooks & pre-PR workflow
+├── Dockerfile                        # Multi-stage linux/amd64 Cloud Run image (dist/ + isolated build/server.cjs)
+├── server.ts                         # Express 5 + tRPC v11 + SSE + Cloud Tasks worker entry point
+├── tsconfig.{json,app,server,worker}.json  # Split browser, Node server, WebWorker & root typecheck boundaries
+├── playwright.config.ts              # Chromium + WebKit Playwright E2E + axe-core configuration
+├── .github/workflows/                # Native Node 24 CI (`ci.yml`: 4 jobs; `secret-scan.yml`)
+├── e2e/                              # Cross-browser E2E, offline SW, CSP & WCAG 2.1 AA Playwright specs
 ├── public/                           # Static PWA shell assets (`sw.js`, `boot-recovery.js`, `manifest.webmanifest`)
-├── scripts/                          # CI gate & build verification scripts (`check-bundle-budgets.mjs`, `secret-scan.mjs`)
+├── scripts/                          # CI gate, hooks & build verification scripts (`check-bundle-budgets.mjs`, `secret-scan.mjs`, `install-git-hooks.mjs`)
 ├── docs/
+│   ├── cloud-run-deploy.md           # Cloud Run Mode A production runbook (IAM, Secret Manager, TTLs, probes)
 │   └── evergreen/                    # Authoritative living architecture documentation
 └── src/
     ├── components/
@@ -25,22 +33,26 @@ The **book(ish)** monorepo follows a strict, layered folder structure with clear
     │   ├── <ViewName>.tsx            # Top-level route views (PascalCase.tsx)
     │   └── <feature-slug>/           # View-scoped sub-components, math engines & hooks
     ├── hooks/                        # Shared React hooks (use*.ts, incl. `usePanZoomCamera.ts`)
-    ├── stores/                       # Ephemeral Zustand UI stores (*Store.ts)
+    ├── stores/                       # Zustand client stores (*Store.ts)
     ├── workers/                      # Web Workers (*.worker.ts)
     ├── debug/                        # Lazy-loaded admin diagnostics runtime, pill/popover, build metadata badge, cache drift auditor & DevTools bridges
-    ├── lib/                          # Pure client utilities (`motion.ts`, `viewTransitions.ts`, `archivalPalette.ts`, `buildInfo.ts`), clustering/cache packages, diagnosticsSink & Node build helpers (`swBuildVersion.ts`, `buildPostProcess.ts`, `resolveBuildInfo.ts`)
+    ├── lib/                          # Pure client utilities (`motion.ts`, `viewTransitions.ts`, `archivalPalette.ts`, `buildInfo.ts`, `tablistA11y.ts`), clustering/cache packages, diagnosticsSink & Node build helpers (`swBuildVersion.ts`, `buildPostProcess.ts`, `resolveBuildInfo.ts`)
     ├── services/                     # Browser lifecycle listeners (authListener.ts)
     ├── constants/                    # Immutable domain constants, taxonomies, Decisions catalogs & plugin descriptors (enrichmentDescriptors.ts, visualizerDescriptors.ts)
-    ├── types/                        # Shared TypeScript domain interfaces & DTOs (index.ts barrel, readingTracker.ts, metadata.ts)
-    ├── schemas/                      # Shared Zod runtime validation schemas (common.ts, book.ts, libraryApi.ts, constellation.ts, recommendation.ts, pickOfTheDay.ts, decisions.ts)
+    ├── types/                        # Shared TypeScript domain interfaces & DTOs (index.ts barrel, readingTracker.ts, metadata.ts, runtimeConfig.ts)
+    ├── schemas/                      # Shared Zod runtime validation schemas (common.ts, book.ts, libraryApi.ts, staging.ts, oauth.ts, constellation.ts, recommendation.ts, pickOfTheDay.ts, decisions.ts, schemaCompliance.ts)
     └── server/                       # Server-only boundary (NEVER imported by browser code; enforced by ESLint)
-        ├── auth/                     # JWT verification, RBAC/ABAC permissions & procedures
+        ├── auth/                     # JWT + revocation verification, RBAC/ABAC permissions & procedures
+        ├── config/                   # Validated runtime environment parsing (env.ts)
+        ├── logging/                  # Structured Pino logger with token/secret redaction
         ├── middleware/               # Express security headers, nonce CSP, post-auth per-UID rate limiting & SSE guards
-        ├── routes/                   # REST v1 Staging, OAuth 2.0, `/api/media/cover` WebP proxy, `/api/ai/book-insights/stream`, `/api/enrichment/stream`
+        ├── routes/                   # REST v1 Staging, OAuth 2.0, `/api/media/cover` WebP proxy, `/api/ai/book-insights/stream`, `/api/enrichment/stream`, Cloud Tasks worker
+        ├── productionStatic.ts       # Pre-compressed `.br`/`.gz` serving, `*.map`/`server.*` 404 guards, nonce CSP & runtime config injection
+        ├── runtimeLifecycle.ts       # Readiness state (`/api/ready`) & <8s `SIGTERM` graceful drain coordinator
         ├── trpc/
         │   ├── trpc.ts               # tRPC initialization & procedure re-exports
-        │   └── routers/              # 1-to-1 domain routers + _app.ts root router (`readingTracker`, `enrichment`, `metadata`, etc.)
-        ├── testing/                  # Spec-compliant in-memory FakeFirestore engine (`fakeFirestore.ts`, `fakeFirestoreHelpers.ts`)
+        │   └── routers/              # 1-to-1 domain routers + _app.ts root router (10 routers)
+        ├── testing/                  # FakeFirestore engine (`fakeFirestore.ts`) & real Firestore Emulator contract tests
         └── services/                 # Modular server domain service packages (`book/`, `library/`, `readingTracker/`, `recommendations/`, `enrichmentJobCoordinator/`, `catalog/`, `metadata/`, `gemini/`, `legacyQuarantine/`)
 ```
 
@@ -118,10 +130,10 @@ The repository adheres to the official [Google TypeScript Style Guide](https://g
    - Never prefix interfaces with Hungarian `I` (`MetadataPlugin`, `CatalogSourceProvider`, `GlobalConcurrencyGovernor` — never `IMetadataPlugin`) and never prefix multi-letter generic type parameters with Hungarian `T` (`MetadataPlugin<Output>`, `SchemaValidationResult<Payload>`, or single-letter `<T>` — never `<TOutput>`). Both rules are enforced via `@typescript-eslint/naming-convention`.
 6. **Mandatory Braces on All Control Flow (`curly`):**
    - Every `if`, `else`, `for`, `while`, and `do` statement must use curly braces (`{ ... }`), even when the body is a single statement (`curly: ['error', 'all']`).
-7. **Zero `any`, Split Environment `tsconfig`s & Strict Type-Checked Linting Across Production & Test Files:**
-   - `tsconfig.json` is paired with three environment-scoped configs enforced by `npm run compile`: `tsconfig.app.json` (browser application; excludes Node-only build helpers `src/lib/swBuildVersion.ts`, `src/lib/buildPostProcess.ts`, and `src/lib/resolveBuildInfo.ts`), `tsconfig.server.json` (`@types/node` only, no `DOM`; includes `server.ts`, `vite.config.ts`, `src/server/**`, and those three build helpers), and `tsconfig.worker.json` (`WebWorker` only, no `DOM` or `@types/node`).
-   - All configs enforce `"strict": true`, `"noImplicitReturns": true`, `"noFallthroughCasesInSwitch": true`, `"noImplicitOverride": true`, and `"useUnknownInCatchVariables": true` across all source and co-located test files.
-   - `eslint.config.cjs` enforces `@typescript-eslint/no-explicit-any: 'error'` together with full type-checked `no-unsafe-*` rules (`no-unsafe-assignment`, `no-unsafe-member-access`, `no-unsafe-call`, `no-unsafe-return`, `no-unsafe-argument`), `no-unnecessary-type-assertion`, `await-thenable`, `no-misused-promises`, `only-throw-error`, and `prefer-promise-reject-errors` across 100% of the repository, including `*.test.ts` and `*.test.tsx`. Prefer `unknown` with runtime narrowing or Zod schemas, `Partial<T>`, `Parameters<typeof fn>`, and typed `vi.fn<Signature>()` helpers over `any` or redundant assertions.
+7. **Zero `any`, Zero Production `!` Assertions, Split Environment `tsconfig`s & Strict Type-Checked Linting:**
+   - `tsconfig.json` is paired with three environment-scoped configs enforced by `npm run compile`: `tsconfig.app.json` (browser application; excludes Node-only build helpers `src/lib/swBuildVersion.ts`, `src/lib/buildPostProcess.ts`, and `src/lib/resolveBuildInfo.ts`), `tsconfig.server.json` (`@types/node` only, no `DOM`; includes `server.ts`, `vite.config.ts`, `src/server/**`, and those three build helpers), and `tsconfig.worker.json` (`WebWorker` only, no `DOM` or `@types/node`). *(Maintainer note: `tsconfig.app.json` transitively sees `@types/node` solely through `src/lib/trpc.ts`'s type-only `import type {AppRouter}` from `src/server/trpc/routers/_app`; server and worker tsconfigs enforce strict environment isolation.)*
+   - All configs enforce `"strict": true`, `"noUnusedLocals": true`, `"noUnusedParameters": true`, `"noImplicitReturns": true`, `"noFallthroughCasesInSwitch": true`, `"noImplicitOverride": true`, and `"useUnknownInCatchVariables": true` across all source and co-located test files. *(Beyond-`strict` flags `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` are intentionally omitted for `gts` / React 19 ergonomics.)*
+   - `eslint.config.cjs` enforces `@typescript-eslint/no-explicit-any: 'error'` together with full type-checked `no-unsafe-*` rules (`no-unsafe-assignment`, `no-unsafe-member-access`, `no-unsafe-call`, `no-unsafe-return`, `no-unsafe-argument`), `no-unnecessary-type-assertion`, `await-thenable`, `no-misused-promises`, `only-throw-error`, and `prefer-promise-reject-errors` across 100% of the repository (including `*.test.ts` and `*.test.tsx`), plus `@typescript-eslint/no-non-null-assertion: 'error'` across all non-test production files (`src/**` and root `*.ts`, excluding `*.test.*`, `src/server/testing/**`, and `src/setupTests.ts`). Prefer `unknown` with runtime narrowing or Zod schemas, `Partial<T>`, `Parameters<typeof fn>`, and typed `vi.fn<Signature>()` helpers over `any`, `!`, or redundant assertions.
    - Lint and compiler suppressions (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`) are prohibited (`@typescript-eslint/ban-ts-comment: 'error'`).
 
 ### Intentional React, Vite & Playwright Framework Exceptions
@@ -167,5 +179,26 @@ Every pull request or feature addition must satisfy three verification pillars b
 6. **Automated Bundle, Pre-Compression, Offline Manifest & Firestore Read Budgets (`scripts/check-bundle-budgets.mjs`, `firestoreReadBudgets.test.ts`):**
    - Every build runs `src/lib/buildPostProcess.ts` to emit `dist/offline-chunks.json` and Brotli q11 (`.br`) + Gzip 9 (`.gz`) companions. `npm run budget:check` (enforced in CI `verify`) asserts `dist/index.html <= 8.0 KB` raw, root entry JS+CSS excl. Firebase `<= 235 KB gz` (`index-*.js <= 60 KB gz`, `index-*.css <= 35 KB gz`), lazy route chunks `<= 300 KB gz`, valid `dist/offline-chunks.json` with zero forbidden ZXing/Admin/sourcemap chunks, and complete `.br`/`.gz` companions.
    - `src/server/services/book/firestoreReadBudgets.test.ts` enforces Firestore RPC/query ceilings (`book.get <= 2` RPCs / `0` queries, `book.syncChanges <= 3` queries, `BOOK_LIST_PROJECTION_FIELDS` projection hygiene).
+
+---
+
+## 7. Zero-Warning Build, Test, Emulator & CI Maintainer Standards
+
+Exit code `0` alone is not sufficient—maintainers must preserve a **zero-warning, zero-annotation bar** across every local tool and GitHub Actions workflow:
+
+1. **Zero-Warning Local Quality Gates:**
+   - **Typecheck (`npm run compile`):** Must pass across all 4 `tsconfig` projects. *(Note: `gts/tsconfig-google.json` sets `"pretty": true`; pass `--pretty false` when parsing `tsc` output programmatically, and keep any temporary extended `tsconfig` inside the repo root so `node_modules` `typeRoots` resolve.)*
+   - **Lint (`npm run lint`):** Must pass with `--max-warnings=0`. When invoking `eslint` directly over glob lists containing `**/*.jsx`, include `--no-error-on-unmatched-pattern`.
+   - **Production Build & Budgets (`npm run build && npm run budget:check`):** `npx vite build --logLevel warn` and `esbuild ... --log-level=warning` must emit **0 warnings**. Any function-based `rolldownOptions.output.codeSplitting.groups[].name` entry in `vite.config.ts` must declare a `debugName` (e.g., `debugName: 'vendor-chunks'`). Confirm `build/server.cjs` exists and `dist/server.cjs*` does not.
+   - **Vitest 5 Clean Stderr (`npm run test:coverage`):** Test stderr must emit **0** React `act(...)` warnings, **0** jsdom `Not implemented` warnings (`src/setupTests.ts` stubs `HTMLCanvasElement.prototype.getContext` cleanly), and **0** Node deprecation warnings. *(Vitest 5 removed `--reporter=basic`; use the default reporter or `--reporter=verbose`.)*
+   - **Firebase Emulators (`npm run test:emulator` / `npm run test:e2e`):** Requires Java 21 with pinned `firebase-tools@14.27.0`. Keep `firebase.json`'s `"firestore"` block as a single object (array syntax emits emulator warnings), and remove stray `firebase-debug.log` / `firestore-debug.log` / `ui-debug.log` files before committing.
+   - **Secret Scanning & Dependencies:** `npm run security:scan`, `npm run security:scan:dist`, and `npm audit --omit=dev` must pass with **0** findings/vulnerabilities (`.githooks/pre-commit` runs `npm run security:scan:staged` automatically via `npm run hooks:install`). Preserve multi-arch optional native entries (`darwin-arm64` + `linux`) in `package-lock.json` so `npm ci` works cleanly on both macOS Apple Silicon workstations and Linux CI/Cloud Run containers.
+2. **GitHub Actions Zero-Annotation CI (`.github/workflows/ci.yml`, `secret-scan.yml`):**
+   - `ci.yml` runs 4 parallel jobs on every push/PR to `main`: `verify`, `firestore-emulator`, `docker-smoke` (verifying `/api/health`, `/api/ready`, `404` on `/server.cjs.map`, strict nonce CSP + zero leaked secrets, and `<8s` `SIGTERM` exit with strict `EXIT_CODE=0`), and `playwright-e2e` (Chromium + WebKit + axe-core), alongside `secret-scan.yml`.
+   - Keep GitHub Actions pinned to native Node 24 majors (`actions/checkout@v7`, `actions/setup-node@v7`, `actions/setup-java@v6`, `actions/upload-artifact@v7`) so every check run completes with `annotations=0`.
+3. **Dev-Mode HMR Behind HTTPS Reverse Proxies (Vite 8):**
+   - When running live-reload development behind an HTTPS reverse proxy (e.g., Tailscale Serve), attach Vite 8 to Express's `http.Server` with `configLoader: 'native'`, `ws: {server: httpServer}`, and `hmr: true` (avoids Vite 8's deprecated `server.hmr.server` and temp-file watcher loops in `node_modules/.vite-temp/`), and scope Node `--watch-path` strictly to `src/server`, `src/schemas`, `src/constants`, and `src/types` (never root `server.ts`, which watches `node_modules/` on macOS).
+4. **Phased Change Discipline:**
+   - For multi-phase refactors or architectural migrations, land and verify one cohesive phase at a time—running all applicable local gates before advancing—rather than batching unverified cross-cutting rewrites.
 
 
