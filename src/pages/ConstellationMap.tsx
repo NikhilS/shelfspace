@@ -10,7 +10,7 @@ import {BookLoader} from '../components/ui/loader';
 import {BulkEnrichmentBanner} from '../components/import/BulkEnrichmentBanner';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
-import {VisualizerPerspectiveNav} from '../components/book/VisualizerWorkspaceLayout';
+import {VisualizerPerspectiveNav} from '../components/visualizer/VisualizerWorkspaceLayout';
 
 const ConstellationChart = lazy(() =>
   import('./constellations/ConstellationChart').then(m => ({

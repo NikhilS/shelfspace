@@ -54,7 +54,7 @@ export const enrichmentApiRouter = router({
       const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
       assertEnrichmentAiPlanAccess(enrichmentType, allowAiFallback);
       const {enrichmentJobCoordinator} =
-        await import('../../services/enrichmentJobCoordinator');
+        await import('../../services/enrichment-job-coordinator');
       return await enrichmentJobCoordinator.startJob(
         ctx.user.uid,
         ctx.user.email,
@@ -74,7 +74,7 @@ export const enrichmentApiRouter = router({
     .input(enrichmentCancelJobSchema)
     .mutation(async ({ctx, input}) => {
       const {enrichmentJobCoordinator} =
-        await import('../../services/enrichmentJobCoordinator');
+        await import('../../services/enrichment-job-coordinator');
       return await enrichmentJobCoordinator.cancelJob(
         ctx.user.uid,
         ctx.user.email,
@@ -88,7 +88,7 @@ export const enrichmentApiRouter = router({
     .input(enrichmentJobStatusSchema)
     .query(async ({input}) => {
       const {enrichmentJobCoordinator} =
-        await import('../../services/enrichmentJobCoordinator');
+        await import('../../services/enrichment-job-coordinator');
       return await enrichmentJobCoordinator.getJobStatus(input.libraryId);
     }),
 

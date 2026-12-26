@@ -15,7 +15,7 @@ import {
   getAllowlistPermissions,
 } from './auth/allowlistService';
 import {libraryMetadataCache} from './services/library/libraryMetadataCache';
-import type {enrichmentJobCoordinator as EnrichmentJobCoordinatorType} from './services/enrichmentJobCoordinator';
+import type {enrichmentJobCoordinator as EnrichmentJobCoordinatorType} from './services/enrichment-job-coordinator';
 import * as libraryService from './services/library';
 import * as bookService from './services/book';
 import {deleteOwnedCoverBlobs} from './services/library/coverStorageCleanup';
@@ -25,14 +25,14 @@ import {AuthorBioMetadataProvider} from './services/metadata/providers/AuthorBio
 import {
   defaultCloudTasksDispatcher,
   EnrichmentJobCoordinatorService,
-} from './services/enrichmentJobCoordinator';
+} from './services/enrichment-job-coordinator';
 import {globalProviderGovernor} from './services/scheduler/globalProviderGovernor';
 import {
   enrichmentJobConverter,
   persistJobSnapshotToFirestore,
   tryClaimExpiredRemoteJob,
-} from './services/enrichmentJobCoordinator/jobStore';
-import {appRouter} from './trpc/routers/_app';
+} from './services/enrichment-job-coordinator/jobStore';
+import {appRouter} from './trpc/routers';
 import type {SecurityContext} from './auth/types';
 import {OauthService} from './services/oauth';
 

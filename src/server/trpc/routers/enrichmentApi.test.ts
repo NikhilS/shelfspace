@@ -2,7 +2,7 @@ import type * as libraryServiceModule from '../../services/library';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {enrichmentApiRouter} from './enrichmentApi';
 import {triggerBatchEnrichment} from '../../services/enrichmentService';
-import {enrichmentJobCoordinator} from '../../services/enrichmentJobCoordinator';
+import {enrichmentJobCoordinator} from '../../services/enrichment-job-coordinator';
 import {assertLibraryAccess} from '../../auth/permissions';
 import type {SecurityContext} from '../../auth/types';
 import {SUPERADMIN_EMAIL} from '../../auth/superAdmin';
@@ -17,7 +17,7 @@ vi.mock('../../services/enrichmentService', () => ({
   triggerBatchEnrichment: vi.fn(),
 }));
 
-vi.mock('../../services/enrichmentJobCoordinator', () => ({
+vi.mock('../../services/enrichment-job-coordinator', () => ({
   enrichmentJobCoordinator: {
     startJob: vi.fn(),
     cancelJob: vi.fn(),

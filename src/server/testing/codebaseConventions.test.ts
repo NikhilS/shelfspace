@@ -65,16 +65,16 @@ const BARREL_PACKAGES = [
   'src/types',
   'src/components/book/hero-styles',
   'src/lib/clustering',
-  'src/lib/readingStatusCache',
+  'src/lib/reading-status-cache',
   'src/server/auth',
   'src/server/services/book',
   'src/server/services/catalog',
-  'src/server/services/enrichmentJobCoordinator',
+  'src/server/services/enrichment-job-coordinator',
   'src/server/services/gemini',
   'src/server/services/library',
   'src/server/services/metadata',
   'src/server/services/oauth',
-  'src/server/services/readingTracker',
+  'src/server/services/reading-tracker',
   'src/server/services/recommendations',
   'src/server/services/staging',
 ];
@@ -345,6 +345,63 @@ describe('codebaseConventions', () => {
       }
     }
     expect(violations).toEqual([]);
+  });
+
+  it('uses kebab-case for every directory under src/', () => {
+    const violations: string[] = [];
+    const inspectDir = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
+        if (!entry.isDirectory() || SKIP_DIRS.has(entry.name)) {
+          continue;
+        }
+        const full = path.join(dir, entry.name);
+        if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(entry.name)) {
+          violations.push(toPosixRelative(full));
+        }
+        inspectDir(full);
+      }
+    };
+    inspectDir(SRC_ROOT);
+    expect(violations).toEqual([]);
+  });
+
+  it('enforces hook-only files in src/hooks/, removes orphan src/services/, and enforces clean file casing', () => {
+    expect(fs.existsSync(path.join(SRC_ROOT, 'services'))).toBe(false);
+
+    const hookViolations: string[] = [];
+    for (const entry of fs.readdirSync(path.join(SRC_ROOT, 'hooks'))) {
+      if (!/^use[A-Z].*\.tsx?$/.test(entry)) {
+        hookViolations.push(`src/hooks/${entry}`);
+      }
+    }
+    expect(hookViolations).toEqual([]);
+
+    const casingViolations: string[] = [];
+    for (const filePath of walkFiles(SRC_ROOT)) {
+      const relPath = toPosixRelative(filePath);
+      const base = path.basename(relPath);
+      if (base.startsWith('_')) {
+        casingViolations.push(`${relPath}: leading underscore filename`);
+      }
+      if (
+        relPath.startsWith('src/components/') &&
+        !relPath.startsWith('src/components/ui/') &&
+        relPath.endsWith('.tsx') &&
+        !isTestOrFixtureFile(relPath) &&
+        !/^[A-Z]/.test(base)
+      ) {
+        casingViolations.push(`${relPath}: component TSX must be PascalCase`);
+      }
+      if (
+        relPath.endsWith('.ts') &&
+        !relPath.endsWith('.d.ts') &&
+        !relPath.includes('/providers/') &&
+        !/^[a-z]/.test(base)
+      ) {
+        casingViolations.push(`${relPath}: non-provider TS must be camelCase`);
+      }
+    }
+    expect(casingViolations).toEqual([]);
   });
 
   it('contains zero eslint-disable or @ts-* compiler suppressions across source files', () => {

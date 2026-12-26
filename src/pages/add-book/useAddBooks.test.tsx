@@ -33,7 +33,7 @@ vi.mock('../../lib/storage', () => ({
   uploadBase64Image: (...args: unknown[]) => mockUploadBase64Image(...args),
 }));
 
-vi.mock('../../lib/readingStatusCache', () => ({
+vi.mock('../../lib/reading-status-cache', () => ({
   commitBookUpsertDelta: (...args: unknown[]) =>
     mockCommitBookUpsertDelta(...args),
   invalidateReadingStatusQueries: (...args: unknown[]) =>

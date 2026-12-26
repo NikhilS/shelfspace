@@ -26,7 +26,7 @@ import {ReadStackCanvasCard} from '../pages/dashboard/ReadStackCanvasCard';
 import {ConstellationChart} from '../pages/constellations/ConstellationChart';
 import {Login} from '../pages/Login';
 import {OauthAuthorizeView} from '../pages/OauthAuthorizeView';
-import {WaitlistScreen} from '../components/account/WaitlistScreen';
+import {WaitlistView} from '../pages/WaitlistView';
 import {AppLayout} from '../components/layout/AppLayout';
 import type {
   BookRecommendationItem,
@@ -668,7 +668,7 @@ describe('Interactive <canvas> keyboard accessibility & page landmarks', () => {
     expect(screen.getByRole('status')).toHaveTextContent('');
   });
 
-  it('exposes skip-to-content link and #main-content landmark on AppLayout, Login (loading & loaded), OauthAuthorizeView, and WaitlistScreen', () => {
+  it('exposes skip-to-content link and #main-content landmark on AppLayout, Login (loading & loaded), OauthAuthorizeView, and WaitlistView', () => {
     // 1. AppLayout
     const appLayoutView = render(
       <MemoryRouter>
@@ -732,10 +732,10 @@ describe('Interactive <canvas> keyboard accessibility & page landmarks', () => {
     expect(returnLink.querySelector('button')).toBeNull();
     oauthView.unmount();
 
-    // 5. WaitlistScreen
+    // 5. WaitlistView
     const waitlistView = render(
       <MemoryRouter>
-        <WaitlistScreen
+        <WaitlistView
           user={{
             email: 'reader@example.com',
             displayName: 'Reader',

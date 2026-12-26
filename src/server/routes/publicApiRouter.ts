@@ -268,7 +268,7 @@ export function createPublicApiRouter(
         return;
       }
 
-      const {appRouter} = await import('../trpc/routers/_app');
+      const {appRouter} = await import('../trpc/routers');
       const oauthCtx = createOauthSecurityContext({
         req,
         res,
@@ -368,7 +368,7 @@ export function createPublicApiRouter(
       // 4. Delegate directly through the shared tRPC AppRouter caller so RBAC
       // (`libraryProcedure('editor')`), Server-Timing diagnostics, enrichment,
       // duplicate matching, and `sourceExternalId` idempotency stay 100% shared with UI!
-      const {appRouter} = await import('../trpc/routers/_app');
+      const {appRouter} = await import('../trpc/routers');
       const oauthCtx = createOauthSecurityContext({
         req,
         res,

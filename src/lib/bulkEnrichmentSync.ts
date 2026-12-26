@@ -4,7 +4,7 @@ import {
   applySyncChangesDeltaDetailed,
   reconcileLibraryHeroDelta,
   type ReadingStatusCacheUtils,
-} from './readingStatusCache';
+} from './reading-status-cache';
 import type {trpc} from './trpc';
 import {trpcVanilla} from './trpc';
 import type {CanonicalEnrichmentType} from '../schemas/libraryApi';
@@ -21,7 +21,7 @@ import {
   type SseBookProgressPayload,
   type SseJobSnapshotPayload,
   type SseProviderTelemetryPayload,
-} from '../hooks/bulkEnrichmentHelpers';
+} from './bulkEnrichmentHelpers';
 
 const MAX_SYNC_CHANGES_PAGES = 20;
 

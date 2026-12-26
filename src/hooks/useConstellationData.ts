@@ -23,7 +23,7 @@ import {
   runConstellationWorkerFullTopology,
   runConstellationWorkerGeometryOnly,
   selectRepresentativeClusterSample,
-} from './constellationDataHelpers';
+} from '../lib/constellationDataHelpers';
 
 export interface BookDoc extends Omit<
   BookDetails,

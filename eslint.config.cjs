@@ -56,17 +56,17 @@ const BARREL_DEEP_IMPORT_PATTERNS = [
   {
     group: [
       '**/lib/clustering/*',
-      '**/lib/readingStatusCache/*',
+      '**/lib/reading-status-cache/*',
       '**/services/book/*',
       '**/services/catalog/*',
       '**/services/catalog/providers/*',
-      '**/services/enrichmentJobCoordinator/*',
+      '**/services/enrichment-job-coordinator/*',
       '**/services/gemini/*',
       '**/services/library/*',
       '**/services/metadata/*',
       '**/services/metadata/providers/*',
       '**/services/oauth/*',
-      '**/services/readingTracker/*',
+      '**/services/reading-tracker/*',
       '**/services/recommendations/*',
       '**/services/staging/*',
     ],
@@ -374,6 +374,43 @@ module.exports = [
           patterns: [
             ...PATH_ALIAS_BAN_PATTERNS,
             ...BARREL_DEEP_IMPORT_PATTERNS,
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // Isomorphic Constants Isolation: src/constants/** must remain pure data/helpers with zero UI imports
+    files: ['src/constants/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            ...CLIENT_FIRESTORE_BAN_PATHS,
+            ...NODE_BUILTIN_BAN_PATHS,
+            {
+              name: 'react',
+              message:
+                'Isomorphic Constants Violation: src/constants/** must not import React.',
+            },
+          ],
+          patterns: [
+            ...PATH_ALIAS_BAN_PATTERNS,
+            ...BARREL_DEEP_IMPORT_PATTERNS,
+            {
+              group: [
+                '../pages/**',
+                '../../pages/**',
+                '../components/**',
+                '../../components/**',
+                '../hooks/**',
+                '../../hooks/**',
+              ],
+              message:
+                'Layering Violation: src/constants/** must not import from src/pages/**, src/components/**, or src/hooks/**.',
+            },
           ],
         },
       ],

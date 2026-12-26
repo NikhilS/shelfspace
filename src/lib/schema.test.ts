@@ -53,7 +53,7 @@ import {reviewDocConverter} from '../server/services/book/bookReviewService';
 import {bookTombstoneConverter} from '../server/services/book/bookTombstoneLedger';
 import {constellationTopologyConverter} from '../server/services/book/constellationTopologyService';
 import {readingStateConverter} from '../server/services/book/readingStateLedger';
-import {enrichmentJobConverter} from '../server/services/enrichmentJobCoordinator';
+import {enrichmentJobConverter} from '../server/services/enrichment-job-coordinator';
 import {pickOfTheDayCacheConverter} from '../server/services/gemini/pickOfTheDayCache';
 import {geolocationCacheConverter} from '../server/services/geolocation';
 import {libraryDocConverter} from '../server/services/library/libraryCrudService';

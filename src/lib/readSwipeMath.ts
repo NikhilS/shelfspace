@@ -1,4 +1,4 @@
-import type {Book} from '../../types';
+import type {Book} from '../types';
 
 export const READ_SWIPE_COOLDOWN_MS = 2 * 24 * 60 * 60 * 1000;
 

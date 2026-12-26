@@ -26,6 +26,7 @@
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx",
+    "scripts/build/**/*.ts",
     "e2e/**/*.ts",
     "*.ts",
     "*.tsx",

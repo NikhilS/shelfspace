@@ -21,7 +21,7 @@ import {
   applyOptimisticReadingStatusPatch,
   buildBookSnapshotHint,
   commitReadingStatusDelta,
-} from '../../lib/readingStatusCache';
+} from '../../lib/reading-status-cache';
 import {toast} from 'sonner';
 import {type User} from 'firebase/auth';
 

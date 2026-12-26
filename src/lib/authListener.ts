@@ -8,13 +8,10 @@ import {
   primeIdTokenFromUser,
   readAuthShellSnapshot,
   writeAuthShellSnapshot,
-} from '../lib/authTokenCache';
-import {
-  resetClientQueryCaches,
-  setActivePersistenceUid,
-} from '../lib/queryClient';
+} from './authTokenCache';
+import {resetClientQueryCaches, setActivePersistenceUid} from './queryClient';
 import {clearCachedAppPermissions} from '../hooks/useAppPermissions';
-import {trpcVanilla} from '../lib/trpc';
+import {trpcVanilla} from './trpc';
 import {useAuthStore, type AuthState} from '../stores/authStore';
 
 const PROFILE_FINGERPRINT_PREFIX = 'bookish_profile_fp_';

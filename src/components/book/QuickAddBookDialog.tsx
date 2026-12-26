@@ -22,7 +22,7 @@ import {
   applyOptimisticReadingStatusPatch,
   commitBookUpsertDelta,
   commitReadingStatusDelta,
-} from '../../lib/readingStatusCache';
+} from '../../lib/reading-status-cache';
 import {
   isDuplicateBook,
   normalizeBookDetails,

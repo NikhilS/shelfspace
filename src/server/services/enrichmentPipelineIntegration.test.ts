@@ -9,7 +9,7 @@ import {syncChanges} from './book';
 import {
   EnrichmentJobCoordinatorService,
   type EnrichmentSseEvent,
-} from './enrichmentJobCoordinator';
+} from './enrichment-job-coordinator';
 import {triggerBatchEnrichment} from './enrichmentService';
 import * as adminModule from './firebaseAdmin';
 import {libraryMetadataCache} from './library/libraryMetadataCache';

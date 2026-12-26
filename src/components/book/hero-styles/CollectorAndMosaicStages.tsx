@@ -10,7 +10,7 @@ import {
   SPINE_HEIGHT_CLASSES_CARD,
   SPINE_HEIGHT_CLASSES_HEADER,
   SPINE_HEIGHT_CLASSES_LIGHTBOX,
-} from './heroTilePrimitives';
+} from './HeroTilePrimitives';
 
 /**
  * Collector's Spine Row (`collector_spines`):

@@ -15,7 +15,7 @@ import {
   isQueryCacheRestored,
   subscribeToQueryCacheRestore,
 } from './lib/queryClient';
-import {initAuthListener} from './services/authListener';
+import {initAuthListener} from './lib/authListener';
 import {useAuthStore} from './stores/authStore';
 import {useAppStore} from './stores/appStore';
 import {useAppPermissions} from './hooks/useAppPermissions';
@@ -38,6 +38,7 @@ import {
   VISUALIZER_DESCRIPTORS,
   type VisualizerId,
 } from './constants/visualizerDescriptors';
+import {VISUALIZER_COMPONENT_LOADERS} from './lib/routePreload';
 import {resolveEffectiveTheme, syncDocumentThemeAndMeta} from './lib/themeSync';
 import {
   initPwaInstallCapture,
@@ -75,10 +76,10 @@ const Login = lazy(() =>
     import('./pages/Login').then(m => ({default: m.Login})),
   ),
 );
-const WaitlistScreen = lazy(() =>
+const WaitlistView = lazy(() =>
   retryModuleImport(() =>
-    import('./components/account/WaitlistScreen').then(m => ({
-      default: m.WaitlistScreen,
+    import('./pages/WaitlistView').then(m => ({
+      default: m.WaitlistView,
     })),
   ),
 );
@@ -154,7 +155,7 @@ const LAZY_VISUALIZER_VIEWS = new Map<
 >(
   VISUALIZER_DESCRIPTORS.map(descriptor => [
     descriptor.id,
-    lazy(() => retryModuleImport(descriptor.loadComponent)),
+    lazy(() => retryModuleImport(VISUALIZER_COMPONENT_LOADERS[descriptor.id])),
   ]),
 );
 
@@ -453,7 +454,7 @@ function AuthGuard({children}: {children: React.ReactNode}) {
   ) {
     return (
       <Suspense fallback={<LoadingScreen />}>
-        <WaitlistScreen
+        <WaitlistView
           user={{
             email: user.email || '',
             displayName: user.displayName,

@@ -31,7 +31,7 @@ vi.mock('../../hooks/useAppPermissions', () => ({
   useAppPermissions: () => mockUseAppPermissions(),
 }));
 
-vi.mock('../../lib/readingStatusCache', () => ({
+vi.mock('../../lib/reading-status-cache', () => ({
   commitBookUpsertDelta: (...args: unknown[]) =>
     mockCommitBookUpsertDelta(...args),
 }));

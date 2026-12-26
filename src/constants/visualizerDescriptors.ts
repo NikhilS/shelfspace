@@ -1,5 +1,4 @@
-import type React from 'react';
-import {partitionUnreadSwipeBooks} from '../pages/read-swipe/readSwipeMath';
+import {partitionUnreadSwipeBooks} from '../lib/readSwipeMath';
 import type {Book} from '../types';
 
 export const CONSTELLATION_MIN_BOOKS = 3;
@@ -12,10 +11,6 @@ export type VisualizerScope = 'library' | 'readingRoom';
 export type VisualizerIconName = 'clock' | 'globe' | 'sparkles' | 'layers';
 
 export type VisualizerPermissionLevel = 'viewer' | 'editor';
-
-export type VisualizerComponentLoader = () => Promise<{
-  default: React.ComponentType;
-}>;
 
 export interface VisualizerReadiness {
   isReady: boolean;
@@ -40,7 +35,6 @@ export interface VisualizerDescriptor {
   minBooksRequired: number;
   tabularBadge?: boolean;
   tabularSubtitle?: boolean;
-  loadComponent: VisualizerComponentLoader;
   computeReadiness: (books: Book[]) => VisualizerReadiness;
 }
 
@@ -144,8 +138,6 @@ export const VISUALIZER_DESCRIPTORS: readonly VisualizerDescriptor[] = [
     preloadKey: 'timeline',
     scopes: ['library', 'readingRoom'],
     minBooksRequired: 1,
-    loadComponent: () =>
-      import('../pages/TimelineView').then(m => ({default: m.TimelineView})),
     computeReadiness: evaluateTimelineReadiness,
   },
   {
@@ -161,8 +153,6 @@ export const VISUALIZER_DESCRIPTORS: readonly VisualizerDescriptor[] = [
     preloadKey: 'worldMap',
     scopes: ['library', 'readingRoom'],
     minBooksRequired: 1,
-    loadComponent: () =>
-      import('../pages/WorldMap').then(m => ({default: m.WorldMap})),
     computeReadiness: evaluateWorldMapReadiness,
   },
   {
@@ -179,10 +169,6 @@ export const VISUALIZER_DESCRIPTORS: readonly VisualizerDescriptor[] = [
     scopes: ['library', 'readingRoom'],
     minBooksRequired: CONSTELLATION_MIN_BOOKS,
     tabularSubtitle: true,
-    loadComponent: () =>
-      import('../pages/ConstellationMap').then(m => ({
-        default: m.ConstellationMap,
-      })),
     computeReadiness: evaluateConstellationReadiness,
   },
   {
@@ -198,8 +184,6 @@ export const VISUALIZER_DESCRIPTORS: readonly VisualizerDescriptor[] = [
     scopes: ['library'],
     minBooksRequired: 1,
     tabularBadge: true,
-    loadComponent: () =>
-      import('../pages/ReadSwipeView').then(m => ({default: m.ReadSwipeView})),
     computeReadiness: evaluateReadSwipeReadiness,
   },
 ];

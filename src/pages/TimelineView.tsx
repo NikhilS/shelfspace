@@ -19,7 +19,7 @@ import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
 import {
   VisualizerPerspectiveNav,
   VisualizerWorkspaceLayout,
-} from '../components/book/VisualizerWorkspaceLayout';
+} from '../components/visualizer/VisualizerWorkspaceLayout';
 import {BookLoader} from '../components/ui/loader';
 import {type Book} from '../types';
 import {

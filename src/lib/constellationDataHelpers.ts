@@ -8,17 +8,17 @@ import {
   computeSemanticNeighbors,
   computeSoftClusterMemberships,
   normalizeAndRelaxPositions,
-} from '../lib/clustering';
+} from './clustering';
 import {
   runUmapWorkerFullTopology,
   runUmapWorkerGeometryOnly,
   type UmapWorkerTopologyResponse,
-} from '../lib/umapWorkerAdapter';
+} from './umapWorkerAdapter';
 import type {
   BookDoc,
   ConstellationNeighbor,
   ScatterPoint,
-} from './useConstellationData';
+} from '../hooks/useConstellationData';
 
 export type WorkerTopologyResponse = UmapWorkerTopologyResponse;
 

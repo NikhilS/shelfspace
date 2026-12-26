@@ -27,7 +27,7 @@ import {
   EnrichmentJobCoordinatorService,
   type CloudTasksConfig,
   type EnrichmentWorkerTaskPayload,
-} from './services/enrichmentJobCoordinator';
+} from './services/enrichment-job-coordinator';
 import * as enrichmentServiceModule from './services/enrichmentService';
 import * as adminModule from './services/firebaseAdmin';
 import {createFakeFirestore, type FakeFirestore} from './testing/fakeFirestore';

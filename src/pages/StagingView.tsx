@@ -19,7 +19,7 @@ import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {
   commitBookUpsertDelta,
   setLibraryPendingStagedCountInCaches,
-} from '../lib/readingStatusCache';
+} from '../lib/reading-status-cache';
 import {preloadRouteChunk} from '../lib/routePreload';
 import {getTabPanelAriaProps} from '../lib/tablistA11y';
 import {trpc, trpcVanilla} from '../lib/trpc';

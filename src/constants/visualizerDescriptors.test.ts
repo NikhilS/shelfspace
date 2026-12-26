@@ -33,7 +33,6 @@ describe('visualizerDescriptors', () => {
       );
       expect(descriptor.requiredPermission).toBe('viewer');
       expect(descriptor.iconName).toBeTruthy();
-      expect(typeof descriptor.loadComponent).toBe('function');
       expect(typeof descriptor.computeReadiness).toBe('function');
     }
   });

@@ -15,7 +15,7 @@ import {
 import * as libraryService from './services/library';
 import {libraryMetadataCache} from './services/library/libraryMetadataCache';
 import {OauthService} from './services/oauth';
-import {getUnreadLibraryBooks} from './services/readingTracker/readingShelfHydrator';
+import {getUnreadLibraryBooks} from './services/reading-tracker/readingShelfHydrator';
 import * as stagingService from './services/staging';
 import {createFakeFirestore, type FakeFirestore} from './testing/fakeFirestore';
 

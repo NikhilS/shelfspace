@@ -14,7 +14,7 @@ import {
   commitBookUpsertDelta,
   commitReadingStatusDelta,
   removeBookFromReadingCaches,
-} from '../../lib/readingStatusCache';
+} from '../../lib/reading-status-cache';
 import {useCoverTransitionStore} from '../../stores/coverTransitionStore';
 import {
   selectBookWithOverlay,

@@ -10,7 +10,7 @@ import {runDuplicateDetectionWorker} from '../../lib/duplicateDetectionWorker';
 import {
   commitBookDeleteDelta,
   removeBookFromReadingCaches,
-} from '../../lib/readingStatusCache';
+} from '../../lib/reading-status-cache';
 import {
   makeEntityBookKey,
   useEntityCacheStore,

@@ -1,13 +1,13 @@
 import {useState} from 'react';
-import {trpc} from '../../lib/trpc';
-import {Button} from '../ui/button';
-import {BookLoader} from '../ui/loader';
-import {SkipToContentLink} from '../layout/SkipToContentLink';
+import {trpc} from '../lib/trpc';
+import {Button} from '../components/ui/button';
+import {BookLoader} from '../components/ui/loader';
+import {SkipToContentLink} from '../components/layout/SkipToContentLink';
 import {BookOpen, RefreshCw, LogOut, User} from 'lucide-react';
-import {WaitlistPassIllustration} from '../ui/gate-spot-illustrations';
+import {WaitlistPassIllustration} from '../components/ui/gate-spot-illustrations';
 import {toast} from 'sonner';
 
-interface WaitlistScreenProps {
+interface WaitlistViewProps {
   user: {
     email: string;
     displayName?: string | null;
@@ -17,11 +17,11 @@ interface WaitlistScreenProps {
   onSignOut: () => Promise<void> | void;
 }
 
-export function WaitlistScreen({
+export function WaitlistView({
   user,
   onRefetchPermissions,
   onSignOut,
-}: WaitlistScreenProps) {
+}: WaitlistViewProps) {
   const [isChecking, setIsChecking] = useState(false);
 
   const {

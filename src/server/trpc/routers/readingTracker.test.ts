@@ -1,14 +1,14 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {appRouter} from './_app';
+import {appRouter} from './index';
 import {
   getPersonalReadingShelf,
   getExportReviews,
   getUnreadLibraryBooks,
   searchUnifiedCatalog,
   trackBook,
-} from '../../services/readingTracker';
+} from '../../services/reading-tracker';
 
-vi.mock('../../services/readingTracker', () => ({
+vi.mock('../../services/reading-tracker', () => ({
   getExportReviews: vi.fn(),
   getPersonalReadingShelf: vi.fn(),
   getUnreadLibraryBooks: vi.fn(),

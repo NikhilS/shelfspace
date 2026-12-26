@@ -1,10 +1,10 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {commitBookUpsertDelta} from './readingStatusCache/deltaCommitters';
-import {applyBookPatchesToCaches} from '../hooks/bulkEnrichmentHelpers';
+import {commitBookUpsertDelta} from './reading-status-cache/deltaCommitters';
+import {applyBookPatchesToCaches} from './bulkEnrichmentHelpers';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
 import {handleTablistKeyDown} from './tablistA11y';
 import type {Book, Library} from '../types';
-import type {ReadingStatusCacheUtils} from './readingStatusCache/types';
+import type {ReadingStatusCacheUtils} from './reading-status-cache/types';
 
 describe('Post-Audit Hardening Regressions (Client Cache, Enrichment & A11y)', () => {
   beforeEach(() => {

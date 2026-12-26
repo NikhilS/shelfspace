@@ -30,7 +30,7 @@ import {
 } from './runtimeLifecycle';
 import type * as authModule from './auth';
 import type * as libraryServiceModule from './services/library';
-import type * as enrichmentCoordinatorModule from './services/enrichmentJobCoordinator';
+import type * as enrichmentCoordinatorModule from './services/enrichment-job-coordinator';
 import type * as geminiModule from './services/gemini';
 
 export interface LoadedBackendModules {
@@ -140,12 +140,12 @@ export function getDefaultBackendModules(): Promise<LoadedBackendModules> {
         {enrichmentJobCoordinator},
       ] = await Promise.all([
         import('@trpc/server/adapters/express'),
-        import('./trpc/routers/_app'),
+        import('./trpc/routers'),
         import('./trpc/trpc'),
         import('./services/firebaseAdmin'),
         import('./auth'),
         import('./services/library'),
-        import('./services/enrichmentJobCoordinator'),
+        import('./services/enrichment-job-coordinator'),
       ]);
 
       try {
@@ -512,7 +512,7 @@ export function createApiApp(
       } = loadedModules;
       const enrichmentJobCoordinator =
         loadedModules.enrichmentJobCoordinator ??
-        (await import('./services/enrichmentJobCoordinator'))
+        (await import('./services/enrichment-job-coordinator'))
           .enrichmentJobCoordinator;
 
       const rawLibraryId =
@@ -919,7 +919,7 @@ export function createApiApp(
 
       const verifyWorkerOidcToken =
         options.verifyWorkerOidcToken ??
-        (await import('./services/enrichmentJobCoordinator'))
+        (await import('./services/enrichment-job-coordinator'))
           .verifyCloudTasksOidcToken;
       const authResult = await verifyWorkerOidcToken(req.headers.authorization);
       if (!authResult.ok) {
@@ -938,7 +938,7 @@ export function createApiApp(
       const loadedModules = await getBackendModules();
       const coordinator =
         loadedModules.enrichmentJobCoordinator ??
-        (await import('./services/enrichmentJobCoordinator'))
+        (await import('./services/enrichment-job-coordinator'))
           .enrichmentJobCoordinator;
 
       const result = await coordinator.executeDispatchedWorkerTask({

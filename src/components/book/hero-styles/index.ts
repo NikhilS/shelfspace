@@ -18,4 +18,4 @@ export {
   type HeroStageVariant,
   type HeroStyleStageProps,
   type SpineWidthTier,
-} from './heroTilePrimitives';
+} from './HeroTilePrimitives';

@@ -5,7 +5,7 @@ import {
   applyOptimisticReadingStatusPatch,
   buildBookSnapshotHint,
   commitReadingStatusDelta,
-} from '../../lib/readingStatusCache';
+} from '../../lib/reading-status-cache';
 import {trpc, trpcVanilla} from '../../lib/trpc';
 import {useAuth} from '../../stores/authStore';
 import type {Book, Library, ReadingStatusValue} from '../../types';
@@ -16,7 +16,7 @@ import {
   partitionUnreadSwipeBooks,
   reconcileSwipeQueue,
   shuffleEligibleBooks,
-} from './readSwipeMath';
+} from '../../lib/readSwipeMath';
 
 const UNDO_BANNER_DURATION_MS = 4000;
 

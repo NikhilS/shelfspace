@@ -1,10 +1,10 @@
 import type {EnrichmentTier} from '../constants/enrichment';
 import type {CanonicalEnrichmentType} from '../schemas/libraryApi';
-import type {trpc} from '../lib/trpc';
+import type {trpc} from './trpc';
 import {
   applySyncChangesDeltaToCaches,
   type SyncChangesDeltaPayload,
-} from '../lib/readingStatusCache';
+} from './reading-status-cache';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
 import type {Book} from '../types';
 

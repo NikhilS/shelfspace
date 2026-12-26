@@ -12,7 +12,7 @@ import {
   buildBookSnapshotHint,
   commitBookUpsertDelta,
   commitReadingStatusDelta,
-} from '../../lib/readingStatusCache';
+} from '../../lib/reading-status-cache';
 import type {
   Book,
   TrackedBookItem,

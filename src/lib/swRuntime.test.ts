@@ -7,7 +7,7 @@ import vm from 'vm';
 import {
   computeServiceWorkerBuildDigest,
   stampServiceWorkerFile,
-} from './swBuildVersion';
+} from '../../scripts/build/swBuildVersion';
 
 interface RecordedCacheEntry {
   requestUrl: string;

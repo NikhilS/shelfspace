@@ -15,7 +15,7 @@ import {ArchivalCoverImage} from '../../components/book/ArchivalCoverImage';
 import {toTitleCase} from '../../lib/utils';
 import {prefersReducedMotion} from '../../stores/coverTransitionStore';
 import type {Book} from '../../types';
-import {getBookReadingStatusForUser} from './readSwipeMath';
+import {getBookReadingStatusForUser} from '../../lib/readSwipeMath';
 
 const SWIPE_THRESHOLD_PX = 90;
 const SWIPE_VELOCITY_THRESHOLD = 400;

@@ -8,14 +8,13 @@
   "include": [
     "server.ts",
     "vite.config.ts",
+    "scripts/build/**/*.ts",
     "src/server/**/*.ts",
     "src/schemas/**/*.ts",
     "src/constants/**/*.ts",
     "src/types/**/*.ts",
-    "src/lib/swBuildVersion.ts",
-    "src/lib/buildPostProcess.ts",
-    "src/lib/resolveBuildInfo.ts",
     "src/lib/duplicateDetection.ts",
+    "src/lib/readSwipeMath.ts",
     "src/lib/clustering/**/*.ts",
     "firebase-applet-config.json"
   ],
@@ -23,7 +22,7 @@
     "node_modules",
     "build",
     "dist",
-    "src/constants/visualizerDescriptors.ts",
+    "scripts/build/**/*.test.ts",
     "src/**/*.test.ts",
     "src/**/*.test.tsx"
   ]

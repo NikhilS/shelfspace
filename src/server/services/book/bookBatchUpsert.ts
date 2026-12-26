@@ -29,7 +29,7 @@ import {
   bookTombstoneConverter,
   clearBookTombstoneInBatch,
 } from './bookTombstoneLedger';
-import {getCloudTasksConfig} from '../enrichmentJobCoordinator';
+import {getCloudTasksConfig} from '../enrichment-job-coordinator';
 import {
   assertSafeDocId,
   fetchExistingBookDataForSnapshot,
@@ -992,7 +992,7 @@ export async function batchUpsert(
       .map(op => op.bookId);
     try {
       const {enrichmentJobCoordinator} =
-        await import('../enrichmentJobCoordinator');
+        await import('../enrichment-job-coordinator');
       if (missingGenreIds.length > 0) {
         await enrichmentJobCoordinator.startJob(
           userId || 'system',

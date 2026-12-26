@@ -1,7 +1,28 @@
+import type React from 'react';
 import {
   VISUALIZER_DESCRIPTORS,
   type VisualizerId,
 } from '../constants/visualizerDescriptors';
+
+export type VisualizerComponentLoader = () => Promise<{
+  default: React.ComponentType;
+}>;
+
+export const VISUALIZER_COMPONENT_LOADERS: Record<
+  VisualizerId,
+  VisualizerComponentLoader
+> = {
+  timeline: () =>
+    import('../pages/TimelineView').then(m => ({default: m.TimelineView})),
+  worldMap: () =>
+    import('../pages/WorldMap').then(m => ({default: m.WorldMap})),
+  constellation: () =>
+    import('../pages/ConstellationMap').then(m => ({
+      default: m.ConstellationMap,
+    })),
+  readSwipe: () =>
+    import('../pages/ReadSwipeView').then(m => ({default: m.ReadSwipeView})),
+};
 
 export type PreloadableRouteKey =
   | 'dashboard'
@@ -21,10 +42,6 @@ interface NetworkInformationLike {
   effectiveType?: string;
 }
 
-const visualizerImporters = Object.fromEntries(
-  VISUALIZER_DESCRIPTORS.map(d => [d.preloadKey, d.loadComponent]),
-) as Record<VisualizerId, () => Promise<unknown>>;
-
 const routeImporters: Record<PreloadableRouteKey, () => Promise<unknown>> = {
   dashboard: () => import('../pages/Dashboard'),
   login: () => import('../pages/Login'),
@@ -36,7 +53,7 @@ const routeImporters: Record<PreloadableRouteKey, () => Promise<unknown>> = {
   staging: () => import('../pages/StagingView'),
   admin: () => import('../pages/AdminDashboard'),
   oauthAuthorize: () => import('../pages/OauthAuthorizeView'),
-  ...visualizerImporters,
+  ...VISUALIZER_COMPONENT_LOADERS,
 };
 
 const preloadedRoutes = new Set<PreloadableRouteKey>();

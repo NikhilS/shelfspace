@@ -6,7 +6,7 @@ import {
   getUnreadLibraryBooks,
   searchUnifiedCatalog,
   trackBook,
-} from '../../services/readingTracker';
+} from '../../services/reading-tracker';
 import {safeIdSchema, safeImageUrlSchema} from '../../../schemas/common';
 import {safeBookOrStateIdSchema} from '../../../schemas/readingState';
 import {

@@ -8,7 +8,7 @@ import {
   type TRPCLink,
 } from '@trpc/client';
 import {observable} from '@trpc/server/observable';
-import type {AppRouter} from '../server/trpc/routers/_app';
+import type {AppRouter} from '../server/trpc/routers';
 import {auth} from '../firebase';
 import {useAuthStore} from '../stores/authStore';
 import {

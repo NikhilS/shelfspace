@@ -17,7 +17,7 @@ import {
   type PerBookJobStage,
   type ProviderTelemetrySummary,
   type SseJobSnapshotPayload,
-} from './bulkEnrichmentHelpers';
+} from '../lib/bulkEnrichmentHelpers';
 import {
   dispatchEnrichmentSseFrame,
   drainSyncChangesPages,

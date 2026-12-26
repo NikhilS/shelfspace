@@ -16,7 +16,7 @@ import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
 import {
   VisualizerPerspectiveNav,
   VisualizerWorkspaceLayout,
-} from '../components/book/VisualizerWorkspaceLayout';
+} from '../components/visualizer/VisualizerWorkspaceLayout';
 import {Flame, Globe2, Grid, Sparkles} from 'lucide-react';
 import {SearchInput} from '../components/ui/search-input';
 import {SegmentedControl} from '../components/ui/segmented-control';

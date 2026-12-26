@@ -10,9 +10,9 @@ import {
 import {useParams, useSearchParams} from 'react-router-dom';
 import type {ScatterPoint} from '../../hooks/useConstellationData';
 import {useResolvedDarkTheme} from '../../hooks/useResolvedDarkTheme';
-import {VisualizerWorkspaceLayout} from '../../components/book/VisualizerWorkspaceLayout';
+import {VisualizerWorkspaceLayout} from '../../components/visualizer/VisualizerWorkspaceLayout';
 import type {Point2D} from '../../lib/clustering';
-import {renderConstellationFrame} from './ConstellationCanvasRenderer';
+import {renderConstellationFrame} from './constellationCanvasRenderer';
 import {ConstellationInspector} from './ConstellationInspector';
 import {
   ConstellationHudBar,

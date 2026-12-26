@@ -19,7 +19,7 @@ import * as adminModule from '../services/firebaseAdmin';
 import {listBooks, syncChanges} from '../services/book/bookReadService';
 import {bookTombstoneConverter} from '../services/book/bookTombstoneLedger';
 import {libraryMetadataCache} from '../services/library/libraryMetadataCache';
-import {enrichmentJobConverter} from '../services/enrichmentJobCoordinator/jobStore';
+import {enrichmentJobConverter} from '../services/enrichment-job-coordinator/jobStore';
 import {
   oauthAuthCodeDocConverter,
   oauthTokenDocConverter,

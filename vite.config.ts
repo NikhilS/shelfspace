@@ -8,9 +8,9 @@ import {
   collectOfflineChunkUrlsFromBundle,
   precompressDistAssets,
   writeOfflineChunksManifest,
-} from './src/lib/buildPostProcess.ts';
-import {resolveBuildInfo} from './src/lib/resolveBuildInfo.ts';
-import {stampServiceWorkerFile} from './src/lib/swBuildVersion.ts';
+} from './scripts/build/buildPostProcess.ts';
+import {resolveBuildInfo} from './scripts/build/resolveBuildInfo.ts';
+import {stampServiceWorkerFile} from './scripts/build/swBuildVersion.ts';
 
 function resolveVendorChunkGroup(id: string): string | null {
   if (!id.includes('node_modules')) {
@@ -140,6 +140,7 @@ export default defineConfig(() => {
             environment: 'node',
             globals: true,
             include: [
+              'scripts/build/**/*.test.ts',
               'src/server/**/*.test.ts',
               'src/schemas/**/*.test.ts',
               'src/constants/**/*.test.ts',

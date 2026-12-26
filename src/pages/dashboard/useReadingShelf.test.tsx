@@ -27,7 +27,7 @@ vi.mock('sonner', () => ({
   },
 }));
 
-vi.mock('../../lib/readingStatusCache', () => ({
+vi.mock('../../lib/reading-status-cache', () => ({
   applyOptimisticReadingStatusPatch: (...args: unknown[]) =>
     mockApplyOptimisticPatch(...args),
   buildBookSnapshotHint: () => ({title: 'Dune', author: 'Frank Herbert'}),

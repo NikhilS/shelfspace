@@ -7,7 +7,7 @@ import {
 } from '../../testing/fakeFirestore';
 import {normalizeFirestoreTimestamp} from './bookPartitioner';
 import {listBooks} from './bookReadService';
-import {getPersonalReadingShelf} from '../readingTracker/readingShelfHydrator';
+import {getPersonalReadingShelf} from '../reading-tracker/readingShelfHydrator';
 
 describe('Firestore timestamp normalization & mixed-format sorting', () => {
   let fake: FakeFirestore;

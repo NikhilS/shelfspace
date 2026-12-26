@@ -11,7 +11,7 @@ import {
 import {
   type ActiveEnrichmentJobLeaseSummary,
   enrichmentJobCoordinator,
-} from '../enrichmentJobCoordinator';
+} from '../enrichment-job-coordinator';
 import {
   type CompletedProcedureSpan,
   recordSpanOutboundCall,

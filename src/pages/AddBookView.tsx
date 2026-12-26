@@ -33,7 +33,7 @@ import {
   applyOptimisticReadingStatusPatch,
   commitBookUpsertDelta,
   commitReadingStatusDelta,
-} from '../lib/readingStatusCache';
+} from '../lib/reading-status-cache';
 import type {TrackedShelfStatus} from '../types';
 
 import {BookSearch} from '../components/import/BookSearch';

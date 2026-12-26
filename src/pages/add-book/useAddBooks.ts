@@ -11,7 +11,7 @@ import {trpc, trpcVanilla} from '../../lib/trpc';
 import {
   commitBookUpsertDelta,
   setLibraryPendingStagedCountInCaches,
-} from '../../lib/readingStatusCache';
+} from '../../lib/reading-status-cache';
 import {useAuth} from '../../stores/authStore';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 

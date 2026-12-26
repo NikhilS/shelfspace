@@ -8,13 +8,13 @@ import {createAppQueryClient} from '../lib/queryClient';
 import {createCustomFetch, createTrpcClientLinks} from '../lib/trpc';
 import {FakeFirestore} from './testing/fakeFirestore';
 import {createApiApp} from './createApiApp';
-import {appRouter, type AppRouter} from './trpc/routers/_app';
+import {appRouter, type AppRouter} from './trpc/routers';
 import type * as metadataRegistryModule from './services/metadata/registry';
 import {createContext} from './trpc/trpc';
 import * as tokenVerifierModule from './auth/tokenVerifier';
 import * as allowlistServiceModule from './auth/allowlistService';
 import {verifyLibraryAccess} from './services/library';
-import {enrichmentJobCoordinator} from './services/enrichmentJobCoordinator';
+import {enrichmentJobCoordinator} from './services/enrichment-job-coordinator';
 
 let fakeDb = new FakeFirestore();
 

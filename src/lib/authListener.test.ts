@@ -4,7 +4,7 @@ import {
   getCachedIdToken,
   isLiveAuthResolved,
   resetLiveAuthGateForTests,
-} from '../lib/authTokenCache';
+} from './authTokenCache';
 import {useAuthStore} from '../stores/authStore';
 
 let capturedAuthCallback: ((user: User | null) => void) | null = null;
@@ -28,12 +28,12 @@ vi.mock('../firebase', () => ({
   },
 }));
 
-vi.mock('../lib/queryClient', () => ({
+vi.mock('./queryClient', () => ({
   resetClientQueryCaches: vi.fn().mockResolvedValue(undefined),
   setActivePersistenceUid: vi.fn(),
 }));
 
-vi.mock('../lib/trpc', () => ({
+vi.mock('./trpc', () => ({
   trpcVanilla: {
     user: {
       syncProfile: {

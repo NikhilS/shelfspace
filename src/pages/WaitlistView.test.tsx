@@ -1,6 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {render, screen, fireEvent, waitFor} from '@testing-library/react';
-import {WaitlistScreen} from './WaitlistScreen';
+import {WaitlistView} from './WaitlistView';
 
 const mockMutateJoin = vi.fn();
 const mockRefetchWaitlist = vi.fn();
@@ -20,7 +20,7 @@ let mockWaitlistQueryData: {
 
 let mockIsLoading = false;
 
-vi.mock('../../lib/trpc', () => ({
+vi.mock('../lib/trpc', () => ({
   trpc: {
     auth: {
       getWaitlistStatus: {
@@ -54,7 +54,7 @@ vi.mock('sonner', () => ({
   },
 }));
 
-describe('WaitlistScreen', () => {
+describe('WaitlistView', () => {
   const user = {
     email: 'reader@example.com',
     displayName: 'Test Reader',
@@ -73,7 +73,7 @@ describe('WaitlistScreen', () => {
     mockWaitlistQueryData = null;
 
     render(
-      <WaitlistScreen
+      <WaitlistView
         user={user}
         onRefetchPermissions={mockRefetchPermissions}
         onSignOut={mockSignOut}
@@ -88,7 +88,7 @@ describe('WaitlistScreen', () => {
     mockWaitlistQueryData = {status: 'not_requested'};
 
     render(
-      <WaitlistScreen
+      <WaitlistView
         user={user}
         onRefetchPermissions={mockRefetchPermissions}
         onSignOut={mockSignOut}
@@ -125,7 +125,7 @@ describe('WaitlistScreen', () => {
     };
 
     render(
-      <WaitlistScreen
+      <WaitlistView
         user={user}
         onRefetchPermissions={mockRefetchPermissions}
         onSignOut={mockSignOut}
@@ -154,7 +154,7 @@ describe('WaitlistScreen', () => {
     mockWaitlistQueryData = {status: 'approved'};
 
     render(
-      <WaitlistScreen
+      <WaitlistView
         user={user}
         onRefetchPermissions={mockRefetchPermissions}
         onSignOut={mockSignOut}
@@ -178,7 +178,7 @@ describe('WaitlistScreen', () => {
     mockWaitlistQueryData = {status: 'rejected'};
 
     render(
-      <WaitlistScreen
+      <WaitlistView
         user={user}
         onRefetchPermissions={mockRefetchPermissions}
         onSignOut={mockSignOut}
@@ -196,7 +196,7 @@ describe('WaitlistScreen', () => {
     mockWaitlistQueryData = {status: 'not_requested'};
 
     render(
-      <WaitlistScreen
+      <WaitlistView
         user={user}
         onRefetchPermissions={mockRefetchPermissions}
         onSignOut={mockSignOut}

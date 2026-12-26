@@ -12,7 +12,7 @@ import {rerankCandidatesWithDecisions} from '../gemini';
 import {
   getPersonalReadingShelf,
   getUnreadLibraryBooks,
-} from '../readingTracker';
+} from '../reading-tracker';
 import {
   addDismissedRecommendation,
   getDismissedRecommendations,

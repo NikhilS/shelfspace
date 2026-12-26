@@ -5,7 +5,7 @@ import {
   extractYearLabel,
   type HeroStyleStageProps,
   PLINTH_ROTATION_CLASSES,
-} from './heroTilePrimitives';
+} from './HeroTilePrimitives';
 
 /**
  * 1. Vitsoe 606 Modular Face-Out Rail (Two-tier Dieter Rams aluminum wall tracks & shelf ledges)

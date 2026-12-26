@@ -1,7 +1,7 @@
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import type {ClientBuildInfo} from './buildInfo';
+import type {ClientBuildInfo} from '../../src/lib/buildInfo';
 
 export interface ResolveBuildInfoOptions {
   cwd?: string;

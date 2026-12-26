@@ -2,7 +2,7 @@ import {
   type ArchivalSceneProps,
   HorizontalBookStack,
   PackedBookRow,
-} from './illustrationPrimitives';
+} from './IllustrationPrimitives';
 
 /**
  * Scene 0: Grand Arched Reading Hall

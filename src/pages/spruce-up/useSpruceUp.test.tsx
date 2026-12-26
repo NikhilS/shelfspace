@@ -43,7 +43,7 @@ vi.mock('../../hooks/useLibraryData', () => ({
   useLibraryData: (...args: unknown[]) => mockUseLibraryData(...args),
 }));
 
-vi.mock('../../lib/readingStatusCache', () => ({
+vi.mock('../../lib/reading-status-cache', () => ({
   removeBookFromReadingCaches: (...args: unknown[]) =>
     mockRemoveBookFromReadingCaches(...args),
   commitBookDeleteDelta: (...args: unknown[]) =>

@@ -9,7 +9,7 @@ import {
   commitBookDeleteDelta,
   commitReadingStatusDelta,
   removeBookFromReadingCaches,
-} from '../lib/readingStatusCache';
+} from '../lib/reading-status-cache';
 
 export function useSelection(
   libraryId: string | undefined,

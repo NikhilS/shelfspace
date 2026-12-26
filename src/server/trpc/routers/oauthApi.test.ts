@@ -5,7 +5,7 @@ import type {SecurityContext} from '../../auth/types';
 import * as adminModule from '../../services/firebaseAdmin';
 import {computePkceS256Challenge} from '../../services/oauth';
 import {createFakeFirestore} from '../../testing/fakeFirestore';
-import {appRouter} from './_app';
+import {appRouter} from './index';
 
 function makeTestContext(options: {
   isAdmin: boolean;

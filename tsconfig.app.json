@@ -16,9 +16,6 @@
     "dist",
     "src/server/**",
     "src/workers/**",
-    "src/lib/swBuildVersion.ts",
-    "src/lib/buildPostProcess.ts",
-    "src/lib/resolveBuildInfo.ts",
     "src/setupTests.ts",
     "src/**/*.test.ts",
     "src/**/*.test.tsx"

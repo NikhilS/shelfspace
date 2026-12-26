@@ -2,7 +2,7 @@ import {
   type ArchivalSceneProps,
   HorizontalBookStack,
   PackedBookRow,
-} from './illustrationPrimitives';
+} from './IllustrationPrimitives';
 
 /**
  * Scene 1: Cartographer's Observatory & Map Room

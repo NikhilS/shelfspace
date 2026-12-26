@@ -17,7 +17,7 @@ import {catalogOrchestrator} from '../catalog';
 import {
   getPersonalReadingShelf,
   getUnreadLibraryBooks,
-} from '../readingTracker';
+} from '../reading-tracker';
 import {
   getDismissedRecommendations,
   addDismissedRecommendation,
@@ -26,7 +26,7 @@ import * as geminiRecommendations from '../gemini/recommendations';
 import type {
   ReadingShelfSummary,
   UnreadLibraryBookItem,
-} from '../readingTracker';
+} from '../reading-tracker';
 
 let activeFake = createFakeFirestore();
 
@@ -41,7 +41,7 @@ vi.mock('../catalog', () => ({
   },
 }));
 
-vi.mock('../readingTracker', () => ({
+vi.mock('../reading-tracker', () => ({
   getPersonalReadingShelf: vi.fn(),
   getUnreadLibraryBooks: vi.fn(),
 }));
