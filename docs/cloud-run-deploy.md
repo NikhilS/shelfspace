@@ -10,13 +10,14 @@ Create a dedicated Cloud Run runtime service account (e.g. `bookish-runner@ai-st
 
 - `bookish-runner`:
   - `roles/datastore.user` (Firestore read/write)
+  - `roles/firebaseauth.viewer` (read-only Firebase Auth `getUser()` lookup for revocation/disabled checks)
   - `roles/storage.objectAdmin` scoped strictly to bucket `gs://ai-studio-project-491616.firebasestorage.app`
   - `roles/cloudtasks.enqueuer` (enqueue enrichment worker tasks)
   - `roles/iam.serviceAccountUser` on `bookish-tasks-invoker` (sign OIDC task tokens)
   - `roles/secretmanager.secretAccessor` scoped to the app secrets below
   - `roles/logging.logWriter` and `roles/errorreporting.writer`
 - `bookish-tasks-invoker`:
-  - `roles/run.invoker` on the `bookish` Cloud Run service
+  - `roles/run.invoker` on the `book-ish` Cloud Run service
 
 ## 2. Secret Manager & Environment Configuration
 

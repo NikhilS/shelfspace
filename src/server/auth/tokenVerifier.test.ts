@@ -1,6 +1,7 @@
 // @vitest-environment node
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {TRPCError} from '@trpc/server';
+import {serverLogger} from '../logging/logger';
 import {createSecurityContext} from './context';
 import {
   AuthServiceUnavailableError,
@@ -191,5 +192,44 @@ describe('TokenVerifier — 60s per-UID revocation/disabled LRU cache & 503 outa
     ).rejects.toMatchObject({
       code: 'SERVICE_UNAVAILABLE',
     } satisfies Partial<TRPCError>);
+  });
+
+  it('logs structured error code and message without exposing the JWT when getUser fails due to IAM permission errors', async () => {
+    const loggerErrorSpy = vi
+      .spyOn(serverLogger, 'error')
+      .mockImplementation(() => serverLogger);
+    try {
+      const nowSec = Math.floor(Date.now() / 1000);
+      mockVerifyIdToken.mockResolvedValueOnce({
+        uid: 'u-iam-denied',
+        email: 'admin@example.com',
+        email_verified: true,
+        iat: nowSec,
+      });
+      const iamErr = Object.assign(
+        new Error('PERMISSION_DENIED: missing firebaseauth.users.get'),
+        {code: 'auth/insufficient-permission'},
+      );
+      mockGetUser.mockRejectedValueOnce(iamErr);
+
+      await expect(
+        TokenVerifier.verify('secret-bearer-jwt-value'),
+      ).rejects.toBeInstanceOf(AuthServiceUnavailableError);
+
+      expect(loggerErrorSpy).toHaveBeenCalledTimes(1);
+      const [payload, msg] = loggerErrorSpy.mock.calls[0] ?? [];
+      expect(msg).toContain('user lookup unavailable');
+      expect(payload).toMatchObject({
+        phase: 'getUser',
+        uid: 'u-iam-denied',
+        errorCode: 'auth/insufficient-permission',
+        errorMessage: 'PERMISSION_DENIED: missing firebaseauth.users.get',
+      });
+      expect(JSON.stringify(loggerErrorSpy.mock.calls)).not.toContain(
+        'secret-bearer-jwt-value',
+      );
+    } finally {
+      loggerErrorSpy.mockRestore();
+    }
   });
 });

@@ -1,4 +1,5 @@
 import {getAuth} from 'firebase-admin/auth';
+import {serverLogger} from '../logging/logger';
 import {getAdminApp} from '../services/firebaseAdmin';
 import type {AuthUser} from './types';
 
@@ -184,6 +185,14 @@ export class TokenVerifier {
       decoded = await auth.verifyIdToken(token, false);
     } catch (err) {
       if (isTransientAuthOutageError(err)) {
+        serverLogger.error(
+          {
+            phase: 'verifyIdToken',
+            errorCode: extractErrorCode(err) || undefined,
+            errorMessage: err instanceof Error ? err.message : String(err),
+          },
+          '[TokenVerifier] Firebase Auth verification unavailable',
+        );
         throw new AuthServiceUnavailableError(
           err instanceof Error
             ? `Firebase Auth verification temporarily unavailable: ${err.message}`
@@ -234,6 +243,15 @@ export class TokenVerifier {
           if (code === 'auth/user-not-found') {
             return null;
           }
+          serverLogger.error(
+            {
+              phase: 'getUser',
+              uid: decoded.uid,
+              errorCode: code || undefined,
+              errorMessage: err instanceof Error ? err.message : String(err),
+            },
+            '[TokenVerifier] Firebase Auth user lookup unavailable',
+          );
           if (isTransientAuthOutageError(err)) {
             throw new AuthServiceUnavailableError(
               err instanceof Error
