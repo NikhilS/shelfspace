@@ -274,7 +274,7 @@ export async function getUserLibraries(
   userId: string,
   userEmail?: string,
   scopes: LibraryScope[] = ['owned', 'shared'],
-  isAdmin: boolean = false,
+  isAdmin = false,
 ): Promise<{libraries: LibraryApiRecord[]}> {
   const normalizedEmail = userEmail?.trim().toLowerCase();
   const isCallerAdmin = Boolean(isAdmin);

@@ -61,7 +61,7 @@ export interface RouteFallbackDescriptor {
 
 export function parseRouteForFallback(
   pathname: string,
-  search: string = '',
+  search = '',
 ): RouteFallbackDescriptor {
   if (pathname === '/') {
     return {routeCategory: 'dashboard'};

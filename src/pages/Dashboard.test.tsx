@@ -545,8 +545,12 @@ describe('Dashboard', () => {
         screen.getByText(/Browse Friends & Family Libraries/i),
       ).toBeInTheDocument();
     } finally {
-      if (prevShelfImpl) shelfMock.mockImplementation(prevShelfImpl);
-      if (prevListImpl) listMock.mockImplementation(prevListImpl);
+      if (prevShelfImpl) {
+        shelfMock.mockImplementation(prevShelfImpl);
+      }
+      if (prevListImpl) {
+        listMock.mockImplementation(prevListImpl);
+      }
     }
   });
 });

@@ -81,7 +81,7 @@ export function useBook(
   libraryId: string | undefined,
   bookId: string | undefined,
   passedCanEdit?: boolean,
-  isLive: boolean = true,
+  isLive = true,
 ) {
   const {user, isOptimisticShell = false} = useAuth() ?? {};
   const canFetchLive = Boolean(isLive && !isOptimisticShell);

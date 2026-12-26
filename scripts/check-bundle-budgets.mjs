@@ -38,7 +38,9 @@ function main() {
 
   const indexHtmlPath = path.join(DIST_DIR, 'index.html');
   if (!fs.existsSync(indexHtmlPath)) {
-    console.error('[budget:check] dist/index.html not found. Run `npm run build` first.');
+    console.error(
+      '[budget:check] dist/index.html not found. Run `npm run build` first.',
+    );
     process.exit(1);
   }
 
@@ -67,7 +69,9 @@ function main() {
     const fileName = path.basename(webPath);
     const fullPath = path.join(ASSETS_DIR, fileName);
     if (!fs.existsSync(fullPath)) {
-      failures.push(`Entry asset referenced by dist/index.html is missing: ${webPath}`);
+      failures.push(
+        `Entry asset referenced by dist/index.html is missing: ${webPath}`,
+      );
       continue;
     }
     const gzBytes = gzipByteLength(fullPath);
@@ -114,12 +118,22 @@ function main() {
     }
     const ext = path.extname(fileName).toLowerCase();
     if (ext === '.map') {
-      failures.push(`Unexpected sourcemap found inside dist/assets/: ${fileName}`);
+      failures.push(
+        `Unexpected sourcemap found inside dist/assets/: ${fileName}`,
+      );
       continue;
     }
-    if ((ext === '.js' || ext === '.css' || ext === '.svg') && stat.size >= 512) {
-      if (!fs.existsSync(`${fullPath}.br`) || !fs.existsSync(`${fullPath}.gz`)) {
-        failures.push(`Missing .br/.gz pre-compressed companion for dist/assets/${fileName}`);
+    if (
+      (ext === '.js' || ext === '.css' || ext === '.svg') &&
+      stat.size >= 512
+    ) {
+      if (
+        !fs.existsSync(`${fullPath}.br`) ||
+        !fs.existsSync(`${fullPath}.gz`)
+      ) {
+        failures.push(
+          `Missing .br/.gz pre-compressed companion for dist/assets/${fileName}`,
+        );
       } else {
         precompressedAssetsCount += 1;
       }
@@ -146,16 +160,26 @@ function main() {
     failures.push('Missing dist/offline-chunks.json build manifest');
   } else {
     const manifest = JSON.parse(fs.readFileSync(offlineManifestPath, 'utf-8'));
-    if (manifest.version !== 1 || !Array.isArray(manifest.chunks) || manifest.chunks.length === 0) {
-      failures.push('dist/offline-chunks.json has invalid schema or empty chunks list');
+    if (
+      manifest.version !== 1 ||
+      !Array.isArray(manifest.chunks) ||
+      manifest.chunks.length === 0
+    ) {
+      failures.push(
+        'dist/offline-chunks.json has invalid schema or empty chunks list',
+      );
     } else {
       for (const webPath of manifest.chunks) {
         if (FORBIDDEN_OFFLINE_MANIFEST_PATTERNS.some(p => p.test(webPath))) {
-          failures.push(`Forbidden chunk found in offline-chunks.json: ${webPath}`);
+          failures.push(
+            `Forbidden chunk found in offline-chunks.json: ${webPath}`,
+          );
         }
         const diskPath = path.join(DIST_DIR, webPath.replace(/^\/+/, ''));
         if (!fs.existsSync(diskPath)) {
-          failures.push(`Chunk listed in offline-chunks.json does not exist in dist/: ${webPath}`);
+          failures.push(
+            `Chunk listed in offline-chunks.json does not exist in dist/: ${webPath}`,
+          );
         }
       }
     }
@@ -180,7 +204,9 @@ function main() {
     }
     process.exit(1);
   }
-  console.log('[budget:check] PASS — all bundle, HTML, pre-compression, and offline manifest budgets met.');
+  console.log(
+    '[budget:check] PASS — all bundle, HTML, pre-compression, and offline manifest budgets met.',
+  );
 }
 
 main();

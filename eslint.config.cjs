@@ -13,6 +13,7 @@ if (hasIgnoresFile) {
 }
 
 const firebaseRulesPlugin = require('@firebase/eslint-plugin-security-rules');
+const globals = require('globals');
 const unusedImportsPlugin = require('eslint-plugin-unused-imports');
 
 const CLIENT_FIRESTORE_BAN_PATHS = [
@@ -33,6 +34,11 @@ module.exports = [
   ...require('gts'),
   firebaseRulesPlugin.flatRecommended,
   {
+    rules: {
+      curly: ['error', 'all'],
+    },
+  },
+  {
     files: ['**/*.ts', '**/*.tsx'],
     plugins: {
       'unused-imports': unusedImportsPlugin,
@@ -41,6 +47,8 @@ module.exports = [
       'unused-imports/no-unused-imports': 'error',
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/ban-ts-comment': 'error',
+      '@typescript-eslint/no-inferrable-types': 'error',
+      '@typescript-eslint/no-wrapper-object-types': 'error',
       '@typescript-eslint/no-unsafe-assignment': 'error',
       '@typescript-eslint/no-unsafe-member-access': 'error',
       '@typescript-eslint/no-unsafe-call': 'error',
@@ -108,6 +116,17 @@ module.exports = [
             'ExportNamedDeclaration > VariableDeclaration > VariableDeclarator[init.type="ArrowFunctionExpression"]',
           message:
             'Google TypeScript Style Guide (§ 5.2): Prefer named function declarations (`export function foo(...)`) over exported arrow functions.',
+        },
+        {
+          selector: 'TSEnumDeclaration[const=true]',
+          message:
+            'Google TypeScript Style Guide (§ 4.8.10): Do not use `const enum`; use standard `enum` or string literal unions.',
+        },
+        {
+          selector:
+            'Program > ExportNamedDeclaration > VariableDeclaration[kind!="const"]',
+          message:
+            'Google TypeScript Style Guide (§ 3.3.4): Do not use mutable exports (`export let` / `export var`).',
         },
       ],
       'no-restricted-imports': [
@@ -284,12 +303,16 @@ module.exports = [
     },
   },
   {
+    files: ['**/*.cjs'],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: globals.node,
+    },
+  },
+  {
     files: ['scripts/**/*.mjs'],
     languageOptions: {
-      globals: {
-        console: 'readonly',
-        process: 'readonly',
-      },
+      globals: globals.node,
     },
   },
   {

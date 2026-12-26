@@ -22,7 +22,7 @@ function getLocalDateBucket(): string {
 export function usePickOfTheDay(
   books: PickSeedBook[],
   currentTabOrEnabled: string | boolean = 'overview',
-  scopeKey: string = 'library',
+  scopeKey = 'library',
 ) {
   const {isOptimisticShell = false} = useAuth() ?? {};
   const {hasAiPlan} = useAppPermissions();

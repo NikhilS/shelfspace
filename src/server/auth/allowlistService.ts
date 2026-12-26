@@ -354,7 +354,7 @@ export class AllowlistService {
    */
   static async addUser(
     email: string,
-    role: string = 'user',
+    role = 'user',
     hasAiPlan?: boolean,
   ): Promise<void> {
     let normalized: string;
