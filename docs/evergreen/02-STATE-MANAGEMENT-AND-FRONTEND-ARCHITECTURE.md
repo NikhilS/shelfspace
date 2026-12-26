@@ -1,7 +1,7 @@
 # State Architecture & Frontend Data Flow
 
 > **Document Status:** Authoritative State Management Specification  
-> **Target Path:** `/docs/evergreen/02-STATE-MANAGEMENT-AND-FRONTEND-ARCHITECTURE.md`
+> **Target Path:** `docs/evergreen/02-STATE-MANAGEMENT-AND-FRONTEND-ARCHITECTURE.md`
 
 ---
 
@@ -27,7 +27,7 @@ To avoid state fragmentation and dual-state synchronization bugs, **book(ish)** 
 +-----------------------------------------------------------------------------+
 | TIER 3: CLIENT EPHEMERAL GLOBAL STATE (Zustand Stores)                       |
 | - `useAppStore`: Theme mode (`light` | `dark` | `system`) persisted locally |
-| - `useUIStore`: Active multi-selection set (`selectedBookIds: Set<string>`) |
+| - `useBookSelectionStore`: Multi-selection set (`selectedBookIds: Set<string>`) |
 | - `useAuthStore`: Firebase Auth user, allowlist readiness, superadmin flag  |
 | - `useEntityCacheStore`: Normalized entities (`booksByKey`, `readingStates`)|
 | - `useCoverTransitionStore`: Shared-element FLIP cover state & scrollY map  |
@@ -68,7 +68,7 @@ To avoid state fragmentation and dual-state synchronization bugs, **book(ish)** 
   ```
 
 ### Rule 3: Optimistic Mutations & Normalized Zero-Refetch Delta Commits
-When applying mutations (toggling reading status, adding/editing/deleting a book, or posting a review), use the domain cache reconcilers in `src/lib/readingStatusCache/` backed by `useEntityCacheStore` (`src/stores/entityCacheStore.ts`):
+When applying mutations (toggling reading status, adding/editing/deleting a book, or posting a review), use the domain cache reconcilers in `src/lib/reading-status-cache/` backed by `useEntityCacheStore` (`src/stores/entityCacheStore.ts`):
 1. Snapshot the existing entity and query cache state with a monotonically increasing mutation version and apply the optimistic patch (`applyOptimisticReadingStatusPatch`, `applyOptimisticBookEditPatch`, or `removeBookFromReadingCaches`).
 2. When mutating reading status or swipe reviews on a client-known book, pass `bookSnapshot: buildBookSnapshotHint(...)` (`< 2KB` `MinimalBookStub`, free of heavy prose or oversized `data:` URLs) so the server skips pre-write Firestore reads (`0` pre-write reads).
 3. On mutation error: invoke the returned version-guarded rollback closure, which restores state only if no newer mutation superseded the failed optimistic write, and toast a warm, clear message.
@@ -79,7 +79,7 @@ When applying mutations (toggling reading status, adding/editing/deleting a book
 `src/lib/queryClient.ts` configures a **5-minute `staleTime`** (60 minutes for warm `book.list` caches backed by incremental `book.syncChanges`), `refetchOnWindowFocus: false`, and **7-day UID-Indexed Sharded Structured-Clone IndexedDB Persistence** (`bookish-cache-v3` with native `by_uid` `IDBIndex` in `src/lib/idbQueryShardPersister.ts`, querying `IDBKeyRange.only(uid)` instead of full-store cursor scans, flushing only dirty domain shards with `embedding` vectors stripped and zero `JSON.stringify`).
 
 1. **Synchronize the Entire Query Family, Never Just the Local View's Query:**
-   When a domain entity is projection-backed across multiple tRPC procedures, a mutation must patch **all** projections simultaneously (`src/lib/readingStatusCache/`):
+   When a domain entity is projection-backed across multiple tRPC procedures, a mutation must patch **all** projections simultaneously (`src/lib/reading-status-cache/`):
    - `trpc.readingTracker.getShelf({ shelf: 'all' })` (Personal Reading Room Bento, Currently Reading card, Reading Lists modal, and shelf counts)
    - `trpc.readingTracker.getUnreadLibraryBooks(undefined)` (*"Start Reading from Your Shelves"* picker)
    - `trpc.book.list({ libraryId })` (`LibraryView` collection grid/list/table and `LibraryOverview` Reading Pulse)
@@ -88,14 +88,14 @@ When applying mutations (toggling reading status, adding/editing/deleting a book
    - Daily editorial queries (`usePickOfTheDay` keyed by `(scopeKey, YYYY-MM-DD, refreshEpoch)` and `useBookRecommendations` with 24h `staleTime`) are intentionally decoupled from catalog counts so status/book edits never trigger redundant Gemini calls.
 
 2. **Centralize Cache Patching & Audit Every Mutation Entry Point:**
-   Never hand-roll partial cache patches inside individual components. Route every mutation through `src/lib/readingStatusCache/` and `useEntityCacheStore` across all entry points:
+   Never hand-roll partial cache patches inside individual components. Route every mutation through `src/lib/reading-status-cache/` and `useEntityCacheStore` across all entry points:
    - Single-book detail & edit actions (`src/pages/book-details/useBook.ts`)
-   - Personal Reading Room & shelf actions (`src/pages/dashboard/useReadingShelf.ts`)
+   - Personal Reading Room & shelf actions (`src/pages/reading-room/useReadingShelf.ts`)
    - Library Overview inline status actions (`src/pages/library/LibraryOverview.tsx`)
    - Bulk selection toolbar actions (`src/hooks/useSelection.ts`)
    - Quick-add & full-page search/track flows (`src/components/book/QuickAddBookDialog.tsx`, `src/pages/AddBookView.tsx`, `src/pages/add-book/useAddBooks.ts`)
    - Interactive triage flows (`src/pages/read-swipe/useReadSwipeSession.ts`)
-   - Shelf Care duplicate deletes/merges, cover audits, bulk enrichment deltas & detail resets (`src/pages/spruce-up/useSpruceUp.ts`, `src/hooks/useBulkEnrichment.ts`, `src/pages/spruce-up/ResetMetadataSection.tsx`)
+   - Shelf Care duplicate deletes/merges, cover audits, bulk enrichment deltas & detail resets (`src/pages/shelf-care/useShelfCare.ts`, `src/hooks/useBulkEnrichment.ts`, `src/pages/shelf-care/ResetMetadataSection.tsx`)
 
 ---
 
@@ -106,11 +106,11 @@ When applying mutations (toggling reading status, adding/editing/deleting a book
 - Keep store selectors granular to prevent unnecessary re-renders:
   ```typescript
   // CORRECT: Select only the required slice
-  const selectedCount = useUIStore((state) => state.selectedBookIds.size);
-  const toggleBook = useUIStore((state) => state.toggleBookSelection);
+  const selectedCount = useBookSelectionStore(state => state.selectedBookIds.size);
+  const toggleBook = useBookSelectionStore(state => state.toggleBookSelection);
 
   // WRONG: Subscribes to the entire store
-  const { selectedBookIds, toggleBookSelection } = useUIStore();
+  const {selectedBookIds, toggleBookSelection} = useBookSelectionStore();
   ```
 
 ### Cross-Tab & Storage Persistence
@@ -150,7 +150,7 @@ To maintain locked 60/120fps frame pacing when swiping through book collections 
    - `PageWrapper` in `src/App.tsx` normalizes `/library/:libraryId/book/:bookId` paths to `/library/:libraryId/book`, and `ScrollToTop` skips window scroll resets on intra-library book transitions so URL updates never remount `BookDetailsView`.
 3. **Two-Tier Slot Lifecycle (Preview Shell vs. Active Editorial Spread):**
    - Flanking slots (`isActive === false`) render synchronously from the TanStack Query cache (`utils.book.get.getData` / `utils.book.list.getData`) with `listReviews`, `Markdown` AST parsing, and `ReviewSection` disabled until the slot settles into `isActive === true`.
-   - **Banner-First Read-Only Mounts:** Neither `BookDetailsView` (`useBookInsights`) nor exploratory views (`TimelineView`, `WorldMap`, `ConstellationMap`, `LibraryOverview`, `SpruceUpView`) auto-trigger enrichment writes on route mount. When metadata is missing, the view displays an action banner and starts durable enrichment only upon explicit user click.
+   - **Banner-First Read-Only Mounts:** Neither `BookDetailsView` (`useBookInsights`) nor exploratory views (`TimelineView`, `WorldMapView`, `ConstellationView`, `LibraryOverview`, `ShelfCareView`) auto-trigger enrichment writes on route mount. When metadata is missing, the view displays an action banner and starts durable enrichment only upon explicit user click.
 4. **Idle-Deferred Data & Bitmap Pre-Warming:**
    - `PrefetchAdjacentBooks` defers tRPC prefetching and `new Image().decode()` cover pre-warming for `[index - 2, index + 2]` to `requestIdleCallback` after the swipe spring settles.
 5. **Zero-Overhead Shared-Element Cover Transitions (`useCoverTransitionStore` & `SharedCoverFrame`):**
@@ -166,15 +166,15 @@ To support multi-thousand-volume libraries without sacrificing first-paint speed
 1. **Two-Stage Progressive Hydration (`useLibraryData`):**
    - **Stage 1 (Instant 1,000-Book First Paint):** `trpc.book.list.useQuery({ libraryId })` fetches the first 1,000 lightweight book records immediately (`isBooksLoading = false`, `isCachedFirstPaint = true`).
    - **Stage 2 (Background Cursor Drain):** When `nextCursor` is present, `useLibraryData` automatically drains remaining 1,000-book pages via `trpcVanilla.book.list.query` and merges deduplicated books directly into the canonical `{ libraryId }` TanStack Query cache entry (`nextCursor: undefined` once exhausted).
-2. **Exploratory View Synchronization (`useCollectionScope` & `useSpruceUp`):**
-   - Exploratory views (`ConstellationMap`, `TimelineView`, `WorldMap`, and `SpruceUpView` duplicate scanning) gate on `isBooksLoading || isPaginating` so UMAP/K-Means clustering and duplicate detection execute once across the complete catalog rather than restarting mid-drain.
+2. **Exploratory View Synchronization (`useCollectionScope` & `useShelfCare`):**
+   - Exploratory views (`ConstellationView`, `TimelineView`, `WorldMapView`, and `ShelfCareView` duplicate scanning) gate on `isBooksLoading || isPaginating` so UMAP/K-Means clustering and duplicate detection execute once across the complete catalog rather than restarting mid-drain.
    - `getBookDetailsChunk` batches full `bookDetails` reads in chunks of up to 250 books per request.
-3. **Lookahead Pagination & Self-Healing `library.bookCount` (`BookService.listBooks`):**
+3. **Lookahead Pagination & Self-Healing `library.bookCount` (`listBooks` in `src/server/services/book/`):**
    - Server queries use `limit + 1` lookahead to set `nextCursor` only when a $(N+1)\text{th}$ document exists, and asynchronously self-heal `libraries/{libraryId}.bookCount` whenever an unfiltered read detects drift between the stored count and actual collection count.
 4. **Incremental Warm Delta Sync (`book.syncChanges`, Composite Cursors & `commitSyncChangesDelta`):**
    - Once a library's initial catalog is cached in memory or hydrated from its `library:<id>` IndexedDB shard, `useLibraryData` extends `book.list` freshness to 60 minutes and reconciles collaborator/cross-device changes via `trpcVanilla.book.syncChanges.query({ libraryId, sinceUpdatedAtMs, knownCount })` (throttled to 45s per library), downloading only `.select(...)`-projected modified `books` documents, Timestamp-filtered `readingStates` deltas (`updatedAt > cutoff`, forwarding `startedAt`/`finishedAt`), and durable `/libraries/{libraryId}/tombstones` deletions (`<= 3` Firestore queries when unchanged or single-edited; `0` spurious `activeBookIds` scans).
    - **Composite Timestamp+DocID Pagination (`(updatedAt, __name__)`):** When more than 500 books change (including bulk imports sharing an identical Firestore sub-millisecond `Timestamp`), `book.syncChanges` paginates via a composite cursor (`cursorUpdatedAtSeconds`, `cursorUpdatedAtNanos`, `cursorDocId`) using `orderBy('updatedAt', 'asc').orderBy(FieldPath.documentId(), 'asc').startAfter(...)`, and client callers (`drainSyncChangesPages`) drain all pages while `hasMore === true` before advancing their local watermark—preventing boundary drops, duplicates, or infinite cursor loops.
-   - `useLibraryData`, `useBulkEnrichment` (triggered on SSE `batch:committed` wakeups), and `useSpruceUp` all apply `book.syncChanges` payloads through the single shared `commitSyncChangesDelta` reconciler (`src/lib/readingStatusCache/syncChangesDelta.ts`) so `useEntityCacheStore`, `book.list`, `book.get`, `library.list`, `library.get`, and reading-shelf projections stay 100% consistent.
+   - `useLibraryData`, `useBulkEnrichment` (triggered on SSE `batch:committed` wakeups), and `useShelfCare` all apply `book.syncChanges` payloads through the single shared `commitSyncChangesDelta` reconciler (`src/lib/reading-status-cache/syncChangesDelta.ts`) so `useEntityCacheStore`, `book.list`, `book.get`, `library.list`, `library.get`, and reading-shelf projections stay 100% consistent.
 5. **Global Instant Search (`Cmd+K` Command Palette):**
    - `CommandPaletteDialog` queries warm `useEntityCacheStore` (`librariesById` + `booksByKey`) synchronously at `0ms` for books, shelves, and actions, falling back after a `220ms` debounce to `trpcVanilla.readingTracker.searchUnified.query` only when online and local hits are sparse (`< 5`).
 

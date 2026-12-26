@@ -531,6 +531,101 @@ describe('codebaseConventions', () => {
     expect(violations).toEqual([]);
   });
 
+  it('ensures every barrel package exports an index.ts with zero sibling re-export shims', () => {
+    const violations: string[] = [];
+    for (const barrelDir of BARREL_PACKAGES) {
+      const absDir = path.join(REPO_ROOT, barrelDir);
+      if (!fs.existsSync(path.join(absDir, 'index.ts'))) {
+        violations.push(`${barrelDir}: missing index.ts barrel`);
+      }
+      for (const ext of ['.ts', '.tsx']) {
+        const siblingPath = path.join(REPO_ROOT, `${barrelDir}${ext}`);
+        if (fs.existsSync(siblingPath)) {
+          violations.push(
+            `${barrelDir}${ext}: forbidden sibling re-export shim`,
+          );
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('verifies every concrete repository path cited in README, AGENTS, CONTRIBUTING, and Evergreen docs exists on disk', () => {
+    const docRelPaths = [
+      'README.md',
+      'AGENTS.md',
+      'CONTRIBUTING.md',
+      ...fs
+        .readdirSync(path.join(REPO_ROOT, 'docs/evergreen'))
+        .filter(name => name.endsWith('.md'))
+        .map(name => `docs/evergreen/${name}`),
+    ];
+
+    const ROOT_FILES = new Set([
+      'AGENTS.md',
+      'CONTRIBUTING.md',
+      'Dockerfile',
+      'README.md',
+      '.env.example',
+      'eslint.config.cjs',
+      'firebase.json',
+      'firestore.indexes.json',
+      'firestore.rules',
+      'index.html',
+      'package.json',
+      'playwright.config.ts',
+      'server.ts',
+      'tsconfig.app.json',
+      'tsconfig.json',
+      'tsconfig.server.json',
+      'tsconfig.worker.json',
+      'vite.config.ts',
+    ]);
+
+    const PATH_PREFIX_REGEX =
+      /^(?:src|scripts|public|e2e|docs|\.github|\.githooks)\//;
+    const violations: string[] = [];
+
+    for (const docRelPath of docRelPaths) {
+      let content = fs.readFileSync(path.join(REPO_ROOT, docRelPath), 'utf8');
+      if (docRelPath === 'docs/evergreen/README.md') {
+        const changelogIndex = content.indexOf(
+          '## IV. Living Architecture Changelog',
+        );
+        if (changelogIndex !== -1) {
+          content = content.slice(0, changelogIndex);
+        }
+      }
+
+      // Strip fenced code blocks (diagram/example prose) and scan inline backtick code spans
+      const withoutCodeFences = content.replace(/```[\s\S]*?```/g, '');
+      const backtickRegex = /`([^`\n]+)`/g;
+      let match: RegExpExecArray | null;
+      while ((match = backtickRegex.exec(withoutCodeFences)) !== null) {
+        const rawToken = match[1]?.trim() ?? '';
+        if (
+          !rawToken ||
+          /\s/.test(rawToken) ||
+          /[<>*{}:()[\]$]/.test(rawToken)
+        ) {
+          continue;
+        }
+        const normalized = rawToken.replace(/^\.\//, '');
+        const isTrackedPath =
+          PATH_PREFIX_REGEX.test(normalized) || ROOT_FILES.has(normalized);
+        if (!isTrackedPath) {
+          continue;
+        }
+        const candidate = normalized.replace(/\/$/, '');
+        if (!fs.existsSync(path.join(REPO_ROOT, candidate))) {
+          violations.push(`${docRelPath}: missing path '${rawToken}'`);
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
   it('contains zero eslint-disable or @ts-* compiler suppressions across source files', () => {
     const suppressionRegex =
       /eslint-disable|@ts-ignore|@ts-expect-error|@ts-nocheck/;

@@ -71,7 +71,7 @@ flowchart TB
 - **Strict Client–Server–Worker Isolation:** Four `tsconfig` boundaries ([`tsconfig.app.json`](./tsconfig.app.json), [`tsconfig.server.json`](./tsconfig.server.json), [`tsconfig.worker.json`](./tsconfig.worker.json), [`tsconfig.json`](./tsconfig.json)) plus ESLint import rules enforce zero server/Admin imports in browser code and zero DOM usage in server or worker code.
 - **100% Typed Firestore Converters:** All 19 registered domain schemas (`STORED_DOCUMENT_SCHEMAS`, plus `/rateLimits` distributed counters) read and write through Zod-validated converters (`fromFirestore` / `toFirestoreWrite`) with native Firestore `expiresAt` TTL fields on ephemeral collection groups (`jobs`, `tombstones`, `oauthAuthCodes`, `oauthTokens`, `rateLimits`).
 - **Read-Only Route Mounts:** Visualizers and detail pages never mutate on mount; missing metadata renders a two-state action banner that requires explicit user confirmation before launching durable background enrichment jobs.
-- **Google TypeScript Style Guide (`gts`):** Zero `any`, zero `@ts-*` / `eslint-disable` suppressions, zero non-null assertions (`!`) in production code, `noUnusedLocals` & `noUnusedParameters`, named exports only, and `--max-warnings=0`.
+- **Google TypeScript Style Guide (`gts`):** Pure relative imports (zero `@/*` aliases), explicit `node:*` built-ins, named exports only (zero `export *` barrels), named `function` declarations (zero static-only classes), Pino `serverLogger` on server (`no-console`), `kebab-case` directories, zero `any`, zero `@ts-*` / `eslint-disable` suppressions, zero non-null assertions (`!`) in production code, `noUnusedLocals` & `noUnusedParameters`, `--max-warnings=0`, and automated architectural/doc-path enforcement via `src/server/testing/codebaseConventions.test.ts`.
 
 ---
 
@@ -145,7 +145,7 @@ All checks run automatically across 5 CI jobs across [`.github/workflows/ci.yml`
 | :--- | :--- |
 | `npm run compile` | Strict typecheck across all 4 isolated TypeScript projects (`app`, `server`, `worker`, root). |
 | `npm run lint` | Google TypeScript Style Guide (`gts`), strict type-checked rules, architectural boundary rules, and zero warnings. |
-| `npm test` | Full Vitest 5 suite (230 suites, 1,088+ tests across `node` and `browser` projects, including Firestore read-count budgets) followed by `lint`. |
+| `npm test` | Full Vitest 5 suite (230 suites, 1,100+ tests across `node` and `browser` projects, including `codebaseConventions.test.ts`, `schema.test.ts`, and Firestore read-count budgets). |
 | `npm run test:coverage` | Vitest suite with V8 coverage enforcement thresholds. |
 | `npm run budget:check` | Production artifact budgets: `< 8 KB` `dist/index.html`, gzipped root/lazy bundle ceilings, `.br`/`.gz` pre-compression companions, and `dist/offline-chunks.json` integrity. |
 | `npm run test:emulator` | Real Firebase Firestore Emulator contract tests verifying converters, Enterprise indexes, and sealed `firestore.rules`. |
@@ -166,6 +166,7 @@ All checks run automatically across 5 CI jobs across [`.github/workflows/ci.yml`
 
 ## Documentation
 
+- [**Coding Agent & Style Quick Reference (`AGENTS.md`)**](./AGENTS.md) — Concise architectural boundaries, Google TS Style Guide rules, Canonical Domain Glossary, and verification commands.
 - [**Contributing & Plugin Extension Recipes**](./CONTRIBUTING.md) — Architecture invariants, `gts` conventions, and step-by-step recipes for adding new metadata providers, catalog sources, or perspective visualizers.
 - [**Cloud Run Production Deployment Runbook**](./docs/cloud-run-deploy.md) — IAM roles, Secret Manager, `gcloud run deploy` flags, Storage CORS, Firestore indexes, PITR, and TTL policies.
 - [**Evergreen Architecture Standards**](./docs/evergreen/README.md) — Authoritative engineering handbook partitioned into 6 domain specs:

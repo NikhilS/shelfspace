@@ -15,8 +15,8 @@
 ## 2. Typography Hierarchy (Geometric Display Sans + UI Sans + Tabular Mono — Never Use Serif)
 `book(ish)` uses a strictly sans-serif + tabular-mono typographic hierarchy across all screens, titles, and content (**never introduce, apply, or suggest serif fonts** anywhere in headings, book titles, quotes, drop caps, or UI copy):
 
-1. **Geometric Display & Title Sans (`--font-display` / `--font-serif` / `--font-headline-*` — `'Plus Jakarta Sans', 'Plus Jakarta Sans Fallback', 'Manrope', sans-serif`, with `'Playfair Display'` Italic reserved strictly for `--font-brand`):**
-   * `Plus Jakarta Sans` (weights `500–700`, paired with metric-adjusted `@font-face` fallbacks in `src/index.css` for zero CLS) powers page display headings (`.layout-header-title`, `.section-heading`), library collection titles, book titles across cards and spreads, and `.editorial-dropcap` initials. *(Note: `--font-display` is the canonical display token and the legacy `--font-serif` / `font-serif` Tailwind token intentionally aliases to `Plus Jakarta Sans` for crisp sans-serif display headings—never map it to a serif typeface.)*
+1. **Geometric Display & Title Sans (`--font-display` / `--font-headline-*` — `'Plus Jakarta Sans', 'Plus Jakarta Sans Fallback', 'Manrope', sans-serif`, with `'Playfair Display'` Italic reserved strictly for `--font-brand`):**
+   * `Plus Jakarta Sans` (weights `500–700`, paired with metric-adjusted `@font-face` fallbacks in `src/index.css` for zero CLS) powers page display headings (`.layout-header-title`, `.section-heading`), library collection titles, book titles across cards and spreads, and `.editorial-dropcap` initials. Always apply `font-display` / `--font-display` (legacy `--font-serif` / `font-serif` aliases have been permanently removed and are blocked by `src/server/testing/codebaseConventions.test.ts`).
    * `Playfair Display` (italic bold) is strictly reserved solely for the `book(ish)` brand wordmark (`--font-brand`).
    * **Non-Negotiable Constraint:** Never use or propose serif typefaces (e.g., `Fraunces`, `Georgia`, `Newsreader`, `Lora`, `Source Serif`) in UI or future design iterations.
    * Display headlines use `text-wrap: balance` to prevent isolated orphan words on trailing lines.
@@ -28,7 +28,7 @@
 ---
 
 ## 3. Centralized UI Primitives (`src/components/ui/`)
-All interactive and structural elements MUST use the centralized primitives in `src/components/ui/` rather than ad-hoc HTML elements or inline styles:
+All interactive and structural elements MUST use the centralized primitives in `src/components/ui/` rather than ad-hoc HTML elements or inline styles. Every UI primitive uses **React 19 named `export function` components accepting `ref` directly as a prop** (`React.forwardRef` and deprecated `React.ElementRef` are banned by `src/server/testing/codebaseConventions.test.ts`):
 
 * **Buttons (`src/components/ui/button.tsx`):**
   * Standardized on `rounded-lg` geometry (`0.5rem`), `whitespace-nowrap shrink-0`, subtle active press feedback (`active:scale-[0.99]`), and visible focus rings (`focus-visible:ring-2 focus-visible:ring-primary/40`).
@@ -47,7 +47,7 @@ All interactive and structural elements MUST use the centralized primitives in `
 * **Dual-Mode DataTable (`src/components/ui/data-table.tsx`):**
   * Automatically switches between standard semantic `<table>` rendering (`<= 50` rows) and virtualized `TableVirtuoso` rendering (`> 50` rows), featuring crisp geometric sans book title cells, `tabular-nums` date columns, and 44px touch-friendly selection targets.
 * **Accessible Tablists & Banner-First Missing-Metadata UX (`src/lib/tablistA11y.ts` & `src/components/import/BulkEnrichmentBanner.tsx`):**
-  * Every `role="tablist"` widget wires roving `tabIndex`, `aria-controls` ↔ `role="tabpanel"` `aria-labelledby`, and `ArrowLeft`/`ArrowRight`/`Home`/`End` keyboard navigation, while visualizers (`WorldMap`, `TimelineView`, `ConstellationMap`) and `BookDetailsView` never auto-mutate on mount—surfacing a calm two-state action banner until the reader explicitly triggers enrichment (see [`05-CROSS-CUTTING-CONCERNS.md`](./05-CROSS-CUTTING-CONCERNS.md#6-accessibility-wai-aria--wcag-21-aa)).
+  * Every `role="tablist"` widget wires roving `tabIndex`, `aria-controls` ↔ `role="tabpanel"` `aria-labelledby`, and `ArrowLeft`/`ArrowRight`/`Home`/`End` keyboard navigation, while visualizers (`WorldMapView`, `TimelineView`, `ConstellationView`) and `BookDetailsView` never auto-mutate on mount—surfacing a calm two-state action banner until the reader explicitly triggers enrichment (see [`05-CROSS-CUTTING-CONCERNS.md`](./05-CROSS-CUTTING-CONCERNS.md#6-accessibility-wai-aria--wcag-21-aa)).
 
 ### Motion Grammar (`src/lib/motion.ts`, `src/lib/viewTransitions.ts`)
 * **Strict LazyMotion:** Wrap the app in `<LazyMotion features={loadMotionFeatures} strict>` + `<MotionConfig reducedMotion="user">` (`src/App.tsx`) and use `m.*` everywhere — direct `{motion}` imports are banned so the root entry bundle stays lean.
@@ -111,12 +111,12 @@ Empty states, ingestion dropzones, auth/share gates, loaders, and error screens 
 
 * **Three-Part Structure:**
   1. **Dual-Tone Ink + Terracotta Spot Illustration:** Every major empty, ingestion, gate, loading, or error state renders a lightweight, theme-aware SVG illustration (`1.5px` warm ink strokes in `currentColor` paired with `fill-surface` paper bodies and warm `--color-tertiary` terracotta focal highlights at 15–30% fill opacity + `stroke-tertiary`), complemented by `<ArchivalWorldMapSvg />` equirectangular vector cartography in `WorldMapCanvas`.
-  2. **Warm Display Heading:** Set in `Plus Jakarta Sans` bold (`--font-display` / `--font-serif`), stating the state invitingly (e.g., *"Ready for Its First Book"*, *"Your Nightstand Is Clear"*, *"All Tidy—No Duplicates Found"*).
+  2. **Warm Display Heading:** Set in `Plus Jakarta Sans` bold (`--font-display` / `font-display`), stating the state invitingly (e.g., *"Ready for Its First Book"*, *"Your Nightstand Is Clear"*, *"All Tidy—No Duplicates Found"*).
   3. **Crisp One-Sentence Prompt & Single Primary Action:** A concise sentence explaining how to populate or adjust the view, followed by at most one clear action button (when applicable).
 * **Canonical Spot Illustration Catalog (17 Illustrations across 4 Lazy-Safe Modules):**
   * `src/components/ui/empty-state-illustrations.tsx` (empty shelf & visualizer states): `NightstandBookIllustration`, `BedsideStackIllustration`, `BookshelfBookendsIllustration`, `MagnifyingBookmarkIllustration`, `ConstellationSkyIllustration`, `ChronicleSundialIllustration`, `CartographyCompassIllustration`
   * `src/components/ui/workbench-spot-illustrations.tsx` (workbench & error states): `TidyShelfCheckIllustration`, `ArchivalLedgerImportIllustration`, `ShelfViewfinderIllustration` (with GPU scanline sweep when `scanning={true}`), `ExLibrisStampIllustration`, `FallenBookendIllustration`
-  * `src/components/ui/gate-spot-illustrations.tsx` (lazy auth, OAuth & share gates): `WaitlistPassIllustration` (`WaitlistScreen`), `OauthSealIllustration` (`OauthAuthorizeView`), `AccessGateIllustration` (`App.tsx` Access Denied / Verification Unavailable), `SharedParcelIllustration` (`ShareTargetView`)
+  * `src/components/ui/gate-spot-illustrations.tsx` (lazy auth, OAuth & share gates): `WaitlistPassIllustration` (`WaitlistView`), `OauthSealIllustration` (`OauthAuthorizeView`), `AccessGateIllustration` (`src/App.tsx` Access Denied / Verification Unavailable), `SharedParcelIllustration` (`ShareTargetView`)
   * `src/components/ui/archival-loader-svg.tsx` (root-safe loader motif): `ArchivalBookLoaderIllustration` (calm terracotta page-turn sway used by `<BookLoader />`)
 * **Progressive Onboarding & Getting Started Studio (`src/components/book/ReadingOnboardingStudio.tsx`):**
   * **Zero-Book State (`0` Tracked Books):** Instead of rendering multiple empty Bento cards side-by-side in the Personal Reading Room, `ReadingBento` renders `<ReadingOnboardingStudio />`—a unified Getting Started studio highlighting 3 actionable quick-start paths (search & track a book, swipe through unread library shelves or create a home library via photo/ISBN/search, and build a Want-to-Read queue) plus a 3-milestone unlock preview rail.

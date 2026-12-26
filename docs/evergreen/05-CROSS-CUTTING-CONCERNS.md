@@ -1,7 +1,7 @@
 # Cross-Cutting Architectural Concerns
 
 > **Document Status:** Authoritative Cross-Cutting Specifications  
-> **Target Path:** `/docs/evergreen/05-CROSS-CUTTING-CONCERNS.md`
+> **Target Path:** `docs/evergreen/05-CROSS-CUTTING-CONCERNS.md`
 
 ---
 
@@ -23,16 +23,16 @@ Access control operates on two distinct layers: **Platform Administration** and 
 | LAYER 2: LIBRARY-LEVEL ABAC (Attribute-Based Access Control)                  |
 | - Owner: User ID matches `library.ownerId`. Full read/write/delete/share.     |
 | - Editor: `library.access[email] == 'editor'`. Read/add/edit books, staging & |
-|   Shelf Care (`SpruceUpView`) maintenance.                                    |
+|   Shelf Care (`ShelfCareView`) maintenance.                                   |
 | - Viewer: `library.access[email] == 'viewer'`. Read-only catalog view.        |
 +-------------------------------------------------------------------------------+
 ```
 
 ### Context Resolution Pipeline & Auth Caching Boundaries
 Every server request executes the single-path JWT context pipeline (`src/server/auth/context.ts`):
-1. Extract Firebase ID Token from `Authorization: Bearer <token>` via `TokenVerifier.extractTokenFromHeader`.
-2. **Per-Request Cryptographic JWT Check + 60s Revocation/Disabled LRU (`TokenVerifier`):** Verify token signature, expiration, and `email_verified` claim on **every** request via Firebase Admin SDK (`TokenVerifier.verify`; verified JWT claims are never cached across requests). Pair this with a bounded 60-second per-UID `getUser()` LRU cache (`REVOCATION_CACHE_TTL_MS = 60_000`, max 2,000 entries) enforcing `disabled` and `tokensValidAfterTime` revocation checks. Transient Firebase Auth/IAM outages throw `AuthServiceUnavailableError` (`503 SERVICE_UNAVAILABLE`) rather than returning `401`, so outages never trigger false sign-outs.
-3. **Fail-Closed Allowlist & Bounded Role Caching:** Check `AllowlistService.getPermissions(user.email)` (5-minute TTL, 1,000-entry bounded LRU with write-through invalidation; throws `503 SERVICE_UNAVAILABLE` on transient Firestore failures instead of silently treating users as un-allowlisted) and `LibraryMetadataCache` (60-second TTL, 500-entry bounded LRU with write-through invalidation on library/collaborator writes). OAuth 2.0 opaque bearer tokens (`authSource: 'oauth'`, SHA-256 hashed tokens + `scrypt` client secrets + single-use `S256` PKCE auth codes) are accepted exclusively on `/api/v1/*` and rejected on `/trpc`.
+1. Extract Firebase ID Token from `Authorization: Bearer <token>` via `extractTokenFromHeader` (`src/server/auth/tokenVerifier.ts`).
+2. **Per-Request Cryptographic JWT Check + 60s Revocation/Disabled LRU (`verifyIdToken`):** Verify token signature, expiration, and `email_verified` claim on **every** request via Firebase Admin SDK (`verifyIdToken`; verified JWT claims are never cached across requests). Pair this with a bounded 60-second per-UID `getUser()` LRU cache (`REVOCATION_CACHE_TTL_MS = 60_000`, max 2,000 entries) enforcing `disabled` and `tokensValidAfterTime` revocation checks. Transient Firebase Auth/IAM outages throw `AuthServiceUnavailableError` (`503 SERVICE_UNAVAILABLE`) rather than returning `401`, so outages never trigger false sign-outs.
+3. **Fail-Closed Allowlist & Bounded Role Caching:** Check `getAllowlistPermissions(user.email)` (`src/server/auth/allowlistService.ts`: 5-minute TTL, 1,000-entry bounded LRU with write-through invalidation; throws `503 SERVICE_UNAVAILABLE` on transient Firestore failures instead of silently treating users as un-allowlisted) and `libraryMetadataCache` (`src/server/services/library/libraryMetadataCache.ts`: 60-second TTL, 500-entry bounded LRU with write-through invalidation on library/collaborator writes). OAuth 2.0 opaque bearer tokens (`authSource: 'oauth'`, SHA-256 hashed tokens + `scrypt` client secrets + single-use `S256` PKCE auth codes) are accepted exclusively on `/api/v1/*` and rejected on `/trpc`.
 4. **Client Synchronous JWT Cache & Instant Cached Boot (`src/lib/authTokenCache.ts`):** On the client, `onIdTokenChanged` maintains a synchronous `0ms` in-memory JWT header cache (proactively refreshed 2 minutes before expiry), while `AuthShellSnapshot` in `localStorage` renders returning verified readers in `< 50ms` from priority IndexedDB shards before Firebase Auth completes background session verification (atomically purging all caches if the session was revoked).
 5. Construct the request `SecurityContext`:
    ```typescript
@@ -85,7 +85,7 @@ When an administrator enables **Debug HUD** (`UserProfileDialog` switch or `Ctrl
    - Exposes `auditCache()` (live `console.table` drift report across `EntityCacheStore`, React Query, and `bookish-cache-v3` IndexedDB shards), `entity(libraryId, bookId)`, `governor()`, `hardReset()`, and `help()`.
 3. **Single Unified Corner Pill & Compact Popover (`src/debug/DiagnosticsPillPopover.tsx`):**
    - Combines **Client & Cache** posture (online/SW status, IDB hydration/pending shard flushes, entity counts, false-positive-free **Audit Cache Drift**, optional lazy-loaded `@tanstack/react-query-devtools` toggle, and two-step inline **Purge SW & Cache**) with **Server Pools & Quotas** (`FAST_DECISION`, `EXTERNAL_CATALOG`, `GENERATIVE_AI` active/queued slots, 429 provider cooldowns, active enrichment job leases, and Gemini token totals)—fetched strictly on popover open or manual **Refresh** (`staleTime: Infinity`, `refetchInterval: false`).
-4. **Build Commit & Last-Change Timestamp Metadata (`src/lib/resolveBuildInfo.ts`, `src/lib/buildInfo.ts`, `vite.config.ts`):**
+4. **Build Commit & Last-Change Timestamp Metadata (`scripts/build/resolveBuildInfo.ts`, `src/lib/buildInfo.ts`, `vite.config.ts`):**
    - At Vite build/dev time, `define.__BOOKISH_BUILD_INFO__` injects the git short/full commit SHA, dirty working-tree marker (`*`), last-change timestamp (`HEAD` committer timestamp when clean; latest modified file mtime when dirty; CI env / filesystem mtime fallback outside git), and build time.
    - Referenced strictly inside `src/debug/DiagnosticsPillPopover.tsx` (`0` bytes added to the root `index-*.js` entry bundle), displayed as a subtle monospace tag on the corner pill (`· <shortSha>` / `· <shortSha>*`) and in a dedicated popover metadata strip (`data-testid="diagnostics-build-info"`) with full SHA + ISO tooltips.
 
@@ -94,12 +94,12 @@ When an administrator enables **Debug HUD** (`UserProfileDialog` switch or `Ctrl
 ## 4. Progressive Web App (PWA) & Offline Resiliency
 
 ### Invariants for Offline Behavior
-- **Lean `< 8 KB` HTML Shell & Nonce-Safe Boot Recovery (`index.html`, `public/boot-recovery.js`):**
-  - `dist/index.html` stays strictly under `8.0 KB` raw (enforced by `npm run budget:check`). Boot recovery and chunk-error watchdog logic live in external `public/boot-recovery.js` (precached by the SW), while `src/server/productionStatic.ts` stamps every HTML response with a per-request cryptographic CSP nonce (`nonce="__CSP_NONCE__"`, zero `'unsafe-inline'` scripts).
-- **Service Worker, Idle Offline Chunk Warming & Pinned Tiered Caches (`public/sw.js`, `src/lib/buildPostProcess.ts`):**
-  - Build hash cache names (`__BOOKISH_SW_VERSION__` substituted by Vite via `src/lib/swBuildVersion.ts`) automatically purge stale shell caches while preserving `POST /share-target` PWA share intake (`public/manifest.webmanifest`).
+- **Lean `< 8 KB` HTML Shell, Standardized `window.__BOOKISH_*__` Globals & Nonce-Safe Boot Recovery (`index.html`, `public/boot-recovery.js`, `src/vite-env.d.ts`):**
+  - `dist/index.html` stays strictly under `8.0 KB` raw (enforced by `npm run budget:check`). Boot recovery and chunk-error watchdog logic live in external `public/boot-recovery.js` (precached by the SW), while `src/server/productionStatic.ts` stamps every HTML response with a per-request cryptographic CSP nonce (`nonce="__CSP_NONCE__"`, zero `'unsafe-inline'` scripts). All internal boot globals follow the `window.__BOOKISH_*__` convention (`__BOOKISH_BOOT_START__`, `__BOOKISH_BOOTED__`, `__BOOKISH_EARLY_ERRORS__`, `__BOOKISH_HARD_RESET__`, `__BOOKISH_REPORT_LOG__`, `__BOOKISH_NATIVE_FETCH__`, `__BOOKISH_PUBLIC_CONFIG__`, `__BOOKISH_BUILD_INFO__`).
+- **Service Worker, Idle Offline Chunk Warming & Pinned Tiered Caches (`public/sw.js`, `scripts/build/buildPostProcess.ts`):**
+  - Build hash cache names (`__BOOKISH_SW_VERSION__` substituted by Vite via `scripts/build/swBuildVersion.ts`) automatically purge stale shell caches while preserving `POST /share-target` PWA share intake (`public/manifest.webmanifest`).
   - **App Shell (`bookish-shell-<ver>`):** Precaches `/`, `/index.html`, `/boot-recovery.js`, `/manifest.webmanifest`, and `/icon-192.png`. HTML navigation requests (`request.mode === 'navigate'`) use Network-First with ETag / HTML body diffing (skipping redundant cache writes when unchanged) and offline fallback to the precached `/` app shell so deep links boot cleanly without a network connection.
-  - **Static Bundles, 1-Deploy Retention & `WARM_OFFLINE_CHUNKS` (`bookish-static-<ver>`):** Hashed `/assets/*` bundles, stylesheets, and Web Workers (`umap.worker`, `duplicateDetection.worker`) use Cache-First with Network fallback. On `activate`, the SW retains the single most recent prior `bookish-static-*` cache for one deploy cycle so already-open tabs navigating to lazy chunks never hit 404 mid-session. At build time, `src/lib/buildPostProcess.ts` emits `dist/offline-chunks.json` from the Rollup/Rolldown dependency graph (core offline routes + static deps, excluding heavy online-only modules such as ZXing and Admin), which `src/main.tsx` gently warms into `STATIC_CACHE` during `requestIdleCallback` via `WARM_OFFLINE_CHUNKS` (4-at-a-time batches, skipped on Save-Data / 2G).
+  - **Static Bundles, 1-Deploy Retention & `WARM_OFFLINE_CHUNKS` (`bookish-static-<ver>`):** Hashed `/assets/*` bundles, stylesheets, and Web Workers (`umap.worker`, `duplicateDetection.worker`) use Cache-First with Network fallback. On `activate`, the SW retains the single most recent prior `bookish-static-*` cache for one deploy cycle so already-open tabs navigating to lazy chunks never hit 404 mid-session. At build time, `scripts/build/buildPostProcess.ts` emits `dist/offline-chunks.json` from the Rollup/Rolldown dependency graph (core offline routes + static deps, excluding heavy online-only modules such as ZXing and Admin), which `src/main.tsx` gently warms into `STATIC_CACHE` during `requestIdleCallback` via `WARM_OFFLINE_CHUNKS` (4-at-a-time batches, skipped on Save-Data / 2G).
   - **Pinned Typography Cache (`bookish-fonts-v2`):** Version-pinned independently of build digests so deploys never wipe cached Google Fonts CSS (`fonts.googleapis.com`) and WOFF2 binaries (`fonts.gstatic.com`).
   - **Pinned Cover Caches (`bookish-covers-v2` & `bookish-covers-opaque-v2`):** Version-pinned independently of build digests. CORS-readable book covers—including same-origin `/api/media/cover` WebP responses explicitly exempted ahead of the `/api/` bypass—use Stale-While-Revalidate in `bookish-covers-v2` (capped at `500` entries). Cross-origin opaque (`type === 'opaque'`) cover responses are segregated into `bookish-covers-opaque-v2` capped at `25` entries to prevent Chromium's ~7 MB/entry opaque quota padding from exhausting storage. Uncached covers fall back cleanly to `<MonographCoverFallback />`.
 - **Two-Phase UID-Indexed Sharded IndexedDB Hydration & Fast Offline Short-Circuit:**
@@ -123,8 +123,8 @@ When an administrator enables **Debug HUD** (`UserProfileDialog` switch or `Ctrl
 - **7-Day UID-Indexed Sharded Structured-Clone IndexedDB Persistence (`bookish-cache-v3`):** Dirty shards flush independently after a 250ms debounce with `embedding` vectors stripped and zero `JSON.stringify`.
 
 ### Mandatory Normalized Entity & Cross-Query Patching
-Because React Query treats `staleTime` as a trust window unless a query key is updated via `setData`, every mutation modifying an entity rendered across multiple query keys **must** synchronize `useEntityCacheStore` (`src/stores/entityCacheStore.ts`) and the entire query family via `src/lib/readingStatusCache/`:
-1. **Optimistic + Surgical Delta Helpers (`src/lib/readingStatusCache/`):**
+Because React Query treats `staleTime` as a trust window unless a query key is updated via `setData`, every mutation modifying an entity rendered across multiple query keys **must** synchronize `useEntityCacheStore` (`src/stores/entityCacheStore.ts`) and the entire query family via `src/lib/reading-status-cache/`:
+1. **Optimistic + Surgical Delta Helpers (`src/lib/reading-status-cache/`):**
    - Apply `applyOptimisticReadingStatusPatch`, `applyOptimisticBookEditPatch`, or `removeBookFromReadingCaches` before the network call (with monotonic version guards against stale rollbacks) and commit the server's authoritative delta via `commitReadingStatusDelta`, `commitBookUpsertDelta`, `commitBookDeleteDelta`, `commitBookReviewDelta`, `commitSyncChangesDelta`, or `clearLibraryEnrichmentField` on success—eliminating post-mutation full-collection refetch storms.
 2. **Synchronized Query Keys for Reading Status & Books:**
    - `readingTracker.getShelf({ shelf: 'all' })` (Personal Reading Room Bento, Currently Reading Card, Reading Lists, Stats, Timeline, World Map, Constellation Map)

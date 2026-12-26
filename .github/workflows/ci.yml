@@ -98,7 +98,6 @@ jobs:
           CID=$(docker run -d --rm -p 18080:8080 \
             -e PORT=8080 \
             -e K_SERVICE=bookish-ci \
-            -e VITE_GOOGLE_MAPS_API_KEY=public-maps-ci-key \
             -e GOOGLE_MAPS_API_KEY=private-server-maps-secret \
             -e GEMINI_API_KEY=private-gemini-secret \
             shelfspace:ci)
@@ -120,7 +119,6 @@ jobs:
           for route in "/" "/index.html"; do
             HTML=$(curl -sf "http://127.0.0.1:18080${route}")
             echo "$HTML" | grep -q "__BOOKISH_PUBLIC_CONFIG__"
-            ! echo "$HTML" | grep -q "public-maps-ci-key"
             ! echo "$HTML" | grep -q "private-server-maps-secret"
             ! echo "$HTML" | grep -q "private-gemini-secret"
           done
