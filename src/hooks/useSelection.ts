@@ -2,7 +2,7 @@ import type React from 'react';
 import {useCallback} from 'react';
 import {type Book} from '../types';
 import {toast} from 'sonner';
-import {useUIStore} from '../stores/uiStore';
+import {useBookSelectionStore} from '../stores/bookSelectionStore';
 import {trpc} from '../lib/trpc';
 import {
   applyOptimisticReadingStatusPatch,
@@ -21,7 +21,7 @@ export function useSelection(
     toggleBookSelection: toggleStoreBook,
     toggleAllBooks: toggleStoreAll,
     clearSelection,
-  } = useUIStore();
+  } = useBookSelectionStore();
 
   const batchUpsertMutation = trpc.book.batchUpsert.useMutation();
 

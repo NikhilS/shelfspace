@@ -57,7 +57,7 @@ import {enrichmentJobConverter} from '../server/services/enrichment-job-coordina
 import {pickOfTheDayCacheConverter} from '../server/services/gemini/pickOfTheDayCache';
 import {geolocationCacheConverter} from '../server/services/geolocation';
 import {libraryDocConverter} from '../server/services/library/libraryCrudService';
-import {allowedDuplicateConverter} from '../server/services/library/librarySpruceService';
+import {allowedDuplicateConverter} from '../server/services/library/libraryShelfCareService';
 import {recommendationCacheConverter} from '../server/services/recommendations/recommendationCache';
 import {stagedBookDocConverter} from '../server/services/staging';
 import {

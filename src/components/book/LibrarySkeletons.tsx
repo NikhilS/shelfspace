@@ -21,7 +21,7 @@ export type LibrarySkeletonViewType =
   | 'timeline'
   | 'book-details'
   | 'add-book'
-  | 'spruce-up'
+  | 'shelf-care'
   | 'staging'
   | 'swipe';
 
@@ -647,7 +647,7 @@ export function SwipeDeckSkeleton({
   );
 }
 
-// WORKBENCH FORM SKELETON: Dedicated skeleton for AddBookView, SpruceUpView & StagingView
+// WORKBENCH FORM SKELETON: Dedicated skeleton for AddBookView, ShelfCareView & StagingView
 export function WorkbenchFormSkeleton({
   variant = 'add-book',
   isWarm = false,
@@ -656,11 +656,11 @@ export function WorkbenchFormSkeleton({
   currentUserId,
   isReadingShelf = false,
 }: WarmSkeletonContextProps & {
-  variant?: 'add-book' | 'spruce-up' | 'staging';
+  variant?: 'add-book' | 'shelf-care' | 'staging';
 }) {
   const showRealHeader = Boolean(isWarm && cachedLibrary);
   const title =
-    variant === 'spruce-up'
+    variant === 'shelf-care'
       ? 'Shelf Care & Metadata Audit'
       : variant === 'staging'
         ? 'Staging Queue'
@@ -703,7 +703,7 @@ export function WorkbenchFormSkeleton({
               <div className="h-8 w-28 bg-surface-variant/40 rounded-lg animate-pulse" />
             )}
             <div className="flex items-center gap-2 text-on-surface font-sans font-semibold text-sm">
-              {variant === 'spruce-up' ? (
+              {variant === 'shelf-care' ? (
                 <Wand2 className="w-4 h-4 text-primary" />
               ) : variant === 'staging' ? (
                 <Inbox className="w-4 h-4 text-primary" />
@@ -823,7 +823,7 @@ export function LibraryMainSkeleton({
 
   if (
     resolvedView === 'add-book' ||
-    resolvedView === 'spruce-up' ||
+    resolvedView === 'shelf-care' ||
     resolvedView === 'staging'
   ) {
     return (

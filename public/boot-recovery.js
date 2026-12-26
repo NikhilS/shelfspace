@@ -6,7 +6,7 @@
 
   function reportClientLog(level, message, stack, meta) {
     try {
-      const fn = window.__nativeFetch || window.fetch;
+      const fn = window.__BOOKISH_NATIVE_FETCH__ || window.fetch;
       if (typeof fn === 'function') {
         fn('/api/client-log', {
           method: 'POST',
@@ -25,7 +25,7 @@
       // Ignore client log transport errors
     }
   }
-  window.__reportClientLog = reportClientLog;
+  window.__BOOKISH_REPORT_LOG__ = reportClientLog;
 
   const RECOVERY_TS_KEY = '__bookish_boot_recovery_ts';
   const WINDOW_NAME_PREFIX = '__bookish_cb:';
@@ -196,7 +196,7 @@
     }
   }
 
-  window.__bookishHardResetAndReload = function () {
+  window.__BOOKISH_HARD_RESET__ = function () {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       window.location.reload();
       return;
@@ -212,8 +212,8 @@
     if (resetBtn && !resetBtn.dataset.boundReset) {
       resetBtn.dataset.boundReset = '1';
       resetBtn.addEventListener('click', () => {
-        if (typeof window.__bookishHardResetAndReload === 'function') {
-          window.__bookishHardResetAndReload();
+        if (typeof window.__BOOKISH_HARD_RESET__ === 'function') {
+          window.__BOOKISH_HARD_RESET__();
         }
       });
     }

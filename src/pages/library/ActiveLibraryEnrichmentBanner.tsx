@@ -111,7 +111,7 @@ export function ActiveLibraryEnrichmentBanner({
             <EnrichmentNotifyButton />
             {canEdit && (
               <Link
-                to={`/library/${libraryId}/spruce-up`}
+                to={`/library/${libraryId}/shelf-care`}
                 className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-lg text-xs font-sans font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface transition-colors whitespace-nowrap"
               >
                 <Wand2 className="w-3 h-3" />

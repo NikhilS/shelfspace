@@ -403,18 +403,13 @@ export class EnrichmentJobCoordinatorService {
    * Read-only lookup of the latest enrichment job snapshot for a library.
    * Never mutates Firestore or claims expired leases (safe for viewer polls & SSE boot).
    */
-  async getJobStatus(
-    libraryIdOrUid: string,
-    _userEmail?: string,
-    maybeLibraryId?: string,
-  ): Promise<EnrichmentJobSnapshot | null> {
-    const resolvedLibraryId = maybeLibraryId || libraryIdOrUid;
-    const localJob = this.jobsByLibrary.get(resolvedLibraryId);
+  async getJobStatus(libraryId: string): Promise<EnrichmentJobSnapshot | null> {
+    const localJob = this.jobsByLibrary.get(libraryId);
     if (localJob && localJob.status === 'running' && !localJob.fenced) {
       return buildJobSnapshot(localJob);
     }
 
-    const storedJob = await readLatestStoredJob(resolvedLibraryId);
+    const storedJob = await readLatestStoredJob(libraryId);
     if (storedJob) {
       if (
         localJob &&

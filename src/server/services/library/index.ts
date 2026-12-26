@@ -30,7 +30,7 @@ import {
   allowDuplicateGroup,
   allowedDuplicateConverter,
   uploadImage,
-} from './librarySpruceService';
+} from './libraryShelfCareService';
 import {
   deriveBookAccentHex,
   parseRasterDimensions,

@@ -80,28 +80,28 @@ export function DimensionsBento() {
             </div>
           </div>
 
-          {/* Card 2: Physical Libraries & Auto Spruce-Up (6 cols) */}
+          {/* Card 2: Physical Libraries & Shelf Care (6 cols) */}
           <div className="md:col-span-6 bento-card rounded-2xl p-6 sm:p-7 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between gap-2 mb-3">
                 <span className="metadata-eyebrow">
-                  2 · Physical Shelves &amp; Spruce-Up
+                  2 · Physical Shelves &amp; Shelf Care
                 </span>
                 <span className="font-mono tabular-nums text-[11px] font-medium text-tertiary">
                   Multi-Library
                 </span>
               </div>
               <h3 className="font-display text-xl sm:text-2xl font-semibold text-on-surface tracking-tight [text-wrap:balance]">
-                Organize your rooms, share shelves, and auto-spruce covers.
+                Organize your rooms, share shelves, and auto-enrich covers.
               </h3>
               <p className="font-sans text-sm text-on-surface-variant mt-2 leading-relaxed">
                 Keep separate libraries for your living room, office, or family
-                cabin. The Spruce-Up engine automatically fills in missing
+                cabin. The Shelf Care engine automatically fills in missing
                 high-res covers, genres, story settings, and publication years.
               </p>
             </div>
 
-            {/* Visual Miniature: Libraries + Spruce-Up Status */}
+            {/* Visual Miniature: Libraries + Shelf Care Status */}
             <div className="mt-6 space-y-3 pt-4 border-t border-outline-variant/50">
               <div className="grid grid-cols-2 divide-x divide-outline-variant/55">
                 <div className="pr-3.5">

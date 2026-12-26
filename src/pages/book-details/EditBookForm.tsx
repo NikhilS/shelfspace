@@ -42,7 +42,7 @@ import {
   normalizeText,
 } from '../../lib/utils';
 import {CoverCamera} from '../../components/import/CoverCamera';
-import {applyNanobananaFlash} from '../../lib/nanobanana';
+import {enhanceCoverImage} from '../../lib/coverEnhancer';
 import {GenreSelect} from '../../components/book/GenreSelect';
 import {CoverGalleryPicker} from '../../components/book/CoverGalleryPicker';
 
@@ -100,8 +100,8 @@ export function EditBookForm({
   );
   const [isCameraActive, setIsCameraActive] = useState(false);
 
-  // Nanobanana flash states
-  const [useNanobananaFlash, setUseNanobananaFlash] = useState(false);
+  // Curator Lens cover enhancer states
+  const [isCoverEnhancerEnabled, setIsCoverEnhancerEnabled] = useState(false);
   const [isProcessingFlash, setIsProcessingFlash] = useState(false);
   const [flashLog, setFlashLog] = useState('');
 
@@ -155,7 +155,7 @@ export function EditBookForm({
     setValue('coverUrlRaw', base64Data);
 
     const runCleanFlow = async () => {
-      if (useNanobananaFlash) {
+      if (isCoverEnhancerEnabled) {
         setIsProcessingFlash(true);
         setFlashLog('Detecting book cover boundaries...');
         await new Promise<void>(r => {
@@ -167,7 +167,7 @@ export function EditBookForm({
         });
         setFlashLog('Running Curator Lens™ straightening engine...');
         try {
-          const cleaned = await applyNanobananaFlash(base64Data, {
+          const cleaned = await enhanceCoverImage(base64Data, {
             straighten: true,
             contrast: 1.25,
             brightness: 1.05,
@@ -190,8 +190,8 @@ export function EditBookForm({
   };
 
   // Toggle Curator Lens™ processing on/off for current raw image
-  const handleToggleNanobanana = async (checked: boolean) => {
-    setUseNanobananaFlash(checked);
+  const handleToggleCoverEnhancer = async (checked: boolean) => {
+    setIsCoverEnhancerEnabled(checked);
     if (!registeredRawCover) {
       return;
     }
@@ -208,7 +208,7 @@ export function EditBookForm({
       });
       setFlashLog('Boosting levels & ambient sharpness...');
       try {
-        const cleaned = await applyNanobananaFlash(registeredRawCover, {
+        const cleaned = await enhanceCoverImage(registeredRawCover, {
           straighten: true,
           contrast: 1.25,
           brightness: 1.05,
@@ -455,7 +455,7 @@ export function EditBookForm({
                           <div>
                             <Label
                               className="text-sm font-medium text-on-surface block leading-tight cursor-pointer"
-                              htmlFor="nanobanana-toggle"
+                              htmlFor="cover-enhancer-toggle"
                             >
                               Curator Lens™ Enhancer
                             </Label>
@@ -466,17 +466,17 @@ export function EditBookForm({
                           </div>
                         </div>
                         <Checkbox
-                          id="nanobanana-toggle"
-                          checked={useNanobananaFlash}
+                          id="cover-enhancer-toggle"
+                          checked={isCoverEnhancerEnabled}
                           onCheckedChange={checked => {
-                            void handleToggleNanobanana(Boolean(checked));
+                            void handleToggleCoverEnhancer(Boolean(checked));
                           }}
                           className="w-5 h-5 rounded cursor-pointer shrink-0 ml-3"
                         />
                       </div>
                     )}
 
-                    {/* CUSTOM RECOURSE URL INPUT */}
+                    {/* CUSTOM COVER URL INPUT */}
                     <div className="space-y-1">
                       <Label
                         htmlFor="coverUrl"

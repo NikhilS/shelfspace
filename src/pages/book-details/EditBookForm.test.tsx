@@ -56,9 +56,9 @@ vi.mock('../../components/import/CoverCamera', () => ({
   ),
 }));
 
-// Mock nanobanana enhancer service
-vi.mock('../../lib/nanobanana', () => ({
-  applyNanobananaFlash: vi
+// Mock cover enhancer service
+vi.mock('../../lib/coverEnhancer', () => ({
+  enhanceCoverImage: vi
     .fn()
     .mockResolvedValue('data:image/jpeg;base64,enhanced'),
 }));

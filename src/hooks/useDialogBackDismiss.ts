@@ -1,16 +1,16 @@
 import {useEffect, useRef} from 'react';
 
-interface ModalStackEntry {
+interface DialogStackEntry {
   id: string;
   onDismiss: () => void;
 }
 
-const activeModalStack: ModalStackEntry[] = [];
-const suppressedModalPopIds = new Set<string>();
-let modalCounter = 0;
+const activeDialogStack: DialogStackEntry[] = [];
+const suppressedDialogPopIds = new Set<string>();
+let dialogCounter = 0;
 let popstateListenerAttached = false;
 
-export interface UseModalBackDismissOptions {
+export interface UseDialogBackDismissOptions {
   forceEnable?: boolean;
 }
 
@@ -27,35 +27,36 @@ export function isTouchCapableEnvironment(): boolean {
   return false;
 }
 
-function extractHistoryModalId(state: unknown): string | null {
+function extractHistoryDialogId(state: unknown): string | null {
   if (
     state &&
     typeof state === 'object' &&
-    '__bookishModalId' in state &&
-    typeof (state as {__bookishModalId?: unknown}).__bookishModalId === 'string'
+    '__bookishDialogId' in state &&
+    typeof (state as {__bookishDialogId?: unknown}).__bookishDialogId ===
+      'string'
   ) {
-    return (state as {__bookishModalId: string}).__bookishModalId;
+    return (state as {__bookishDialogId: string}).__bookishDialogId;
   }
   return null;
 }
 
 function handleGlobalPopState(): void {
-  if (activeModalStack.length === 0) {
-    suppressedModalPopIds.clear();
+  if (activeDialogStack.length === 0) {
+    suppressedDialogPopIds.clear();
     return;
   }
 
-  const currentTop = activeModalStack[activeModalStack.length - 1];
+  const currentTop = activeDialogStack[activeDialogStack.length - 1];
   if (!currentTop) {
     return;
   }
 
-  if (suppressedModalPopIds.has(currentTop.id)) {
-    suppressedModalPopIds.delete(currentTop.id);
+  if (suppressedDialogPopIds.has(currentTop.id)) {
+    suppressedDialogPopIds.delete(currentTop.id);
     return;
   }
 
-  const poppedEntry = activeModalStack.pop();
+  const poppedEntry = activeDialogStack.pop();
   if (poppedEntry) {
     poppedEntry.onDismiss();
   }
@@ -69,20 +70,20 @@ function ensurePopstateListener(): void {
   popstateListenerAttached = true;
 }
 
-export function resetModalBackStackForTests(): void {
-  activeModalStack.length = 0;
-  suppressedModalPopIds.clear();
+export function resetDialogBackStackForTests(): void {
+  activeDialogStack.length = 0;
+  suppressedDialogPopIds.clear();
 }
 
 /**
- * Intercepts Android's system Back gesture (`popstate`) while a modal or
+ * Intercepts Android's system Back gesture (`popstate`) while a dialog or
  * bottom sheet is open so swiping Back dismisses the top overlay instead of
  * navigating away from the current screen.
  */
 export function useDialogBackDismiss(
   isOpen: boolean,
   onDismiss: () => void,
-  options?: UseModalBackDismissOptions,
+  options?: UseDialogBackDismissOptions,
 ): void {
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
@@ -100,18 +101,18 @@ export function useDialogBackDismiss(
 
     ensurePopstateListener();
 
-    modalCounter += 1;
-    const modalId = `bookish-modal-${modalCounter}`;
+    dialogCounter += 1;
+    const dialogId = `bookish-dialog-${dialogCounter}`;
     let closedViaPopState = false;
 
-    const entry: ModalStackEntry = {
-      id: modalId,
+    const entry: DialogStackEntry = {
+      id: dialogId,
       onDismiss: () => {
         closedViaPopState = true;
         onDismissRef.current();
       },
     };
-    activeModalStack.push(entry);
+    activeDialogStack.push(entry);
 
     const baseState =
       window.history.state && typeof window.history.state === 'object'
@@ -120,7 +121,7 @@ export function useDialogBackDismiss(
 
     try {
       window.history.pushState(
-        {...baseState, __bookishModalId: modalId},
+        {...baseState, __bookishDialogId: dialogId},
         '',
         window.location.href,
       );
@@ -129,22 +130,24 @@ export function useDialogBackDismiss(
     }
 
     return () => {
-      const idx = activeModalStack.findIndex(item => item.id === modalId);
+      const idx = activeDialogStack.findIndex(item => item.id === dialogId);
       if (idx !== -1) {
-        activeModalStack.splice(idx, 1);
+        activeDialogStack.splice(idx, 1);
       }
 
       if (closedViaPopState) {
         return;
       }
 
-      const activeHistoryModalId = extractHistoryModalId(window.history.state);
-      if (activeHistoryModalId === modalId) {
-        suppressedModalPopIds.add(modalId);
+      const activeHistoryDialogId = extractHistoryDialogId(
+        window.history.state,
+      );
+      if (activeHistoryDialogId === dialogId) {
+        suppressedDialogPopIds.add(dialogId);
         try {
           window.history.back();
         } catch {
-          suppressedModalPopIds.delete(modalId);
+          suppressedDialogPopIds.delete(dialogId);
         }
       }
     };

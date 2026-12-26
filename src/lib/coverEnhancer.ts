@@ -1,18 +1,18 @@
 /**
- * Nanobanana Flash™ Image Correction Algorithm
- * Extracts and enhances book covers from raw camera snaps.
+ * Curator Lens™ cover image enhancer.
+ * Extracts, crops, straightens, and enhances book covers from raw camera snaps.
  */
 
-interface NanobananaOptions {
+export interface CoverEnhancerOptions {
   straighten?: boolean;
   contrast?: number;
   brightness?: number;
   cropPercent?: number;
 }
 
-export function applyNanobananaFlash(
+export function enhanceCoverImage(
   base64Image: string,
-  options: NanobananaOptions = {},
+  options: CoverEnhancerOptions = {},
 ): Promise<string> {
   const {
     straighten = true,

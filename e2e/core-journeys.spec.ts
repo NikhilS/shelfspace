@@ -149,6 +149,8 @@ test.describe('Core reader journeys & non-admin Shelf Care', () => {
       '/library/lib-shared-care/spruce-up',
     );
 
+    // Legacy /spruce-up URL permanently redirects to canonical /shelf-care
+    await expect(page).toHaveURL(/\/library\/lib-shared-care\/shelf-care$/);
     await expect(page.getByRole('heading', {name: 'Shelf Care'})).toBeVisible();
 
     // Banner-first read-only mount invariant: 0 background enrichment jobs created on load

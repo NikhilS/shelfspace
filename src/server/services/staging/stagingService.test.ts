@@ -178,7 +178,7 @@ describe('StagingService', () => {
 
     const [toApprove, toReject] = stageRes.staged;
 
-    const updated = await updateStagedBook('user-1', {
+    const updated = await updateStagedBook({
       libraryId: 'lib-1',
       stagedBookId: toApprove.id,
       updates: {
@@ -211,7 +211,7 @@ describe('StagingService', () => {
     expect(rejectRes.rejectedIds).toEqual([toReject.id]);
     expect(rejectRes.pendingStagedCount).toBe(0);
 
-    const listedAll = await listStagedBooks('user-1', {
+    const listedAll = await listStagedBooks({
       libraryId: 'lib-1',
       status: 'all',
     });
@@ -223,7 +223,7 @@ describe('StagingService', () => {
     });
 
     // Restore rejected item back to pending
-    const restoreRes = await restoreStagedBooks('user-1', {
+    const restoreRes = await restoreStagedBooks({
       libraryId: 'lib-1',
       stagedBookIds: [toReject.id],
     });
@@ -235,12 +235,12 @@ describe('StagingService', () => {
       libraryId: 'lib-1',
       stagedBookIds: [toReject.id],
     });
-    const cleared = await clearResolvedStagedBooks('user-1', {
+    const cleared = await clearResolvedStagedBooks({
       libraryId: 'lib-1',
     });
     expect(cleared.deletedCount).toBe(2);
 
-    const afterClear = await listStagedBooks('user-1', {
+    const afterClear = await listStagedBooks({
       libraryId: 'lib-1',
       status: 'all',
     });

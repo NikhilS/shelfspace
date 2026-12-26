@@ -119,7 +119,7 @@ function makeBook(
   };
 }
 
-describe('useSpruceUp', () => {
+describe('useShelfCare', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useEntityCacheStore.getState().clearAllEntities();

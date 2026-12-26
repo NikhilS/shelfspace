@@ -67,7 +67,7 @@ function resolveSubRouteLabel(pathname: string): string | null {
   if (pathname.endsWith('/add')) {
     return 'Add Books';
   }
-  if (pathname.endsWith('/spruce-up')) {
+  if (pathname.endsWith('/shelf-care')) {
     return 'Shelf Care';
   }
   if (pathname.endsWith('/staging')) {

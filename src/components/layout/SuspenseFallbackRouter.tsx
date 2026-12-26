@@ -126,11 +126,11 @@ export function parseRouteForFallback(
       };
     }
 
-    if (subPath === 'spruce-up') {
+    if (subPath === 'shelf-care') {
       return {
         routeCategory: 'library',
         libraryId,
-        viewType: 'spruce-up',
+        viewType: 'shelf-care',
       };
     }
 

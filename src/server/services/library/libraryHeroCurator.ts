@@ -38,7 +38,7 @@ import {
 } from './heroCoverVerifier';
 import {parseAndSelfHealLibrarySnapshot} from './libraryCrudService';
 import {libraryMetadataCache} from './libraryMetadataCache';
-import {uploadImage} from './librarySpruceService';
+import {uploadImage} from './libraryShelfCareService';
 import {serverLogger} from '../../logging/logger';
 
 export interface CurateLibraryHeroOptions {

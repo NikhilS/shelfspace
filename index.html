@@ -48,7 +48,7 @@
         }catch(e){}
         try{
           if(typeof window.fetch==='function'){
-            var nf=window.fetch.bind(window);window.__nativeFetch=nf;
+            var nf=window.fetch.bind(window);window.__BOOKISH_NATIVE_FETCH__=nf;
             var h=(window.location&&window.location.hostname)||'';
             if(window.self!==window.top&&(h.indexOf('ais-dev-')===0||h.indexOf('ais-pre-')===0||h.indexOf('.aistudio.')!==-1||h.indexOf('.usercontent.goog')!==-1)){
               var od=Object.defineProperty;

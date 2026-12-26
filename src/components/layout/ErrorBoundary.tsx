@@ -34,7 +34,9 @@ export class ErrorBoundary extends Component<Props, State> {
     );
     try {
       const reportFn =
-        typeof window !== 'undefined' ? window.__reportClientLog : undefined;
+        typeof window !== 'undefined'
+          ? window.__BOOKISH_REPORT_LOG__
+          : undefined;
       if (typeof reportFn === 'function') {
         reportFn(
           'error',
@@ -96,7 +98,7 @@ export class ErrorBoundary extends Component<Props, State> {
       sessionStorage.removeItem('chunk_retry_reloaded');
       const hardReset =
         typeof window !== 'undefined'
-          ? window.__bookishHardResetAndReload
+          ? window.__BOOKISH_HARD_RESET__
           : undefined;
       if (typeof hardReset === 'function') {
         hardReset();

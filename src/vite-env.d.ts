@@ -47,15 +47,15 @@ interface Window {
   __BOOKISH_BOOT_START__?: number;
   __BOOKISH_BOOTED__?: boolean;
   __BOOKISH_EARLY_ERRORS__?: string[];
-  __bookishHardResetAndReload?: () => void;
-  __bookish?: BookishDebugToolkit;
-  __reportClientLog?: (
+  __BOOKISH_HARD_RESET__?: () => void;
+  __BOOKISH_REPORT_LOG__?: (
     level: string,
     message: string,
     stack?: string,
     meta?: unknown,
   ) => void;
-  __nativeFetch?: typeof fetch;
+  __BOOKISH_NATIVE_FETCH__?: typeof fetch;
+  __bookish?: BookishDebugToolkit;
   ImageCapture?: ImageCaptureConstructorLike;
 }
 

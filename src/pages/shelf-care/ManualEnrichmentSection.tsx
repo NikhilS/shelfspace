@@ -487,7 +487,7 @@ export function ManualEnrichmentSection({
 
           <div className="flex items-center gap-2">
             <label
-              htmlFor="spruce-filter-missing"
+              htmlFor="shelf-care-filter-missing"
               className="text-sm font-medium text-on-surface-variant mr-2"
             >
               Show Missing:
@@ -504,7 +504,7 @@ export function ManualEnrichmentSection({
               }}
             >
               <SelectTrigger
-                id="spruce-filter-missing"
+                id="shelf-care-filter-missing"
                 className="bg-surface text-sm border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface h-10 w-[180px]"
               >
                 <SelectValue placeholder="Show All Books" />
@@ -537,7 +537,7 @@ export function ManualEnrichmentSection({
           <div className="hidden md:block h-4 w-px bg-outline/30" />
           <div className="flex items-center justify-between gap-3 w-full md:w-auto">
             <label
-              htmlFor="spruce-enrich-target"
+              htmlFor="shelf-care-enrich-target"
               className="text-sm text-on-surface-variant whitespace-nowrap sr-only sm:not-sr-only"
             >
               Enrich with:
@@ -547,7 +547,7 @@ export function ManualEnrichmentSection({
               onValueChange={val => setTargetMetadata(val as MetadataKey)}
             >
               <SelectTrigger
-                id="spruce-enrich-target"
+                id="shelf-care-enrich-target"
                 className="bg-surface text-sm border-outline/30 rounded-lg px-3 py-1.5 text-on-surface flex-1 md:min-w-[140px] h-9"
               >
                 <SelectValue placeholder="Select detail" />

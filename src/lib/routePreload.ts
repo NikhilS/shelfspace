@@ -25,13 +25,13 @@ export const VISUALIZER_COMPONENT_LOADERS: Record<
 };
 
 export type PreloadableRouteKey =
-  | 'dashboard'
+  | 'readingRoom'
   | 'login'
   | 'developers'
   | 'library'
   | 'bookDetails'
   | 'addBook'
-  | 'spruceUp'
+  | 'shelfCare'
   | 'staging'
   | 'admin'
   | 'oauthAuthorize'
@@ -43,13 +43,13 @@ interface NetworkInformationLike {
 }
 
 const routeImporters: Record<PreloadableRouteKey, () => Promise<unknown>> = {
-  dashboard: () => import('../pages/ReadingRoomView'),
+  readingRoom: () => import('../pages/ReadingRoomView'),
   login: () => import('../pages/LoginView'),
   developers: () => import('../pages/DevelopersView'),
   library: () => import('../pages/LibraryView'),
   bookDetails: () => import('../pages/BookDetailsView'),
   addBook: () => import('../pages/AddBookView'),
-  spruceUp: () => import('../pages/ShelfCareView'),
+  shelfCare: () => import('../pages/ShelfCareView'),
   staging: () => import('../pages/StagingView'),
   admin: () => import('../pages/AdminView'),
   oauthAuthorize: () => import('../pages/OauthAuthorizeView'),
@@ -98,7 +98,7 @@ export function preloadRouteChunk(key: PreloadableRouteKey): void {
 
 export function preloadRouteByPathname(pathname: string): void {
   if (pathname === '/') {
-    preloadRouteChunk('dashboard');
+    preloadRouteChunk('readingRoom');
     return;
   }
   if (pathname.startsWith('/login')) {
@@ -125,8 +125,8 @@ export function preloadRouteByPathname(pathname: string): void {
     preloadRouteChunk('addBook');
     return;
   }
-  if (pathname.endsWith('/spruce-up')) {
-    preloadRouteChunk('spruceUp');
+  if (pathname.endsWith('/shelf-care')) {
+    preloadRouteChunk('shelfCare');
     return;
   }
   if (pathname.endsWith('/staging')) {
@@ -162,11 +162,11 @@ export function preloadAllRouteChunks(): void {
     return;
   }
   const keys: PreloadableRouteKey[] = [
-    'dashboard',
+    'readingRoom',
     'library',
     'bookDetails',
     ...VISUALIZER_DESCRIPTORS.map(d => d.preloadKey),
-    'spruceUp',
+    'shelfCare',
     'staging',
     'addBook',
   ];

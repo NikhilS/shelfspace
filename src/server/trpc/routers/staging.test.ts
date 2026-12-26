@@ -24,7 +24,7 @@ vi.mock('../../auth/permissions', () => ({
   assertLibraryAccess: vi.fn(),
 }));
 
-describe('stagingApiRouter', () => {
+describe('stagingRouter', () => {
   const editorCtx: SecurityContext = {
     req: {} as SecurityContext['req'],
     res: {} as SecurityContext['res'],

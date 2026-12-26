@@ -93,7 +93,7 @@ export function ShelfCareView() {
       {!isOnline && (
         <InlineNoticeBanner
           variant="offline"
-          testId="spruce-up-offline-notice"
+          testId="shelf-care-offline-notice"
           className="mb-6"
         >
           You&apos;re offline. Finding duplicates, filling in book details, and
@@ -163,7 +163,7 @@ export function ShelfCareView() {
         />
       </div>
 
-      <ErrorBoundary name="Spruce Up View Workspace">
+      <ErrorBoundary name="Shelf Care View Workspace">
         <m.div
           key={activeTab}
           {...getTabPanelAriaProps(SHELF_CARE_TAB_PREFIX, activeTab)}

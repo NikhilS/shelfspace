@@ -425,7 +425,9 @@ export function createCustomFetch(
     options?: RequestInit,
   ): Promise<Response> {
     const nativeFn =
-      typeof window !== 'undefined' ? window.__nativeFetch : undefined;
+      typeof window !== 'undefined'
+        ? window.__BOOKISH_NATIVE_FETCH__
+        : undefined;
     const fetchFn = config?.fetchFn || nativeFn || fetch;
     const start = Date.now();
     const startPerfMs = performance.now();

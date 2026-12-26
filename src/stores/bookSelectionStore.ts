@@ -1,13 +1,13 @@
 import {create} from 'zustand';
 
-interface UIState {
+interface BookSelectionState {
   selectedBookIds: Set<string>;
   toggleBookSelection: (bookId: string) => void;
   toggleAllBooks: (bookIds: string[]) => void;
   clearSelection: () => void;
 }
 
-export const useUIStore = create<UIState>(set => ({
+export const useBookSelectionStore = create<BookSelectionState>(set => ({
   selectedBookIds: new Set(),
 
   toggleBookSelection: bookId =>

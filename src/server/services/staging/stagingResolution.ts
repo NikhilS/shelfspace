@@ -394,7 +394,6 @@ export async function rejectStagedBooks(
  * Restores rejected staged books back to `'pending'` review status.
  */
 export async function restoreStagedBooks(
-  _userId: string,
   rawInput: RestoreStagedBooksInput,
 ): Promise<RestoreStagedBooksResult> {
   const input = validateIncomingApiData(
@@ -566,7 +565,6 @@ export async function restoreStagedBooks(
  * from `/libraries/{libraryId}/stagedBooks`.
  */
 export async function clearResolvedStagedBooks(
-  _userId: string,
   rawInput: ClearResolvedStagedBooksInput,
 ): Promise<ClearResolvedStagedBooksResult> {
   const input = validateIncomingApiData(

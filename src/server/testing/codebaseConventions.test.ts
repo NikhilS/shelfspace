@@ -485,6 +485,52 @@ describe('codebaseConventions', () => {
     expect(violations).toEqual([]);
   });
 
+  it('forbids retired domain terms (nanobanana, spruce-up outside redirect, uiStore) and legacy window globals', () => {
+    const violations: string[] = [];
+    const scanFiles = [
+      path.join(REPO_ROOT, 'index.html'),
+      path.join(REPO_ROOT, 'public/boot-recovery.js'),
+      ...walkFiles(SRC_ROOT).filter(f => /\.(ts|tsx|js|css)$/.test(f)),
+    ];
+    for (const filePath of scanFiles) {
+      const relPath = toPosixRelative(filePath);
+      if (relPath === 'src/server/testing/codebaseConventions.test.ts') {
+        continue;
+      }
+      const lines = fs.readFileSync(filePath, 'utf8').split('\n');
+      lines.forEach((line, index) => {
+        if (/nanobanana/i.test(line)) {
+          violations.push(`${relPath}:${index + 1}: retired term 'nanobanana'`);
+        }
+        if (/\b(?:uiStore|useUIStore)\b/.test(line)) {
+          violations.push(
+            `${relPath}:${index + 1}: retired store name (use bookSelectionStore)`,
+          );
+        }
+        if (
+          /\b(?:__bookishHardResetAndReload|__reportClientLog|__nativeFetch)\b/.test(
+            line,
+          )
+        ) {
+          violations.push(
+            `${relPath}:${index + 1}: legacy window global (use window.__BOOKISH_*__)`,
+          );
+        }
+        if (/spruce/i.test(line)) {
+          const isAllowedLegacyRedirect =
+            relPath === 'src/App.tsx' &&
+            line.includes('path="/library/:id/spruce-up"');
+          if (!isAllowedLegacyRedirect) {
+            violations.push(
+              `${relPath}:${index + 1}: retired term 'spruce' (use Shelf Care)`,
+            );
+          }
+        }
+      });
+    }
+    expect(violations).toEqual([]);
+  });
+
   it('contains zero eslint-disable or @ts-* compiler suppressions across source files', () => {
     const suppressionRegex =
       /eslint-disable|@ts-ignore|@ts-expect-error|@ts-nocheck/;

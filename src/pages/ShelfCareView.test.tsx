@@ -130,7 +130,7 @@ vi.mock('../lib/trpc', () => ({
   },
 }));
 
-describe('SpruceUpView', () => {
+describe('ShelfCareView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -141,9 +141,9 @@ describe('SpruceUpView', () => {
     });
     const {getByTestId} = render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={['/library/123/spruce-up']}>
+        <MemoryRouter initialEntries={['/library/123/shelf-care']}>
           <Routes>
-            <Route path="/library/:id/spruce-up" element={<ShelfCareView />} />
+            <Route path="/library/:id/shelf-care" element={<ShelfCareView />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -193,9 +193,9 @@ describe('SpruceUpView', () => {
     });
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={['/library/123/spruce-up']}>
+        <MemoryRouter initialEntries={['/library/123/shelf-care']}>
           <Routes>
-            <Route path="/library/:id/spruce-up" element={<ShelfCareView />} />
+            <Route path="/library/:id/shelf-care" element={<ShelfCareView />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -213,9 +213,9 @@ describe('SpruceUpView', () => {
     });
     const {getByTestId} = render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={['/library/123/spruce-up?tab=reset']}>
+        <MemoryRouter initialEntries={['/library/123/shelf-care?tab=reset']}>
           <Routes>
-            <Route path="/library/:id/spruce-up" element={<ShelfCareView />} />
+            <Route path="/library/:id/shelf-care" element={<ShelfCareView />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -241,9 +241,9 @@ describe('SpruceUpView', () => {
     });
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={['/library/123/spruce-up']}>
+        <MemoryRouter initialEntries={['/library/123/shelf-care']}>
           <Routes>
-            <Route path="/library/:id/spruce-up" element={<ShelfCareView />} />
+            <Route path="/library/:id/shelf-care" element={<ShelfCareView />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,

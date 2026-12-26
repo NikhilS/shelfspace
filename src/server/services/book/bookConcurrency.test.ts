@@ -286,7 +286,7 @@ describe('Phase 0 Firestore Concurrency & Transactional Integrity', () => {
       .collection('libraries')
       .doc('lib-1')
       .update({pendingStagedCount: 99});
-    const listed = await listStagedBooks('uid-owner', {
+    const listed = await listStagedBooks({
       libraryId: 'lib-1',
       status: 'pending',
     });

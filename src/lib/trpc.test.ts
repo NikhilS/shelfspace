@@ -38,7 +38,7 @@ vi.mock('../stores/authStore', () => ({
 }));
 
 describe('trpc transport & auth header helpers', () => {
-  const originalNativeFetch = window.__nativeFetch;
+  const originalNativeFetch = window.__BOOKISH_NATIVE_FETCH__;
 
   beforeEach(() => {
     resetLiveAuthGateForTests();
@@ -49,7 +49,7 @@ describe('trpc transport & auth header helpers', () => {
   });
 
   afterEach(() => {
-    window.__nativeFetch = originalNativeFetch;
+    window.__BOOKISH_NATIVE_FETCH__ = originalNativeFetch;
   });
 
   it('classifies Fast Metadata, Bulk Compressed, and Slow Streaming lane procedures accurately', () => {
@@ -140,7 +140,7 @@ describe('trpc transport & auth header helpers', () => {
         headers: {'Content-Type': 'application/json'},
       }),
     );
-    window.__nativeFetch = mockNetworkFetch;
+    window.__BOOKISH_NATIVE_FETCH__ = mockNetworkFetch;
 
     // 1. Signed-out state: customFetch must abort locally without calling network fetch
     mockStoreState = {
@@ -184,7 +184,7 @@ describe('trpc transport & auth header helpers', () => {
         headers: {'Content-Type': 'application/json'},
       }),
     );
-    window.__nativeFetch = mockNetworkFetch;
+    window.__BOOKISH_NATIVE_FETCH__ = mockNetworkFetch;
 
     mockStoreState = {
       user: null,

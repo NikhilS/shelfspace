@@ -8,6 +8,7 @@ import {
   Navigate,
   Outlet,
   useLocation,
+  useParams,
 } from 'react-router-dom';
 import {trpc, trpcClient} from './lib/trpc';
 import {
@@ -217,6 +218,15 @@ function PrivateRoute({children}: {children?: React.ReactNode}) {
   return <>{children || <Outlet />}</>;
 }
 
+function LegacyShelfCareRedirect() {
+  const {id} = useParams<{id: string}>();
+  const location = useLocation();
+  const target = id
+    ? `/library/${encodeURIComponent(id)}/shelf-care${location.search}${location.hash}`
+    : '/';
+  return <Navigate to={target} replace />;
+}
+
 function AnimatedRoutes() {
   return (
     <>
@@ -295,12 +305,17 @@ function AnimatedRoutes() {
           />
 
           <Route
-            path="/library/:id/spruce-up"
+            path="/library/:id/shelf-care"
             element={
               <RequireLibraryPermission requires="editor">
                 <ShelfCareView />
               </RequireLibraryPermission>
             }
+          />
+
+          <Route
+            path="/library/:id/spruce-up"
+            element={<LegacyShelfCareRedirect />}
           />
 
           <Route

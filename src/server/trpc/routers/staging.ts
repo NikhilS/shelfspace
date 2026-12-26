@@ -35,14 +35,14 @@ export const stagingRouter = router({
 
   list: libraryProcedure('editor')
     .input(listStagedBooksInputSchema)
-    .query(async ({ctx, input}) => {
-      return await listStagedBooks(ctx.user.uid, input);
+    .query(async ({input}) => {
+      return await listStagedBooks(input);
     }),
 
   update: libraryProcedure('editor')
     .input(updateStagedBookInputSchema)
-    .mutation(async ({ctx, input}) => {
-      return await updateStagedBook(ctx.user.uid, input);
+    .mutation(async ({input}) => {
+      return await updateStagedBook(input);
     }),
 
   approve: libraryProcedure('editor')
@@ -62,13 +62,13 @@ export const stagingRouter = router({
 
   restore: libraryProcedure('editor')
     .input(restoreStagedBooksInputSchema)
-    .mutation(async ({ctx, input}) => {
-      return await restoreStagedBooks(ctx.user.uid, input);
+    .mutation(async ({input}) => {
+      return await restoreStagedBooks(input);
     }),
 
   clearResolved: libraryProcedure('editor')
     .input(clearResolvedStagedBooksInputSchema)
-    .mutation(async ({ctx, input}) => {
-      return await clearResolvedStagedBooks(ctx.user.uid, input);
+    .mutation(async ({input}) => {
+      return await clearResolvedStagedBooks(input);
     }),
 });

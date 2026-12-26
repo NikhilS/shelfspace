@@ -148,12 +148,16 @@ test.describe('WCAG Accessibility (Light & Dark) & Offline SW / Share Target', (
     await assertZeroAxeViolations(page, '/library/lib-a11y', 'light');
     await assertZeroAxeViolations(page, '/library/lib-a11y', 'dark');
 
-    await page.goto('/library/lib-a11y/spruce-up', {
+    await page.goto('/library/lib-a11y/shelf-care', {
       waitUntil: 'domcontentloaded',
     });
     await expect(page.getByRole('heading', {name: 'Shelf Care'})).toBeVisible();
-    await assertZeroAxeViolations(page, '/library/lib-a11y/spruce-up', 'light');
-    await assertZeroAxeViolations(page, '/library/lib-a11y/spruce-up', 'dark');
+    await assertZeroAxeViolations(
+      page,
+      '/library/lib-a11y/shelf-care',
+      'light',
+    );
+    await assertZeroAxeViolations(page, '/library/lib-a11y/shelf-care', 'dark');
 
     await page.goto('/library/lib-a11y/staging', {
       waitUntil: 'domcontentloaded',

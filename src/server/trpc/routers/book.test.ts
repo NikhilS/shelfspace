@@ -32,7 +32,7 @@ vi.mock('../../auth/permissions', () => ({
   assertLibraryAccess: vi.fn(),
 }));
 
-describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
+describe('bookRouter - Phase 2 Unified Write Procedures', () => {
   const mockUserCtx: SecurityContext = {
     req: {} as SecurityContext['req'],
     res: {} as SecurityContext['res'],

@@ -8,7 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from './dialog';
-import {resetModalBackStackForTests} from '../../hooks/useDialogBackDismiss';
+import {resetDialogBackStackForTests} from '../../hooks/useDialogBackDismiss';
 
 function TestBottomSheetHarness({onClosed}: {onClosed?: () => void}) {
   const [open, setOpen] = useState(true);
@@ -38,7 +38,7 @@ describe('Dialog mobile bottom sheet touch physics & Back dismissal', () => {
   const originalMaxTouchPoints = navigator.maxTouchPoints;
 
   beforeEach(() => {
-    resetModalBackStackForTests();
+    resetDialogBackStackForTests();
     Object.defineProperty(window, 'innerWidth', {
       configurable: true,
       writable: true,

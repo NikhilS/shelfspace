@@ -106,7 +106,7 @@ describe('ActiveLibraryEnrichmentBanner', () => {
 
     expect(
       screen.getByRole('link', {name: /View in Shelf Care/i}),
-    ).toHaveAttribute('href', '/library/lib-1/spruce-up');
+    ).toHaveAttribute('href', '/library/lib-1/shelf-care');
     fireEvent.click(screen.getByRole('button', {name: /Stop/i}));
     expect(cancelEnrichment).toHaveBeenCalledTimes(1);
   });

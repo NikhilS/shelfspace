@@ -38,7 +38,7 @@ vi.mock('../../services/enrichmentService', () => ({
   triggerBatchEnrichment: vi.fn(),
 }));
 
-describe('libraryApiRouter', () => {
+describe('libraryRouter', () => {
   const mockCtx: SecurityContext = {
     req: {} as SecurityContext['req'],
     res: {} as SecurityContext['res'],

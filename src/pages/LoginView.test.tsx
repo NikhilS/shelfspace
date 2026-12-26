@@ -71,7 +71,7 @@ describe('Login', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole('heading', {
-        name: /Organize your rooms, share shelves, and auto-spruce covers/i,
+        name: /Organize your rooms, share shelves, and auto-enrich covers/i,
       }),
     ).toBeInTheDocument();
     expect(

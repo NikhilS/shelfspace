@@ -1,17 +1,17 @@
 import {renderHook, act} from '@testing-library/react';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {
-  resetModalBackStackForTests,
+  resetDialogBackStackForTests,
   useDialogBackDismiss,
 } from './useDialogBackDismiss';
 
-describe('useModalBackDismiss', () => {
+describe('useDialogBackDismiss', () => {
   beforeEach(() => {
-    resetModalBackStackForTests();
+    resetDialogBackStackForTests();
     window.history.replaceState({}, '', '/');
   });
 
-  it('pushes history state when opened and dismisses top modal on Android Back (popstate)', () => {
+  it('pushes history state when opened and dismisses top dialog on Android Back (popstate)', () => {
     const pushSpy = vi.spyOn(window.history, 'pushState');
     const onDismiss = vi.fn();
 
@@ -21,8 +21,8 @@ describe('useModalBackDismiss', () => {
 
     expect(pushSpy).toHaveBeenCalledTimes(1);
     expect(
-      (window.history.state as {__bookishModalId?: string})?.__bookishModalId,
-    ).toMatch(/^bookish-modal-/);
+      (window.history.state as {__bookishDialogId?: string})?.__bookishDialogId,
+    ).toMatch(/^bookish-dialog-/);
 
     act(() => {
       window.dispatchEvent(new PopStateEvent('popstate'));

@@ -31,7 +31,7 @@ function makeTestContext(options: {
   };
 }
 
-describe('oauthApiRouter (adminProcedure RBAC)', () => {
+describe('oauthRouter (adminProcedure RBAC)', () => {
   let db: FirebaseFirestore.Firestore;
 
   beforeEach(() => {

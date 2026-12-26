@@ -276,12 +276,8 @@ export const bookRouter = router({
 
   saveClusterCoordinates: libraryProcedure('editor')
     .input(saveClusterCoordinatesInputSchema)
-    .mutation(async ({ctx, input}) => {
-      return await saveClusterCoordinates(
-        ctx.user.uid,
-        input.libraryId,
-        input.entries,
-      );
+    .mutation(async ({input}) => {
+      return await saveClusterCoordinates(input.libraryId, input.entries);
     }),
 
   listReviews: libraryProcedure('viewer')

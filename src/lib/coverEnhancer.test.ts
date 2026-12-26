@@ -1,9 +1,9 @@
 import {describe, it, expect, vi} from 'vitest';
-import {applyNanobananaFlash} from './nanobanana';
+import {enhanceCoverImage} from './coverEnhancer';
 
-describe('applyNanobananaFlash', () => {
+describe('enhanceCoverImage', () => {
   it('handles empty image input gracefully', async () => {
-    const result = await applyNanobananaFlash('');
+    const result = await enhanceCoverImage('');
     expect(result).toBe('');
   });
 
@@ -50,7 +50,7 @@ describe('applyNanobananaFlash', () => {
       return originalCreateElement(tag);
     }) as typeof document.createElement;
 
-    const result = await applyNanobananaFlash('data:image/jpeg;base64,inputs', {
+    const result = await enhanceCoverImage('data:image/jpeg;base64,inputs', {
       straighten: true,
       contrast: 1.25,
       brightness: 1.05,

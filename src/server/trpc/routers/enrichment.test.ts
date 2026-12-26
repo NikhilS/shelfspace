@@ -44,7 +44,7 @@ vi.mock('../../auth/permissions', () => ({
   assertLibraryAccess: vi.fn(),
 }));
 
-describe('enrichmentApiRouter', () => {
+describe('enrichmentRouter', () => {
   const mockCtx: SecurityContext = {
     req: {} as SecurityContext['req'],
     res: {} as SecurityContext['res'],

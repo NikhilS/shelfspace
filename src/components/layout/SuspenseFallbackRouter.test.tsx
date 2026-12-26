@@ -89,10 +89,10 @@ describe('SuspenseFallbackRouter', () => {
         viewType: 'book-details',
       });
 
-      expect(parseRouteForFallback('/library/lib-1/spruce-up')).toEqual({
+      expect(parseRouteForFallback('/library/lib-1/shelf-care')).toEqual({
         routeCategory: 'library',
         libraryId: 'lib-1',
-        viewType: 'spruce-up',
+        viewType: 'shelf-care',
       });
     });
   });
@@ -185,11 +185,11 @@ describe('SuspenseFallbackRouter', () => {
       unmountBook();
 
       renderWithRouterAndQuery(
-        '/library/lib-archival-1/spruce-up',
+        '/library/lib-archival-1/shelf-care',
         queryClient,
       );
       expect(
-        screen.getByTestId('workbench-form-skeleton-spruce-up'),
+        screen.getByTestId('workbench-form-skeleton-shelf-care'),
       ).toBeInTheDocument();
       expect(
         screen.getByText('Shelf Care & Metadata Audit'),

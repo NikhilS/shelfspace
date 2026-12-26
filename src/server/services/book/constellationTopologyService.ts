@@ -126,7 +126,6 @@ export async function getConstellationTopology(
  * `book.syncChanges` invalidation storms across connected clients.
  */
 export async function saveClusterCoordinates(
-  _userId: string,
   libraryId: string,
   entries: readonly SaveClusterCoordinatesEntry[],
 ): Promise<{success: true; updatedCount: number}> {
@@ -251,7 +250,7 @@ export async function saveConstellationTopology(
         };
       },
     );
-    await saveClusterCoordinates(userId, input.libraryId, coordEntries);
+    await saveClusterCoordinates(input.libraryId, coordEntries);
   }
 
   return validated;

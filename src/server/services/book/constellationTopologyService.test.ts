@@ -136,7 +136,7 @@ describe('constellationTopologyService', () => {
       title: 'Piranesi',
       updatedAt: '2026-02-01T00:00:00.000Z',
     });
-    const res = await saveClusterCoordinates('user-42', 'lib-home', [
+    const res = await saveClusterCoordinates('lib-home', [
       {
         bookId: 'b9',
         x: 42.5,

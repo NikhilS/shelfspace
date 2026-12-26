@@ -355,7 +355,6 @@ export async function stageBooks(
  * warnings against library books without mutating Firestore.
  */
 export async function listStagedBooks(
-  _userId: string,
   rawInput: ListStagedBooksInput,
 ): Promise<ListStagedBooksResult> {
   const input = validateIncomingApiData(listStagedBooksInputSchema, rawInput, {
@@ -463,7 +462,6 @@ export async function listStagedBooks(
  * its duplicate warning against live shelf books and pending peers.
  */
 export async function updateStagedBook(
-  _userId: string,
   rawInput: UpdateStagedBookInput,
 ): Promise<{stagedBook: StoredStagedBookDoc}> {
   const input = validateIncomingApiData(updateStagedBookInputSchema, rawInput, {

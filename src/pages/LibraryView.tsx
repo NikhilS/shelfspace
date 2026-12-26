@@ -506,10 +506,10 @@ export function LibraryView() {
                 {canEdit &&
                   (isOnline ? (
                     <Link
-                      to={`/library/${id}/spruce-up`}
-                      onMouseEnter={() => preloadRouteChunk('spruceUp')}
-                      onFocus={() => preloadRouteChunk('spruceUp')}
-                      onTouchStart={() => preloadRouteChunk('spruceUp')}
+                      to={`/library/${id}/shelf-care`}
+                      onMouseEnter={() => preloadRouteChunk('shelfCare')}
+                      onFocus={() => preloadRouteChunk('shelfCare')}
+                      onTouchStart={() => preloadRouteChunk('shelfCare')}
                       className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 h-9 rounded-lg text-xs font-sans font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all whitespace-nowrap shrink-0"
                       title="Shelf Care & Health"
                     >

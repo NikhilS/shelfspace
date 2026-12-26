@@ -96,10 +96,10 @@ describe('RequireLibraryPermission', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/library/lib-1/spruce-up']}>
+      <MemoryRouter initialEntries={['/library/lib-1/shelf-care']}>
         <Routes>
           <Route
-            path="/library/:id/spruce-up"
+            path="/library/:id/shelf-care"
             element={
               <RequireLibraryPermission requires="editor" requireAdmin>
                 <div>Shelf Care Content</div>
@@ -141,10 +141,10 @@ describe('RequireLibraryPermission', () => {
     });
 
     render(
-      <MemoryRouter initialEntries={['/library/lib-1/spruce-up']}>
+      <MemoryRouter initialEntries={['/library/lib-1/shelf-care']}>
         <Routes>
           <Route
-            path="/library/:id/spruce-up"
+            path="/library/:id/shelf-care"
             element={
               <RequireLibraryPermission requires="editor" requireAdmin>
                 <div>Shelf Care Content</div>

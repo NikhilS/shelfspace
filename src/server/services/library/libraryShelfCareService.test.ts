@@ -3,7 +3,7 @@ import {
   uploadImage,
   hasValidRasterMagicBytes,
   resetMetadata,
-} from './librarySpruceService';
+} from './libraryShelfCareService';
 
 const mockFileSave = vi.fn().mockResolvedValue(undefined);
 const mockBucketFile = vi.fn(() => ({
@@ -60,7 +60,7 @@ vi.mock('firebase-admin/storage', () => ({
   }),
 }));
 
-describe('librarySpruceService — Image Upload & Magic-Byte Validation (SEC-02)', () => {
+describe('libraryShelfCareService — Image Upload & Magic-Byte Validation (SEC-02)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -227,7 +227,7 @@ describe('librarySpruceService — Image Upload & Magic-Byte Validation (SEC-02)
   });
 
   it('detects 9,103-byte Google Books placeholder covers and clears coverUrl, coverUrlRaw, and enrichmentStatus.coverImage', async () => {
-    const {auditPlaceholderCovers} = await import('./librarySpruceService');
+    const {auditPlaceholderCovers} = await import('./libraryShelfCareService');
     const {catalogOrchestrator} = await import('../catalog');
 
     const placeholderUrl =
