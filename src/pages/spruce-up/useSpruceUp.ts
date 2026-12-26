@@ -1,11 +1,11 @@
 import {useMemo, useState, useEffect, useRef} from 'react';
 import {useNavigate} from 'react-router-dom';
-import {Book} from '../../types';
+import {type Book} from '../../types';
 import {toast} from 'sonner';
 import {useAuth} from '../../stores/authStore';
 import {useLibraryData} from '../../hooks/useLibraryData';
 import {trpc, trpcVanilla} from '../../lib/trpc';
-import {DuplicateGroupMetadata} from '../../lib/duplicateDetection';
+import {type DuplicateGroupMetadata} from '../../lib/duplicateDetection';
 import {runDuplicateDetectionWorker} from '../../lib/duplicateDetectionWorker';
 import {
   commitBookDeleteDelta,
@@ -15,7 +15,7 @@ import {
   makeEntityBookKey,
   useEntityCacheStore,
 } from '../../stores/entityCacheStore';
-import {DuplicateMergePayload} from './DuplicateMergeModal';
+import {type DuplicateMergePayload} from './DuplicateMergeModal';
 
 export function useSpruceUp(libraryId: string | undefined) {
   const {user} = useAuth();
@@ -33,7 +33,7 @@ export function useSpruceUp(libraryId: string | undefined) {
 
   const allowedQuery = trpc.library.listAllowedDuplicates.useQuery(
     {libraryId: libraryId || ''},
-    {enabled: !!libraryId},
+    {enabled: Boolean(libraryId)},
   );
 
   const deleteBookMutation = trpc.book.delete.useMutation({

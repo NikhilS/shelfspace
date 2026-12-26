@@ -1,6 +1,6 @@
 import {render, screen, fireEvent} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
-import {vi, describe, it, expect, beforeEach} from 'vitest';
+import {vi, describe, it, expect, beforeEach, type Mock} from 'vitest';
 import {AppLayout} from './AppLayout';
 import {useAuth} from '../../stores/authStore';
 import {useEntityCacheStore} from '../../stores/entityCacheStore';
@@ -13,7 +13,7 @@ vi.mock('../../hooks/useAppPermissions', () => ({
   useAppPermissions: vi.fn(() => ({isAdmin: false, isAppAllowed: true})),
 }));
 
-const renderAppLayout = (initialEntry = '/') => {
+function renderAppLayout(initialEntry = '/') {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <AppLayout>
@@ -21,7 +21,7 @@ const renderAppLayout = (initialEntry = '/') => {
       </AppLayout>
     </MemoryRouter>,
   );
-};
+}
 
 describe('AppLayout', () => {
   const mockLogOut = vi.fn();
@@ -29,7 +29,7 @@ describe('AppLayout', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useEntityCacheStore.getState().clearAllEntities();
-    (useAuth as unknown as import('vitest').Mock).mockReturnValue({
+    (useAuth as unknown as Mock).mockReturnValue({
       user: {uid: 'user1', email: 'test@example.com', photoURL: null},
       logOut: mockLogOut,
     });

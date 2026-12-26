@@ -2,7 +2,7 @@ import {describe, it, expect, vi} from 'vitest';
 import {fireEvent, render, screen} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {LibraryHeader} from './LibraryHeader';
-import {Library, Book} from '../../types';
+import {type Library, type Book} from '../../types';
 
 describe('LibraryHeader - Adaptive Density & Curated Hero Controls', () => {
   const mockLibrary: Library = {

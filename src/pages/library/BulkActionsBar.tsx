@@ -1,14 +1,14 @@
 import {m, AnimatePresence} from 'motion/react';
 import {X} from 'lucide-react';
-import {Button} from '@/components/ui/button';
-import {Badge} from '@/components/ui/badge';
+import {Button} from '../../components/ui/button';
+import {Badge} from '../../components/ui/badge';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '../../components/ui/select';
 
 interface BulkActionsBarProps {
   selectedCount: number;

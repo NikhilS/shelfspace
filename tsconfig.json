@@ -2,9 +2,6 @@
   "extends": "./node_modules/gts/tsconfig-google.json",
   "compilerOptions": {
     "baseUrl": ".",
-    "paths": {
-      "@/*": ["./src/*"]
-    },
     "lib": ["DOM", "DOM.Iterable", "ESNext"],
     "strict": true,
     "noUnusedLocals": true,

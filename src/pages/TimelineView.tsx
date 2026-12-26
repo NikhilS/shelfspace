@@ -1,8 +1,8 @@
 import {useState, useMemo, useCallback, useEffect, useRef} from 'react';
 import {useParams, useSearchParams} from 'react-router-dom';
 import {BookOpen, Waves} from 'lucide-react';
-import {ChronicleSundialIllustration} from '@/components/ui/empty-state-illustrations';
-import {Button} from '@/components/ui/button';
+import {ChronicleSundialIllustration} from '../components/ui/empty-state-illustrations';
+import {Button} from '../components/ui/button';
 import {
   buildEnrichmentLibraryQueue,
   useCollectionScope,
@@ -20,8 +20,8 @@ import {
   VisualizerPerspectiveNav,
   VisualizerWorkspaceLayout,
 } from '../components/book/VisualizerWorkspaceLayout';
-import {BookLoader} from '@/components/ui/loader';
-import {Book} from '../types';
+import {BookLoader} from '../components/ui/loader';
+import {type Book} from '../types';
 import {
   PRESETS,
   TIMELINE_PRESET_PANEL_ID,

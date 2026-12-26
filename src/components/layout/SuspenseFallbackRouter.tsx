@@ -1,12 +1,12 @@
 import {useEffect} from 'react';
 import {useLocation} from 'react-router-dom';
-import {useQueryClient, QueryClient} from '@tanstack/react-query';
+import {useQueryClient, type QueryClient} from '@tanstack/react-query';
 import {useAuthStore} from '../../stores/authStore';
 import {
   selectLibraryBooks,
   useEntityCacheStore,
 } from '../../stores/entityCacheStore';
-import {Library, Book} from '../../types';
+import {type Library, type Book} from '../../types';
 import {PageLoading} from './PageLoading';
 import {
   LibraryMainSkeleton,
@@ -15,7 +15,7 @@ import {
   TimelineViewSkeleton,
   BookDetailsSkeleton,
   WorkbenchFormSkeleton,
-  LibrarySkeletonViewType,
+  type LibrarySkeletonViewType,
 } from '../book/LibrarySkeletons';
 
 // Session-scoped history tracking for visited libraries, reading shelf, and paths

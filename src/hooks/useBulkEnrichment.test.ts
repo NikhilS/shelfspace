@@ -1,7 +1,7 @@
 import {renderHook, act} from '@testing-library/react';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {useBulkEnrichment} from './useBulkEnrichment';
-import {Book} from '../types';
+import {type Book} from '../types';
 import {trpcVanilla} from '../lib/trpc';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
 

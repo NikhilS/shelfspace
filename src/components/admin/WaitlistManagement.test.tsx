@@ -1,7 +1,7 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {render, screen, fireEvent, waitFor} from '@testing-library/react';
 import {WaitlistManagement} from './WaitlistManagement';
-import {WaitlistEntry} from '../../schemas/waitlist';
+import {type WaitlistEntry} from '../../schemas/waitlist';
 
 const mockMutateReview = vi.fn();
 const mockRefetch = vi.fn();

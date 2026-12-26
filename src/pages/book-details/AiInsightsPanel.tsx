@@ -1,9 +1,9 @@
 import {memo} from 'react';
-import {Button} from '@/components/ui/button';
+import {Button} from '../../components/ui/button';
 import {Loader2, Sparkles} from 'lucide-react';
-import {LazyMarkdown} from '@/components/ui/lazy-markdown';
+import {LazyMarkdown} from '../../components/ui/lazy-markdown';
 import {useBookInsights} from './useBookInsights';
-import {Book} from './useBook';
+import {type Book} from './useBook';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 
@@ -43,7 +43,7 @@ function AiInsightsPanelView({
 
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2 swiper-no-swiping">
+      <div data-no-swipe="true" className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           variant={activeInsight === 'catchup' ? 'default' : 'outline'}

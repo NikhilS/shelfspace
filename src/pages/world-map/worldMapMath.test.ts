@@ -8,7 +8,7 @@ import {
   computeRegionalCoverage,
   formatClusterTitle,
 } from './worldMapMath';
-import {Book} from '../../types';
+import {type Book} from '../../types';
 
 function makeGeoBook(
   id: string,

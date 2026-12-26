@@ -1,4 +1,4 @@
-import {Decisions, ThinkingLevel, Type} from '@google/genai';
+import {type Decisions, ThinkingLevel, Type} from '@google/genai';
 import Papa from 'papaparse';
 import type {
   DecisionChoiceAnswer,
@@ -16,12 +16,12 @@ import {
 } from './client';
 
 export class BookshelfPrescreenError extends Error {
-  readonly primaryIssue: string;
-
-  constructor(message: string, primaryIssue: string) {
+  constructor(
+    message: string,
+    readonly primaryIssue: string,
+  ) {
     super(message);
     this.name = 'BookshelfPrescreenError';
-    this.primaryIssue = primaryIssue;
   }
 }
 

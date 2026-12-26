@@ -1,8 +1,8 @@
-import React from 'react';
+import type React from 'react';
 import {m} from 'motion/react';
-import {cn} from '@/lib/utils';
-import {TACTILE_SPRING, usePrefersReducedMotion} from '@/lib/motion';
-import {getTabAriaProps, handleTablistKeyDown} from '@/lib/tablistA11y';
+import {cn} from '../../lib/utils';
+import {TACTILE_SPRING, usePrefersReducedMotion} from '../../lib/motion';
+import {getTabAriaProps, handleTablistKeyDown} from '../../lib/tablistA11y';
 
 export interface SegmentedControlOption<Value extends string> {
   value: Value;

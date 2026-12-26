@@ -1,7 +1,7 @@
-import {Book} from '../types';
+import {type Book} from '../types';
 import {
   detectDuplicatesWithConfidence,
-  DuplicateGroupMetadata,
+  type DuplicateGroupMetadata,
 } from '../lib/duplicateDetection';
 
 export interface DuplicateWorkerRequest {

@@ -1,7 +1,7 @@
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import express from 'express';
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 import type {PublicRuntimeConfig} from '../types/publicRuntimeConfig';
 import {getPublicRuntimeConfigFromEnv} from './config/env';
 import {buildProductionHtmlCsp} from './middleware/securityGateway';

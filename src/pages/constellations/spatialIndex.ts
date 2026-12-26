@@ -1,5 +1,5 @@
-import {ScatterPoint} from '../../hooks/useConstellationData';
-import {ClusterGeometry} from './types';
+import {type ScatterPoint} from '../../hooks/useConstellationData';
+import {type ClusterGeometry} from './types';
 
 export interface StarHitResult {
   star: ScatterPoint;
@@ -19,16 +19,12 @@ export interface ClusterHitResult {
 export class SpatialGridIndex {
   private readonly cellSize: number;
   private readonly buckets = new Map<string, number[]>();
-  private readonly points: ScatterPoint[];
-  private readonly clusters: ClusterGeometry[];
 
   constructor(
-    points: ScatterPoint[],
-    clusters: ClusterGeometry[] = [],
+    private readonly points: ScatterPoint[],
+    private readonly clusters: ClusterGeometry[] = [],
     cellSize = 16,
   ) {
-    this.points = points;
-    this.clusters = clusters;
     this.cellSize = Math.max(4, cellSize);
 
     for (let i = 0; i < points.length; i++) {

@@ -1,4 +1,4 @@
-import {z} from 'zod';
+import {type z} from 'zod';
 import {GEO_CONFIDENCE_THRESHOLD} from '../../../../constants/enrichment';
 import {findGazetteerPlaceByName} from '../../../../constants/literaryGazetteer';
 import {

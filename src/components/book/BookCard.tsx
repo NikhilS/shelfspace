@@ -1,8 +1,9 @@
-import React, {memo, useCallback} from 'react';
+import type React from 'react';
+import {memo, useCallback} from 'react';
 import {Link, useInRouterContext} from 'react-router-dom';
 import {toTitleCase} from '../../lib/utils';
-import {Book, FirestoreDate} from '../../types';
-import {Button} from '@/components/ui/button';
+import {type Book, type FirestoreDate} from '../../types';
+import {Button} from '../ui/button';
 import {ArchivalCoverImage} from './ArchivalCoverImage';
 import {SharedCoverFrame} from './SharedCoverFrame';
 import {preloadRouteChunk} from '../../lib/routePreload';

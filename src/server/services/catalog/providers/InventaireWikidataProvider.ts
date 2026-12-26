@@ -6,10 +6,10 @@ import {
 } from '../../../../lib/utils';
 import {ProviderQuotaScheduler} from '../../scheduler/providerQuotaScheduler';
 import {
-  CatalogQuery,
-  CatalogSourceProvider,
-  ProviderBookHit,
-  ProviderCapabilities,
+  type CatalogQuery,
+  type CatalogSourceProvider,
+  type ProviderBookHit,
+  type ProviderCapabilities,
   fetchWithProviderTimeout,
 } from '../types';
 import type {CoverCandidate} from '../../../../schemas/book';

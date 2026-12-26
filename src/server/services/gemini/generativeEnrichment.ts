@@ -35,6 +35,7 @@ Structure chronologically into:
 - **Climax & Ending Resolution**
 Detail all major twists, character fates, alliances, and the exact ending accurately. Use concise markdown with bullet points for readability.`;
     case 'similar':
+    default:
       return `Recommend 3 to 5 real, published books with strong thematic, stylistic, or emotional kinship to "${title}" by ${author} (excluding other volumes in the same series).
 For each recommendation, format with:
 ## [Book Title] by [Author]

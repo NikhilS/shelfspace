@@ -1,5 +1,5 @@
 import {useState, useCallback, useEffect, useRef} from 'react';
-import {Book, BookDetailsPayload} from '../../types';
+import {type Book, type BookDetailsPayload} from '../../types';
 import {toast} from 'sonner';
 import {getAuthHeaders, trpc, trpcVanilla} from '../../lib/trpc';
 import {commitBookUpsertDelta} from '../../lib/readingStatusCache';

@@ -15,15 +15,15 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import {Button} from '@/components/ui/button';
+} from '../ui/dialog';
+import {Button} from '../ui/button';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '../ui/select';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {useLibraryData} from '../../hooks/useLibraryData';
 import {useLibraries} from '../../pages/dashboard/useLibraries';

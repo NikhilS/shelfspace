@@ -1,9 +1,9 @@
 import {useState} from 'react';
 import {Sparkles} from 'lucide-react';
-import {BookDetails} from '../../types';
+import {type BookDetails} from '../../types';
 import {CameraScanner} from '../../components/import/CameraScanner';
 import {ExtractedBooksTable} from '../../components/import/ExtractedBooksTable';
-import {ShelfViewfinderIllustration} from '@/components/ui/empty-state-illustrations';
+import {ShelfViewfinderIllustration} from '../../components/ui/empty-state-illustrations';
 import {triggerHaptics} from '../../lib/utils';
 
 interface CaptureShelfTabProps {

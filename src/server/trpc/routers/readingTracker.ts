@@ -7,8 +7,9 @@ import {
   dismissRecommendationInputSchema,
   getRecommendationsInputSchema,
 } from '../../../schemas/recommendation';
+import type * as recommendationsModule from '../../services/recommendations';
 
-type RecommendationsModule = typeof import('../../services/recommendations');
+type RecommendationsModule = typeof recommendationsModule;
 let recommendationsModulePromise: Promise<RecommendationsModule> | null = null;
 
 function loadRecommendationsModule(): Promise<RecommendationsModule> {

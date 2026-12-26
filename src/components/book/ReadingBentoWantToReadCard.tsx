@@ -6,7 +6,7 @@ import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {MonographCoverFallback} from './MonographCoverFallback';
 import {SharedCoverFrame} from './SharedCoverFrame';
 import {navigateWithCoverTransition} from '../../lib/bookCoverTransition';
-import {Button} from '@/components/ui/button';
+import {Button} from '../ui/button';
 import type {ShelfFilterTab} from '../../pages/dashboard/useReadingShelf';
 import type {
   Book,

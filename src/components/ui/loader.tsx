@@ -1,6 +1,6 @@
-import React from 'react';
+import type React from 'react';
 import {m} from 'motion/react';
-import {cn} from '@/lib/utils';
+import {cn} from '../../lib/utils';
 import {ArchivalBookLoaderIllustration} from './archival-loader-svg';
 
 export interface LoaderProps {

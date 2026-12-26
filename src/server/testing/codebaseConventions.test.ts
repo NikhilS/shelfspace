@@ -6,6 +6,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 import {describe, expect, it} from 'vitest';
 
 const REPO_ROOT = path.resolve(__dirname, '../../..');
@@ -63,6 +64,155 @@ describe('codebaseConventions', () => {
       fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'),
     ) as {name?: string};
     expect(pkg.name).toBe('bookish');
+  });
+
+  it('enforces pure relative imports with zero @/* path alias config or imports', () => {
+    const tsconfig = fs.readFileSync(
+      path.join(REPO_ROOT, 'tsconfig.json'),
+      'utf8',
+    );
+    const viteConfig = fs.readFileSync(
+      path.join(REPO_ROOT, 'vite.config.ts'),
+      'utf8',
+    );
+    expect(tsconfig).not.toContain('"@/*"');
+    expect(viteConfig).not.toMatch(/alias\s*:\s*\{[\s\S]*['"]@['"]/);
+
+    const violations: string[] = [];
+    for (const filePath of walkFiles(SRC_ROOT)) {
+      const relPath = toPosixRelative(filePath);
+      if (
+        !/\.(ts|tsx|js|mjs|cjs)$/.test(relPath) ||
+        relPath === 'src/server/testing/codebaseConventions.test.ts'
+      ) {
+        continue;
+      }
+      const lines = fs.readFileSync(filePath, 'utf8').split('\n');
+      lines.forEach((line, index) => {
+        if (/['"]@\//.test(line)) {
+          violations.push(`${relPath}:${index + 1}`);
+        }
+      });
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('keeps all import statements in one contiguous block at the top of every TS/TSX file', () => {
+    const violations: string[] = [];
+    const targetFiles = [
+      path.join(REPO_ROOT, 'server.ts'),
+      ...walkFiles(SRC_ROOT).filter(f => /\.(ts|tsx)$/.test(f)),
+    ];
+    for (const filePath of targetFiles) {
+      const relPath = toPosixRelative(filePath);
+      if (isTestOrFixtureFile(relPath)) {
+        continue;
+      }
+      const text = fs.readFileSync(filePath, 'utf8');
+      const sf = ts.createSourceFile(
+        filePath,
+        text,
+        ts.ScriptTarget.Latest,
+        true,
+        relPath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+      );
+      let seenNonImport = false;
+      for (const stmt of sf.statements) {
+        if (ts.isImportDeclaration(stmt)) {
+          if (seenNonImport) {
+            const line =
+              sf.getLineAndCharacterOfPosition(stmt.getStart(sf)).line + 1;
+            violations.push(`${relPath}:${line}`);
+          }
+        } else if (!ts.isEmptyStatement(stmt)) {
+          seenNonImport = true;
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('contains zero non-JSX block comments (/* ... */) in non-test TS files', () => {
+    const violations: string[] = [];
+    const targetFiles = [
+      path.join(REPO_ROOT, 'server.ts'),
+      ...walkFiles(SRC_ROOT).filter(f => f.endsWith('.ts')),
+    ];
+    for (const filePath of targetFiles) {
+      const relPath = toPosixRelative(filePath);
+      if (isTestOrFixtureFile(relPath) || relPath.endsWith('.d.ts')) {
+        continue;
+      }
+      const text = fs.readFileSync(filePath, 'utf8');
+      const sf = ts.createSourceFile(
+        filePath,
+        text,
+        ts.ScriptTarget.Latest,
+        true,
+        ts.ScriptKind.TS,
+      );
+      const seenPositions = new Set<number>();
+      const inspectCommentRanges = (
+        ranges: ts.CommentRange[] | undefined,
+      ): void => {
+        if (!ranges) {
+          return;
+        }
+        for (const range of ranges) {
+          if (
+            range.kind !== ts.SyntaxKind.MultiLineCommentTrivia ||
+            seenPositions.has(range.pos)
+          ) {
+            continue;
+          }
+          seenPositions.add(range.pos);
+          const comment = text.slice(range.pos, range.end);
+          if (
+            !comment.startsWith('/**') &&
+            !comment.startsWith('/*!') &&
+            !/\/\*\s*vite-ignore\s*\*\//.test(comment) &&
+            !/\/\*\s*[a-zA-Z_$][\w$]*=\s*\*\//.test(comment)
+          ) {
+            const line = sf.getLineAndCharacterOfPosition(range.pos).line + 1;
+            violations.push(`${relPath}:${line}`);
+          }
+        }
+      };
+      const visit = (node: ts.Node): void => {
+        inspectCommentRanges(ts.getLeadingCommentRanges(text, node.pos));
+        inspectCommentRanges(ts.getTrailingCommentRanges(text, node.end));
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('contains zero retired legacyQuarantine, swiper-no-swiping, or firebase-blueprint artifacts', () => {
+    expect(fs.existsSync(path.join(REPO_ROOT, 'firebase-blueprint.json'))).toBe(
+      false,
+    );
+    expect(
+      fs.existsSync(path.join(SRC_ROOT, 'server/services/legacyQuarantine')),
+    ).toBe(false);
+
+    const violations: string[] = [];
+    for (const filePath of walkFiles(SRC_ROOT)) {
+      const relPath = toPosixRelative(filePath);
+      if (
+        !/\.(ts|tsx|css)$/.test(relPath) ||
+        relPath === 'src/server/testing/codebaseConventions.test.ts'
+      ) {
+        continue;
+      }
+      const lines = fs.readFileSync(filePath, 'utf8').split('\n');
+      lines.forEach((line, index) => {
+        if (/swiper-no-swiping|legacyQuarantine/.test(line)) {
+          violations.push(`${relPath}:${index + 1}`);
+        }
+      });
+    }
+    expect(violations).toEqual([]);
   });
 
   it('contains zero raw Tailwind palette color utilities in production TSX files', () => {

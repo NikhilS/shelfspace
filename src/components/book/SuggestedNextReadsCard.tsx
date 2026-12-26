@@ -14,13 +14,13 @@ import {
   ThumbsDown,
 } from 'lucide-react';
 import {toTitleCase} from '../../lib/utils';
-import {Button} from '@/components/ui/button';
-import {Badge} from '@/components/ui/badge';
-import {BookLoader} from '@/components/ui/loader';
-import {SegmentedControl} from '@/components/ui/segmented-control';
+import {Button} from '../ui/button';
+import {Badge} from '../ui/badge';
+import {BookLoader} from '../ui/loader';
+import {SegmentedControl} from '../ui/segmented-control';
 import {ArchivalCoverImage} from './ArchivalCoverImage';
 import {SharedCoverFrame} from './SharedCoverFrame';
-import {ExLibrisStampIllustration} from '@/components/ui/empty-state-illustrations';
+import {ExLibrisStampIllustration} from '../ui/empty-state-illustrations';
 import {BookSwipeDeck, type BookSwipeDeckHandle} from './BookSwipeDeck';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {navigateWithCoverTransition} from '../../lib/bookCoverTransition';

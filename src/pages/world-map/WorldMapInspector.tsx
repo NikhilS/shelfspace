@@ -1,8 +1,8 @@
 import {MapPin, ChevronRight, BookOpen, X, Compass, Globe2} from 'lucide-react';
-import {Badge} from '@/components/ui/badge';
-import {CompactBookRow} from '@/components/ui/compact-book-row';
-import {CartographyCompassIllustration} from '@/components/ui/empty-state-illustrations';
-import {Book} from '../../types';
+import {Badge} from '../../components/ui/badge';
+import {CompactBookRow} from '../../components/ui/compact-book-row';
+import {CartographyCompassIllustration} from '../../components/ui/empty-state-illustrations';
+import {type Book} from '../../types';
 import type {
   FlattenedLocationPin,
   LiteraryCapitalSummary,

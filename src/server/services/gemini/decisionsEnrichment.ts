@@ -1,4 +1,4 @@
-import {Decisions} from '@google/genai';
+import {type Decisions} from '@google/genai';
 import {
   GENRE_CONFIDENCE_THRESHOLD,
   GEO_CONFIDENCE_THRESHOLD,

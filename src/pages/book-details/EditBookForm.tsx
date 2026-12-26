@@ -8,10 +8,10 @@ import {
   AlertTriangle,
   BookOpen,
 } from 'lucide-react';
-import {InlineNoticeBanner} from '@/components/ui/inline-notice-banner';
+import {InlineNoticeBanner} from '../../components/ui/inline-notice-banner';
 import {toast} from 'sonner';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
-import {Book, BookDetailsPayload} from '../../types';
+import {type Book, type BookDetailsPayload} from '../../types';
 import {useForm} from 'react-hook-form';
 import {zodResolver} from '@hookform/resolvers/zod';
 import {z} from 'zod';

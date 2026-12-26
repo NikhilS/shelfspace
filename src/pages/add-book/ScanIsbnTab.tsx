@@ -1,5 +1,5 @@
 import {useState, useRef, useMemo} from 'react';
-import {BookDetails} from '../../types';
+import {type BookDetails} from '../../types';
 import {trpcVanilla} from '../../lib/trpc';
 import {BarcodeScanner} from '../../components/import/BarcodeScanner';
 import {Loader2, X, BookPlus} from 'lucide-react';
@@ -9,7 +9,7 @@ import {Checkbox} from '../../components/ui/checkbox';
 import {Button} from '../../components/ui/button';
 import {
   DataTable,
-  DataTableColumn,
+  type DataTableColumn,
   DataTableCheckboxHeader,
   DataTableCheckboxCell,
   BookTitleCell,

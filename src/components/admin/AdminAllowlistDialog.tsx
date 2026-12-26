@@ -1,4 +1,5 @@
-import React, {useState, useEffect} from 'react';
+import type React from 'react';
+import {useState, useEffect} from 'react';
 import {Link} from 'react-router-dom';
 import {
   Shield,
@@ -8,10 +9,10 @@ import {
   Sparkles,
   ArrowUpRight,
 } from 'lucide-react';
-import {Dialog, DialogContent, DialogTitle} from '@/components/ui/dialog';
-import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
-import {Badge} from '@/components/ui/badge';
+import {Dialog, DialogContent, DialogTitle} from '../ui/dialog';
+import {Button} from '../ui/button';
+import {Input} from '../ui/input';
+import {Badge} from '../ui/badge';
 import {toast} from 'sonner';
 import {useAuth} from '../../stores/authStore';
 import {useAppPermissions} from '../../hooks/useAppPermissions';

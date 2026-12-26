@@ -1,12 +1,12 @@
 import {useState} from 'react';
 import {toast} from 'sonner';
-import {StarRating} from '@/components/ui/star-rating';
-import {Review} from './useBook';
-import {Book} from '../../types';
+import {StarRating} from '../../components/ui/star-rating';
+import {type Review} from './useBook';
+import {type Book} from '../../types';
 import {useAuth} from '../../stores/authStore';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
-import {Button} from '@/components/ui/button';
-import {Textarea} from '@/components/ui/textarea';
+import {Button} from '../../components/ui/button';
+import {Textarea} from '../../components/ui/textarea';
 import {formatShortDate} from '../../lib/date';
 
 interface ReviewSectionProps {
@@ -101,8 +101,11 @@ export function ReviewSection({
       </div>
 
       {Boolean(user) && isReviewing && (
-        <div className="bg-surface-container-low rounded-xl p-4 sm:p-5 mb-5 border border-outline-variant/60 swiper-no-swiping">
-          <div className="mb-3.5 swiper-no-swiping">
+        <div
+          data-no-swipe="true"
+          className="bg-surface-container-low rounded-xl p-4 sm:p-5 mb-5 border border-outline-variant/60"
+        >
+          <div data-no-swipe="true" className="mb-3.5">
             <StarRating
               interactive
               rating={reviewRating}
@@ -114,7 +117,8 @@ export function ReviewSection({
             value={reviewText}
             onChange={e => setReviewText(e.target.value)}
             placeholder="What did you think of this book?"
-            className="w-full bg-surface border-outline-variant/60 rounded-lg p-3.5 text-sm text-on-surface min-h-[110px] mb-4 resize-y swiper-no-swiping"
+            data-no-swipe="true"
+            className="w-full bg-surface border-outline-variant/60 rounded-lg p-3.5 text-sm text-on-surface min-h-[110px] mb-4 resize-y"
           />
           <div className="flex justify-end gap-2">
             <Button
@@ -157,7 +161,10 @@ export function ReviewSection({
                     <p className="font-sans text-sm font-semibold text-on-surface truncate">
                       {review.userName}
                     </p>
-                    <div className="flex items-center gap-1 mt-0.5 text-tertiary swiper-no-swiping">
+                    <div
+                      data-no-swipe="true"
+                      className="flex items-center gap-1 mt-0.5 text-tertiary"
+                    >
                       <StarRating rating={review.rating} size="sm" />
                     </div>
                   </div>

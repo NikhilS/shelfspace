@@ -10,8 +10,8 @@
  * 4. Every `.collection('<name>')` call in `src/server/**` maps to a known,
  *    schema-governed collection, preventing unvalidated collections from being introduced.
  */
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {
   SchemaValidationError,
@@ -794,42 +794,33 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
       '2026-10-22T12:46:23.743Z',
     );
 
-    const normalizedLegacyBook = bookDocConverter.fromFirestore(
-      'book-legacy-fields',
-      {
-        title: 'The Monuments Men',
-        author: 'Robert M. Edsel',
-        genres: ['History', 'World War II'],
-        description: 'Legacy embedded description field',
-        temporalMetadata: {
-          startYear: 1943,
-          eraLabel: 'World War II',
+    expect(() =>
+      bookDocConverter.fromFirestore(
+        'book-legacy-fields',
+        {
+          title: 'The Monuments Men',
+          author: 'Robert M. Edsel',
+          genres: ['History', 'World War II'],
+          description: 'Legacy embedded description field',
+          temporalMetadata: {
+            startYear: 1943,
+            eraLabel: 'World War II',
+          },
+          geoMetadata: {
+            locations: [
+              {
+                name: 'Paris',
+                adminLevel: 'City',
+                lat: 48.8566,
+                lng: 2.3522,
+              },
+            ],
+          },
+          addedAt: fakeTimestamp,
         },
-        geoMetadata: {
-          locations: [
-            {
-              name: 'Paris',
-              adminLevel: 'City',
-              lat: 48.8566,
-              lng: 2.3522,
-            },
-          ],
-        },
-        addedAt: fakeTimestamp,
-      },
-      '/libraries/lib-1/books/book-legacy-fields',
-    );
-    expect(normalizedLegacyBook.primaryGenre).toBe('History');
-    expect(normalizedLegacyBook.subgenres).toEqual(['World War II']);
-    expect(normalizedLegacyBook.temporalMetadata?.eraName).toBe('World War II');
-    expect(normalizedLegacyBook.geoMetadata?.locations?.[0]).toEqual({
-      name: 'Paris',
-      adminLevel: 'city',
-      coordinates: {lat: 48.8566, lng: 2.3522},
-    });
-    expect(normalizedLegacyBook.bookDetailsMetadata?.hasSynopsis).toBe(true);
-    expect('description' in normalizedLegacyBook).toBe(false);
-    expect('genres' in normalizedLegacyBook).toBe(false);
+        '/libraries/lib-1/books/book-legacy-fields',
+      ),
+    ).toThrow(SchemaValidationError);
 
     expect(() =>
       validateFirestoreWritePayload(

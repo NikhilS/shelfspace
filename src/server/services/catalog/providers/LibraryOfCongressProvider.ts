@@ -7,10 +7,10 @@ import {
 import {mapLegacyGenreToTaxonomy} from '../../../../constants/taxonomy';
 import {ProviderQuotaScheduler} from '../../scheduler/providerQuotaScheduler';
 import {
-  CatalogQuery,
-  CatalogSourceProvider,
-  ProviderBookHit,
-  ProviderCapabilities,
+  type CatalogQuery,
+  type CatalogSourceProvider,
+  type ProviderBookHit,
+  type ProviderCapabilities,
   fetchWithProviderTimeout,
 } from '../types';
 

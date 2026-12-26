@@ -32,8 +32,11 @@ function cloneStoredLibraryDoc(doc: StoredLibraryDoc): StoredLibraryDoc {
  * library IDs across isolated mocks remain deterministic unless explicitly enabled.
  */
 export class LibraryMetadataCache {
-  private static entries = new Map<string, CachedLibraryEntry>();
-  private static tombstones = new Map<string, DeletedBookTombstone[]>();
+  private static readonly entries = new Map<string, CachedLibraryEntry>();
+  private static readonly tombstones = new Map<
+    string,
+    DeletedBookTombstone[]
+  >();
   private static enabledForTests: boolean | null = null;
 
   static isCacheEnabled(): boolean {

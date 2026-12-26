@@ -8,8 +8,8 @@
  *    `validateFirestoreWritePayload`), with zero unvalidated `.data() as ...`
  *    casts on Firestore document snapshots.
  */
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {
   SchemaValidationError,

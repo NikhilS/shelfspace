@@ -1,6 +1,6 @@
-import crypto from 'crypto';
-import fs from 'fs';
-import path from 'path';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const CACHE_VERSION_PATTERN = /const CACHE_VERSION = '[^']+';/;
 const CANONICAL_SW_VERSION_PLACEHOLDER = "const CACHE_VERSION = '__DIGEST__';";

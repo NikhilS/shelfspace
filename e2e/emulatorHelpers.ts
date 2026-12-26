@@ -1,4 +1,4 @@
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import type {Page} from '@playwright/test';
 import {getApps, initializeApp, type App} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';

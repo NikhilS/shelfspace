@@ -368,7 +368,6 @@ describe('libraryHeroCurator', () => {
             clusterCoordinates: {
               x: 0,
               y: 0,
-              z: 0,
               clusterId: isFirstCluster ? 0 : 1,
             },
           });
@@ -394,7 +393,7 @@ describe('libraryHeroCurator', () => {
         .collection('bookDetails')
         .doc('b-24')
         .set({
-          clusterCoordinates: {x: 0, y: 0, z: 0, clusterId: 0},
+          clusterCoordinates: {x: 0, y: 0, clusterId: 0},
         });
 
       const fillRes = await evolveLibraryHeroOnBooksAdded('lib-1', ['b-24'], {
@@ -421,7 +420,7 @@ describe('libraryHeroCurator', () => {
         .collection('bookDetails')
         .doc('b-25')
         .set({
-          clusterCoordinates: {x: 0, y: 0, z: 0, clusterId: 0},
+          clusterCoordinates: {x: 0, y: 0, clusterId: 0},
         });
 
       const skipRes = await evolveLibraryHeroOnBooksAdded('lib-1', ['b-25'], {
@@ -457,7 +456,7 @@ describe('libraryHeroCurator', () => {
         .collection('bookDetails')
         .doc('b-poetry')
         .set({
-          clusterCoordinates: {x: 1, y: 1, z: 1, clusterId: 4},
+          clusterCoordinates: {x: 1, y: 1, clusterId: 4},
         });
 
       const newClusterRes = await evolveLibraryHeroOnBooksAdded(

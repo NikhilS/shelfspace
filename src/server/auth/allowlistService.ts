@@ -88,9 +88,9 @@ export const allowlistDocConverter = {
 };
 
 export class AllowlistService {
-  private static cache = new Map<string, CachedUserPerms>();
-  private static DEFAULT_TTL_MS = 1000 * 60 * 3; // 3 minutes
-  private static MAX_CACHE_ENTRIES = 1000;
+  private static readonly cache = new Map<string, CachedUserPerms>();
+  private static readonly DEFAULT_TTL_MS = 1000 * 60 * 3; // 3 minutes
+  private static readonly MAX_CACHE_ENTRIES = 1000;
 
   private static writeBoundedCache(
     normalizedEmail: string,

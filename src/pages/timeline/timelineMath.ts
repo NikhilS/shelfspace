@@ -1,5 +1,5 @@
-import {Book} from '../../types';
-import {formatYear, TimelineCluster} from './TimelineControls';
+import {type Book} from '../../types';
+import {formatYear, type TimelineCluster} from './TimelineControls';
 
 export type TimelineMode = 'setting' | 'published';
 

@@ -8,7 +8,7 @@ import {
   filterTimelineBooks,
   parsePublicationYear,
 } from './timelineMath';
-import {Book} from '../../types';
+import {type Book} from '../../types';
 
 function makeBook(
   id: string,

@@ -3,14 +3,18 @@ import {toast} from 'sonner';
 import {useAuth} from '../../stores/authStore';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {cn} from '../../lib/utils';
-import {Book, BookDetailsPayload, type OptimisticBookPatch} from './useBook';
+import {
+  type Book,
+  type BookDetailsPayload,
+  type OptimisticBookPatch,
+} from './useBook';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '../../components/ui/select';
 
 interface ReadingStatusSelectProps {
   libraryId: string;
@@ -52,8 +56,9 @@ export const ReadingStatusSelect = memo(
 
     return (
       <section
+        data-no-swipe="true"
         className={cn(
-          'flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bento-card p-3.5 sm:p-4 w-full sm:w-fit swiper-no-swiping',
+          'flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bento-card p-3.5 sm:p-4 w-full sm:w-fit',
           isCommittingPulse && 'animate-archival-ink-press',
         )}
       >
@@ -102,11 +107,12 @@ export const ReadingStatusSelect = memo(
           <SelectTrigger
             id="readingStatus"
             title={!isOnline ? 'Unavailable while offline' : undefined}
-            className="swiper-no-swiping min-w-[190px] h-9 bg-surface-container-low text-on-surface border-outline-variant/70 font-medium"
+            data-no-swipe="true"
+            className="min-w-[190px] h-9 bg-surface-container-low text-on-surface border-outline-variant/70 font-medium"
           >
             <SelectValue />
           </SelectTrigger>
-          <SelectContent className="swiper-no-swiping">
+          <SelectContent data-no-swipe="true">
             <SelectItem value="unset">Not Started</SelectItem>
             <SelectItem value="want_to_read">Want to Read</SelectItem>
             <SelectItem value="reading">Currently Reading</SelectItem>

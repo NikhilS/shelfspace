@@ -1,4 +1,5 @@
-import React, {useMemo} from 'react';
+import type React from 'react';
+import {useMemo} from 'react';
 import {ChevronDown, ChevronUp, Maximize2, ZoomIn, ZoomOut} from 'lucide-react';
 import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
 import type {ScatterPoint} from '../../hooks/useConstellationData';

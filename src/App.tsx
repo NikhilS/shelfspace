@@ -27,7 +27,7 @@ import {
   getRouteBoundaryKey,
 } from './components/layout/ScrollToTop';
 import {RequireLibraryPermission} from './components/layout/RequireLibraryPermission';
-import {BookLoader} from '@/components/ui/loader';
+import {BookLoader} from './components/ui/loader';
 import {
   SuspenseFallbackRouter,
   useTrackNavigationWarmth,
@@ -48,8 +48,9 @@ import {
 initAuthListener();
 initPwaInstallCapture();
 
-const loadMotionFeatures = () =>
-  import('./lib/motionFeatures').then(m => m.motionFeatures);
+function loadMotionFeatures() {
+  return import('./lib/motionFeatures').then(m => m.motionFeatures);
+}
 
 async function retryModuleImport<Module>(
   factory: () => Promise<Module>,

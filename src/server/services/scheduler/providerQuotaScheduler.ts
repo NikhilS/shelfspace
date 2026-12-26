@@ -48,22 +48,15 @@ interface QueuedJob<T> {
 }
 
 export class ProviderSkippedError extends Error {
-  readonly providerId: string;
-  readonly reason: ProviderCapacityStatus;
-  readonly estimatedWaitMs: number;
-
   constructor(
-    providerId: string,
-    reason: ProviderCapacityStatus,
-    estimatedWaitMs: number,
+    readonly providerId: string,
+    readonly reason: ProviderCapacityStatus,
+    readonly estimatedWaitMs: number,
   ) {
     super(
       `Provider '${providerId}' skipped (${reason}, estimatedWaitMs=${estimatedWaitMs}ms)`,
     );
     this.name = 'ProviderSkippedError';
-    this.providerId = providerId;
-    this.reason = reason;
-    this.estimatedWaitMs = estimatedWaitMs;
   }
 }
 

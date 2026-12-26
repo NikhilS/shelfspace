@@ -1,6 +1,6 @@
 import {render, screen, fireEvent} from '@testing-library/react';
 import {BrowserRouter} from 'react-router-dom';
-import {vi, describe, it, expect, beforeEach} from 'vitest';
+import {vi, describe, it, expect, beforeEach, type Mock} from 'vitest';
 import {UserProfileDialog} from './UserProfileDialog';
 import {useAuth} from '../../stores/authStore';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
@@ -26,18 +26,18 @@ describe('UserProfileDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useEntityCacheStore.getState().clearAllEntities();
-    (useAuth as unknown as import('vitest').Mock).mockReturnValue({
+    (useAuth as unknown as Mock).mockReturnValue({
       user: {uid: 'u1', email: 'admin@example.com', displayName: 'Admin User'},
       logOut: vi.fn(),
     });
   });
 
   it('renders compact single-row Admin & Debug HUD footer when user is an administrator', () => {
-    (useAppPermissions as unknown as import('vitest').Mock).mockReturnValue({
+    (useAppPermissions as unknown as Mock).mockReturnValue({
       isAdmin: true,
       isAppAllowed: true,
     });
-    (useDebug as unknown as import('vitest').Mock).mockReturnValue({
+    (useDebug as unknown as Mock).mockReturnValue({
       isDebugMode: false,
       toggleDebugMode: mockToggleDebugMode,
     });
@@ -62,11 +62,11 @@ describe('UserProfileDialog', () => {
   });
 
   it('hides Admin & Debug footer when user is not an administrator and debug mode is off', () => {
-    (useAppPermissions as unknown as import('vitest').Mock).mockReturnValue({
+    (useAppPermissions as unknown as Mock).mockReturnValue({
       isAdmin: false,
       isAppAllowed: true,
     });
-    (useDebug as unknown as import('vitest').Mock).mockReturnValue({
+    (useDebug as unknown as Mock).mockReturnValue({
       isDebugMode: false,
       toggleDebugMode: mockToggleDebugMode,
     });
@@ -87,11 +87,11 @@ describe('UserProfileDialog', () => {
 
   it('shows Debug HUD switch checked when debug mode is enabled and triggers onOpenExport from Data & Preferences', () => {
     const mockOpenExport = vi.fn();
-    (useAppPermissions as unknown as import('vitest').Mock).mockReturnValue({
+    (useAppPermissions as unknown as Mock).mockReturnValue({
       isAdmin: true,
       isAppAllowed: true,
     });
-    (useDebug as unknown as import('vitest').Mock).mockReturnValue({
+    (useDebug as unknown as Mock).mockReturnValue({
       isDebugMode: true,
       toggleDebugMode: mockToggleDebugMode,
     });
@@ -121,15 +121,15 @@ describe('UserProfileDialog', () => {
   });
 
   it('renders role-aware Current Library actions for owners versus read-only viewers while keeping Share book(ish) dedicated to the app', () => {
-    (useAuth as unknown as import('vitest').Mock).mockReturnValue({
+    (useAuth as unknown as Mock).mockReturnValue({
       user: {uid: 'viewer-1', email: 'viewer@example.com', displayName: 'Maya'},
       logOut: vi.fn(),
     });
-    (useAppPermissions as unknown as import('vitest').Mock).mockReturnValue({
+    (useAppPermissions as unknown as Mock).mockReturnValue({
       isAdmin: false,
       isAppAllowed: true,
     });
-    (useDebug as unknown as import('vitest').Mock).mockReturnValue({
+    (useDebug as unknown as Mock).mockReturnValue({
       isDebugMode: false,
       toggleDebugMode: mockToggleDebugMode,
     });

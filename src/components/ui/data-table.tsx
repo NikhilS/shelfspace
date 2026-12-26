@@ -1,4 +1,5 @@
-import React, {forwardRef} from 'react';
+import type React from 'react';
+import {forwardRef} from 'react';
 import {TableVirtuoso} from 'react-virtuoso';
 import {
   Table,
@@ -12,7 +13,7 @@ import {Checkbox} from './checkbox';
 import {Badge} from './badge';
 import {ArrowUp, ArrowDown, ArrowUpDown} from 'lucide-react';
 import {cn, toTitleCase, getFirestoreTime} from '../../lib/utils';
-import {FirestoreDate} from '../../types';
+import {type FirestoreDate} from '../../types';
 import {MonographCoverFallback} from '../book/MonographCoverFallback';
 import {SharedCoverFrame} from '../book/SharedCoverFrame';
 import type {CoverSurfaceId} from '../../stores/coverTransitionStore';

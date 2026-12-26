@@ -1,6 +1,6 @@
 // @vitest-environment node
-import http from 'http';
-import type {AddressInfo} from 'net';
+import http from 'node:http';
+import type {AddressInfo} from 'node:net';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {AllowlistService} from '../auth/allowlistService';
 import {TokenVerifier} from '../auth/tokenVerifier';

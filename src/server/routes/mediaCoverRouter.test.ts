@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
-import http from 'http';
-import type {AddressInfo} from 'net';
+import http from 'node:http';
+import type {AddressInfo} from 'node:net';
 import sharp from 'sharp';
 import {
   buildResponsiveCoverSrcSet,

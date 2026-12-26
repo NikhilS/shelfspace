@@ -1,4 +1,4 @@
-import {Library} from '../types';
+import {type Library} from '../types';
 
 export interface LibraryAccess {
   role: 'owner' | 'editor' | 'viewer' | null;

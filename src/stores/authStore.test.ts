@@ -1,6 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {useAuthStore} from './authStore';
-import {signInWithPopup, signOut, User} from 'firebase/auth';
+import {signInWithPopup, signOut, type User} from 'firebase/auth';
 
 vi.mock('firebase/auth', () => ({
   GoogleAuthProvider: class {

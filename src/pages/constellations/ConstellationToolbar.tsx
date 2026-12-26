@@ -1,9 +1,9 @@
 import {Layers, Palette} from 'lucide-react';
-import {SearchInput} from '@/components/ui/search-input';
+import {SearchInput} from '../../components/ui/search-input';
 import {
   SegmentedControl,
   type SegmentedControlOption,
-} from '@/components/ui/segmented-control';
+} from '../../components/ui/segmented-control';
 import type {
   ClusterGeometry,
   ConstellationColorLens,

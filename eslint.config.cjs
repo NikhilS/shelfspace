@@ -16,6 +16,42 @@ const firebaseRulesPlugin = require('@firebase/eslint-plugin-security-rules');
 const globals = require('globals');
 const unusedImportsPlugin = require('eslint-plugin-unused-imports');
 
+const NODE_BUILTIN_BAN_PATHS = [
+  'assert',
+  'async_hooks',
+  'buffer',
+  'child_process',
+  'crypto',
+  'dns',
+  'events',
+  'fs',
+  'http',
+  'https',
+  'module',
+  'net',
+  'os',
+  'path',
+  'perf_hooks',
+  'stream',
+  'timers',
+  'tls',
+  'url',
+  'util',
+  'worker_threads',
+  'zlib',
+].map(mod => ({
+  name: mod,
+  message: `Use the explicit Node.js built-in specifier 'node:${mod}' instead of '${mod}'.`,
+}));
+
+const PATH_ALIAS_BAN_PATTERNS = [
+  {
+    group: ['@/*'],
+    message:
+      'Google TypeScript Style Guide (§ 3.4.1): Use relative paths (`./`, `../`) for project-internal imports instead of `@/` aliases.',
+  },
+];
+
 const CLIENT_FIRESTORE_BAN_PATHS = [
   {
     name: 'firebase/firestore',
@@ -49,6 +85,13 @@ module.exports = [
       '@typescript-eslint/ban-ts-comment': 'error',
       '@typescript-eslint/no-inferrable-types': 'error',
       '@typescript-eslint/no-wrapper-object-types': 'error',
+      '@typescript-eslint/no-array-constructor': 'error',
+      '@typescript-eslint/prefer-readonly': 'error',
+      '@typescript-eslint/consistent-type-imports': [
+        'error',
+        {prefer: 'type-imports', fixStyle: 'inline-type-imports'},
+      ],
+      'default-case': 'error',
       '@typescript-eslint/no-unsafe-assignment': 'error',
       '@typescript-eslint/no-unsafe-member-access': 'error',
       '@typescript-eslint/no-unsafe-call': 'error',
@@ -103,6 +146,14 @@ module.exports = [
             match: false,
           },
         },
+        {
+          selector: 'enumMember',
+          format: ['UPPER_CASE'],
+        },
+        {
+          selector: ['class', 'typeAlias', 'enum'],
+          format: ['PascalCase'],
+        },
       ],
       'no-restricted-syntax': [
         'error',
@@ -115,7 +166,19 @@ module.exports = [
           selector:
             'ExportNamedDeclaration > VariableDeclaration > VariableDeclarator[init.type="ArrowFunctionExpression"]',
           message:
-            'Google TypeScript Style Guide (§ 5.2): Prefer named function declarations (`export function foo(...)`) over exported arrow functions.',
+            'Google TypeScript Style Guide (§ 4.5.1): Prefer named function declarations (`export function foo(...)`) over exported arrow functions.',
+        },
+        {
+          selector:
+            'Program > VariableDeclaration > VariableDeclarator[init.type="ArrowFunctionExpression"]',
+          message:
+            'Google TypeScript Style Guide (§ 4.5.1): Prefer named function declarations (`function foo(...)`) over top-level arrow functions.',
+        },
+        {
+          selector:
+            'Program > VariableDeclaration > VariableDeclarator[init.type="FunctionExpression"]',
+          message:
+            'Google TypeScript Style Guide (§ 4.5.1): Prefer named function declarations (`function foo(...)`) over top-level function expressions.',
         },
         {
           selector: 'TSEnumDeclaration[const=true]',
@@ -128,11 +191,17 @@ module.exports = [
           message:
             'Google TypeScript Style Guide (§ 3.3.4): Do not use mutable exports (`export let` / `export var`).',
         },
+        {
+          selector: 'ExpressionStatement > Literal[value="use client"]',
+          message:
+            'Do not include Next.js `"use client"` directives in this Vite SPA.',
+        },
       ],
       'no-restricted-imports': [
         'error',
         {
-          paths: CLIENT_FIRESTORE_BAN_PATHS,
+          paths: [...CLIENT_FIRESTORE_BAN_PATHS, ...NODE_BUILTIN_BAN_PATHS],
+          patterns: PATH_ALIAS_BAN_PATTERNS,
         },
       ],
     },
@@ -152,6 +221,7 @@ module.exports = [
         {
           paths: [
             ...CLIENT_FIRESTORE_BAN_PATHS,
+            ...NODE_BUILTIN_BAN_PATHS,
             {
               name: 'firebase-admin',
               message:
@@ -159,6 +229,7 @@ module.exports = [
             },
           ],
           patterns: [
+            ...PATH_ALIAS_BAN_PATTERNS,
             {
               group: [
                 'firebase-admin/*',
@@ -219,6 +290,7 @@ module.exports = [
         {
           paths: [
             ...CLIENT_FIRESTORE_BAN_PATHS,
+            ...NODE_BUILTIN_BAN_PATHS,
             {
               name: 'firebase-admin',
               message:
@@ -226,6 +298,7 @@ module.exports = [
             },
           ],
           patterns: [
+            ...PATH_ALIAS_BAN_PATTERNS,
             {
               group: [
                 'firebase-admin/*',
@@ -268,8 +341,9 @@ module.exports = [
       'no-restricted-imports': [
         'error',
         {
-          paths: CLIENT_FIRESTORE_BAN_PATHS,
+          paths: [...CLIENT_FIRESTORE_BAN_PATHS, ...NODE_BUILTIN_BAN_PATHS],
           patterns: [
+            ...PATH_ALIAS_BAN_PATTERNS,
             {
               group: [
                 '**/services/metadata/providers/*',

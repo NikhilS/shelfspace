@@ -1,11 +1,11 @@
 import {useState, useRef, useEffect, useCallback, useMemo} from 'react';
 import {toast} from 'sonner';
-import {Book} from '../types';
+import {type Book} from '../types';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {useAuth} from '../stores/authStore';
 import {auth} from '../firebase';
 import {findEnrichmentDescriptor} from '../constants/enrichmentDescriptors';
-import {CanonicalEnrichmentType} from '../schemas/libraryApi';
+import {type CanonicalEnrichmentType} from '../schemas/libraryApi';
 import {notifyEnrichmentJobCompleted} from '../lib/enrichmentNotifications';
 import {
   type ActiveEnrichmentWave,

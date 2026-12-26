@@ -5,10 +5,10 @@ import {
   Compass,
   GitBranch,
 } from 'lucide-react';
-import {CompactBookRow} from '@/components/ui/compact-book-row';
-import {SearchInput} from '@/components/ui/search-input';
-import {Book} from '../../types';
-import {TimelineCluster, formatYear} from './TimelineControls';
+import {CompactBookRow} from '../../components/ui/compact-book-row';
+import {SearchInput} from '../../components/ui/search-input';
+import {type Book} from '../../types';
+import {type TimelineCluster, formatYear} from './TimelineControls';
 import type {SpanArc} from './TimelineEraMarker';
 import {getBookTimelineYears, type TimelineMode} from './timelineMath';
 

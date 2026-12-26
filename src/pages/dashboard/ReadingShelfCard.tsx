@@ -1,15 +1,15 @@
-import React from 'react';
+import type React from 'react';
 import {Link, useNavigate} from 'react-router-dom';
 import {Book as BookIcon, Star} from 'lucide-react';
 import {toTitleCase} from '../../lib/utils';
-import {Badge} from '@/components/ui/badge';
+import {Badge} from '../../components/ui/badge';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '../../components/ui/select';
 import {SharedCoverFrame} from '../../components/book/SharedCoverFrame';
 import {navigateWithCoverTransition} from '../../lib/bookCoverTransition';
 import type {TrackedBookItem, TrackedShelfStatus} from '../../types';

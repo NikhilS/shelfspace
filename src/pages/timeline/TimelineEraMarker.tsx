@@ -1,7 +1,7 @@
 import {m} from 'motion/react';
 import {ArchivalCoverImage} from '../../components/book/ArchivalCoverImage';
-import {EDITORIAL_EASE, usePrefersReducedMotion} from '@/lib/motion';
-import {TimelineCluster, formatYear} from './TimelineControls';
+import {EDITORIAL_EASE, usePrefersReducedMotion} from '../../lib/motion';
+import {type TimelineCluster, formatYear} from './TimelineControls';
 
 export interface SpanArc {
   id: string;

@@ -129,7 +129,7 @@ function expandIpv6ToWords(cleanIpv6: string): number[] | null {
   if (missing < 1) {
     return null;
   }
-  return [...left, ...new Array<number>(missing).fill(0), ...right];
+  return [...left, ...Array.from({length: missing}, () => 0), ...right];
 }
 
 function wordsToIpv4String(hi: number, lo: number): string {

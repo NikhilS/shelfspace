@@ -1,4 +1,4 @@
-import {Decisions, GoogleGenAI, ThinkingLevel} from '@google/genai';
+import {type Decisions, GoogleGenAI, ThinkingLevel} from '@google/genai';
 import {hasControlCharacters} from '../../../schemas/common';
 import {
   type DecisionAnswerPayload,

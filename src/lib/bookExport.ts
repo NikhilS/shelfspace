@@ -228,6 +228,7 @@ export function formatReadingStatusLabel(status?: ReadingStatusValue): string {
       return 'Abandoned';
     case 'unset':
     case undefined:
+    default:
       return '';
   }
 }

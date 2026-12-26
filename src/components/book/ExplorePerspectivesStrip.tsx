@@ -220,6 +220,7 @@ function VisualizerWatermark({id}: {id: VisualizerId}) {
       );
 
     case 'readSwipe':
+    default:
       return (
         <svg
           className="absolute -right-2 -bottom-2 w-36 h-20 text-on-surface/20 pointer-events-none group-hover:text-on-surface/32 transition-colors"

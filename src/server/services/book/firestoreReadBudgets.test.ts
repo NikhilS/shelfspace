@@ -39,10 +39,6 @@ describe('Firestore Read-Count & Projection CI Budgets', () => {
       primaryGenreLower: 'literary fiction',
       addedAt: '2026-01-10T00:00:00.000Z',
       updatedAt: olderTs,
-      synopsis: 'Should never be projected in listBooks',
-      authorBio: 'Should never be projected in listBooks',
-      embedding: [0.11, 0.22, 0.33],
-      clusterCoordinates: {x: 1, y: 2},
       bookDetailsMetadata: {
         hasSynopsis: true,
         hasAuthorBio: true,

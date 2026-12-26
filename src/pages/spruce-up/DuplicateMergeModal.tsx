@@ -1,6 +1,6 @@
 import {useState, useEffect, useMemo} from 'react';
-import {Book, BookDetailsPayload} from '../../types';
-import {Button} from '@/components/ui/button';
+import {type Book, type BookDetailsPayload} from '../../types';
+import {Button} from '../../components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -8,7 +8,7 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
-} from '@/components/ui/dialog';
+} from '../../components/ui/dialog';
 import {GitMerge, Check, ShieldCheck, Loader2} from 'lucide-react';
 import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
 import {trpcVanilla} from '../../lib/trpc';

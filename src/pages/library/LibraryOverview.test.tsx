@@ -1,8 +1,9 @@
+import type {User} from 'firebase/auth';
 import {describe, it, expect, vi} from 'vitest';
 import {render, screen} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {LibraryOverview} from './LibraryOverview';
-import {Library, Book} from '../../types';
+import {type Library, type Book} from '../../types';
 
 vi.mock('../../lib/trpc', () => ({
   trpc: {
@@ -56,7 +57,7 @@ describe('LibraryOverview - Three-Tier Information Hierarchy', () => {
   const mockUser = {
     uid: 'u1',
     email: 'jordan@test.com',
-  } as unknown as import('firebase/auth').User;
+  } as unknown as User;
 
   const mockBooks: Book[] = [
     {

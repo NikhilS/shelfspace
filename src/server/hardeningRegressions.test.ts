@@ -12,6 +12,7 @@ import {
 } from './middleware/securityGateway';
 import {AllowlistService} from './auth/allowlistService';
 import {LibraryMetadataCache} from './services/library/libraryMetadataCache';
+import type {enrichmentJobCoordinator as EnrichmentJobCoordinatorType} from './services/enrichmentJobCoordinator';
 import {LibraryService} from './services/library';
 import {BookService} from './services/book';
 import {deleteOwnedCoverBlobs} from './services/library/coverStorageCleanup';
@@ -570,7 +571,7 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
             jobId: 'job-busy',
             libraryId: 'lib-1',
           }),
-        } as unknown as typeof import('./services/enrichmentJobCoordinator').enrichmentJobCoordinator,
+        } as unknown as typeof EnrichmentJobCoordinatorType,
       }),
     });
 

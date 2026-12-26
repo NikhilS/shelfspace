@@ -1,11 +1,11 @@
 import {useState, useEffect} from 'react';
 import {Sparkles, RefreshCw, Plus, Check, Loader2} from 'lucide-react';
 import {toTitleCase} from '../../lib/utils';
-import {Button} from '@/components/ui/button';
-import {BookLoader} from '@/components/ui/loader';
+import {Button} from '../ui/button';
+import {BookLoader} from '../ui/loader';
 import {MonographCoverFallback} from './MonographCoverFallback';
 import {SharedCoverFrame} from './SharedCoverFrame';
-import {ExLibrisStampIllustration} from '@/components/ui/empty-state-illustrations';
+import {ExLibrisStampIllustration} from '../ui/empty-state-illustrations';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 

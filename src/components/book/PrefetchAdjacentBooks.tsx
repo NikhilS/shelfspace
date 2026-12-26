@@ -1,6 +1,6 @@
 import {useEffect} from 'react';
 import {trpc, trpcVanilla} from '../../lib/trpc';
-import {Book} from '../../types';
+import {type Book} from '../../types';
 
 const MAX_PRELOADED_COVERS = 150;
 const preloadedCoverUrls = new Set<string>();

@@ -1,6 +1,6 @@
 import {
   ProviderQuotaScheduler,
-  SchedulePriority,
+  type SchedulePriority,
 } from '../../scheduler/providerQuotaScheduler';
 import {globalProviderGovernor} from '../../scheduler/globalProviderGovernor';
 import {fetchWithProviderTimeout} from '../types';

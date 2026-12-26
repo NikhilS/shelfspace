@@ -9,7 +9,6 @@ export enum MetadataKey {
   AUTHOR_BIO = 'authorBio',
   EMBEDDING = 'embedding',
   SERIES = 'series',
-  BASIC_INFO = 'basicInfo',
   COVER_IMAGE = 'coverImage',
 }
 

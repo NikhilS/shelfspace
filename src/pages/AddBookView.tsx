@@ -9,7 +9,7 @@ import {
   Inbox,
   Library as LibraryIcon,
 } from 'lucide-react';
-import {BookDetails} from '../types';
+import {type BookDetails} from '../types';
 import {toast} from 'sonner';
 import {Link, useNavigate, useParams, useSearchParams} from 'react-router-dom';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
@@ -19,15 +19,15 @@ import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {Checkbox} from '../components/ui/checkbox';
 import {Input} from '../components/ui/input';
-import {InlineNoticeBanner} from '@/components/ui/inline-notice-banner';
+import {InlineNoticeBanner} from '../components/ui/inline-notice-banner';
 import {
   SegmentedControl,
   type SegmentedControlOption,
-} from '@/components/ui/segmented-control';
+} from '../components/ui/segmented-control';
 import {getTabPanelAriaProps} from '../lib/tablistA11y';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
 import {isDuplicateBook, normalizeBookDetails, toTitleCase} from '../lib/utils';
-import {BookLoader} from '@/components/ui/loader';
+import {BookLoader} from '../components/ui/loader';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {
   applyOptimisticReadingStatusPatch,

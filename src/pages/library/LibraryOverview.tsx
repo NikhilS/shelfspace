@@ -1,11 +1,11 @@
 import {useMemo, useCallback} from 'react';
 import {m} from 'motion/react';
-import {Book, Library, type TrackedShelfStatus} from '../../types';
+import {type Book, type Library, type TrackedShelfStatus} from '../../types';
 import {Plus, ArrowRight} from 'lucide-react';
 import {toTitleCase, getFirestoreTime} from '../../lib/utils';
 import {useNavigate, useLocation} from 'react-router-dom';
-import {Button} from '@/components/ui/button';
-import {BookshelfBookendsIllustration} from '@/components/ui/empty-state-illustrations';
+import {Button} from '../../components/ui/button';
+import {BookshelfBookendsIllustration} from '../../components/ui/empty-state-illustrations';
 import {GenreBreakdownCard} from '../../components/book/GenreBreakdownCard';
 import {CuratorPickCard} from '../../components/book/CuratorPickCard';
 import {ExplorePerspectivesStrip} from '../../components/book/ExplorePerspectivesStrip';
@@ -23,7 +23,7 @@ import {
   commitReadingStatusDelta,
 } from '../../lib/readingStatusCache';
 import {toast} from 'sonner';
-import {User} from 'firebase/auth';
+import {type User} from 'firebase/auth';
 
 interface LibraryOverviewProps {
   books: Book[];

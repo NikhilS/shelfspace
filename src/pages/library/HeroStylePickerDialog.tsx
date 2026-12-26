@@ -5,7 +5,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
+} from '../../components/ui/dialog';
 import type {LibraryHeroStyle} from '../../types';
 import {LIBRARY_HERO_STYLE_OPTIONS} from '../../components/book/hero-styles';
 

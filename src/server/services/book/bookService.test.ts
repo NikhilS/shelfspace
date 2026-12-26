@@ -694,8 +694,8 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
     });
   });
 
-  describe('legacy book & nested metadata background self-healing', () => {
-    it('normalizes genres, temporalMetadata.eraLabel, geoMetadata flat coords, and rescues embedded description to bookDetails on read', async () => {
+  describe('strict stored book schema enforcement (post-legacy-quarantine)', () => {
+    it('rejects deprecated pre-migration legacy fields (genres, description, eraLabel, flat geo coords) on read', async () => {
       fake.seedDoc('libraries/vMZu9i2bVwmkOVgrwSyi', {
         name: 'Secondary Library',
         ownerId: 'user-1',
@@ -708,7 +708,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
           title: 'All Quiet on the Western Front',
           author: 'Erich Maria Remarque',
           genres: ['Historical Fiction', 'Anti-War'],
-          description: 'Unpartitioned legacy synopsis preserved on first read.',
+          description: 'Unpartitioned legacy synopsis.',
           temporalMetadata: {
             isNonHistorical: false,
             startYear: 1914,
@@ -729,49 +729,13 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         },
       );
 
-      const firstGet = await BookService.getBook(
-        'user-1',
-        'vMZu9i2bVwmkOVgrwSyi',
-        'XkYKCSHqOfisvfU01EDl',
-      );
-      expect(firstGet.primaryGenre).toBe('Historical Fiction');
-      expect(firstGet.subgenres).toEqual(['Anti-War']);
-      expect(firstGet.synopsis).toBe(
-        'Unpartitioned legacy synopsis preserved on first read.',
-      );
-      expect(firstGet.temporalMetadata?.eraName).toBe('World War I');
-      expect(firstGet.geoMetadata?.locations?.[0]).toEqual({
-        name: 'Western Front',
-        adminLevel: 'region',
-        coordinates: {lat: 49.9, lng: 2.9},
-      });
-
-      // Wait for 15ms micro-batch self-heal WriteBatch to commit to FakeFirestore
-      await new Promise<void>(resolve => {
-        setTimeout(resolve, 40);
-      });
-
-      const healedBook = fake.inspectDoc(
-        'libraries/vMZu9i2bVwmkOVgrwSyi/books/XkYKCSHqOfisvfU01EDl',
-      );
-      expect(healedBook).toBeDefined();
-      expect(healedBook && 'genres' in healedBook).toBe(false);
-      expect(healedBook && 'description' in healedBook).toBe(false);
-      expect(
-        (healedBook?.temporalMetadata as Record<string, unknown> | undefined)
-          ?.eraLabel,
-      ).toBeUndefined();
-      expect(
-        (healedBook?.temporalMetadata as Record<string, unknown> | undefined)
-          ?.eraName,
-      ).toBe('World War I');
-
-      const rescuedDetails = fake.inspectDoc(
-        'libraries/vMZu9i2bVwmkOVgrwSyi/bookDetails/XkYKCSHqOfisvfU01EDl',
-      );
-      expect(rescuedDetails?.synopsis).toBe(
-        'Unpartitioned legacy synopsis preserved on first read.',
-      );
+      await expect(
+        BookService.getBook(
+          'user-1',
+          'vMZu9i2bVwmkOVgrwSyi',
+          'XkYKCSHqOfisvfU01EDl',
+        ),
+      ).rejects.toThrow(/SchemaValidation/);
     });
   });
 

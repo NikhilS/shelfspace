@@ -51,7 +51,7 @@
     const tasks = [];
     try {
       if ('serviceWorker' in navigator) {
-        const unregisterAll = function () {
+        function unregisterAll() {
           return navigator.serviceWorker
             .getRegistrations()
             .then(regs => {
@@ -62,7 +62,7 @@
               );
             })
             .catch(() => {});
-        };
+        }
         if (
           navigator.serviceWorker.controller &&
           window.location &&
@@ -280,7 +280,7 @@
     );
   }
 
-  function showBootFailureUI(title, detail) {
+  function showBootFailureUi(title, detail) {
     if (window.__BOOKISH_BOOTED__ || isRecovering) {
       return;
     }
@@ -356,7 +356,7 @@
                 retryMsg +
                 ')',
             );
-            showBootFailureUI(
+            showBootFailureUi(
               'Application failed to load scripts',
               'Could not load required resource:\n' +
                 resourceUrl +
@@ -370,7 +370,7 @@
     }
     if (!attemptBootAutoRecovery('resource-load-error', resourceUrl)) {
       reportClientLog('error', 'Failed to load boot resource: ' + resourceUrl);
-      showBootFailureUI(
+      showBootFailureUi(
         'Application failed to load scripts',
         'Could not load required resource:\n' + resourceUrl,
       );
@@ -453,7 +453,7 @@
     }
     reportClientLog('error', msg, stack);
     if (!window.__BOOKISH_BOOTED__) {
-      showBootFailureUI(
+      showBootFailureUi(
         'Application failed to finish loading',
         msg + (stack ? '\n' + stack : ''),
       );
@@ -516,7 +516,7 @@
       failedResources: failedResources,
       online: navigator.onLine,
     });
-    showBootFailureUI('Taking longer than expected to load', detail);
+    showBootFailureUi('Taking longer than expected to load', detail);
   }
 
   setTimeout(() => {

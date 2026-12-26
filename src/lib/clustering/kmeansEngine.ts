@@ -50,7 +50,10 @@ export function kmeans(
   const firstIdx = Math.floor(rng() * points.length);
   centroids.push([...points[firstIdx]]);
 
-  const minSqDistances = new Array<number>(points.length).fill(Infinity);
+  const minSqDistances: number[] = Array.from(
+    {length: points.length},
+    () => Infinity,
+  );
 
   while (centroids.length < k) {
     const lastCentroid = centroids[centroids.length - 1];
@@ -83,7 +86,7 @@ export function kmeans(
     centroids.push([...points[chosenIdx]]);
   }
 
-  const labels = new Array<number>(points.length).fill(-1);
+  const labels: number[] = Array.from({length: points.length}, () => -1);
   let hasChanged = true;
   let iterations = 0;
 
@@ -112,9 +115,9 @@ export function kmeans(
 
     // Update centroids
     const newCentroids = Array.from({length: k}, () =>
-      new Array<number>(dim).fill(0),
+      Array.from({length: dim}, () => 0),
     );
-    const counts = new Array<number>(k).fill(0);
+    const counts = Array.from({length: k}, () => 0);
 
     for (let i = 0; i < points.length; i++) {
       const cluster = labels[i];

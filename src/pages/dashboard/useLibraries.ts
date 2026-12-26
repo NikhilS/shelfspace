@@ -1,7 +1,7 @@
 import {useState, useEffect, useCallback, useMemo, useRef} from 'react';
 import {useAuth} from '../../stores/authStore';
-import {Library} from '../../types';
-import {LibraryScope} from '../../schemas/libraryApi';
+import {type Library} from '../../types';
+import {type LibraryScope} from '../../schemas/libraryApi';
 import {toast} from 'sonner';
 import {trpc} from '../../lib/trpc';
 import {useEntityCacheStore} from '../../stores/entityCacheStore';

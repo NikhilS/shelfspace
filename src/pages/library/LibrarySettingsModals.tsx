@@ -14,21 +14,21 @@ import {
   CheckCircle2,
   ArrowUpRight,
 } from 'lucide-react';
-import {Library} from '../../types';
+import {type Library} from '../../types';
 import {trpc} from '../../lib/trpc';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {AdminAllowlistDialog} from '../../components/admin/AdminAllowlistDialog';
 import {toast} from 'sonner';
-import {Dialog, DialogContent, DialogTitle} from '@/components/ui/dialog';
-import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
+import {Dialog, DialogContent, DialogTitle} from '../../components/ui/dialog';
+import {Button} from '../../components/ui/button';
+import {Input} from '../../components/ui/input';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '../../components/ui/select';
 
 interface LibrarySettingsModalsProps {
   isSettingsOpen: boolean;

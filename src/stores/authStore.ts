@@ -1,6 +1,6 @@
 import {create} from 'zustand';
 import {
-  User,
+  type User,
   signInWithPopup,
   GoogleAuthProvider,
   signOut,

@@ -1,4 +1,5 @@
-import React, {
+import type React from 'react';
+import {
   Suspense,
   lazy,
   useCallback,
@@ -19,16 +20,17 @@ import {useAuth} from '../../stores/authStore';
 import {useEntityCacheStore} from '../../stores/entityCacheStore';
 import {ConnectivityBanner} from './ConnectivityBanner';
 import {SkipToContentLink} from './SkipToContentLink';
-import {Button} from '@/components/ui/button';
+import {Button} from '../ui/button';
 import {prepareReturnFromLibraryTransition} from '../../lib/libraryTransition';
 import {preloadRouteByPathname} from '../../lib/routePreload';
 import {navigateWithViewTransition} from '../../lib/viewTransitions';
 import {cn, toTitleCase} from '../../lib/utils';
 
-const loadUserProfileDialog = () =>
-  import('../account/UserProfileDialog').then(m => ({
+function loadUserProfileDialog() {
+  return import('../account/UserProfileDialog').then(m => ({
     default: m.UserProfileDialog,
   }));
+}
 
 const LazyUserProfileDialog = lazy(loadUserProfileDialog);
 
@@ -38,10 +40,11 @@ const LazyConnectedExportBooksDialog = lazy(() =>
   })),
 );
 
-const loadCommandPaletteDialog = () =>
-  import('./CommandPaletteDialog').then(m => ({
+function loadCommandPaletteDialog() {
+  return import('./CommandPaletteDialog').then(m => ({
     default: m.CommandPaletteDialog,
   }));
+}
 
 const LazyCommandPaletteDialog = lazy(loadCommandPaletteDialog);
 

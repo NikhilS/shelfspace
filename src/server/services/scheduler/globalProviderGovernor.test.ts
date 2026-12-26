@@ -1,6 +1,6 @@
 import {describe, it, expect, vi} from 'vitest';
 import {GlobalProviderGovernor} from './globalProviderGovernor';
-import {ProviderQuotaScheduler} from './providerQuotaScheduler';
+import {type ProviderQuotaScheduler} from './providerQuotaScheduler';
 
 describe('GlobalProviderGovernor concurrency & slot reservation suite', () => {
   it('reserves interactive slots by capping BATCH concurrency while allowing INTERACTIVE requests up to maxGlobalConcurrent', () => {

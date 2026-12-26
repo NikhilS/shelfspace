@@ -5,7 +5,7 @@ import {
   useNavigate,
   useParams,
 } from 'react-router-dom';
-import {Book} from '../types';
+import {type Book} from '../types';
 import {getFirestoreTime} from '../lib/utils';
 import {CANONICAL_PRIMARY_GENRES} from '../constants/taxonomy';
 

@@ -1,4 +1,5 @@
-import React, {useMemo, useState} from 'react';
+import type React from 'react';
+import {useMemo, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {ArrowRight, Inbox, Loader2, ListPlus, Search} from 'lucide-react';
 import {toast} from 'sonner';
@@ -8,10 +9,10 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
-import {Textarea} from '@/components/ui/textarea';
+} from '../../components/ui/dialog';
+import {Button} from '../../components/ui/button';
+import {Input} from '../../components/ui/input';
+import {Textarea} from '../../components/ui/textarea';
 import {BookSearch} from '../../components/import/BookSearch';
 import {normalizeBookDetails, toTitleCase} from '../../lib/utils';
 import type {BookDetails, StageBookInputItem} from '../../types';

@@ -1,11 +1,12 @@
-import React, {useMemo, useState} from 'react';
+import type React from 'react';
+import {useMemo, useState} from 'react';
 import {Link, useSearchParams} from 'react-router-dom';
 import {ArrowRight, Check, Lock} from 'lucide-react';
 import {toast} from 'sonner';
-import {Button, buttonVariants} from '@/components/ui/button';
-import {OauthSealIllustration} from '@/components/ui/gate-spot-illustrations';
-import {cn} from '@/lib/utils';
-import {BookLoader} from '@/components/ui/loader';
+import {Button, buttonVariants} from '../components/ui/button';
+import {OauthSealIllustration} from '../components/ui/gate-spot-illustrations';
+import {cn} from '../lib/utils';
+import {BookLoader} from '../components/ui/loader';
 import {SkipToContentLink} from '../components/layout/SkipToContentLink';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';

@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import {Book} from 'lucide-react';
 
 export interface SharedLibraryBannerFrameProps extends React.HTMLAttributes<HTMLDivElement> {

@@ -8,8 +8,8 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
-import {Button} from '@/components/ui/button';
-import {Checkbox} from '@/components/ui/checkbox';
+import {Button} from '../../components/ui/button';
+import {Checkbox} from '../../components/ui/checkbox';
 import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
 import {cn, toTitleCase} from '../../lib/utils';
 import type {StoredStagedBookDoc} from '../../types';

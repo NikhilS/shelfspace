@@ -1,15 +1,15 @@
 import {useState} from 'react';
 import {EyeOff, Loader2, Trash2, GitMerge} from 'lucide-react';
-import {Book} from '../../types';
-import {Button} from '@/components/ui/button';
-import {Badge} from '@/components/ui/badge';
-import {TidyShelfCheckIllustration} from '@/components/ui/empty-state-illustrations';
+import {type Book} from '../../types';
+import {Button} from '../../components/ui/button';
+import {Badge} from '../../components/ui/badge';
+import {TidyShelfCheckIllustration} from '../../components/ui/empty-state-illustrations';
 import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
 import {formatFirestoreDate} from '../../lib/date';
-import {DuplicateGroupMetadata} from '../../lib/duplicateDetection';
+import {type DuplicateGroupMetadata} from '../../lib/duplicateDetection';
 import {
   DuplicateMergeModal,
-  DuplicateMergePayload,
+  type DuplicateMergePayload,
 } from './DuplicateMergeModal';
 
 interface DuplicateSectionProps {
@@ -23,7 +23,9 @@ interface DuplicateSectionProps {
   handleMergeDuplicates?: (payload: DuplicateMergePayload) => Promise<void>;
 }
 
-const formatAddedAt = (addedAt?: unknown) => formatFirestoreDate(addedAt);
+function formatAddedAt(addedAt?: unknown): string {
+  return formatFirestoreDate(addedAt);
+}
 
 export function DuplicateSection({
   libraryId = '',

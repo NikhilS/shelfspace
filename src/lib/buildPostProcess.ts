@@ -1,6 +1,6 @@
-import fs from 'fs';
-import path from 'path';
-import zlib from 'zlib';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
 
 export interface BundleChunkLike {
   type: 'chunk' | 'asset';

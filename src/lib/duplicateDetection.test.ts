@@ -8,15 +8,17 @@ import {
   extractPrimarySearchToken,
   diceCoefficient,
 } from './duplicateDetection';
-import {Book} from '../types';
+import {type Book} from '../types';
 
-const makeBook = (overrides: Partial<Book> & {id: string}): Book => ({
-  title: 'Untitled',
-  author: 'Unknown',
-  addedBy: 'u1',
-  addedAt: '2025-01-01T00:00:00Z',
-  ...overrides,
-});
+function makeBook(overrides: Partial<Book> & {id: string}): Book {
+  return {
+    title: 'Untitled',
+    author: 'Unknown',
+    addedBy: 'u1',
+    addedAt: '2025-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
 
 describe('duplicateDetection', () => {
   it('normalizes titles by stripping subtitles, series tags, and leading articles', () => {

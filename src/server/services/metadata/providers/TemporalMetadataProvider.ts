@@ -1,4 +1,4 @@
-import {z} from 'zod';
+import {type z} from 'zod';
 import {TEMPORAL_CONFIDENCE_THRESHOLD} from '../../../../constants/enrichment';
 import {
   bookTemporalMetadataSchema,

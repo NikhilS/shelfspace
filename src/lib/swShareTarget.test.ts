@@ -1,9 +1,9 @@
 // @vitest-environment node
 import {afterEach, describe, expect, it} from 'vitest';
-import fs from 'fs';
-import http from 'http';
-import type {AddressInfo} from 'net';
-import path from 'path';
+import fs from 'node:fs';
+import http from 'node:http';
+import type {AddressInfo} from 'node:net';
+import path from 'node:path';
 import vm from 'vm';
 import {createApiApp} from '../server/createApiApp';
 

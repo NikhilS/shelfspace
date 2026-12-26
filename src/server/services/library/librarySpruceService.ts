@@ -5,7 +5,7 @@ import {
   formatFirestoreAdminError,
 } from '../firebaseAdmin';
 import {getStorage} from 'firebase-admin/storage';
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import {FieldValue} from 'firebase-admin/firestore';
 import {TRPCError} from '@trpc/server';
 import {LibraryService} from './index';
@@ -146,6 +146,8 @@ function doesStoredBookHaveResettableDetail(
         hasEnrichmentRecord ||
         hasFieldSource,
       );
+    default:
+      return false;
   }
 }
 

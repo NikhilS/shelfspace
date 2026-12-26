@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 import {buildValidStoredBookFixture} from '../schemas/schemaCompliance';
 import {AllowlistService} from './auth/allowlistService';
 import {SUPERADMIN_EMAIL} from './auth/superAdmin';

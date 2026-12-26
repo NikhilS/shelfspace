@@ -1,32 +1,36 @@
-import React, {useState} from 'react';
+import type React from 'react';
+import {useState} from 'react';
 import {Navigate, useSearchParams} from 'react-router-dom';
 import {useAuth} from '../stores/authStore';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {trpc} from '../lib/trpc';
 import {Shield, X, PlusCircle, AlertTriangle, Sparkles} from 'lucide-react';
-import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
-import {Loader} from '@/components/ui/loader';
-import {SegmentedControl} from '@/components/ui/segmented-control';
+import {Button} from '../components/ui/button';
+import {Input} from '../components/ui/input';
+import {Loader} from '../components/ui/loader';
+import {SegmentedControl} from '../components/ui/segmented-control';
 import {toast} from 'sonner';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {WaitlistManagement} from '../components/admin/WaitlistManagement';
-import {LegacySchemaAuditCard} from '../components/admin/LegacySchemaAuditCard';
 import {OauthClientManagerCard} from '../components/admin/OauthClientManagerCard';
 import {PublicApiQuickstartCard} from '../components/admin/PublicApiQuickstartCard';
 import {getTabPanelAriaProps} from '../lib/tablistA11y';
 
-type AdminTabId = 'access' | 'api' | 'maintenance';
+type AdminTabId = 'access' | 'api';
 
-const ADMIN_TABS: ReadonlyArray<{id: AdminTabId; label: string}> = [
+interface AdminTab {
+  readonly id: AdminTabId;
+  readonly label: string;
+}
+
+const ADMIN_TABS: readonly AdminTab[] = [
   {id: 'access', label: 'Readers & Access'},
   {id: 'api', label: 'Public API & OAuth'},
-  {id: 'maintenance', label: 'Maintenance'},
 ];
 const ADMIN_TAB_PREFIX = 'admin-dashboard';
 
 function parseAdminTab(raw: string | null): AdminTabId {
-  if (raw === 'api' || raw === 'maintenance') {
+  if (raw === 'api') {
     return raw;
   }
   return 'access';
@@ -173,8 +177,8 @@ export function AdminDashboard() {
               Admin Dashboard
             </h1>
             <p className="layout-header-subtitle">
-              Manage reader onboarding, AI Plan quotas, OAuth 2.0 Staging API
-              applications, and archive maintenance.
+              Manage reader onboarding, AI Plan quotas, and OAuth 2.0 Staging
+              API applications.
             </p>
           </div>
         </div>
@@ -354,12 +358,6 @@ export function AdminDashboard() {
             <div className="space-y-8">
               <OauthClientManagerCard />
               <PublicApiQuickstartCard />
-            </div>
-          )}
-
-          {activeTab === 'maintenance' && (
-            <div className="space-y-8">
-              <LegacySchemaAuditCard />
             </div>
           )}
         </div>

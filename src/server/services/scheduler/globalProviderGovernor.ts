@@ -1,9 +1,9 @@
 import {
-  ProviderQuotaScheduler,
-  CapacitySnapshot,
-  ExecutionPool,
-  SchedulePriority,
-  GlobalConcurrencyGovernor,
+  type ProviderQuotaScheduler,
+  type CapacitySnapshot,
+  type ExecutionPool,
+  type SchedulePriority,
+  type GlobalConcurrencyGovernor,
   attachGlobalProviderGovernor,
 } from './providerQuotaScheduler';
 
@@ -55,20 +55,15 @@ export class GlobalProviderGovernor implements GlobalConcurrencyGovernor {
   private static instance: GlobalProviderGovernor;
 
   private readonly schedulers = new Map<string, ProviderQuotaScheduler>();
-  private readonly maxGlobalConcurrent: number;
-  private readonly reservedInteractiveSlots: number;
   private readonly pools: Record<ExecutionPool, MutablePoolState>;
   private readonly recentSkips = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
 
   constructor(
-    maxGlobalConcurrent = 24,
-    reservedInteractiveSlots = 4,
+    private readonly maxGlobalConcurrent = 24,
+    private readonly reservedInteractiveSlots = 4,
     poolOverrides?: Partial<Record<ExecutionPool, PoolSlotBudgetConfig>>,
   ) {
-    this.maxGlobalConcurrent = maxGlobalConcurrent;
-    this.reservedInteractiveSlots = reservedInteractiveSlots;
-
     const catalogBudget = poolOverrides?.EXTERNAL_CATALOG ?? {
       maxConcurrent: maxGlobalConcurrent,
       reservedInteractiveSlots,

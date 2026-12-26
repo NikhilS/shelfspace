@@ -5,8 +5,9 @@ import {
   getCachedPickOfTheDay,
   setCachedPickOfTheDay,
 } from '../../services/gemini/pickOfTheDayCache';
+import type * as geminiServiceModule from '../../services/gemini';
 
-type GeminiServiceModule = typeof import('../../services/gemini');
+type GeminiServiceModule = typeof geminiServiceModule;
 let geminiServicePromise: Promise<GeminiServiceModule> | null = null;
 
 function loadGeminiService(): Promise<GeminiServiceModule> {

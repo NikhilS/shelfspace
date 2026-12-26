@@ -1,3 +1,5 @@
+import type * as bookServiceModule from '../book';
+import type * as firebaseAdminModule from '../firebaseAdmin';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {ReadingTrackerService} from './index';
 import {LibraryService} from '../library';
@@ -14,7 +16,7 @@ vi.mock('../library', () => ({
 }));
 
 vi.mock('../book', async importOriginal => {
-  const actual = await importOriginal<typeof import('../book')>();
+  const actual = await importOriginal<typeof bookServiceModule>();
   return {
     ...actual,
     BookService: {
@@ -45,7 +47,7 @@ vi.mock('../catalog', () => ({
 }));
 
 vi.mock('../firebaseAdmin', async importOriginal => {
-  const actual = await importOriginal<typeof import('../firebaseAdmin')>();
+  const actual = await importOriginal<typeof firebaseAdminModule>();
   return {
     ...actual,
     getAdminDb: vi.fn(),

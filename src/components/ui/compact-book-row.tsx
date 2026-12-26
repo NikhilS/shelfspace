@@ -1,9 +1,9 @@
-import React from 'react';
+import type React from 'react';
 import {Link} from 'react-router-dom';
-import {cn, toTitleCase} from '@/lib/utils';
-import {ArchivalCoverImage} from '@/components/book/ArchivalCoverImage';
-import {SharedCoverFrame} from '@/components/book/SharedCoverFrame';
-import type {CoverSurfaceId} from '@/stores/coverTransitionStore';
+import {cn, toTitleCase} from '../../lib/utils';
+import {ArchivalCoverImage} from '../book/ArchivalCoverImage';
+import {SharedCoverFrame} from '../book/SharedCoverFrame';
+import type {CoverSurfaceId} from '../../stores/coverTransitionStore';
 
 export interface CompactBookRowProps {
   title: string;

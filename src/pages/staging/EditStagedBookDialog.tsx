@@ -1,4 +1,5 @@
-import React, {useEffect, useState} from 'react';
+import type React from 'react';
+import {useEffect, useState} from 'react';
 import {Check, Loader2} from 'lucide-react';
 import {
   Dialog,
@@ -7,17 +8,17 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
-import {Textarea} from '@/components/ui/textarea';
+} from '../../components/ui/dialog';
+import {Button} from '../../components/ui/button';
+import {Input} from '../../components/ui/input';
+import {Textarea} from '../../components/ui/textarea';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '../../components/ui/select';
 import type {
   ReadingStatusValue,
   StagedBookEditableFields,

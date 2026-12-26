@@ -123,7 +123,6 @@ export async function generateAndSaveAiHero(
     libraryId,
     rawLibData,
     userId,
-    libRef,
   );
   const {generateLibraryHeroImage} = await import('../gemini');
   const dataUri = await generateLibraryHeroImage(
@@ -209,8 +208,6 @@ export async function curateLibraryHero(
     const storedLib = parseAndSelfHealLibrarySnapshot(
       libraryId,
       libSnap.data() ?? {},
-      undefined,
-      libRef,
     );
 
     const existingConfig = storedLib.heroConfig ?? null;
@@ -614,8 +611,6 @@ export async function evolveLibraryHeroOnBooksAdded(
   const storedLib = parseAndSelfHealLibrarySnapshot(
     libraryId,
     libSnap.data() ?? {},
-    undefined,
-    libRef,
   );
 
   // Preserve Studio Line Illustration without external cover probes or needless writes

@@ -1,4 +1,4 @@
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import {getStorage} from 'firebase-admin/storage';
 import sharp from 'sharp';
 import {firebaseConfig, getAdminApp} from '../firebaseAdmin';

@@ -11,7 +11,7 @@ import {
   updateLibrary,
   deleteLibrary,
   libraryDocConverter,
-  LibraryApiRecord,
+  type LibraryApiRecord,
 } from './libraryCrudService';
 import {LibraryMetadataCache} from './libraryMetadataCache';
 import {

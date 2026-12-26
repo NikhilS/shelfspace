@@ -2,8 +2,8 @@ import {render, screen} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {describe, it, expect, vi} from 'vitest';
 import {LibraryShelf} from './LibraryShelf';
-import {Book} from '../../types';
-import {User} from 'firebase/auth';
+import {type Book} from '../../types';
+import {type User} from 'firebase/auth';
 
 describe('LibraryShelf Table View', () => {
   const mockBooks: Book[] = [

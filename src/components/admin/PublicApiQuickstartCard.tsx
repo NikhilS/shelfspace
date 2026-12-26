@@ -2,16 +2,16 @@ import {useMemo, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {BookOpen, Check, Copy, Download, FileJson} from 'lucide-react';
 import {toast} from 'sonner';
-import {Button, buttonVariants} from '@/components/ui/button';
+import {Button, buttonVariants} from '../ui/button';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
-import {SegmentedControl} from '@/components/ui/segmented-control';
-import {cn} from '@/lib/utils';
+} from '../ui/select';
+import {SegmentedControl} from '../ui/segmented-control';
+import {cn} from '../../lib/utils';
 import {useAuth} from '../../stores/authStore';
 import {trpc} from '../../lib/trpc';
 import {getTabPanelAriaProps} from '../../lib/tablistA11y';

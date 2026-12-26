@@ -1,7 +1,7 @@
-import {Component, ErrorInfo, ReactNode} from 'react';
+import {Component, type ErrorInfo, type ReactNode} from 'react';
 import {RefreshCcw} from 'lucide-react';
-import {Button} from '@/components/ui/button';
-import {FallenBookendIllustration} from '@/components/ui/empty-state-illustrations';
+import {Button} from '../ui/button';
+import {FallenBookendIllustration} from '../ui/empty-state-illustrations';
 
 interface Props {
   children: ReactNode;
@@ -48,7 +48,7 @@ export class ErrorBoundary extends Component<Props, State> {
     }
   }
 
-  private handleReset = () => {
+  private readonly handleReset = () => {
     try {
       sessionStorage.removeItem('chunk_retry_reloaded');
     } catch {
@@ -80,7 +80,7 @@ export class ErrorBoundary extends Component<Props, State> {
     );
   }
 
-  private handleFullReload = () => {
+  private readonly handleFullReload = () => {
     const isOffline =
       typeof navigator !== 'undefined' && navigator.onLine === false;
     if (isOffline) {

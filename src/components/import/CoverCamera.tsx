@@ -1,7 +1,8 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import type React from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {Camera, Flashlight, Smartphone, X, ZoomIn} from 'lucide-react';
 import {toast} from 'sonner';
-import {Button} from '@/components/ui/button';
+import {Button} from '../ui/button';
 import {useScreenWakeLock} from '../../hooks/useScreenWakeLock';
 import {
   applyTrackTorch,

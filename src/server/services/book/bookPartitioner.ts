@@ -22,12 +22,6 @@ import {
   computeBookDedupeKey,
   computeBookSearchTokens,
 } from '../../../lib/duplicateDetection';
-import {
-  normalizeLegacyBookDetailsReadCandidate,
-  normalizeLegacyBookReadCandidate,
-  scheduleBookDetailsSelfHeal,
-  scheduleBookSelfHeal,
-} from '../legacyQuarantine';
 
 export interface StoredBookWritePayload extends Omit<
   Partial<StoredBookDoc>,
@@ -330,28 +324,16 @@ export const bookDetailsDocConverter = {
     } else {
       delete candidate.updatedAt;
     }
-    const detailsHealPatch = normalizeLegacyBookDetailsReadCandidate(
-      candidate,
-      raw,
-    );
     for (const key of Object.keys(candidate)) {
       if (candidate[key] === undefined) {
         delete candidate[key];
       }
     }
-    const parsedDetails = validateFirestoreReadPayload(
-      storedBookDetailsDocSchema,
-      candidate,
-      {
-        entity: 'StoredBookDetailsDoc',
-        documentPath,
-        operation: 'read',
-      },
-    );
-    if (detailsHealPatch) {
-      scheduleBookDetailsSelfHeal(documentPath, detailsHealPatch);
-    }
-    return parsedDetails;
+    return validateFirestoreReadPayload(storedBookDetailsDocSchema, candidate, {
+      entity: 'StoredBookDetailsDoc',
+      documentPath,
+      operation: 'read',
+    });
   },
 
   toFirestoreWrite(
@@ -450,17 +432,14 @@ function isFullBookDocumentSnapshot(
 function augmentBookReadCandidateWithMissingIndexes(
   candidate: Record<string, unknown>,
   raw: Record<string, unknown>,
-  existingPlan: ReturnType<typeof normalizeLegacyBookReadCandidate>,
   options?: BookConverterReadOptions,
-): ReturnType<typeof normalizeLegacyBookReadCandidate> {
-  const indexPatch: Record<string, unknown> = {};
+): void {
   const isFullSnapshot = isFullBookDocumentSnapshot(raw, options);
 
   if (typeof candidate.isbn === 'string' && candidate.isbn.trim().length > 0) {
     const expectedCleanIsbn = normalizeIsbnForDedupe(candidate.isbn);
     if (expectedCleanIsbn && candidate.cleanIsbn !== expectedCleanIsbn) {
       candidate.cleanIsbn = expectedCleanIsbn;
-      indexPatch.cleanIsbn = expectedCleanIsbn;
     }
   }
 
@@ -480,7 +459,6 @@ function augmentBookReadCandidateWithMissingIndexes(
     );
     if (expectedDedupeKey) {
       candidate.dedupeKey = expectedDedupeKey;
-      indexPatch.dedupeKey = expectedDedupeKey;
     }
   }
 
@@ -491,7 +469,6 @@ function augmentBookReadCandidateWithMissingIndexes(
       candidate.primaryGenreLower !== expectedGenreLower
     ) {
       candidate.primaryGenreLower = expectedGenreLower;
-      indexPatch.primaryGenreLower = expectedGenreLower;
     }
   }
 
@@ -509,7 +486,6 @@ function augmentBookReadCandidateWithMissingIndexes(
       });
       if (computedTokens.length > 0) {
         candidate.searchTokens = computedTokens;
-        indexPatch.searchTokens = computedTokens;
       }
     }
 
@@ -520,7 +496,7 @@ function augmentBookReadCandidateWithMissingIndexes(
         !Array.isArray(candidate.bookDetailsMetadata)
           ? (candidate.bookDetailsMetadata as BookDetailsMetadata)
           : undefined;
-      const computedFlags = computeBookMissingFlags(
+      candidate.missingFlags = computeBookMissingFlags(
         {
           geoMetadata: candidate.geoMetadata,
           temporalMetadata: candidate.temporalMetadata,
@@ -530,28 +506,8 @@ function augmentBookReadCandidateWithMissingIndexes(
         },
         detailsMeta,
       );
-      candidate.missingFlags = computedFlags;
-      indexPatch.missingFlags = computedFlags;
     }
   }
-
-  if (Object.keys(indexPatch).length === 0) {
-    return existingPlan;
-  }
-
-  if (existingPlan) {
-    return {
-      bookPatch: {
-        ...existingPlan.bookPatch,
-        ...indexPatch,
-      },
-      rescuedHeavy: existingPlan.rescuedHeavy,
-    };
-  }
-
-  return {
-    bookPatch: indexPatch,
-  };
 }
 
 /**
@@ -588,13 +544,7 @@ export const bookDocConverter = {
     } else {
       delete candidate.updatedAt;
     }
-    const baseHealPlan = normalizeLegacyBookReadCandidate(candidate, raw);
-    const healPlan = augmentBookReadCandidateWithMissingIndexes(
-      candidate,
-      raw,
-      baseHealPlan,
-      options,
-    );
+    augmentBookReadCandidateWithMissingIndexes(candidate, raw, options);
     for (const key of Object.keys(candidate)) {
       if (candidate[key] === undefined) {
         delete candidate[key];
@@ -603,17 +553,14 @@ export const bookDocConverter = {
     const fastParsed = shouldUseProductionFastReadPath(options)
       ? fastNormalizeProjectedBookCandidate(candidate)
       : null;
-    const parsedBook =
+    return (
       fastParsed ??
       validateFirestoreReadPayload(storedBookDocSchema, candidate, {
         entity: 'StoredBookDoc',
         documentPath,
         operation: 'read',
-      });
-    if (healPlan && !options?.skipSelfHeal) {
-      scheduleBookSelfHeal(documentPath, healPlan);
-    }
-    return parsedBook;
+      })
+    );
   },
 };
 

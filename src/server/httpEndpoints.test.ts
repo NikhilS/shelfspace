@@ -1,10 +1,10 @@
 // @vitest-environment node
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
-import http from 'http';
-import type {AddressInfo} from 'net';
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
+import http from 'node:http';
+import type {AddressInfo} from 'node:net';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   clearDiagnosticBootLogs,
   createApiApp,

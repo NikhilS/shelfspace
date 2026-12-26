@@ -1,3 +1,4 @@
+import type * as embeddingScorerModule from './embeddingScorer';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {createFakeFirestore} from '../../testing/fakeFirestore';
 import {
@@ -50,9 +51,7 @@ vi.mock('../userService', () => ({
 
 vi.mock('./embeddingScorer', async () => {
   const actual =
-    await vi.importActual<typeof import('./embeddingScorer')>(
-      './embeddingScorer',
-    );
+    await vi.importActual<typeof embeddingScorerModule>('./embeddingScorer');
   return {
     ...actual,
     fetchBookEmbeddingsMap: vi.fn().mockResolvedValue(new Map()),

@@ -6,16 +6,16 @@ import React, {
   useCallback,
   useSyncExternalStore,
 } from 'react';
-import {Book} from '../../types';
-import {Button} from '@/components/ui/button';
-import {Checkbox} from '@/components/ui/checkbox';
+import {type Book} from '../../types';
+import {Button} from '../../components/ui/button';
+import {Checkbox} from '../../components/ui/checkbox';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
+} from '../../components/ui/select';
 import {
   Play,
   Square,
@@ -36,19 +36,19 @@ import {MetadataKey} from '../../types/metadata';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {
   useBulkEnrichment,
-  BookJobTelemetry,
-  ProviderTelemetrySummary,
+  type BookJobTelemetry,
+  type ProviderTelemetrySummary,
 } from '../../hooks/useBulkEnrichment';
 import {trpcVanilla} from '../../lib/trpc';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {
   DataTable,
-  DataTableColumn,
+  type DataTableColumn,
   DataTableCheckboxHeader,
   DataTableCheckboxCell,
   StatusDotCell,
   BookTitleCell,
-} from '@/components/ui/data-table';
+} from '../../components/ui/data-table';
 
 interface ManualEnrichmentSectionProps {
   books: Book[];
@@ -139,7 +139,7 @@ function renderBookLiveTelemetryBadge(state?: BookJobTelemetry) {
 
 class LiveBookTelemetryStore {
   private states: Record<string, BookJobTelemetry> = {};
-  private listenersByBook = new Map<string, Set<() => void>>();
+  private readonly listenersByBook = new Map<string, Set<() => void>>();
 
   setStates(next: Record<string, BookJobTelemetry>): void {
     const prev = this.states;

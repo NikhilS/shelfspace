@@ -1,8 +1,8 @@
 import {useState, useMemo} from 'react';
 import {trpc} from '../../lib/trpc';
 import {Button} from '../ui/button';
-import {SearchInput} from '@/components/ui/search-input';
-import {SegmentedControl} from '@/components/ui/segmented-control';
+import {SearchInput} from '../ui/search-input';
+import {SegmentedControl} from '../ui/segmented-control';
 import {
   Users,
   CheckCircle2,
@@ -17,7 +17,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {toast} from 'sonner';
-import {WaitlistEntry, WaitlistStatus} from '../../schemas/waitlist';
+import {type WaitlistEntry, type WaitlistStatus} from '../../schemas/waitlist';
 
 function getRelativeTimeString(dateInput?: string | null): string {
   if (!dateInput) {

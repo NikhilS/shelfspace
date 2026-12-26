@@ -1,4 +1,4 @@
-import {AsyncLocalStorage} from 'async_hooks';
+import {AsyncLocalStorage} from 'node:async_hooks';
 import type express from 'express';
 import pino, {type DestinationStream, type Logger} from 'pino';
 import {firebaseConfig} from '../services/firebaseAdmin';

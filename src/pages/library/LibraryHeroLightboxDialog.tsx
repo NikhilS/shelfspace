@@ -1,4 +1,5 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import type React from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {m} from 'motion/react';
 import {
@@ -17,8 +18,8 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import {Button, buttonVariants} from '@/components/ui/button';
+} from '../../components/ui/dialog';
+import {Button, buttonVariants} from '../../components/ui/button';
 import type {Book, Library} from '../../types';
 import {cn, toTitleCase} from '../../lib/utils';
 import {LibraryHeroArtStage} from '../../components/book/LibraryHeroArtStage';

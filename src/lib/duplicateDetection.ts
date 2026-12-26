@@ -1,4 +1,4 @@
-import {Book} from '../types';
+import {type Book} from '../types';
 
 export type DuplicateMatchReason =
   'Exact ISBN' | 'Exact Title & Author' | 'Fuzzy Title/Subtitle Match';

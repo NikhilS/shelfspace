@@ -9,7 +9,7 @@ import {PullToSyncContainer} from '../components/layout/PullToSyncContainer';
 import {
   BookshelfBookendsIllustration,
   FallenBookendIllustration,
-} from '@/components/ui/empty-state-illustrations';
+} from '../components/ui/empty-state-illustrations';
 import {formatCompactNumber} from '../lib/utils';
 import {ErrorBoundary} from '../components/layout/ErrorBoundary';
 import {useLibraries} from './dashboard/useLibraries';
@@ -22,9 +22,9 @@ import {LibrarySkeleton} from './dashboard/LibrarySkeleton';
 import {LibraryFilterControls} from './dashboard/LibraryFilterControls';
 import {ReadingBento} from '../components/book/ReadingBento';
 import {useBookFilters} from '../hooks/useBookFilters';
-import {Button} from '@/components/ui/button';
-import {Badge} from '@/components/ui/badge';
-import {SegmentedControl} from '@/components/ui/segmented-control';
+import {Button} from '../components/ui/button';
+import {Badge} from '../components/ui/badge';
+import {SegmentedControl} from '../components/ui/segmented-control';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {getTabPanelAriaProps} from '../lib/tablistA11y';
@@ -45,7 +45,7 @@ const DASHBOARD_SHELF_TAB_PREFIX = 'dashboard-shelf-status';
 const DASHBOARD_WORKSPACE_TAB_PREFIX = 'reading-room-workspace';
 
 const EMPTY_SELECTED_BOOKS = new Set<string>();
-const NOOP = () => {};
+function noop(): void {}
 
 function loadLibraryCollectionModule() {
   return import('./library/LibraryCollection');
@@ -471,8 +471,8 @@ export function Dashboard() {
                       }}
                       canEdit={false}
                       selectedBooks={EMPTY_SELECTED_BOOKS}
-                      toggleBookSelection={NOOP}
-                      toggleAllBooks={NOOP}
+                      toggleBookSelection={noop}
+                      toggleAllBooks={noop}
                       handleSort={filters.setSortBy}
                       user={user}
                       navigate={navigate}

@@ -39,9 +39,9 @@ export function computeUnifiedSemanticWeb(
     }
   }
 
-  const visited = new Array<boolean>(n).fill(false);
-  const minWeight = new Array<number>(n).fill(Infinity);
-  const parent = new Array<number>(n).fill(-1);
+  const visited = Array.from({length: n}, () => false);
+  const minWeight = Array.from({length: n}, () => Infinity);
+  const parent = Array.from({length: n}, () => -1);
   minWeight[0] = 0;
 
   const rawMstEdges: Array<{
@@ -223,9 +223,9 @@ export function computeClusterMST(
     return [[clusterPointIndices[0], clusterPointIndices[1]]];
   }
 
-  const visited = new Array<boolean>(m).fill(false);
-  const minWeight = new Array<number>(m).fill(Infinity);
-  const parent = new Array<number>(m).fill(-1);
+  const visited = Array.from({length: m}, () => false);
+  const minWeight = Array.from({length: m}, () => Infinity);
+  const parent = Array.from({length: m}, () => -1);
 
   minWeight[0] = 0;
   const rawEdges: Array<{u: number; v: number; dist: number}> = [];

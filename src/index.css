@@ -268,7 +268,7 @@ body {
 }
 
 @layer utilities {
-  .swiper-no-swiping {
+  [data-no-swipe='true'] {
     touch-action: pan-y;
   }
 

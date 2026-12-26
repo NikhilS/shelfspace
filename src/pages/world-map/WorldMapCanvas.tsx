@@ -1,7 +1,8 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import type React from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Compass, Maximize2, ZoomIn, ZoomOut} from 'lucide-react';
-import {CartographyCompassIllustration} from '@/components/ui/empty-state-illustrations';
-import {BookLoader} from '@/components/ui/loader';
+import {CartographyCompassIllustration} from '../../components/ui/empty-state-illustrations';
+import {BookLoader} from '../../components/ui/loader';
 import {usePanZoomCamera} from '../../hooks/usePanZoomCamera';
 import type {FlattenedLocationPin, MapCluster, WorldMapMode} from './types';
 import {

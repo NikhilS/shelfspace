@@ -1,6 +1,6 @@
 import {describe, it, expect} from 'vitest';
 import {getAccessFromLibrary} from './permissions';
-import {Library} from '../types';
+import {type Library} from '../types';
 
 function makeLibrary(overrides: Partial<Library> = {}): Library {
   return {

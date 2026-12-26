@@ -1,4 +1,5 @@
-import React, {useState, useRef, useEffect, useCallback} from 'react';
+import type React from 'react';
+import {useState, useRef, useEffect, useCallback} from 'react';
 import {
   Loader2,
   BookPlus,
@@ -8,7 +9,7 @@ import {
   Book as BookIcon,
   Search,
 } from 'lucide-react';
-import {BookDetails} from '../../types';
+import {type BookDetails} from '../../types';
 import {trpcVanilla} from '../../lib/trpc';
 import {toast} from 'sonner';
 import {
@@ -16,10 +17,10 @@ import {
   isDuplicateBook,
   normalizeBookDetails,
 } from '../../lib/utils';
-import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
-import {Badge} from '@/components/ui/badge';
-import {MagnifyingBookmarkIllustration} from '@/components/ui/empty-state-illustrations';
+import {Button} from '../ui/button';
+import {Input} from '../ui/input';
+import {Badge} from '../ui/badge';
+import {MagnifyingBookmarkIllustration} from '../ui/empty-state-illustrations';
 import {MonographCoverFallback} from '../book/MonographCoverFallback';
 import type {
   TrackedShelfStatus,

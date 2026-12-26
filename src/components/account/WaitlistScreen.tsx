@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {trpc} from '../../lib/trpc';
 import {Button} from '../ui/button';
-import {BookLoader} from '@/components/ui/loader';
+import {BookLoader} from '../ui/loader';
 import {SkipToContentLink} from '../layout/SkipToContentLink';
 import {BookOpen, RefreshCw, LogOut, User} from 'lucide-react';
 import {WaitlistPassIllustration} from '../ui/gate-spot-illustrations';

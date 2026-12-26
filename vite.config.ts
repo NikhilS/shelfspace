@@ -1,8 +1,8 @@
 /// <reference types="vitest/config" />
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 import {defineConfig, type Plugin} from 'vite';
 import {
   collectOfflineChunkUrlsFromBundle,
@@ -166,11 +166,6 @@ export default defineConfig(() => {
           },
         },
       ],
-    },
-    resolve: {
-      alias: {
-        '@': path.resolve(process.cwd(), './src'),
-      },
     },
     optimizeDeps: {
       entries: ['index.html', 'src/main.tsx'],

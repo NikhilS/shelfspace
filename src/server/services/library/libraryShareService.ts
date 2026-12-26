@@ -19,7 +19,6 @@ import {
   computeCollaboratorEmails,
   parseAndSelfHealLibrarySnapshot,
 } from './libraryCrudService';
-import {collectDeprecatedLibraryFieldDeletes} from '../legacyQuarantine';
 import {LibraryMetadataCache} from './libraryMetadataCache';
 
 export interface ResolvedLibraryAccess {
@@ -172,7 +171,6 @@ export async function resolveLibraryAccess(
             cleanLibraryId,
             libSnap.data() || defaultVirtualData,
             virtualOwnerId,
-            libRef,
           );
           LibraryMetadataCache.set(cleanLibraryId, parsedVirtual);
           virtualData = parsedVirtual;
@@ -256,7 +254,6 @@ export async function resolveLibraryAccess(
         cleanLibraryId,
         libSnap.data() || {},
         'unknown_owner',
-        libRef,
       );
       LibraryMetadataCache.set(cleanLibraryId, parsedLib);
       libData = parsedLib;
@@ -403,7 +400,6 @@ export async function upsertCollaborator(
 
       nextAccess[normalizedTarget] = role;
       const updatePayload = {
-        ...collectDeprecatedLibraryFieldDeletes(rawSnapData),
         access: nextAccess,
         collaboratorEmails: computeCollaboratorEmails(nextAccess),
         updatedAt: FieldValue.serverTimestamp(),
@@ -522,7 +518,6 @@ export async function removeCollaborator(
 
       delete nextAccess[normalizedTarget];
       const updatePayload = {
-        ...collectDeprecatedLibraryFieldDeletes(rawSnapData),
         access: nextAccess,
         collaboratorEmails: computeCollaboratorEmails(nextAccess),
         updatedAt: FieldValue.serverTimestamp(),
@@ -577,7 +572,6 @@ export async function getCollaboratorStatuses(
 }> {
   const cleanLibraryId = assertSafeLibraryId(libraryId);
   let rawData: Record<string, unknown>;
-  let fetchedRef: FirebaseFirestore.DocumentReference | undefined;
   if (options?.prefetchedData) {
     rawData = options.prefetchedData;
   } else {
@@ -594,14 +588,12 @@ export async function getCollaboratorStatuses(
       });
     }
     rawData = snap.data() || {};
-    fetchedRef = libRef;
   }
 
   const storedLib = parseAndSelfHealLibrarySnapshot(
     cleanLibraryId,
     rawData,
     userId,
-    fetchedRef,
   );
   const accessMap = storedLib.access || {};
   const entries = Object.entries(accessMap);

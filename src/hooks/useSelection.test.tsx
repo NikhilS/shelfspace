@@ -2,8 +2,8 @@ import {renderHook, act} from '@testing-library/react';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {useSelection} from './useSelection';
 import {toast} from 'sonner';
-import React from 'react';
-import {Book} from '../types';
+import type React from 'react';
+import {type Book} from '../types';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 
 const mockBatchUpsert = vi

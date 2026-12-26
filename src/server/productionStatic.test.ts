@@ -1,11 +1,11 @@
 // @vitest-environment node
 import {afterEach, describe, expect, it} from 'vitest';
 import express from 'express';
-import fs from 'fs';
-import http from 'http';
-import os from 'os';
-import path from 'path';
-import zlib from 'zlib';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
 import {
   isBlockedProductionArtifactPath,
   mountProductionStaticRoutes,

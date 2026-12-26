@@ -1,5 +1,6 @@
-import React, {useCallback} from 'react';
-import {Book} from '../types';
+import type React from 'react';
+import {useCallback} from 'react';
+import {type Book} from '../types';
 import {toast} from 'sonner';
 import {useUIStore} from '../stores/uiStore';
 import {trpc} from '../lib/trpc';

@@ -1,4 +1,4 @@
-import {Decisions} from '@google/genai';
+import {type Decisions} from '@google/genai';
 import type {DecisionNoulAnswer} from '../../../schemas/decisions';
 import type {SchedulePriority} from '../scheduler/providerQuotaScheduler';
 import {

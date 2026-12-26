@@ -1,4 +1,4 @@
-import {BookLoader} from '@/components/ui/loader';
+import {BookLoader} from '../ui/loader';
 
 interface PageLoadingProps {
   title?: string;

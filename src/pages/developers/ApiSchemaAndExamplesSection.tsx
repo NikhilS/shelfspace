@@ -1,7 +1,7 @@
 import {useMemo, useState} from 'react';
 import {Check, Copy} from 'lucide-react';
-import {Button} from '@/components/ui/button';
-import {SegmentedControl} from '@/components/ui/segmented-control';
+import {Button} from '../../components/ui/button';
+import {SegmentedControl} from '../../components/ui/segmented-control';
 import {buildPublicApiCodeExamples} from '../../lib/publicApiGuide';
 import {getTabPanelAriaProps} from '../../lib/tablistA11y';
 

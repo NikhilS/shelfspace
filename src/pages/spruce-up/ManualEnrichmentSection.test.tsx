@@ -1,3 +1,4 @@
+import type * as dataTableModule from '../../components/ui/data-table';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {render, screen, fireEvent, waitFor} from '@testing-library/react';
 import type {Book} from '../../types';
@@ -59,9 +60,8 @@ vi.mock('../../lib/trpc', () => ({
   },
 }));
 
-vi.mock('@/components/ui/data-table', async importOriginal => {
-  const actual =
-    await importOriginal<typeof import('@/components/ui/data-table')>();
+vi.mock('../../components/ui/data-table', async importOriginal => {
+  const actual = await importOriginal<typeof dataTableModule>();
   return {
     ...actual,
     DataTable: (props: {

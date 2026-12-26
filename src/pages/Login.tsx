@@ -2,8 +2,8 @@ import {useAuth} from '../stores/authStore';
 import {Link, Navigate} from 'react-router-dom';
 import {m} from 'motion/react';
 import {ArrowRight, BookOpen, Library, Camera, Compass} from 'lucide-react';
-import {Button} from '@/components/ui/button';
-import {BookLoader} from '@/components/ui/loader';
+import {Button} from '../components/ui/button';
+import {BookLoader} from '../components/ui/loader';
 import {SkipToContentLink} from '../components/layout/SkipToContentLink';
 import {preloadRouteChunk} from '../lib/routePreload';
 

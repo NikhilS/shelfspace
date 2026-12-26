@@ -1,10 +1,8 @@
-'use client';
-
 import * as React from 'react';
-import * as DialogPrimitive from '@radix-ui/react-dialog';
+import * as dialogPrimitive from '@radix-ui/react-dialog';
 import {XIcon} from 'lucide-react';
 
-import {cn, triggerHaptics} from '@/lib/utils';
+import {cn, triggerHaptics} from '../../lib/utils';
 import {useModalBackDismiss} from '../../hooks/useModalBackDismiss';
 
 interface DialogDismissContextValue {
@@ -48,7 +46,7 @@ export function Dialog({
   onOpenChange,
   children,
   ...props
-}: DialogPrimitive.DialogProps) {
+}: dialogPrimitive.DialogProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
   const isControlled = controlledOpen !== undefined;
   const isOpen = isControlled ? controlledOpen : uncontrolledOpen;
@@ -73,26 +71,26 @@ export function Dialog({
 
   return (
     <DialogDismissContext.Provider value={contextValue}>
-      <DialogPrimitive.Root
+      <dialogPrimitive.Root
         open={isOpen}
         onOpenChange={handleOpenChange}
         {...props}
       >
         {children}
-      </DialogPrimitive.Root>
+      </dialogPrimitive.Root>
     </DialogDismissContext.Provider>
   );
 }
 
-const DialogTrigger = DialogPrimitive.Trigger;
-const DialogPortal = DialogPrimitive.Portal;
-const DialogClose = DialogPrimitive.Close;
+const DialogTrigger = dialogPrimitive.Trigger;
+const DialogPortal = dialogPrimitive.Portal;
+const DialogClose = dialogPrimitive.Close;
 
 const DialogOverlay = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Overlay>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
+  React.ElementRef<typeof dialogPrimitive.Overlay>,
+  React.ComponentPropsWithoutRef<typeof dialogPrimitive.Overlay>
 >(({className, ...props}, ref) => (
-  <DialogPrimitive.Overlay
+  <dialogPrimitive.Overlay
     ref={ref}
     className={cn(
       'fixed inset-0 z-50 bg-black/45 backdrop-blur-xs data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
@@ -101,11 +99,11 @@ const DialogOverlay = React.forwardRef<
     {...props}
   />
 ));
-DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
+DialogOverlay.displayName = dialogPrimitive.Overlay.displayName;
 
 const DialogContent = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+  React.ElementRef<typeof dialogPrimitive.Content>,
+  React.ComponentPropsWithoutRef<typeof dialogPrimitive.Content> & {
     showCloseButton?: boolean;
     showDragHandle?: boolean;
     overlayClassName?: string;
@@ -335,7 +333,7 @@ const DialogContent = React.forwardRef<
     return (
       <DialogPortal>
         <DialogOverlay className={overlayClassName} />
-        <DialogPrimitive.Content
+        <dialogPrimitive.Content
           ref={setMergedRef}
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
@@ -359,55 +357,59 @@ const DialogContent = React.forwardRef<
             </div>
           )}
           {children}
-          <DialogPrimitive.Close
+          <dialogPrimitive.Close
             ref={fallbackCloseRef}
             className="sr-only pointer-events-none"
             tabIndex={-1}
             aria-hidden="true"
           />
           {showCloseButton && (
-            <DialogPrimitive.Close className="absolute right-4 top-4 sm:right-6 sm:top-6 rounded-lg p-1.5 opacity-70 ring-offset-background transition-all hover:opacity-100 hover:bg-surface-container focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:pointer-events-none w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center text-on-surface-variant cursor-pointer">
+            <dialogPrimitive.Close className="absolute right-4 top-4 sm:right-6 sm:top-6 rounded-lg p-1.5 opacity-70 ring-offset-background transition-all hover:opacity-100 hover:bg-surface-container focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:pointer-events-none w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center text-on-surface-variant cursor-pointer">
               <XIcon className="h-4 w-4" />
               <span className="sr-only">Close</span>
-            </DialogPrimitive.Close>
+            </dialogPrimitive.Close>
           )}
-        </DialogPrimitive.Content>
+        </dialogPrimitive.Content>
       </DialogPortal>
     );
   },
 );
-DialogContent.displayName = DialogPrimitive.Content.displayName;
+DialogContent.displayName = dialogPrimitive.Content.displayName;
 
-const DialogHeader = ({
+function DialogHeader({
   className,
   ...props
-}: React.HTMLAttributes<HTMLDivElement>) => (
-  <div
-    className={cn('flex flex-col space-y-1.5 text-left', className)}
-    {...props}
-  />
-);
+}: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      className={cn('flex flex-col space-y-1.5 text-left', className)}
+      {...props}
+    />
+  );
+}
 DialogHeader.displayName = 'DialogHeader';
 
-const DialogFooter = ({
+function DialogFooter({
   className,
   ...props
-}: React.HTMLAttributes<HTMLDivElement>) => (
-  <div
-    className={cn(
-      'flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2',
-      className,
-    )}
-    {...props}
-  />
-);
+}: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      className={cn(
+        'flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
 DialogFooter.displayName = 'DialogFooter';
 
 const DialogTitle = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Title>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
+  React.ElementRef<typeof dialogPrimitive.Title>,
+  React.ComponentPropsWithoutRef<typeof dialogPrimitive.Title>
 >(({className, ...props}, ref) => (
-  <DialogPrimitive.Title
+  <dialogPrimitive.Title
     ref={ref}
     className={cn(
       'font-serif text-xl sm:text-2xl font-semibold tracking-tight text-on-surface',
@@ -416,13 +418,13 @@ const DialogTitle = React.forwardRef<
     {...props}
   />
 ));
-DialogTitle.displayName = DialogPrimitive.Title.displayName;
+DialogTitle.displayName = dialogPrimitive.Title.displayName;
 
 const DialogDescription = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Description>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
+  React.ElementRef<typeof dialogPrimitive.Description>,
+  React.ComponentPropsWithoutRef<typeof dialogPrimitive.Description>
 >(({className, ...props}, ref) => (
-  <DialogPrimitive.Description
+  <dialogPrimitive.Description
     ref={ref}
     className={cn(
       'font-sans text-sm text-on-surface-variant leading-relaxed',
@@ -431,7 +433,7 @@ const DialogDescription = React.forwardRef<
     {...props}
   />
 ));
-DialogDescription.displayName = DialogPrimitive.Description.displayName;
+DialogDescription.displayName = dialogPrimitive.Description.displayName;
 
 export {
   DialogPortal,

@@ -1,25 +1,26 @@
-import React from 'react';
+import type React from 'react';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {render, screen, fireEvent, waitFor} from '@testing-library/react';
 import {EditBookForm} from './EditBookForm';
-import {Book, BookDetailsPayload} from '../../types';
+import {type Book, type BookDetailsPayload} from '../../types';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 
-const createTestQueryClient = () =>
-  new QueryClient({
+function createTestQueryClient() {
+  return new QueryClient({
     defaultOptions: {
       queries: {
         retry: false,
       },
     },
   });
+}
 
-const renderWithQueryClient = (ui: React.ReactElement) => {
+function renderWithQueryClient(ui: React.ReactElement) {
   const queryClient = createTestQueryClient();
   return render(
     <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>,
   );
-};
+}
 
 // Mock Lucide icons
 vi.mock('lucide-react', async () => {

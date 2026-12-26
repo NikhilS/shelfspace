@@ -2,16 +2,16 @@ import {useEffect, useMemo, useState} from 'react';
 import {Link, useParams, useSearchParams} from 'react-router-dom';
 import {Check, Plus, RefreshCw, ScanBarcode, Trash2, X} from 'lucide-react';
 import {toast} from 'sonner';
-import {Button} from '@/components/ui/button';
-import {Checkbox} from '@/components/ui/checkbox';
-import {InlineNoticeBanner} from '@/components/ui/inline-notice-banner';
-import {SearchInput} from '@/components/ui/search-input';
-import {SegmentedControl} from '@/components/ui/segmented-control';
+import {Button} from '../components/ui/button';
+import {Checkbox} from '../components/ui/checkbox';
+import {InlineNoticeBanner} from '../components/ui/inline-notice-banner';
+import {SearchInput} from '../components/ui/search-input';
+import {SegmentedControl} from '../components/ui/segmented-control';
 import {
   FallenBookendIllustration,
   MagnifyingBookmarkIllustration,
   StagingTrayIllustration,
-} from '@/components/ui/empty-state-illustrations';
+} from '../components/ui/empty-state-illustrations';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {WorkbenchFormSkeleton} from '../components/book/LibrarySkeletons';
 import {useLibraryData} from '../hooks/useLibraryData';

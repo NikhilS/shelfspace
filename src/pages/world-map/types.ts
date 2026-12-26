@@ -1,4 +1,4 @@
-import {Book} from '../../types';
+import {type Book} from '../../types';
 
 export interface FlattenedLocationPin {
   book: Book;

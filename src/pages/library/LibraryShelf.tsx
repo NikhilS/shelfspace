@@ -1,21 +1,22 @@
-import React, {useMemo, useCallback} from 'react';
+import type React from 'react';
+import {useMemo, useCallback} from 'react';
 import {useNavigate, useLocation} from 'react-router-dom';
-import {Book} from '../../types';
+import {type Book} from '../../types';
 import {VirtuosoGrid} from 'react-virtuoso';
 import {Book as BookIcon} from 'lucide-react';
 import {BookCard} from '../../components/book/BookCard';
-import {SortOption} from '../../hooks/useBookFilters';
-import {User} from 'firebase/auth';
-import {Checkbox} from '@/components/ui/checkbox';
+import {type SortOption} from '../../hooks/useBookFilters';
+import {type User} from 'firebase/auth';
+import {Checkbox} from '../../components/ui/checkbox';
 import {navigateWithCoverTransition} from '../../lib/bookCoverTransition';
 import {useCoverTransitionStore} from '../../stores/coverTransitionStore';
 import {
   DataTable,
-  DataTableColumn,
+  type DataTableColumn,
   BookTitleCell,
   BookAuthorCell,
   BookDateCell,
-} from '@/components/ui/data-table';
+} from '../../components/ui/data-table';
 
 interface LibraryShelfProps {
   books: Book[];
@@ -262,7 +263,7 @@ export function LibraryShelf({
           listClassName="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6 pb-24"
           itemContent={(index, book) => (
             <BookCard
-              canEdit={!!canEdit}
+              canEdit={Boolean(canEdit)}
               book={book}
               fallbackLibraryId={libraryId}
               isSelected={selectedBooks.has(book.id)}

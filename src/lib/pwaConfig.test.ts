@@ -1,6 +1,6 @@
 import {describe, it, expect} from 'vitest';
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 
 describe('PWA, Service Worker & Stale-Bundle Boot Recovery Configuration', () => {
   it('keeps index.html lean (<8 KB) with theme-color, apple-touch-icon, early capture listener, and deferred boot-recovery.js auto-recovery', () => {

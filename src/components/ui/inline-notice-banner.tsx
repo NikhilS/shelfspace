@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -6,7 +6,7 @@ import {
   Info,
   WifiOff,
 } from 'lucide-react';
-import {cn} from '@/lib/utils';
+import {cn} from '../../lib/utils';
 
 export type InlineNoticeBannerVariant =
   'offline' | 'warning' | 'info' | 'success' | 'error';

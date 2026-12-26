@@ -1,6 +1,7 @@
-import React, {useMemo} from 'react';
+import type React from 'react';
+import {useMemo} from 'react';
 import {m} from 'motion/react';
-import {EDITORIAL_EASE, usePrefersReducedMotion} from '@/lib/motion';
+import {EDITORIAL_EASE, usePrefersReducedMotion} from '../../lib/motion';
 
 export interface GenreBreakdownBookItem {
   primaryGenre?: string | null;

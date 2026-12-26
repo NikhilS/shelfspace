@@ -1,4 +1,4 @@
-import {EventEmitter} from 'events';
+import {EventEmitter} from 'node:events';
 import type {
   CanonicalEnrichmentType,
   StoredEnrichmentJobDoc,
@@ -73,13 +73,11 @@ export interface WorkerTaskExecutionResult {
 }
 
 export class EnrichmentJobCoordinatorService {
-  readonly workerId: string;
   private readonly jobsByLibrary = new Map<string, InternalJobState>();
   private readonly emitter = new EventEmitter();
   private taskDispatcher: CloudTasksDispatcher = defaultCloudTasksDispatcher;
 
-  constructor(workerId = generateWorkerId()) {
-    this.workerId = workerId;
+  constructor(readonly workerId = generateWorkerId()) {
     this.emitter.setMaxListeners(200);
   }
 

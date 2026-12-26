@@ -1,8 +1,9 @@
 import {z} from 'zod';
 import {router, protectedProcedure, adminProcedure} from '../trpc';
 import {serverTelemetryBuffer} from '../../services/telemetry/serverTelemetryBuffer';
+import type * as catalogModule from '../../services/catalog';
 
-type CatalogModule = typeof import('../../services/catalog');
+type CatalogModule = typeof catalogModule;
 let catalogModulePromise: Promise<CatalogModule> | null = null;
 
 function loadCatalogModule(): Promise<CatalogModule> {

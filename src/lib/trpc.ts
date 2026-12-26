@@ -589,7 +589,7 @@ export interface CreateTrpcClientLinksOptions {
   url?: string;
   headers?: () => Promise<Record<string, string>> | Record<string, string>;
   fetch?: (url: URL | RequestInfo, options?: RequestInit) => Promise<Response>;
-  maxURLLength?: number;
+  maxUrlLength?: number;
 }
 
 export function createTrpcClientLinks(
@@ -598,7 +598,7 @@ export function createTrpcClientLinks(
   const url = options?.url ?? '/trpc';
   const headers = options?.headers ?? getAuthHeaders;
   const fetchImpl = options?.fetch ?? customFetch;
-  const maxURLLength = options?.maxURLLength ?? 2083;
+  const maxUrlLength = options?.maxUrlLength ?? 2083;
 
   return [
     createDiagnosticsTrpcLink(),
@@ -628,13 +628,13 @@ export function createTrpcClientLinks(
             url,
             headers,
             fetch: fetchImpl,
-            maxURLLength,
+            maxURLLength: maxUrlLength,
           }),
           false: httpBatchLink({
             url,
             headers,
             fetch: fetchImpl,
-            maxURLLength,
+            maxURLLength: maxUrlLength,
           }),
         }),
       }),

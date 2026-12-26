@@ -1,7 +1,7 @@
 import {useCallback} from 'react';
 import {Link} from 'react-router-dom';
 import {Loader2, Square, Wand2} from 'lucide-react';
-import {Button} from '@/components/ui/button';
+import {Button} from '../../components/ui/button';
 import type {EnrichmentTier} from '../../constants/enrichment';
 import {ENRICHMENT_DESCRIPTORS} from '../../constants/enrichmentDescriptors';
 import {useBulkEnrichment} from '../../hooks/useBulkEnrichment';

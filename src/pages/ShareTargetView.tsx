@@ -1,4 +1,5 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import type React from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {useNavigate, useSearchParams} from 'react-router-dom';
 import {Camera, Library as LibraryIcon, Plus, Search} from 'lucide-react';
 import {toast} from 'sonner';
@@ -6,8 +7,8 @@ import {useAuth} from '../stores/authStore';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {useLibraries} from './dashboard/useLibraries';
 import {getAccessFromLibrary} from '../lib/permissions';
-import {BookLoader} from '@/components/ui/loader';
-import {SharedParcelIllustration} from '@/components/ui/gate-spot-illustrations';
+import {BookLoader} from '../components/ui/loader';
+import {SharedParcelIllustration} from '../components/ui/gate-spot-illustrations';
 import {Button} from '../components/ui/button';
 import {Input} from '../components/ui/input';
 import {toTitleCase} from '../lib/utils';

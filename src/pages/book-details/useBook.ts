@@ -1,7 +1,6 @@
 import {useState, useEffect, useMemo, useCallback} from 'react';
 import {uploadBase64Image} from '../../lib/storage';
-import {Book, BookDetailsPayload, FirestoreDate} from '../../types';
-export type {Book, BookDetailsPayload, FirestoreDate};
+import type {Book, BookDetailsPayload, FirestoreDate} from '../../types';
 import {useAuth} from '../../stores/authStore';
 import {useMutation} from '@tanstack/react-query';
 import {deleteBookAtomic} from '../../lib/bookActions';
@@ -21,6 +20,8 @@ import {
   selectBookWithOverlay,
   useEntityCacheStore,
 } from '../../stores/entityCacheStore';
+
+export type {Book, BookDetailsPayload, FirestoreDate};
 
 export interface Review {
   id: string;

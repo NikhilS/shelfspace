@@ -216,6 +216,9 @@ export function createPerformanceTrackBridge(): PerformanceTrackBridge {
         // Skip individual 0ms cache hits on the flamechart to keep tracks legible
         break;
       }
+
+      default:
+        break;
     }
   };
 

@@ -1,6 +1,9 @@
-import React from 'react';
-import {TimelineCluster, formatYear} from './TimelineControls';
-import {computeRiverGeometry, TimelineEraMarker} from './TimelineEraMarker';
+import type React from 'react';
+import {type TimelineCluster, formatYear} from './TimelineControls';
+import {
+  type computeRiverGeometry,
+  TimelineEraMarker,
+} from './TimelineEraMarker';
 import type {ChronologicalGapMarker} from './timelineMath';
 
 export interface TimelineRiverCanvasProps {

@@ -1,4 +1,5 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import type React from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {
   BookOpen,
@@ -24,7 +25,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
+} from '../ui/dialog';
 import {useEntityCacheStore} from '../../stores/entityCacheStore';
 import {useAppStore} from '../../stores/appStore';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
@@ -187,6 +188,7 @@ function CommandItemIcon({
       glyph = <Sparkles className={cn(iconClass, 'text-tertiary')} />;
       break;
     case 'book':
+    default:
       glyph = <BookOpen className={cn(iconClass, 'text-on-surface-variant')} />;
       break;
   }

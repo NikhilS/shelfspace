@@ -41,7 +41,6 @@ export interface VisualizerDescriptor {
   tabularBadge?: boolean;
   tabularSubtitle?: boolean;
   loadComponent: VisualizerComponentLoader;
-  evaluateReadiness: (books: Book[]) => VisualizerReadiness;
   computeReadiness: (books: Book[]) => VisualizerReadiness;
 }
 
@@ -147,7 +146,6 @@ export const VISUALIZER_DESCRIPTORS: readonly VisualizerDescriptor[] = [
     minBooksRequired: 1,
     loadComponent: () =>
       import('../pages/TimelineView').then(m => ({default: m.TimelineView})),
-    evaluateReadiness: evaluateTimelineReadiness,
     computeReadiness: evaluateTimelineReadiness,
   },
   {
@@ -165,7 +163,6 @@ export const VISUALIZER_DESCRIPTORS: readonly VisualizerDescriptor[] = [
     minBooksRequired: 1,
     loadComponent: () =>
       import('../pages/WorldMap').then(m => ({default: m.WorldMap})),
-    evaluateReadiness: evaluateWorldMapReadiness,
     computeReadiness: evaluateWorldMapReadiness,
   },
   {
@@ -186,7 +183,6 @@ export const VISUALIZER_DESCRIPTORS: readonly VisualizerDescriptor[] = [
       import('../pages/ConstellationMap').then(m => ({
         default: m.ConstellationMap,
       })),
-    evaluateReadiness: evaluateConstellationReadiness,
     computeReadiness: evaluateConstellationReadiness,
   },
   {
@@ -204,7 +200,6 @@ export const VISUALIZER_DESCRIPTORS: readonly VisualizerDescriptor[] = [
     tabularBadge: true,
     loadComponent: () =>
       import('../pages/ReadSwipeView').then(m => ({default: m.ReadSwipeView})),
-    evaluateReadiness: evaluateReadSwipeReadiness,
     computeReadiness: evaluateReadSwipeReadiness,
   },
 ];

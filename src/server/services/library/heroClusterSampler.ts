@@ -24,11 +24,7 @@ export function normalizeUnitVector(vec: number[]): number[] {
   if (norm <= 1e-12) {
     return vec.slice();
   }
-  const out = new Array<number>(vec.length);
-  for (let i = 0; i < vec.length; i++) {
-    out[i] = vec[i] / norm;
-  }
-  return out;
+  return vec.map(value => value / norm);
 }
 
 export function cosineSimilarityUnit(a: number[], b: number[]): number {

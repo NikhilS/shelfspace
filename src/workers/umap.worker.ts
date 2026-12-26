@@ -5,7 +5,7 @@ import {
   normalizeAndRelaxPositions,
   computeSemanticNeighbors,
   computeSoftClusterMemberships,
-  Point2D,
+  type Point2D,
 } from '../lib/clustering';
 
 export interface UmapWorkerRequest {

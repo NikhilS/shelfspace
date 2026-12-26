@@ -1,12 +1,12 @@
 import {BookOpen, Compass, History} from 'lucide-react';
 import {m} from 'motion/react';
-import {SearchInput} from '@/components/ui/search-input';
+import {SearchInput} from '../../components/ui/search-input';
 import {
   SegmentedControl,
   type SegmentedControlOption,
-} from '@/components/ui/segmented-control';
-import {EDITORIAL_EASE, usePrefersReducedMotion} from '@/lib/motion';
-import {Book} from '../../types';
+} from '../../components/ui/segmented-control';
+import {EDITORIAL_EASE, usePrefersReducedMotion} from '../../lib/motion';
+import {type Book} from '../../types';
 import type {TimelineMode, TimelineStatusFilter} from './timelineMath';
 
 export const TIMELINE_PRESET_TAB_PREFIX = 'timeline-preset';

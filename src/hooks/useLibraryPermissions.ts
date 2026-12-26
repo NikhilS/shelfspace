@@ -2,7 +2,7 @@ import {useAuth} from '../stores/authStore';
 import {trpc} from '../lib/trpc';
 import {getAccessFromLibrary} from '../lib/permissions';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
-import {Library} from '../types';
+import {type Library} from '../types';
 
 export function useLibraryPermissions(
   libraryId: string | undefined,

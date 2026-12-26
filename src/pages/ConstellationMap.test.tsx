@@ -17,7 +17,7 @@ import {
   computePaddedConvexHull,
   computeSemanticNeighbors,
 } from '../lib/clustering';
-import {ScatterPoint} from '../hooks/useConstellationData';
+import {type ScatterPoint} from '../hooks/useConstellationData';
 
 vi.mock('../stores/authStore', () => ({
   useAuth: () => ({user: {uid: 'u1'}, logOut: vi.fn()}),

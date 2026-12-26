@@ -368,6 +368,8 @@ export function clearBookEnrichmentFieldOnEntity(
         };
       }
       break;
+    default:
+      break;
   }
 
   return nextBook;

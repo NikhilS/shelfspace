@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {BookDetails} from '../../types';
+import {type BookDetails} from '../../types';
 import {CoverCamera} from '../../components/import/CoverCamera';
 import {CoverGalleryPicker} from '../../components/book/CoverGalleryPicker';
 import {Camera, X, Loader2} from 'lucide-react';

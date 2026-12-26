@@ -8,9 +8,9 @@ import {
   Check,
   RotateCcw,
 } from 'lucide-react';
-import {Button} from '@/components/ui/button';
-import {InlineNoticeBanner} from '@/components/ui/inline-notice-banner';
-import {TidyShelfCheckIllustration} from '@/components/ui/empty-state-illustrations';
+import {Button} from '../../components/ui/button';
+import {InlineNoticeBanner} from '../../components/ui/inline-notice-banner';
+import {TidyShelfCheckIllustration} from '../../components/ui/empty-state-illustrations';
 import {ArchivalCoverImage} from '../../components/book/ArchivalCoverImage';
 import {toTitleCase} from '../../lib/utils';
 import {prefersReducedMotion} from '../../stores/coverTransitionStore';

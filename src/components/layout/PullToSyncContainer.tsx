@@ -1,4 +1,5 @@
-import React, {useRef, useState, useCallback} from 'react';
+import type React from 'react';
+import {useRef, useState, useCallback} from 'react';
 import {RefreshCw} from 'lucide-react';
 import {triggerHaptics} from '../../lib/utils';
 

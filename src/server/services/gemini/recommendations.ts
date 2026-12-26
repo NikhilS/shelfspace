@@ -1,4 +1,4 @@
-import {Decisions, ThinkingLevel, Type} from '@google/genai';
+import {type Decisions, ThinkingLevel, Type} from '@google/genai';
 import type {
   DecisionChoiceAnswer,
   DecisionScoreAnswer,

@@ -1,4 +1,5 @@
-import React, {useState} from 'react';
+import type React from 'react';
+import {useState} from 'react';
 import {
   Check,
   Copy,
@@ -9,7 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {toast} from 'sonner';
-import {Button} from '@/components/ui/button';
+import {Button} from '../ui/button';
 import {
   Dialog,
   DialogContent,
@@ -17,9 +18,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
-import {Input} from '@/components/ui/input';
-import {Textarea} from '@/components/ui/textarea';
+} from '../ui/dialog';
+import {Input} from '../ui/input';
+import {Textarea} from '../ui/textarea';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {trpc} from '../../lib/trpc';
 import {

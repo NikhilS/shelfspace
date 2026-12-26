@@ -1,11 +1,5 @@
-import React, {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
+import type React from 'react';
+import {Suspense, lazy, useCallback, useEffect, useMemo, useState} from 'react';
 import type {Book, Library} from '../../types';
 import {ArchivalParchmentBannerArt} from './SharedLibraryBannerFrame';
 import {

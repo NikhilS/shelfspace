@@ -18,18 +18,18 @@ import {
   VisualizerWorkspaceLayout,
 } from '../components/book/VisualizerWorkspaceLayout';
 import {Flame, Globe2, Grid, Sparkles} from 'lucide-react';
-import {SearchInput} from '@/components/ui/search-input';
-import {SegmentedControl} from '@/components/ui/segmented-control';
+import {SearchInput} from '../components/ui/search-input';
+import {SegmentedControl} from '../components/ui/segmented-control';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select';
-import {CompactBookRow} from '@/components/ui/compact-book-row';
-import {Badge} from '@/components/ui/badge';
-import {Book} from '../types';
+} from '../components/ui/select';
+import {CompactBookRow} from '../components/ui/compact-book-row';
+import {Badge} from '../components/ui/badge';
+import {type Book} from '../types';
 import type {
   FlattenedLocationPin,
   LiteraryCapitalSummary,

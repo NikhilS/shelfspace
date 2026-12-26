@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {TRPCError} from '@trpc/server';
+import {type TRPCError} from '@trpc/server';
 import {serverLogger} from '../logging/logger';
 import {createSecurityContext} from './context';
 import {

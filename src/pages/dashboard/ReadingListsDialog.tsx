@@ -6,12 +6,12 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
-} from '@/components/ui/dialog';
-import {SearchInput} from '@/components/ui/search-input';
-import {SegmentedControl} from '@/components/ui/segmented-control';
-import {Button} from '@/components/ui/button';
-import {Badge} from '@/components/ui/badge';
-import {MagnifyingBookmarkIllustration} from '@/components/ui/empty-state-illustrations';
+} from '../../components/ui/dialog';
+import {SearchInput} from '../../components/ui/search-input';
+import {SegmentedControl} from '../../components/ui/segmented-control';
+import {Button} from '../../components/ui/button';
+import {Badge} from '../../components/ui/badge';
+import {MagnifyingBookmarkIllustration} from '../../components/ui/empty-state-illustrations';
 import {ReadingShelfCard} from './ReadingShelfCard';
 import {getTabPanelAriaProps} from '../../lib/tablistA11y';
 import type {ShelfFilterTab} from './useReadingShelf';

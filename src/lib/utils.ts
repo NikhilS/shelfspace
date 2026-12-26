@@ -1,4 +1,8 @@
-import {FirestoreDate, BookDetails, CoverCandidate} from '../types';
+import {
+  type FirestoreDate,
+  type BookDetails,
+  type CoverCandidate,
+} from '../types';
 import {clsx, type ClassValue} from 'clsx';
 import {extendTailwindMerge} from 'tailwind-merge';
 import {normalizeIsbn} from './isbn';

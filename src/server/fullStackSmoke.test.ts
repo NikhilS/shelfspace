@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
-import http from 'http';
-import type {AddressInfo} from 'net';
+import http from 'node:http';
+import type {AddressInfo} from 'node:net';
 import {createTRPCClient, httpLink} from '@trpc/client';
 import * as trpcExpress from '@trpc/server/adapters/express';
 import {createAppQueryClient} from '../lib/queryClient';
@@ -9,6 +9,7 @@ import {createCustomFetch, createTrpcClientLinks} from '../lib/trpc';
 import {FakeFirestore} from './testing/fakeFirestore';
 import {createApiApp} from './createApiApp';
 import {appRouter, type AppRouter} from './trpc/routers/_app';
+import type * as metadataRegistryModule from './services/metadata/registry';
 import {createContext} from './trpc/trpc';
 import {TokenVerifier, AllowlistService} from './auth';
 import {LibraryService} from './services/library';
@@ -29,9 +30,9 @@ vi.mock('./services/firebaseAdmin', () => ({
 }));
 
 vi.mock('./services/metadata/registry', async () => {
-  const actual = await vi.importActual<
-    typeof import('./services/metadata/registry')
-  >('./services/metadata/registry');
+  const actual = await vi.importActual<typeof metadataRegistryModule>(
+    './services/metadata/registry',
+  );
   return {
     ...actual,
     MetadataRegistry: {

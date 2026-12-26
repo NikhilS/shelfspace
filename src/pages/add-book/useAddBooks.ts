@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {
-  BookDetails,
+  type BookDetails,
   type StageBookInputItem,
   type TrackedShelfStatus,
 } from '../../types';
@@ -32,7 +32,7 @@ async function mapWithConcurrency<T, R>(
   concurrency: number,
   worker: (item: T, index: number) => Promise<R>,
 ): Promise<R[]> {
-  const results = new Array<R>(items.length);
+  const results = Array.from<R>({length: items.length});
   let nextIndex = 0;
 
   const runLane = async () => {

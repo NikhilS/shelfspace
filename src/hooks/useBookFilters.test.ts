@@ -1,7 +1,7 @@
 import {renderHook, act} from '@testing-library/react';
 import {useBookFilters} from './useBookFilters';
 import {BrowserRouter} from 'react-router-dom';
-import {Book} from '../types';
+import {type Book} from '../types';
 import {describe, it, expect, beforeEach} from 'vitest';
 
 const mockBooks: Book[] = [

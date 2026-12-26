@@ -1,6 +1,6 @@
 import {Sparkles, Square, Play} from 'lucide-react';
 import {m} from 'motion/react';
-import {Button} from '@/components/ui/button';
+import {Button} from '../ui/button';
 import type {EnrichmentTier} from '../../constants/enrichment';
 import type {ActiveEnrichmentWave} from '../../hooks/useBulkEnrichment';
 import {EnrichmentNotifyButton} from './EnrichmentNotifyButton';

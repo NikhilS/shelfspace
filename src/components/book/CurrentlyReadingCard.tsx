@@ -8,9 +8,9 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import {toTitleCase} from '../../lib/utils';
-import {Button} from '@/components/ui/button';
-import {Badge} from '@/components/ui/badge';
-import {NightstandBookIllustration} from '@/components/ui/empty-state-illustrations';
+import {Button} from '../ui/button';
+import {Badge} from '../ui/badge';
+import {NightstandBookIllustration} from '../ui/empty-state-illustrations';
 import {ArchivalCoverImage} from './ArchivalCoverImage';
 import {SharedCoverFrame} from './SharedCoverFrame';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';

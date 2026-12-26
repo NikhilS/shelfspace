@@ -1,4 +1,5 @@
-import React, {useCallback, useEffect, useMemo, useRef} from 'react';
+import type React from 'react';
+import {useCallback, useEffect, useMemo, useRef} from 'react';
 import {Link, useLocation, useNavigate} from 'react-router-dom';
 import {
   Book as BookIcon,
@@ -7,7 +8,7 @@ import {
   Shield,
   ArrowUpRight,
 } from 'lucide-react';
-import {Book, Library} from '../../types';
+import {type Book, type Library} from '../../types';
 import {toTitleCase} from '../../lib/utils';
 import {useAuth} from '../../stores/authStore';
 import {
@@ -16,7 +17,7 @@ import {
 } from '../../stores/entityCacheStore';
 import {useQueryClient} from '@tanstack/react-query';
 import {trpc} from '../../lib/trpc';
-import {Badge} from '@/components/ui/badge';
+import {Badge} from '../../components/ui/badge';
 import {
   preloadRouteChunk,
   shouldSkipBackgroundPreload,

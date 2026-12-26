@@ -4,14 +4,14 @@ import type {Book} from '../types';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
-interface AppUIState {
+interface AppUiState {
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
   readingRoomFilteredBooks: Book[] | null;
   setReadingRoomFilteredBooks: (books: Book[] | null) => void;
 }
 
-export const useAppStore = create<AppUIState>()(
+export const useAppStore = create<AppUiState>()(
   persist(
     set => ({
       theme: 'system',

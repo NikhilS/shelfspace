@@ -59,7 +59,7 @@ export function buildWeightedTasteCentroid(
     return null;
   }
 
-  const sum = new Array<number>(dimension).fill(0);
+  const sum = Array.from({length: dimension}, () => 0);
   let totalWeight = 0;
 
   for (const anchor of anchors) {

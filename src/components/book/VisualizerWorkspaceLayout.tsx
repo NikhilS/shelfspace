@@ -1,4 +1,5 @@
-import React, {useEffect, useState} from 'react';
+import type React from 'react';
+import {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Clock, Globe2, Sparkles} from 'lucide-react';
 import {
@@ -6,14 +7,14 @@ import {
   type VisualizerId,
 } from '../../constants/visualizerDescriptors';
 import {preloadRouteChunk} from '../../lib/routePreload';
-import {cn} from '@/lib/utils';
+import {cn} from '../../lib/utils';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog';
+} from '../ui/dialog';
 
 const ATLAS_PERSPECTIVE_IDS: readonly VisualizerId[] = [
   'timeline',
@@ -35,6 +36,7 @@ function PerspectiveIcon({id}: {id: VisualizerId}) {
       return <Globe2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />;
     case 'constellation':
     case 'readSwipe':
+    default:
       return <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />;
   }
 }

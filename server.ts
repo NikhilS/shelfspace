@@ -1,15 +1,6 @@
-import path from 'path';
-import fs from 'fs';
-
-// Clean up non-absolute __dirname that tsx leaks into global scope in Node 22+,
-// which crashes createRequire in ESM packages like vite-plugin-pwa
-if (
-  typeof (globalThis as Record<string, unknown>).__dirname === 'string' &&
-  !path.isAbsolute((globalThis as Record<string, unknown>).__dirname as string)
-) {
-  delete (globalThis as Record<string, unknown>).__dirname;
-}
-
+import type {ViteDevServer} from 'vite';
+import path from 'node:path';
+import fs from 'node:fs';
 import {
   getPublicRuntimeConfigFromEnv,
   validateRuntimeEnv,
@@ -26,6 +17,15 @@ import {
 } from './src/server/productionStatic';
 import {createRuntimeLifecycle} from './src/server/runtimeLifecycle';
 
+// Clean up non-absolute __dirname that tsx leaks into global scope in Node 22+,
+// which crashes createRequire in ESM packages like vite-plugin-pwa
+if (
+  typeof (globalThis as Record<string, unknown>).__dirname === 'string' &&
+  !path.isAbsolute((globalThis as Record<string, unknown>).__dirname as string)
+) {
+  delete (globalThis as Record<string, unknown>).__dirname;
+}
+
 async function startServer() {
   const runtimeEnv = validateRuntimeEnv(process.env);
   const PORT = runtimeEnv.port;
@@ -41,8 +41,8 @@ async function startServer() {
   const app = createApiApp({isProd, lifecycle});
 
   // Vite middleware for development (lazy-memoized and warmed after port binds so TCP/health probes succeed immediately)
-  let viteServerPromise: Promise<import('vite').ViteDevServer> | null = null;
-  const getViteServer = (): Promise<import('vite').ViteDevServer> => {
+  let viteServerPromise: Promise<ViteDevServer> | null = null;
+  const getViteServer = (): Promise<ViteDevServer> => {
     if (!viteServerPromise) {
       viteServerPromise = import('vite').then(
         async ({createServer: createViteServer}) => {

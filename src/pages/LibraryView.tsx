@@ -12,16 +12,16 @@ import {
 import {
   BookshelfBookendsIllustration,
   FallenBookendIllustration,
-} from '@/components/ui/empty-state-illustrations';
+} from '../components/ui/empty-state-illustrations';
 import {useAuth} from '../stores/authStore';
 import {auth} from '../firebase';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {toast} from 'sonner';
 import {toTitleCase, formatCompactNumber} from '../lib/utils';
 import {m} from 'motion/react';
-import {Badge} from '@/components/ui/badge';
-import {Button} from '@/components/ui/button';
-import {SegmentedControl} from '@/components/ui/segmented-control';
+import {Badge} from '../components/ui/badge';
+import {Button} from '../components/ui/button';
+import {SegmentedControl} from '../components/ui/segmented-control';
 import {getTabPanelAriaProps} from '../lib/tablistA11y';
 import {preloadRouteChunk} from '../lib/routePreload';
 
@@ -43,18 +43,6 @@ import {ActiveLibraryEnrichmentBanner} from './library/ActiveLibraryEnrichmentBa
 import {useLibraryHeroController} from './library/useLibraryHeroController';
 import {ErrorBoundary} from '../components/layout/ErrorBoundary';
 import {PullToSyncContainer} from '../components/layout/PullToSyncContainer';
-
-const loadLibrarySettingsModals = () =>
-  import('./library/LibrarySettingsModals').then(m => ({
-    default: m.LibrarySettingsModals,
-  }));
-const loadQuickAddBookDialog = () =>
-  import('../components/book/QuickAddBookDialog').then(m => ({
-    default: m.QuickAddBookDialog,
-  }));
-
-const LazyLibrarySettingsModals = lazy(loadLibrarySettingsModals);
-const LazyQuickAddBookDialog = lazy(loadQuickAddBookDialog);
 import {
   LibraryMainSkeleton,
   LibraryOverviewSkeleton,
@@ -64,6 +52,20 @@ import {EDITORIAL_EASE, usePrefersReducedMotion} from '../lib/motion';
 import {useCoverTransitionStore} from '../stores/coverTransitionStore';
 import {prepareReturnFromLibraryTransition} from '../lib/libraryTransition';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
+
+function loadLibrarySettingsModals() {
+  return import('./library/LibrarySettingsModals').then(m => ({
+    default: m.LibrarySettingsModals,
+  }));
+}
+function loadQuickAddBookDialog() {
+  return import('../components/book/QuickAddBookDialog').then(m => ({
+    default: m.QuickAddBookDialog,
+  }));
+}
+
+const LazyLibrarySettingsModals = lazy(loadLibrarySettingsModals);
+const LazyQuickAddBookDialog = lazy(loadQuickAddBookDialog);
 
 export function LibraryView() {
   const {id} = useParams<{id: string}>();

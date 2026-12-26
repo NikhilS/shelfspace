@@ -1,4 +1,5 @@
-import React, {useMemo} from 'react';
+import type React from 'react';
+import {useMemo} from 'react';
 import {
   SlidersHorizontal,
   LayoutGrid,
@@ -9,13 +10,13 @@ import {
   X,
 } from 'lucide-react';
 import {LibraryShelf} from './LibraryShelf';
-import {Book} from '../../types';
-import {SortOption} from '../../hooks/useBookFilters';
-import {User} from 'firebase/auth';
-import {NavigateFunction} from 'react-router-dom';
+import {type Book} from '../../types';
+import {type SortOption} from '../../hooks/useBookFilters';
+import {type User} from 'firebase/auth';
+import {type NavigateFunction} from 'react-router-dom';
 import {Input} from '../../components/ui/input';
-import {SearchInput} from '@/components/ui/search-input';
-import {SegmentedControl} from '@/components/ui/segmented-control';
+import {SearchInput} from '../../components/ui/search-input';
+import {SegmentedControl} from '../../components/ui/segmented-control';
 import {Button} from '../../components/ui/button';
 import {Badge} from '../../components/ui/badge';
 import {

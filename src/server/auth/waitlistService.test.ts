@@ -1,3 +1,4 @@
+import type * as allowlistServiceModule from './allowlistService';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {WaitlistService} from './waitlistService';
 import {AllowlistService} from './allowlistService';
@@ -54,7 +55,7 @@ vi.mock('../services/firebaseAdmin', () => ({
 }));
 
 vi.mock('./allowlistService', async importOriginal => {
-  const actual = await importOriginal<typeof import('./allowlistService')>();
+  const actual = await importOriginal<typeof allowlistServiceModule>();
   return {
     ...actual,
     AllowlistService: {

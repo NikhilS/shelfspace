@@ -1,6 +1,6 @@
 import express from 'express';
 import compression from 'compression';
-import path from 'path';
+import path from 'node:path';
 import {
   createFirestoreRateLimitStore,
   createKeyedRateLimiter,
@@ -33,14 +33,18 @@ import {
   verifyCloudTasksOidcToken,
 } from './services/enrichmentJobCoordinator/cloudTasksDispatcher';
 import {AuthServiceUnavailableError} from './auth/tokenVerifier';
+import type * as authModule from './auth';
+import type * as libraryServiceModule from './services/library';
+import type * as enrichmentCoordinatorModule from './services/enrichmentJobCoordinator';
+import type * as generativeEnrichmentModule from './services/gemini/generativeEnrichment';
 
 export interface LoadedBackendModules {
   trpcMiddleware: express.RequestHandler;
-  TokenVerifier: typeof import('./auth').TokenVerifier;
-  AllowlistService: typeof import('./auth').AllowlistService;
-  LibraryService: typeof import('./services/library').LibraryService;
-  enrichmentJobCoordinator?: typeof import('./services/enrichmentJobCoordinator').enrichmentJobCoordinator;
-  generateBookInsightsStream?: typeof import('./services/gemini/generativeEnrichment').generateBookInsightsStream;
+  TokenVerifier: typeof authModule.TokenVerifier;
+  AllowlistService: typeof authModule.AllowlistService;
+  LibraryService: typeof libraryServiceModule.LibraryService;
+  enrichmentJobCoordinator?: typeof enrichmentCoordinatorModule.enrichmentJobCoordinator;
+  generateBookInsightsStream?: typeof generativeEnrichmentModule.generateBookInsightsStream;
 }
 
 export interface CreateApiAppOptions {

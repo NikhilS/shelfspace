@@ -1,10 +1,10 @@
 import {memo} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {toTitleCase} from '../../lib/utils';
-import {Button} from '@/components/ui/button';
-import {Badge} from '@/components/ui/badge';
+import {Button} from '../../components/ui/button';
+import {Badge} from '../../components/ui/badge';
 import {Edit2} from 'lucide-react';
-import {Book} from './useBook';
+import {type Book} from './useBook';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 
 interface BookHeaderProps {
@@ -45,12 +45,16 @@ export const BookHeader = memo(
     return (
       <header className="border-b border-outline-variant/60 pb-6">
         {/* Curatorial Taxonomy Kicker */}
-        <div className="flex flex-wrap items-center gap-2 mb-3.5 swiper-no-swiping">
+        <div
+          data-no-swipe="true"
+          className="flex flex-wrap items-center gap-2 mb-3.5"
+        >
           {primaryGenre && (
             <Badge
               variant="genre"
               onClick={() => handleGenreClick(primaryGenre)}
-              className="cursor-pointer swiper-no-swiping uppercase"
+              className="cursor-pointer uppercase"
+              data-no-swipe="true"
               title={
                 isVirtualShelf
                   ? 'Return to Reading Room'
@@ -65,7 +69,8 @@ export const BookHeader = memo(
               key={idx}
               variant="subgenre"
               onClick={() => handleGenreClick(book.primaryGenre || '', sg)}
-              className="cursor-pointer swiper-no-swiping"
+              className="cursor-pointer"
+              data-no-swipe="true"
               title={
                 isVirtualShelf
                   ? 'Return to Reading Room'

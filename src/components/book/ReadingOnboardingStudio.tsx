@@ -14,13 +14,13 @@ import {
   Loader2,
 } from 'lucide-react';
 import {toTitleCase} from '../../lib/utils';
-import {Button} from '@/components/ui/button';
-import {Badge} from '@/components/ui/badge';
+import {Button} from '../ui/button';
+import {Badge} from '../ui/badge';
 import {
   NightstandBookIllustration,
   ShelfViewfinderIllustration,
   BedsideStackIllustration,
-} from '@/components/ui/empty-state-illustrations';
+} from '../ui/empty-state-illustrations';
 import {ArchivalCoverImage} from './ArchivalCoverImage';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {CONSTELLATION_MIN_BOOKS} from '../../constants/visualizerDescriptors';

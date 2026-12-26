@@ -4,10 +4,10 @@ import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {toast} from 'sonner';
 import {cn, toTitleCase} from '../../lib/utils';
-import {Badge} from '@/components/ui/badge';
-import {Button} from '@/components/ui/button';
-import {LazyMarkdown} from '@/components/ui/lazy-markdown';
-import {MagnifyingBookmarkIllustration} from '@/components/ui/empty-state-illustrations';
+import {Badge} from '../../components/ui/badge';
+import {Button} from '../../components/ui/button';
+import {LazyMarkdown} from '../../components/ui/lazy-markdown';
+import {MagnifyingBookmarkIllustration} from '../../components/ui/empty-state-illustrations';
 import {BookDetailsContentSkeleton} from '../../components/book/LibrarySkeletons';
 import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
 import {
@@ -24,13 +24,6 @@ import {useBook} from './useBook';
 import {BookHeader} from './BookHeader';
 import {ReadingStatusSelect} from './ReadingStatusSelect';
 import {useBookInsights} from './useBookInsights';
-
-const LazyEditBookForm = lazy(() =>
-  import('./EditBookForm').then(m => ({default: m.EditBookForm})),
-);
-const LazyAiInsightsPanel = lazy(() =>
-  import('./AiInsightsPanel').then(m => ({default: m.AiInsightsPanel})),
-);
 import {
   ARCHIVAL_COVER_SPRING,
   EDITORIAL_EASE,
@@ -40,6 +33,13 @@ import {
   getSharedCoverLayoutId,
   useCoverTransitionStore,
 } from '../../stores/coverTransitionStore';
+
+const LazyEditBookForm = lazy(() =>
+  import('./EditBookForm').then(m => ({default: m.EditBookForm})),
+);
+const LazyAiInsightsPanel = lazy(() =>
+  import('./AiInsightsPanel').then(m => ({default: m.AiInsightsPanel})),
+);
 
 function formatYear(year: number): string {
   if (year < 0) {
@@ -247,7 +247,10 @@ export function BookContent({
               )}
               {/* Status Badge */}
               {book.readingStatus && book.readingStatus !== 'unset' && (
-                <div className="absolute top-3.5 right-3.5 shadow-xs swiper-no-swiping z-20">
+                <div
+                  data-no-swipe="true"
+                  className="absolute top-3.5 right-3.5 shadow-xs z-20"
+                >
                   <Badge
                     variant={
                       book.readingStatus === 'want_to_read'
@@ -299,7 +302,10 @@ export function BookContent({
               )}
               {/* Status Badge */}
               {book.readingStatus && book.readingStatus !== 'unset' && (
-                <div className="absolute top-3.5 right-3.5 shadow-xs swiper-no-swiping z-20">
+                <div
+                  data-no-swipe="true"
+                  className="absolute top-3.5 right-3.5 shadow-xs z-20"
+                >
                   <Badge
                     variant={
                       book.readingStatus === 'want_to_read'
@@ -398,7 +404,8 @@ export function BookContent({
           {showMissingDetailsBanner && (
             <div
               data-testid="book-missing-details-banner"
-              className="bento-card bg-surface-container-low px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 swiper-no-swiping"
+              data-no-swipe="true"
+              className="bento-card bg-surface-container-low px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-7 h-7 rounded-lg bg-tertiary/12 border border-tertiary/25 flex items-center justify-center shrink-0">
@@ -454,7 +461,8 @@ export function BookContent({
                   onClick={() =>
                     isOnline && void triggerManualEnrichment('synopsis')
                   }
-                  className="gap-1.5 swiper-no-swiping text-xs h-8 px-3"
+                  data-no-swipe="true"
+                  className="gap-1.5 text-xs h-8 px-3"
                 >
                   {isEnrichingSynopsis ? (
                     <>
@@ -662,7 +670,7 @@ export function BookContent({
                               <span>{book.temporalMetadata.eraName}</span>
                             </h4>
                           )}
-                          <div className="swiper-no-swiping">
+                          <div data-no-swipe="true">
                             <Badge
                               variant="temporal"
                               size="sm"
@@ -725,7 +733,8 @@ export function BookContent({
                         onClick={() =>
                           isOnline && void triggerManualEnrichment('authorBio')
                         }
-                        className="gap-1.5 swiper-no-swiping text-xs h-7 px-2.5"
+                        data-no-swipe="true"
+                        className="gap-1.5 text-xs h-7 px-2.5"
                       >
                         {isEnrichingBio ? (
                           <>

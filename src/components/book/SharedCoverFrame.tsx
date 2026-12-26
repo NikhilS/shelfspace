@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import {m} from 'motion/react';
 import {
   ARCHIVAL_COVER_SPRING,

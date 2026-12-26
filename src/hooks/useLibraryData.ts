@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Library, Book} from '../types';
+import {type Library, type Book} from '../types';
 import {toast} from 'sonner';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {getFirestoreTime} from '../lib/utils';

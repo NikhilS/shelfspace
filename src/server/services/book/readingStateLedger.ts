@@ -14,10 +14,6 @@ import {
 } from '../../../schemas/readingState';
 import {normalizeIsbnForDedupe} from '../../../lib/duplicateDetection';
 import {normalizeFirestoreTimestamp} from './bookPartitioner';
-import {
-  scheduleReadingStateSelfHeal,
-  stripDeprecatedReadingStateSnapshotFields,
-} from '../legacyQuarantine';
 import type {
   Book,
   ExportReviewEntry,
@@ -342,13 +338,10 @@ export const readingStateConverter = {
     raw: Record<string, unknown>,
     fallbackUserId = 'unknown_user',
   ): StoredUserReadingStateDoc {
-    let needsSelfHeal = false;
-    const rawStatusStr =
-      typeof raw.status === 'string' ? raw.status : undefined;
-    const status: ReadingStatusValue | undefined =
-      rawStatusStr === 'completed'
-        ? ((needsSelfHeal = true), 'finished')
-        : (rawStatusStr as ReadingStatusValue | undefined);
+    const status =
+      typeof raw.status === 'string'
+        ? (raw.status as ReadingStatusValue)
+        : undefined;
     const rating =
       typeof raw.rating === 'number' && raw.rating >= 1
         ? raw.rating
@@ -365,15 +358,9 @@ export const readingStateConverter = {
 
     let normalizedSnapshot: UserReadingStateBookSnapshot | undefined;
     if (raw.bookSnapshot && typeof raw.bookSnapshot === 'object') {
-      const stripped = stripDeprecatedReadingStateSnapshotFields(
-        raw.bookSnapshot as Record<string, unknown>,
-      );
-      if (stripped.mutated) {
-        needsSelfHeal = true;
-      }
       normalizedSnapshot = validateFirestoreReadPayload(
         userReadingStateBookSnapshotSchema,
-        stripped.cleaned,
+        raw.bookSnapshot as Record<string, unknown>,
         {
           entity: 'UserReadingStateBookSnapshot',
           documentPath: `readingStates/${docId}`,
@@ -473,7 +460,7 @@ export const readingStateConverter = {
       }
     }
 
-    const parsedState = validateFirestoreReadPayload(
+    return validateFirestoreReadPayload(
       storedUserReadingStateDocSchema,
       candidate,
       {
@@ -482,12 +469,6 @@ export const readingStateConverter = {
         operation: 'read',
       },
     );
-
-    if (needsSelfHeal) {
-      scheduleReadingStateSelfHeal(resolvedUserId, docId, parsedState);
-    }
-
-    return parsedState;
   },
 };
 

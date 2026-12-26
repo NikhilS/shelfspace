@@ -1,5 +1,5 @@
 import {Book as BookIcon} from 'lucide-react';
-import {cn, toTitleCase} from '@/lib/utils';
+import {cn, toTitleCase} from '../../lib/utils';
 
 export interface MonographCoverFallbackProps {
   title: string;

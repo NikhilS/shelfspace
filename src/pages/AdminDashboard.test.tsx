@@ -170,14 +170,6 @@ vi.mock('../lib/trpc', () => ({
         }),
       },
     },
-    user: {
-      auditLegacySchema: {
-        useMutation: () => ({
-          mutateAsync: vi.fn(),
-          isPending: false,
-        }),
-      },
-    },
   },
 }));
 
@@ -189,7 +181,7 @@ describe('AdminDashboard', () => {
     mockIsLoadingPermissions = false;
   });
 
-  it('renders Readers & Access by default and switches between Public API & OAuth and Maintenance tabs', () => {
+  it('renders Readers & Access by default and switches to Public API & OAuth tab', () => {
     render(
       <MemoryRouter>
         <AdminDashboard />
@@ -210,13 +202,6 @@ describe('AdminDashboard', () => {
     expect(screen.getByText('Catalog Only (AI Off)')).toBeInTheDocument();
     expect(screen.getByText('Enable AI Plan')).toBeInTheDocument();
     expect(screen.getByText('Approve + AI')).toBeInTheDocument();
-
-    // Switch to Maintenance tab -> Schema Cleanliness Audit renders
-    fireEvent.click(screen.getByRole('tab', {name: /maintenance/i}));
-    expect(
-      screen.getByRole('heading', {name: /schema cleanliness audit/i}),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Scan Database')).toBeInTheDocument();
 
     // Switch to Public API & OAuth tab -> Client Manager + Quickstart curl snippets render
     fireEvent.click(screen.getByRole('tab', {name: /public api & oauth/i}));

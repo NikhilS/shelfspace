@@ -344,7 +344,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
       ).toBe('global_admin');
     });
 
-    it('self-heals residual deprecated sharedWith fields on Firestore library snapshots while still rejecting arbitrary unknown shadow fields', async () => {
+    it('strictly rejects deprecated sharedWith and arbitrary unknown shadow fields on Firestore library snapshots', async () => {
       fake.seedDoc('libraries/7Y8kXlJv96sjul1bXVT9', {
         name: 'Primary Library',
         ownerId: 'owner_1',
@@ -353,23 +353,10 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         sharedWith: ['legacy-collab@example.com'],
       });
 
-      const listed = await LibraryService.getUserLibraries(
-        'owner_1',
-        'owner@example.com',
-      );
-      expect(listed.libraries).toHaveLength(1);
-      expect(listed.libraries[0]?.id).toBe('7Y8kXlJv96sjul1bXVT9');
+      await expect(
+        LibraryService.getUserLibraries('owner_1', 'owner@example.com'),
+      ).rejects.toThrow(/Unrecognized key/);
 
-      // Flush microtask queue so fire-and-forget FieldValue.delete() self-heal settles
-      await new Promise<void>(resolve => {
-        setTimeout(resolve, 0);
-      });
-
-      const healedOnDisk = fake.inspectDoc('libraries/7Y8kXlJv96sjul1bXVT9');
-      expect(healedOnDisk).toBeDefined();
-      expect(healedOnDisk && 'sharedWith' in healedOnDisk).toBe(false);
-
-      // Arbitrary unknown shadow fields must still fail strictStoredLibraryDoc validation
       fake.seedDoc('libraries/lib_shadow_drift', {
         name: 'Drifted Library',
         ownerId: 'owner_1',
@@ -456,7 +443,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
       expect(b2?.updatedAt).toBeUndefined();
     });
 
-    it('self-heals missing collaboratorEmails on pre-migration shared libraries and backfills missing book index fields on read', async () => {
+    it('synthesizes missing collaboratorEmails and book index fields in memory on read', async () => {
       const {bookDocConverter} = await import('../book/bookPartitioner');
       fake.seedDoc('libraries/lib_legacy_shared', {
         name: 'Legacy Shared Shelf',
@@ -474,53 +461,30 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         addedAt: '2025-05-01T00:00:00.000Z',
       });
 
-      // Owner reads the library once -> self-heals collaboratorEmails onto Firestore
-      await LibraryService.getLibrary(
+      const hydratedLib = await LibraryService.getLibrary(
         'owner_99',
         'owner99@example.com',
         'lib_legacy_shared',
       );
-      await new Promise<void>(resolve => {
-        setTimeout(resolve, 10);
-      });
-
-      const healedLib = fake.inspectDoc('libraries/lib_legacy_shared');
-      expect(healedLib?.collaboratorEmails).toEqual(
+      expect(hydratedLib.collaboratorEmails).toEqual(
         expect.arrayContaining([
           'owner99@example.com',
           'collabreader@example.com',
         ]),
       );
 
-      // Collaborator can now discover the shared library via array-contains
-      const collabLibs = await LibraryService.getUserLibraries(
-        'collab_uid',
-        'collabreader@example.com',
-      );
-      expect(collabLibs.libraries.map(l => l.id)).toContain(
-        'lib_legacy_shared',
-      );
-
-      // Reading the legacy book queues a background self-heal for all 5 index fields
       const rawBook =
         fake.inspectDoc('libraries/lib_legacy_shared/books/b_legacy') || {};
-      bookDocConverter.fromFirestore(
+      const parsedBook = bookDocConverter.fromFirestore(
         'b_legacy',
         rawBook,
         '/libraries/lib_legacy_shared/books/b_legacy',
       );
-      await new Promise<void>(resolve => {
-        setTimeout(resolve, 40);
-      });
-
-      const healedBook = fake.inspectDoc(
-        'libraries/lib_legacy_shared/books/b_legacy',
-      );
-      expect(healedBook?.cleanIsbn).toBe('9781635575637');
-      expect(healedBook?.dedupeKey).toBeTruthy();
-      expect(Array.isArray(healedBook?.searchTokens)).toBe(true);
-      expect(healedBook?.primaryGenreLower).toBe('fantasy');
-      expect(Array.isArray(healedBook?.missingFlags)).toBe(true);
+      expect(parsedBook.cleanIsbn).toBe('9781635575637');
+      expect(parsedBook.dedupeKey).toBeTruthy();
+      expect(Array.isArray(parsedBook.searchTokens)).toBe(true);
+      expect(parsedBook.primaryGenreLower).toBe('fantasy');
+      expect(Array.isArray(parsedBook.missingFlags)).toBe(true);
     });
 
     it('rejects paths outside the target library directory and returns non-data http URLs directly', async () => {

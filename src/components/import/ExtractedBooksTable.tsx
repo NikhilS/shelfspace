@@ -10,7 +10,7 @@ import {
 import {toast} from 'sonner';
 import {Checkbox} from '../ui/checkbox';
 import {Button} from '../ui/button';
-import {BookDetails} from '../../types';
+import {type BookDetails} from '../../types';
 
 interface ExtractedBook {
   title: string;

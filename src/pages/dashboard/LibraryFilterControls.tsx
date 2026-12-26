@@ -1,5 +1,5 @@
 import {User, Users, Shield, Check} from 'lucide-react';
-import {LibraryScope} from '../../schemas/libraryApi';
+import {type LibraryScope} from '../../schemas/libraryApi';
 
 interface LibraryFilterControlsProps {
   scopes: LibraryScope[];

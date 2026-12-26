@@ -1,4 +1,5 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import type React from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {
   Camera,
   Flashlight,
@@ -7,9 +8,9 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import {toast} from 'sonner';
-import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
-import {ShelfViewfinderIllustration} from '@/components/ui/empty-state-illustrations';
+import {Button} from '../ui/button';
+import {Input} from '../ui/input';
+import {ShelfViewfinderIllustration} from '../ui/empty-state-illustrations';
 import {trpc} from '../../lib/trpc';
 import {attachCroppedSpinesFromShelfImage} from '../../lib/spineCropper';
 import {useScreenWakeLock} from '../../hooks/useScreenWakeLock';

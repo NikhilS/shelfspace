@@ -1,9 +1,10 @@
-import React, {useRef, useState} from 'react';
+import type React from 'react';
+import {useRef, useState} from 'react';
 import {Loader2, FileText, WifiOff} from 'lucide-react';
 import {toast} from 'sonner';
-import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
-import {ArchivalLedgerImportIllustration} from '@/components/ui/empty-state-illustrations';
+import {Button} from '../ui/button';
+import {Input} from '../ui/input';
+import {ArchivalLedgerImportIllustration} from '../ui/empty-state-illustrations';
 import {trpc} from '../../lib/trpc';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 

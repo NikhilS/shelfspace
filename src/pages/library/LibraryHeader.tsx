@@ -1,7 +1,7 @@
 import {Suspense, lazy, useEffect, useMemo, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {AnimatePresence, m} from 'motion/react';
-import {Library, Book, LibraryHeroStyle} from '../../types';
+import {type Library, type Book, type LibraryHeroStyle} from '../../types';
 import {toTitleCase} from '../../lib/utils';
 import {
   ArrowLeft,
@@ -12,8 +12,8 @@ import {
   RefreshCw,
   Shuffle,
 } from 'lucide-react';
-import {Badge} from '@/components/ui/badge';
-import {Button} from '@/components/ui/button';
+import {Badge} from '../../components/ui/badge';
+import {Button} from '../../components/ui/button';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {EDITORIAL_EASE, usePrefersReducedMotion} from '../../lib/motion';
 import {useCoverTransitionStore} from '../../stores/coverTransitionStore';
@@ -24,14 +24,16 @@ import {
   resolveEffectiveHeroAppearance,
 } from '../../components/book/hero-styles/heroAppearance';
 
-const loadHeroStylePickerDialog = () =>
-  import('./HeroStylePickerDialog').then(m => ({
+function loadHeroStylePickerDialog() {
+  return import('./HeroStylePickerDialog').then(m => ({
     default: m.HeroStylePickerDialog,
   }));
-const loadLibraryHeroLightboxDialog = () =>
-  import('./LibraryHeroLightboxDialog').then(m => ({
+}
+function loadLibraryHeroLightboxDialog() {
+  return import('./LibraryHeroLightboxDialog').then(m => ({
     default: m.LibraryHeroLightboxDialog,
   }));
+}
 
 const LazyHeroStylePickerDialog = lazy(loadHeroStylePickerDialog);
 const LazyLibraryHeroLightboxDialog = lazy(loadLibraryHeroLightboxDialog);

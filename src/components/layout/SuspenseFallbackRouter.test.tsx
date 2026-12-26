@@ -9,7 +9,7 @@ import {
   parseRouteForFallback,
 } from './SuspenseFallbackRouter';
 import {useEntityCacheStore} from '../../stores/entityCacheStore';
-import {Library} from '../../types';
+import {type Library} from '../../types';
 
 const mockLibrary: Library = {
   id: 'lib-archival-1',

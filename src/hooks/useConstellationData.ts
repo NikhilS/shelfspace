@@ -1,6 +1,6 @@
 import {useState, useEffect, useRef, useMemo, useCallback} from 'react';
 import {
-  CrossClusterBridge,
+  type CrossClusterBridge,
   optimalKMeans,
   getOptimalClusterBounds,
   isLegacyIslandLayout,
@@ -15,7 +15,7 @@ import {
   type EnrichmentTerminalStatus,
   useBulkEnrichment,
 } from './useBulkEnrichment';
-import {Book, BookDetails, BookDetailsMetadata} from '../types';
+import {type Book, type BookDetails, type BookDetailsMetadata} from '../types';
 import {computeConstellationBookIdsHash} from '../schemas/constellation';
 import {
   assembleScatterPoints,

@@ -8,8 +8,8 @@ import {
   Loader2,
   CheckCircle2,
 } from 'lucide-react';
-import {InlineNoticeBanner} from '@/components/ui/inline-notice-banner';
-import {SegmentedControl} from '@/components/ui/segmented-control';
+import {InlineNoticeBanner} from '../components/ui/inline-notice-banner';
+import {SegmentedControl} from '../components/ui/segmented-control';
 import {ErrorBoundary} from '../components/layout/ErrorBoundary';
 import {useSpruceUp} from './spruce-up/useSpruceUp';
 import {DuplicateSection} from './spruce-up/DuplicateSection';

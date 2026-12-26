@@ -1,4 +1,5 @@
-import React, {
+import type React from 'react';
+import {
   useState,
   useEffect,
   useRef,
@@ -73,8 +74,8 @@ function isInteractiveNoSwipeTarget(
     return false;
   }
   const selector = allowCardClickableTargets
-    ? '[data-no-swipe="true"], .swiper-no-swiping, button, a, input, textarea, select, [role="combobox"], [role="slider"], [role="dialog"]'
-    : '[data-no-swipe="true"], .swiper-no-swiping, button, a, input, textarea, select, [role="button"], [role="combobox"], [role="slider"], [role="dialog"]';
+    ? '[data-no-swipe="true"], button, a, input, textarea, select, [role="combobox"], [role="slider"], [role="dialog"]'
+    : '[data-no-swipe="true"], button, a, input, textarea, select, [role="button"], [role="combobox"], [role="slider"], [role="dialog"]';
   return Boolean(target.closest(selector));
 }
 

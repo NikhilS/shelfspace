@@ -2,8 +2,8 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {useParams} from 'react-router-dom';
 import {AnimatePresence, m} from 'motion/react';
 import {ArrowLeft, BookmarkPlus, Check} from 'lucide-react';
-import {Button} from '@/components/ui/button';
-import {BookLoader} from '@/components/ui/loader';
+import {Button} from '../components/ui/button';
+import {BookLoader} from '../components/ui/loader';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {cn, toTitleCase} from '../lib/utils';
 import {

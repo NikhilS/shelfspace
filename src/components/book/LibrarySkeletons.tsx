@@ -10,7 +10,7 @@ import {
   Plus,
   Inbox,
 } from 'lucide-react';
-import {Library, Book} from '../../types';
+import {type Library, type Book} from '../../types';
 import {toTitleCase, formatCompactNumber} from '../../lib/utils';
 
 export type LibrarySkeletonViewType =

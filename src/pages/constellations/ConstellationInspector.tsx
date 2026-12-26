@@ -9,8 +9,8 @@ import {
 } from 'lucide-react';
 import type {ScatterPoint} from '../../hooks/useConstellationData';
 import type {CrossClusterBridge} from '../../lib/clustering';
-import {Button} from '@/components/ui/button';
-import {CompactBookRow} from '@/components/ui/compact-book-row';
+import {Button} from '../../components/ui/button';
+import {CompactBookRow} from '../../components/ui/compact-book-row';
 import {ArchivalCoverImage} from '../../components/book/ArchivalCoverImage';
 import {
   type ClusterGeometry,

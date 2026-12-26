@@ -11,10 +11,6 @@ import {
   type UserProfile,
 } from '../../schemas/libraryApi';
 import {normalizeFirestoreTimestamp} from './book/bookPartitioner';
-import {
-  scheduleUserProfileSelfHeal,
-  stripDeprecatedUserProfileFields,
-} from './legacyQuarantine';
 
 const MAX_DISMISSED_RECOMMENDATIONS = 120;
 
@@ -137,27 +133,17 @@ export const userProfileConverter = {
       delete candidate.updatedAt;
     }
 
-    const deletePatch = stripDeprecatedUserProfileFields(candidate, raw);
-
     for (const key of Object.keys(candidate)) {
       if (candidate[key] === undefined) {
         delete candidate[key];
       }
     }
 
-    const parsedProfile = validateFirestoreReadPayload(
-      storedUserProfileDocSchema,
-      candidate,
-      {
-        entity: 'StoredUserProfileDoc',
-        documentPath: `/users/${uid}`,
-        operation: 'read',
-      },
-    );
-
-    scheduleUserProfileSelfHeal(uid, deletePatch);
-
-    return parsedProfile;
+    return validateFirestoreReadPayload(storedUserProfileDocSchema, candidate, {
+      entity: 'StoredUserProfileDoc',
+      documentPath: `/users/${uid}`,
+      operation: 'read',
+    });
   },
 };
 

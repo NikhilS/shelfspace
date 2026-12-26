@@ -24,9 +24,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
-} from '@/components/ui/dialog';
-import {Button} from '@/components/ui/button';
-import {SegmentedControl} from '@/components/ui/segmented-control';
+} from '../ui/dialog';
+import {Button} from '../ui/button';
+import {SegmentedControl} from '../ui/segmented-control';
 import {useAuth} from '../../stores/authStore';
 import {useAppStore, type ThemeMode} from '../../stores/appStore';
 import {useAppPermissions} from '../../hooks/useAppPermissions';

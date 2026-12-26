@@ -1,4 +1,4 @@
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import type express from 'express';
 import * as firestoreAdmin from 'firebase-admin/firestore';
 import {z} from 'zod';
@@ -412,12 +412,9 @@ export function createRateLimiter(options: RateLimitOptions) {
  * Tracks active Server-Sent Events (SSE) connections per user to prevent connection exhaustion.
  */
 export class SseConcurrencyTracker {
-  private activeCounts = new Map<string, number>();
-  private readonly maxPerUser: number;
+  private readonly activeCounts = new Map<string, number>();
 
-  constructor(maxPerUser = 5) {
-    this.maxPerUser = maxPerUser;
-  }
+  constructor(private readonly maxPerUser = 5) {}
 
   tryAcquire(userId: string): (() => void) | null {
     const current = this.activeCounts.get(userId) || 0;

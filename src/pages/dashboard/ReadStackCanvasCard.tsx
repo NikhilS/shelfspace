@@ -1,4 +1,5 @@
-import React, {
+import type React from 'react';
+import {
   useEffect,
   useLayoutEffect,
   useRef,
@@ -15,8 +16,8 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import {toTitleCase} from '../../lib/utils';
-import {Button} from '@/components/ui/button';
-import {BedsideStackIllustration} from '@/components/ui/empty-state-illustrations';
+import {Button} from '../../components/ui/button';
+import {BedsideStackIllustration} from '../../components/ui/empty-state-illustrations';
 import {ArchivalCoverImage} from '../../components/book/ArchivalCoverImage';
 import {SharedCoverFrame} from '../../components/book/SharedCoverFrame';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';

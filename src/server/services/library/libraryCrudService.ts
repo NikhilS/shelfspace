@@ -6,7 +6,7 @@ import {
   validateFirestoreWritePayload,
 } from '../../../schemas/common';
 import {
-  LibraryScope,
+  type LibraryScope,
   libraryHeroConfigSchema,
   storedLibraryDocSchema,
   type LibraryHeroConfig,
@@ -20,10 +20,6 @@ import {evaluateRoleFromLibraryData} from './libraryShareService';
 import {LibraryMetadataCache} from './libraryMetadataCache';
 import {normalizeFirestoreTimestamp} from '../book/bookPartitioner';
 import {hashStringToSeed} from './heroCoverVerifier';
-import {
-  collectDeprecatedLibraryFieldDeletes,
-  scheduleLibrarySelfHeal,
-} from '../legacyQuarantine';
 import {deleteAllLibraryStorageBlobs} from './coverStorageCleanup';
 
 /**
@@ -87,20 +83,15 @@ export function computeCollaboratorEmails(
 }
 
 /**
- * Parses a `/libraries/{docId}` snapshot read from Firestore. If any deprecated
- * pre-migration library keys (e.g., `sharedWith`) remain on disk or `collaboratorEmails`
- * is missing entries present in `access`, normalizes the snapshot before strict
- * `libraryDocConverter.fromFirestore` validation and asynchronously self-heals Firestore.
+ * Parses a `/libraries/{docId}` snapshot read from Firestore, ensuring
+ * `collaboratorEmails` is synthesized from `access` when absent before
+ * running strict `libraryDocConverter.fromFirestore` validation.
  */
 export function parseAndSelfHealLibrarySnapshot(
   docId: string,
   raw: Record<string, unknown>,
   fallbackOwnerId = 'unknown_owner',
-  docRef?: FirebaseFirestore.DocumentReference,
 ): StoredLibraryDoc {
-  const healPatch = collectDeprecatedLibraryFieldDeletes(raw);
-  const deprecatedKeys = Object.keys(healPatch);
-
   const rawAccess =
     raw.access && typeof raw.access === 'object' && !Array.isArray(raw.access)
       ? (raw.access as Record<string, string>)
@@ -118,19 +109,9 @@ export function parseAndSelfHealLibrarySnapshot(
         email => !existingCollaborators.includes(email),
       ));
 
-  let cleanedRaw = raw;
-  if (deprecatedKeys.length > 0 || needsCollaboratorBackfill) {
-    cleanedRaw = {...raw};
-    for (const key of deprecatedKeys) {
-      delete cleanedRaw[key];
-    }
-    if (needsCollaboratorBackfill) {
-      cleanedRaw.collaboratorEmails = expectedCollaborators;
-      healPatch.collaboratorEmails = expectedCollaborators;
-    }
-
-    scheduleLibrarySelfHeal(docId, healPatch, docRef);
-  }
+  const cleanedRaw = needsCollaboratorBackfill
+    ? {...raw, collaboratorEmails: expectedCollaborators}
+    : raw;
 
   return libraryDocConverter.fromFirestore(docId, cleanedRaw, fallbackOwnerId);
 }
@@ -336,7 +317,6 @@ export async function getUserLibraries(
           docSnap.id,
           rawData,
           userId,
-          docSnap.ref,
         );
         LibraryMetadataCache.set(docSnap.id, storedLib);
         const ownerId = storedLib.ownerId;
@@ -431,7 +411,6 @@ export async function getLibrary(
 ): Promise<Library> {
   let data: Record<string, unknown>;
   let fetchedFromFirestore = false;
-  let fetchedRef: FirebaseFirestore.DocumentReference | undefined;
 
   if (options?.prefetchedData) {
     data = options.prefetchedData;
@@ -470,17 +449,11 @@ export async function getLibrary(
       } else {
         data = libSnap.data() || {};
         fetchedFromFirestore = true;
-        fetchedRef = libRef;
       }
     }
   }
 
-  const storedLib = parseAndSelfHealLibrarySnapshot(
-    libraryId,
-    data,
-    userId,
-    fetchedRef,
-  );
+  const storedLib = parseAndSelfHealLibrarySnapshot(libraryId, data, userId);
   if (fetchedFromFirestore) {
     LibraryMetadataCache.set(libraryId, storedLib);
   }
@@ -814,9 +787,8 @@ export async function deleteLibrary(
 
     // Pre-fetch reviews subcollections in bounded concurrency chunks of 25
     const REVIEW_FETCH_CONCURRENCY = 25;
-    const reviewSnaps = new Array<FirebaseFirestore.QuerySnapshot | undefined>(
-      booksSnap.docs.length,
-    );
+    const reviewSnaps: Array<FirebaseFirestore.QuerySnapshot | undefined> =
+      Array.from({length: booksSnap.docs.length}, () => undefined);
     for (
       let start = 0;
       start < booksSnap.docs.length;

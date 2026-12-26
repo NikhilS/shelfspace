@@ -15,7 +15,7 @@ import {
 } from '../lib/queryClient';
 import {clearCachedAppPermissions} from '../hooks/useAppPermissions';
 import {trpcVanilla} from '../lib/trpc';
-import {useAuthStore, AuthState} from '../stores/authStore';
+import {useAuthStore, type AuthState} from '../stores/authStore';
 
 const PROFILE_FINGERPRINT_PREFIX = 'bookish_profile_fp_';
 

@@ -12,7 +12,7 @@ import {
   Search,
   BarChart3,
 } from 'lucide-react';
-import {SegmentedControl} from '@/components/ui/segmented-control';
+import {SegmentedControl} from '../../components/ui/segmented-control';
 import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
 import {deriveArchivalClothHex} from '../../lib/archivalPalette';
 import {EDITORIAL_EASE} from '../../lib/motion';

@@ -4,17 +4,18 @@ import {BookDetailsView} from './BookDetailsView';
 import {getRouteBoundaryKey} from '../components/layout/ScrollToTop';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {Book} from '../types';
+import {type Book} from '../types';
 import {useCoverTransitionStore} from '../stores/coverTransitionStore';
 
-const createTestQueryClient = () =>
-  new QueryClient({
+function createTestQueryClient() {
+  return new QueryClient({
     defaultOptions: {
       queries: {
         retry: false,
       },
     },
   });
+}
 
 const mockBooksList: Book[] = [
   {

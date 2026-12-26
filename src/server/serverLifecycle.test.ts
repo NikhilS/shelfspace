@@ -1,11 +1,11 @@
 // @vitest-environment node
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
-import fs from 'fs';
-import http from 'http';
-import type {AddressInfo} from 'net';
-import os from 'os';
-import path from 'path';
-import {PassThrough} from 'stream';
+import fs from 'node:fs';
+import http from 'node:http';
+import type {AddressInfo} from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import {PassThrough} from 'node:stream';
 import {getPublicRuntimeConfigFromEnv, validateRuntimeEnv} from './config/env';
 import {createApiApp, type LoadedBackendModules} from './createApiApp';
 import {

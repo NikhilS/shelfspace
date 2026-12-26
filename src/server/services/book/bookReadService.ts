@@ -16,7 +16,6 @@ import {
   computePrimaryGenreLower,
   stripInlineDataSpineFromBook,
 } from './bookPartitioner';
-import {extractRescuedLegacyBookDetails} from '../legacyQuarantine';
 import {
   computeReadingStateKey,
   fetchUserReadingStateForBook,
@@ -191,19 +190,16 @@ export async function getBook(
     rawBookData,
     `/libraries/${libraryId}/books/${bookSnap.id}`,
   );
-  const rescuedHeavy = extractRescuedLegacyBookDetails(rawBookData);
-  const persistedHeavy: StoredBookDetailsDoc =
+  const heavyData: StoredBookDetailsDoc =
     detailSnap && detailSnap.exists
-      ? bookDetailsDocConverter.fromFirestore(
-          bookSnap.id,
-          detailSnap.data() || {},
-          `/libraries/${libraryId}/bookDetails/${bookSnap.id}`,
-        )
+      ? {
+          ...bookDetailsDocConverter.fromFirestore(
+            bookSnap.id,
+            detailSnap.data() || {},
+            `/libraries/${libraryId}/bookDetails/${bookSnap.id}`,
+          ),
+        }
       : {};
-  const heavyData: StoredBookDetailsDoc = {
-    ...rescuedHeavy,
-    ...persistedHeavy,
-  };
   // Never ship 3072-float embeddings on book.get / PrefetchAdjacentBooks responses
   delete heavyData.embedding;
 

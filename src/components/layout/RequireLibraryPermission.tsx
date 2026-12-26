@@ -1,12 +1,13 @@
-import React, {useEffect, useRef} from 'react';
+import type React from 'react';
+import {useEffect, useRef} from 'react';
 import {useParams, useLocation, useNavigate} from 'react-router-dom';
 import {useAuth} from '../../stores/authStore';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {useLibraryPermissions} from '../../hooks/useLibraryPermissions';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {AlertCircle, ArrowLeft} from 'lucide-react';
-import {Button} from '@/components/ui/button';
-import {BookshelfBookendsIllustration} from '@/components/ui/empty-state-illustrations';
+import {Button} from '../ui/button';
+import {BookshelfBookendsIllustration} from '../ui/empty-state-illustrations';
 import {SuspenseFallbackRouter} from './SuspenseFallbackRouter';
 import {trpc} from '../../lib/trpc';
 import {preloadRouteByPathname} from '../../lib/routePreload';

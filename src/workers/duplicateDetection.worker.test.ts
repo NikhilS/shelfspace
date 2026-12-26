@@ -1,5 +1,5 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {Book} from '../types';
+import {type Book} from '../types';
 import type {
   DuplicateWorkerRequest,
   DuplicateWorkerResponse,

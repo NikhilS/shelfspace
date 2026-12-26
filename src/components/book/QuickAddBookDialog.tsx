@@ -8,8 +8,8 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
-} from '@/components/ui/dialog';
-import {Input} from '@/components/ui/input';
+} from '../ui/dialog';
+import {Input} from '../ui/input';
 import {BookSearch} from '../import/BookSearch';
 import {
   useAddBooks,

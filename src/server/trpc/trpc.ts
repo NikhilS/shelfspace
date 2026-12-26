@@ -1,6 +1,5 @@
-import * as trpcExpress from '@trpc/server/adapters/express';
+import type * as trpcExpress from '@trpc/server/adapters/express';
 import {createSecurityContext} from '../auth/context';
-import {PermissionService} from '../auth/permissions';
 import {
   router,
   publicProcedure,
@@ -11,13 +10,7 @@ import {
   libraryProcedure,
   t,
 } from '../auth/procedures';
-import type {AuthUser, SecurityContext} from '../auth/types';
-
-// Backward compatibility alias for ContextUser
-export type ContextUser = AuthUser;
-
-// Backward compatibility alias for Context
-export type Context = SecurityContext;
+import type {SecurityContext} from '../auth/types';
 
 /**
  * Creates tRPC context by delegating to the unified SecurityContext builder.
@@ -42,27 +35,3 @@ export {
   libraryProcedure,
   t,
 };
-
-/**
- * Backward compatibility helper for checking library write access securely server-side.
- */
-export async function verifyLibraryWriteAccess(
-  libraryId: string,
-  user: ContextUser | null,
-): Promise<boolean> {
-  return Boolean(
-    await PermissionService.verifyLibraryWriteAccess(libraryId, user),
-  );
-}
-
-/**
- * Backward compatibility helper for checking library read access securely server-side.
- */
-export async function verifyLibraryReadAccess(
-  libraryId: string,
-  user: ContextUser | null,
-): Promise<boolean> {
-  return Boolean(
-    await PermissionService.verifyLibraryReadAccess(libraryId, user),
-  );
-}

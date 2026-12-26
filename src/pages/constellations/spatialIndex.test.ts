@@ -1,7 +1,7 @@
 import {describe, it, expect} from 'vitest';
 import {SpatialGridIndex} from './spatialIndex';
-import {ScatterPoint} from '../../hooks/useConstellationData';
-import {ClusterGeometry} from './types';
+import {type ScatterPoint} from '../../hooks/useConstellationData';
+import {type ClusterGeometry} from './types';
 
 function makePoint(
   id: string,
