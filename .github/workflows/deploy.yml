@@ -1,0 +1,239 @@
+name: Deploy Production (bookish.ai.studio)
+
+on:
+  workflow_run:
+    workflows: ['CI']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Git ref or commit SHA on main to deploy (defaults to main)'
+        required: false
+        default: 'main'
+
+permissions:
+  contents: read
+  checks: read
+  id-token: write
+
+concurrency:
+  group: deploy-production-bookish
+  cancel-in-progress: false
+
+env:
+  GCP_PROJECT_ID: ai-studio-project-491616
+  GCP_PROJECT_NUMBER: '864506295108'
+  GCP_REGION: us-west1
+  CLOUD_RUN_SERVICE: book-ish
+  AR_REPO: bookish
+  PROD_URL: https://bookish.ai.studio
+  RUNTIME_SA: bookish-runner@ai-studio-project-491616.iam.gserviceaccount.com
+  TASKS_INVOKER_SA: bookish-tasks-invoker@ai-studio-project-491616.iam.gserviceaccount.com
+  DEPLOYER_SA: github-deployer@ai-studio-project-491616.iam.gserviceaccount.com
+  WIF_PROVIDER: projects/864506295108/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+
+jobs:
+  deploy:
+    name: Build & Deploy to bookish.ai.studio
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.conclusion == 'success'
+      )
+    environment:
+      name: production
+      url: https://bookish.ai.studio
+    steps:
+      - name: Resolve target commit SHA
+        id: target
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            TARGET_SHA="${{ github.event.workflow_run.head_sha }}"
+          else
+            REF="${{ inputs.ref || 'main' }}"
+            TARGET_SHA=$(gh api "repos/${{ github.repository }}/commits/${REF}" --jq '.sha')
+          fi
+          SHORT_SHA="${TARGET_SHA:0:7}"
+          echo "sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "Resolved target commit: ${TARGET_SHA} (${SHORT_SHA})"
+
+      - name: Verify all 5 required CI and Secret Scan checks succeeded on target SHA
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
+        run: |
+          set -euo pipefail
+          REQUIRED_CHECKS=(
+            "verify"
+            "firestore-emulator"
+            "docker-smoke"
+            "playwright-e2e"
+            "Secret Scan (Gitleaks + Repo + Client Bundle)"
+          )
+
+          for attempt in $(seq 1 12); do
+            JSON=$(gh api "repos/${{ github.repository }}/commits/${TARGET_SHA}/check-runs?per_page=100")
+            ALL_PASSED=1
+            STILL_RUNNING=0
+
+            for check_name in "${REQUIRED_CHECKS[@]}"; do
+              # Evaluate the latest run matching each required check name
+              RESULT=$(echo "$JSON" | jq -r --arg name "$check_name" '
+                [.check_runs[] | select(.name == $name)]
+                | sort_by(.id)
+                | last
+                | if . == null then "missing:missing" else "\(.status):\(.conclusion // "none")" end
+              ')
+              STATUS="${RESULT%%:*}"
+              CONCLUSION="${RESULT#*:}"
+              echo "[check] ${check_name} -> status=${STATUS} conclusion=${CONCLUSION}"
+
+              if [ "$STATUS" = "completed" ] && [ "$CONCLUSION" = "success" ]; then
+                continue
+              elif [ "$STATUS" = "queued" ] || [ "$STATUS" = "in_progress" ] || [ "$STATUS" = "missing" ]; then
+                ALL_PASSED=0
+                STILL_RUNNING=1
+              else
+                echo "::error::Required check '${check_name}' did not succeed on ${TARGET_SHA} (status=${STATUS}, conclusion=${CONCLUSION}). Aborting deploy."
+                exit 1
+              fi
+            done
+
+            if [ "$ALL_PASSED" -eq 1 ]; then
+              echo "All 5 required checks passed on ${TARGET_SHA}."
+              exit 0
+            fi
+
+            if [ "$STILL_RUNNING" -eq 1 ] && [ "$attempt" -lt 12 ]; then
+              echo "Waiting 10s for in-progress checks (attempt ${attempt}/12)..."
+              sleep 10
+            fi
+          done
+
+          echo "::error::Timed out waiting for all required checks to succeed on ${TARGET_SHA}."
+          exit 1
+
+      - name: Checkout verified commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+
+      - name: Capture commit timestamp for build metadata
+        id: buildmeta
+        run: |
+          set -euo pipefail
+          COMMIT_TS=$(git show -s --format=%cI HEAD)
+          echo "timestamp=${COMMIT_TS}" >> "$GITHUB_OUTPUT"
+          echo "Commit timestamp: ${COMMIT_TS}"
+
+      - name: Authenticate to Google Cloud via Workload Identity Federation
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOYER_SA }}
+
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v3
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Build and push linux/amd64 container image
+        id: image
+        run: |
+          set -euo pipefail
+          IMAGE_BASE="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${AR_REPO}/app"
+          IMAGE_SHA="${IMAGE_BASE}:${{ steps.target.outputs.short_sha }}"
+          IMAGE_LATEST="${IMAGE_BASE}:latest"
+
+          docker build \
+            --platform=linux/amd64 \
+            --build-arg "GIT_COMMIT_SHA=${{ steps.target.outputs.sha }}" \
+            --build-arg "GIT_COMMIT_TIMESTAMP=${{ steps.buildmeta.outputs.timestamp }}" \
+            -t "${IMAGE_SHA}" \
+            -t "${IMAGE_LATEST}" \
+            .
+
+          docker push "${IMAGE_SHA}"
+          docker push "${IMAGE_LATEST}"
+
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE_SHA}")
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "Pushed immutable image: ${DIGEST}"
+
+      - name: Deploy revision to Cloud Run (book-ish in us-west1)
+        id: deploy
+        run: |
+          set -euo pipefail
+          gcloud run deploy "${CLOUD_RUN_SERVICE}" \
+            --project="${GCP_PROJECT_ID}" \
+            --region="${GCP_REGION}" \
+            --image="${{ steps.image.outputs.digest }}" \
+            --service-account="${RUNTIME_SA}" \
+            --port=8080 \
+            --cpu=1 \
+            --memory=1Gi \
+            --cpu-throttling \
+            --min-instances=0 \
+            --max-instances=2 \
+            --max=2 \
+            --concurrency=80 \
+            --timeout=1800 \
+            --startup-probe="httpGet.path=/api/ready,httpGet.port=8080,initialDelaySeconds=2,periodSeconds=3,timeoutSeconds=3,failureThreshold=20" \
+            --liveness-probe="httpGet.path=/api/health,httpGet.port=8080,initialDelaySeconds=10,periodSeconds=30,timeoutSeconds=5,failureThreshold=3" \
+            --set-env-vars="NODE_ENV=production,APP_URL=${PROD_URL},FIREBASE_PROJECT_ID=${GCP_PROJECT_ID},FIRESTORE_DATABASE_ID=ai-studio-6fef0e30-0700-498b-b173-2d35028684f8,FIREBASE_STORAGE_BUCKET=ai-studio-project-491616.firebasestorage.app,CLOUD_TASKS_QUEUE=projects/${GCP_PROJECT_ID}/locations/${GCP_REGION}/queues/bookish-enrichment,CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL=${TASKS_INVOKER_SA},ENRICHMENT_WORKER_AUDIENCE=${PROD_URL},RATE_LIMIT_STORE=firestore,LOG_FORMAT=json" \
+            --set-secrets="GEMINI_API_KEY=GEMINI_API_KEY:latest,BOOKS_API_KEY=BOOKS_API_KEY:latest,HARDCOVER_API_KEY=HARDCOVER_API_KEY:latest,GOOGLE_MAPS_API_KEY=GOOGLE_MAPS_API_KEY:latest" \
+            --quiet
+
+          REVISION=$(gcloud run services describe "${CLOUD_RUN_SERVICE}" \
+            --project="${GCP_PROJECT_ID}" \
+            --region="${GCP_REGION}" \
+            --format="value(status.latestReadyRevisionName)" \
+            --quiet)
+          echo "revision=${REVISION}" >> "$GITHUB_OUTPUT"
+          echo "Live ready revision: ${REVISION}"
+
+      - name: Post-deploy live verification on bookish.ai.studio
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 12); do
+            if curl -sf "${PROD_URL}/api/ready" | grep -q '"ready"'; then
+              break
+            fi
+            if [ "$i" -eq 12 ]; then
+              echo "::error::${PROD_URL}/api/ready did not return ready after deploy."
+              exit 1
+            fi
+            sleep 3
+          done
+
+          curl -sf "${PROD_URL}/api/health" | grep -q '"ok"'
+          curl -sf "${PROD_URL}/api/ready" | grep -q '"ready"'
+
+          MAP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${PROD_URL}/server.cjs.map")
+          test "$MAP_STATUS" = "404"
+
+          HTML=$(curl -sf "${PROD_URL}/")
+          echo "$HTML" | grep -q "__BOOKISH_PUBLIC_CONFIG__"
+
+          {
+            echo "### Production Deployment Verified"
+            echo ""
+            echo "- **URL:** ${PROD_URL}"
+            echo "- **Cloud Run Service:** \`${CLOUD_RUN_SERVICE}\` (\`${GCP_REGION}\`)"
+            echo "- **Revision:** \`${{ steps.deploy.outputs.revision }}\`"
+            echo "- **Commit:** \`${{ steps.target.outputs.short_sha }}\`"
+            echo "- **Image:** \`${{ steps.image.outputs.digest }}\`"
+            echo "- **Probes:** \`/api/health\` (200 ok), \`/api/ready\` (200 ready), \`/server.cjs.map\` (404), \`/\` (200 + runtime config)"
+          } >> "$GITHUB_STEP_SUMMARY"

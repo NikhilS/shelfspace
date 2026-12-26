@@ -32,30 +32,39 @@ Runtime non-secret environment variables (`--set-env-vars`):
 - `FIREBASE_PROJECT_ID=ai-studio-project-491616`
 - `FIRESTORE_DATABASE_ID=ai-studio-6fef0e30-0700-498b-b173-2d35028684f8`
 - `FIREBASE_STORAGE_BUCKET=ai-studio-project-491616.firebasestorage.app`
-- `CLOUD_TASKS_QUEUE=projects/ai-studio-project-491616/locations/us-central1/queues/bookish-enrichment`
+- `CLOUD_TASKS_QUEUE=projects/ai-studio-project-491616/locations/us-west1/queues/bookish-enrichment`
 - `CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL=bookish-tasks-invoker@ai-studio-project-491616.iam.gserviceaccount.com`
-- `ENRICHMENT_WORKER_AUDIENCE=https://<your-cloud-run-or-custom-domain>`
+- `ENRICHMENT_WORKER_AUDIENCE=https://bookish.ai.studio`
 - `RATE_LIMIT_STORE=firestore`
 - `LOG_FORMAT=json`
 
 > **Production Static Serving & Nonce CSP:** `src/server/productionStatic.ts` automatically serves build-time `.br` (Brotli q11) / `.gz` (Gzip 9) pre-compressed static assets (`Vary: Accept-Encoding`), injects `window.__BOOKISH_PUBLIC_CONFIG__` and a per-request cryptographic CSP nonce (`nonce="__CSP_NONCE__"`, zero `'unsafe-inline'` scripts) into `< 8 KB` `dist/index.html`, and returns `404` for `*.map`, `/.vite/*`, and `server.*` paths.
 
-## 3. Recommended Cloud Run Service Flags
+## 3. Automated GitHub Actions Production Deployment (`.github/workflows/deploy.yml`)
+
+Every push/merge to `main` automatically deploys to **`https://bookish.ai.studio`** (Cloud Run service `book-ish` in `us-west1`) once **all 5 required checks** (`verify`, `firestore-emulator`, `docker-smoke`, `playwright-e2e`, and `Secret Scan (Gitleaks + Repo + Client Bundle)`) pass on that commit SHA:
+
+- **Keyless Auth (OIDC):** Uses Workload Identity Federation (`projects/864506295108/locations/global/workloadIdentityPools/github-pool/providers/github-provider`) impersonating `github-deployer@ai-studio-project-491616.iam.gserviceaccount.com`, strictly locked to `assertion.repository == 'NikhilS/shelfspace' && assertion.ref == 'refs/heads/main'`.
+- **Artifact Registry:** Pushes immutable digest-pinned images to `us-west1-docker.pkg.dev/ai-studio-project-491616/bookish/app:<short-sha>` (with an automated cleanup policy keeping the latest 10 versions).
+- **Manual Deploy / Rollback:** Trigger **Actions → Deploy Production (bookish.ai.studio) → Run workflow** for any verified commit SHA on `main`, or route traffic immediately to a previous Cloud Run revision via `gcloud run services update-traffic book-ish --region=us-west1 --to-revisions=<REVISION>=100 --project=ai-studio-project-491616`.
+
+### Cloud Run Service Flags (`book-ish`, `us-west1`)
 
 ```bash
-gcloud run deploy bookish \
+gcloud run deploy book-ish \
   --project=ai-studio-project-491616 \
-  --region=us-central1 \
-  --image=us-central1-docker.pkg.dev/ai-studio-project-491616/bookish/app:<TAG> \
+  --region=us-west1 \
+  --image=us-west1-docker.pkg.dev/ai-studio-project-491616/bookish/app:<TAG> \
   --service-account=bookish-runner@ai-studio-project-491616.iam.gserviceaccount.com \
+  --port=8080 \
   --cpu-throttling \
   --min-instances=0 \
   --max-instances=2 \
+  --max=2 \
   --cpu=1 \
   --memory=1Gi \
   --concurrency=80 \
-  --timeout=1800 \
-  --allow-unauthenticated
+  --timeout=1800
 ```
 
 Configure startup/liveness probes:

@@ -7,6 +7,10 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
+ARG GIT_COMMIT_SHA=""
+ARG GIT_COMMIT_TIMESTAMP=""
+ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA} \
+    GIT_COMMIT_TIMESTAMP=${GIT_COMMIT_TIMESTAMP}
 RUN npm run build \
   && test -f build/server.cjs \
   && test ! -f dist/server.cjs \
