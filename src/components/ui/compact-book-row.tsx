@@ -128,7 +128,7 @@ export function CompactBookRow({
   );
 
   const rootClassName = cn(
-    'block w-full text-left rounded-xl p-3 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer',
+    'block w-full min-w-0 overflow-hidden text-left rounded-xl p-3 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer',
     className,
   );
 

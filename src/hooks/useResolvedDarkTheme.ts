@@ -31,6 +31,7 @@ export function useResolvedDarkTheme(): boolean {
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     readSystemPrefersDark(),
   );
+  const [domDark, setDomDark] = useState<boolean>(() => readDomDarkClass());
 
   useEffect(() => {
     if (
@@ -53,11 +54,30 @@ export function useResolvedDarkTheme(): boolean {
     };
   }, []);
 
+  useEffect(() => {
+    if (
+      typeof document === 'undefined' ||
+      typeof MutationObserver === 'undefined'
+    ) {
+      return undefined;
+    }
+
+    setDomDark(readDomDarkClass());
+    const observer = new MutationObserver(() => {
+      setDomDark(readDomDarkClass());
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'data-theme'],
+    });
+    return () => observer.disconnect();
+  }, []);
+
   if (theme === 'dark') {
     return true;
   }
   if (theme === 'light') {
     return false;
   }
-  return systemDark || readDomDarkClass();
+  return systemDark || domDark;
 }

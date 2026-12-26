@@ -223,17 +223,19 @@ describe('ConstellationMap & Celestial Math Engine', () => {
 
     const tier3 = computeSemanticLod(3.4);
     expect(tier3.tier).toBe(3);
-    expect(tier3.tierLabel).toBe('Book Covers');
-    expect(tier3.coverOpacity).toBe(1);
+    expect(tier3.tierLabel).toBe('Close-Up');
+    expect(tier3.titleOpacity).toBe(1);
+    expect(tier3.coverOpacity).toBe(0);
+    expect(tier3.starScaleMultiplier).toBe(1);
     expect(tier3.bannerOpacity).toBe(0);
   });
 
-  it('renders ConstellationChart inspector, clickable territory banners, slide-over drawer controls, and locks onto stars and neighbors', () => {
+  it('renders ConstellationChart persistent inspector, clickable unboxed theme labels, reading status filters, and locks onto books and kindred neighbors', () => {
     const sampleData: ScatterPoint[] = [
       {
         id: 'b1',
-        x: -35,
-        y: -20,
+        x: -65,
+        y: -25,
         clusterId: 0,
         book: {
           id: 'b1',
@@ -241,6 +243,7 @@ describe('ConstellationMap & Celestial Math Engine', () => {
           author: 'Frank Herbert',
           primaryGenre: 'Science Fiction',
           publishedDate: '1965',
+          readingStatus: 'finished',
         },
         neighbors: [
           {
@@ -254,7 +257,7 @@ describe('ConstellationMap & Celestial Math Engine', () => {
       },
       {
         id: 'b2',
-        x: -25,
+        x: -45,
         y: -15,
         clusterId: 0,
         book: {
@@ -263,6 +266,7 @@ describe('ConstellationMap & Celestial Math Engine', () => {
           author: 'Dan Simmons',
           primaryGenre: 'Science Fiction',
           publishedDate: '1989',
+          readingStatus: 'reading',
         },
         neighbors: [
           {
@@ -276,7 +280,7 @@ describe('ConstellationMap & Celestial Math Engine', () => {
       },
       {
         id: 'b3',
-        x: 40,
+        x: 75,
         y: 30,
         clusterId: 1,
         book: {
@@ -285,6 +289,7 @@ describe('ConstellationMap & Celestial Math Engine', () => {
           author: 'Umberto Eco',
           primaryGenre: 'Historical Mystery',
           publishedDate: '1980',
+          readingStatus: 'want_to_read',
         },
         neighbors: [
           {
@@ -308,20 +313,30 @@ describe('ConstellationMap & Celestial Math Engine', () => {
       </MemoryRouter>,
     );
 
-    // Default Atlas Index lists constellations and displays LOD tier in HUD
-    expect(screen.getByText('Celestial Atlas Index')).toBeTruthy();
+    // Default Theme Directory lists reading themes and displays LOD tier in scale footer
+    expect(screen.getByText('Theme Directory')).toBeTruthy();
     expect(screen.getByText('Atlas Overview')).toBeTruthy();
     expect(screen.getAllByText('Galactic Empires').length).toBeGreaterThan(0);
 
-    // Click constellation in Atlas Index or canvas banner to inspect its book roster
-    fireEvent.click(screen.getAllByText('Galactic Empires')[0]);
-    expect(screen.getByText('Constellation Territory')).toBeTruthy();
-    expect(screen.getAllByText('Dune').length).toBeGreaterThan(0);
+    // Filter by Reading Status and verify matching count updates cleanly
+    const finishedFilterBtn = screen.getByRole('button', {name: 'Finished'});
+    fireEvent.click(finishedFilterBtn);
+    expect(finishedFilterBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Matching Books')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name: 'All Statuses'}));
 
-    // Click a book in the constellation roster to lock onto its star
+    // Click theme in Theme Directory or unboxed canvas label to inspect its book roster
+    fireEvent.click(screen.getAllByText('Galactic Empires')[0]);
+    expect(screen.getByText('Reading Theme')).toBeTruthy();
+    expect(screen.getAllByText('Dune').length).toBeGreaterThan(0);
+    // Book covers stay hidden on the canvas until a star is tapped/clicked
+    expect(screen.queryByTestId('selected-star-cover-plate')).toBeNull();
+
+    // Click a book in the theme roster to lock onto its star
     fireEvent.click(screen.getAllByText('Dune')[0]);
     expect(screen.getByText('Selected Book')).toBeTruthy();
-    expect(screen.getByText('Nearest Semantic Neighbors')).toBeTruthy();
+    expect(screen.getAllByTestId('selected-star-cover-plate')).toHaveLength(1);
+    expect(screen.getByText('Kindred Books')).toBeTruthy();
     expect(screen.getAllByText('94%').length).toBeGreaterThan(0);
     expect(screen.getByText('Open Book Details')).toBeTruthy();
 
@@ -357,16 +372,13 @@ describe('ConstellationMap & Celestial Math Engine', () => {
     fireEvent.click(screen.getAllByText('Hyperion')[0]);
     expect(screen.getByText('Dan Simmons')).toBeTruthy();
 
-    // Toggle slide-over drawer closed and reopen via toolbar toggle
-    fireEvent.click(screen.getByLabelText('Close inspector drawer'));
-    expect(screen.queryByText('Selected Book')).toBeNull();
-    fireEvent.click(screen.getByLabelText('Toggle Atlas Inspector Drawer'));
-    expect(screen.getByText('Selected Book')).toBeTruthy();
+    // Clear selection returns the persistent rail to Theme Directory cleanly and hides the cover plate
+    fireEvent.click(screen.getByLabelText('Clear selection'));
+    expect(screen.getByText('Theme Directory')).toBeTruthy();
+    expect(screen.queryByTestId('selected-star-cover-plate')).toBeNull();
 
     // Verify the Inspector renders outside the map canvas overlay container so smaller screens have an unobstructed map
-    const inspector = screen.getByLabelText(
-      'Curatorial Constellation Inspector',
-    );
+    const inspector = screen.getByLabelText('Theme and Book Inspector');
     const semanticOverlay = screen.getByLabelText(
       'Constellation Map Semantic Overlay',
     );
@@ -477,7 +489,18 @@ describe('ConstellationMap & Celestial Math Engine', () => {
       expect(
         screen.getByTestId('bulk-enrichment-cta-banner'),
       ).toBeInTheDocument();
+      expect(
+        document.getElementById('constellation-interaction-stage'),
+      ).not.toBeNull();
     });
+
+    const stageEl = document.getElementById('constellation-interaction-stage');
+    const bannerEl = screen.getByTestId('bulk-enrichment-cta-banner');
+    expect(
+      stageEl &&
+        stageEl.compareDocumentPosition(bannerEl) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 
     expect(
       screen.getByText('1 book is missing semantic embeddings'),
@@ -601,5 +624,8 @@ describe('ConstellationMap & Celestial Math Engine', () => {
       ).toBeGreaterThan(0);
     });
     expect(trpcVanilla.book.getBookDetailsChunk.mutate).not.toHaveBeenCalled();
+    expect(
+      trpcVanilla.book.saveConstellationTopology.mutate,
+    ).not.toHaveBeenCalled();
   });
 });

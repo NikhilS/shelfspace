@@ -1,3 +1,4 @@
+import type React from 'react';
 import type {BookDoc, ScatterPoint} from '../../hooks/useConstellationData';
 import type {
   Point2D,
@@ -6,53 +7,56 @@ import type {
 } from '../../lib/clustering';
 
 /**
- * Natural Mineral & Historical Bookbinding Pigment Palette — Light Mode (18 distinct pigments)
- * Matches the Warm Archival Studio aesthetic across book(ish).
+ * High-Chroma Editorial Cartographic Gouache & Ink Palette — Light Mode (18 pigments).
+ * Small scatter-plot marks lose ~60% perceived chroma relative to large UI fills, so
+ * adjacent theme indices are spaced around the full perceptual hue wheel for crisp
+ * legibility on Warm Archival Paper (#FAF7F2) without introducing neon UI chrome.
  */
 export const CLUSTER_COLORS_LIGHT = [
-  '#9A3412', // Terracotta Sienna
-  '#1F5D73', // Prussian Cartographic Ink
-  '#3F6A58', // Botanical Sage
-  '#B45309', // Raw Ochre / Amber Brass
-  '#7C2D12', // Venetian Madder
-  '#4A5D23', // Olive Moss
-  '#2B4C7E', // Delft Lapis
-  '#854D0E', // Antique Bronze
-  '#6B4C3E', // Warm Sepia / Walnut Ink
-  '#3D6B66', // Celadon Mineral Slate
-  '#833857', // Tyrian Plum / Cochineal
-  '#2D5A4C', // Verdigris Malachite
-  '#A16207', // Gilded Saffron
-  '#4C4975', // Indigo Woad
-  '#92400E', // Burnt Umber
-  '#385E72', // Baltic Slate
-  '#5C6B3C', // Lichen Green
-  '#7F3F2A', // Red Bole Clay
+  '#D13B1F', // Vermilion Cinnabar
+  '#1565C0', // Cobalt Ultramarine
+  '#15803D', // Botanical Emerald
+  '#C47B00', // Burnished Marigold
+  '#6D28D9', // Imperial Amethyst
+  '#0D8B82', // Malachite Viridian
+  '#BE185D', // Tyrian Magenta
+  '#EA580C', // Persimmon Flame
+  '#0284C7', // Aegean Cerulean
+  '#B91C1C', // Carmine Ruby
+  '#65940A', // Moss Chartreuse
+  '#3E3CD4', // Lapis Indigo
+  '#A21CAF', // Orchid Plum
+  '#0F766E', // Deep Peacock
+  '#9A3412', // Burnt Sienna
+  '#A16207', // Saffron Citrine
+  '#0369A1', // Aegean Sapphire
+  '#047857', // Forest Pine
 ];
 
 /**
- * Luminous Mineral Pigment Palette — Dark Mode (18 high-contrast pigments, L* >= 62 on #12100E)
- * Preserves thematic hue families while maintaining crisp legibility on obsidian vellum.
+ * Luminous Jewel & Enamel Pigment Palette — Dark Mode (18 saturated pigments on #161310).
+ * Paired 1-to-1 by hue with Light Mode while avoiding chalky pastels so every cluster
+ * reads distinctly on warm espresso obsidian.
  */
 export const CLUSTER_COLORS_DARK = [
-  '#FB923C', // Luminous Terracotta
-  '#38BDF8', // Luminous Prussian Sky
-  '#4ADE80', // Luminous Botanical Jade
-  '#FBBF24', // Luminous Amber Brass
-  '#FB7185', // Luminous Venetian Rose
-  '#A3E635', // Luminous Olive Chartreuse
-  '#60A5FA', // Luminous Delft Azure
-  '#F59E0B', // Luminous Antique Gold
-  '#D6B89C', // Luminous Parchment Sepia
-  '#2DD4BF', // Luminous Celadon Teal
-  '#F472B6', // Luminous Tyrian Blossom
-  '#34D399', // Luminous Malachite Mint
-  '#FACC15', // Luminous Gilded Saffron
-  '#A78BFA', // Luminous Indigo Iris
-  '#FDBA74', // Luminous Ochre Clay
-  '#7DD3FC', // Luminous Baltic Mist
-  '#BEF264', // Luminous Lichen Lime
-  '#FCA5A5', // Luminous Red Bole Coral
+  '#FF5A36', // Luminous Vermilion
+  '#3B96FF', // Radiant Cobalt
+  '#22C55E', // Jewel Emerald
+  '#F5A623', // Saffron Gold
+  '#A26BFF', // Royal Amethyst
+  '#14CCB8', // Turquoise Viridian
+  '#F44398', // Vivid Tyrian Rose
+  '#FF8533', // Tangerine Flame
+  '#29B8F8', // Aegean Cerulean
+  '#F43F5E', // Ruby Carmine
+  '#99D91C', // Luminous Chartreuse
+  '#7480FF', // Lapis Periwinkle
+  '#E056E8', // Orchid Fuchsia
+  '#2DD4BF', // Peacock Cyan
+  '#E87A48', // Burnished Sienna
+  '#FACC15', // Gilded Citrine
+  '#60A5FA', // Sapphire Azure
+  '#34D399', // Spring Jade
 ];
 
 /** Backward-compatible light palette alias. */
@@ -60,13 +64,18 @@ export const CLUSTER_COLORS = CLUSTER_COLORS_LIGHT;
 
 export function getClusterColor(clusterId: number, isDark = false): string {
   if (clusterId < 0) {
-    return isDark ? '#A8A29E' : '#78716C';
+    return isDark ? '#9C948A' : '#78716C';
   }
   const palette = isDark ? CLUSTER_COLORS_DARK : CLUSTER_COLORS_LIGHT;
   return palette[clusterId % palette.length];
 }
 
 export type ConstellationColorLens = 'themes' | 'status' | 'genre' | 'era';
+
+export type ConstellationStatusFilter =
+  'all' | 'reading' | 'finished' | 'want_to_read' | 'unread';
+
+export type ConstellationStatusKey = Exclude<ConstellationStatusFilter, 'all'>;
 
 export interface LensLegendItem {
   id: string;
@@ -153,20 +162,17 @@ export function getSharedAttributeCues(
   return cues.slice(0, 2);
 }
 
-type ConstellationStatusKey =
-  'reading' | 'finished' | 'want_to_read' | 'unread';
-
 const STATUS_META: Record<
   ConstellationStatusKey,
   {label: string; light: string; dark: string}
 > = {
-  reading: {label: 'Reading', light: '#B45309', dark: '#FBBF24'},
-  finished: {label: 'Finished', light: '#2D6A4F', dark: '#4ADE80'},
-  want_to_read: {label: 'Want to Read', light: '#1F5D73', dark: '#38BDF8'},
-  unread: {label: 'Unread', light: '#78716C', dark: '#A8A29E'},
+  reading: {label: 'Reading', light: '#C47B00', dark: '#F5A623'},
+  finished: {label: 'Finished', light: '#15803D', dark: '#22C55E'},
+  want_to_read: {label: 'Want to Read', light: '#1565C0', dark: '#3B96FF'},
+  unread: {label: 'Unread', light: '#78716C', dark: '#8C847A'},
 };
 
-function normalizeConstellationStatus(
+export function normalizeConstellationStatus(
   raw?: string | null,
 ): ConstellationStatusKey {
   if (raw === 'reading' || raw === 'finished' || raw === 'want_to_read') {
@@ -185,43 +191,43 @@ const ERA_BUCKETS: ReadonlyArray<{
   {
     id: 'pre-1900',
     label: 'Pre-1900',
-    light: '#7C2D12',
-    dark: '#FB7185',
+    light: '#D13B1F',
+    dark: '#FF5A36',
     matches: y => y !== null && y < 1900,
   },
   {
     id: '1900-1959',
     label: '1900–1959',
-    light: '#B45309',
-    dark: '#FBBF24',
+    light: '#C47B00',
+    dark: '#F5A623',
     matches: y => y !== null && y >= 1900 && y < 1960,
   },
   {
     id: '1960-1999',
     label: '1960–1999',
-    light: '#3F6A58',
-    dark: '#4ADE80',
+    light: '#15803D',
+    dark: '#22C55E',
     matches: y => y !== null && y >= 1960 && y < 2000,
   },
   {
     id: '2000-2014',
     label: '2000–2014',
-    light: '#1F5D73',
-    dark: '#38BDF8',
+    light: '#1565C0',
+    dark: '#3B96FF',
     matches: y => y !== null && y >= 2000 && y < 2015,
   },
   {
     id: '2015-plus',
     label: '2015–Present',
-    light: '#4C4975',
-    dark: '#A78BFA',
+    light: '#6D28D9',
+    dark: '#A26BFF',
     matches: y => y !== null && y >= 2015,
   },
   {
     id: 'undated',
     label: 'Undated',
     light: '#78716C',
-    dark: '#A8A29E',
+    dark: '#8C847A',
     matches: y => y === null,
   },
 ];
@@ -266,8 +272,13 @@ export function resolveStarLensColor(
     const secondaryColor = hasSecondaryAffinity
       ? getClusterColor(secondaryClusterId, isDark)
       : primaryColor;
+    // Keep primary cluster chroma intact (subtle <=10% nuance avoids RGB grey washout on complementary pairs)
     const blended = hasSecondaryAffinity
-      ? blendHexColors(primaryColor, secondaryColor, secondaryWeight)
+      ? blendHexColors(
+          primaryColor,
+          secondaryColor,
+          Math.min(0.1, secondaryWeight * 0.22),
+        )
       : primaryColor;
     return {primary: primaryColor, secondary: secondaryColor, blended};
   }
@@ -286,7 +297,7 @@ export function resolveStarLensColor(
       idx !== undefined
         ? getClusterColor(idx, isDark)
         : isDark
-          ? '#A8A29E'
+          ? '#9C948A'
           : '#78716C';
     return {primary: color, secondary: color, blended: color};
   }
@@ -355,7 +366,7 @@ export function buildLensLegend(
       items.push({
         id: 'other',
         label: 'Other / Uncategorized',
-        color: isDark ? '#A8A29E' : '#78716C',
+        color: isDark ? '#9C948A' : '#78716C',
         count: otherCount,
       });
     }
@@ -392,6 +403,7 @@ export interface ClusterGeometry {
   thesis?: string;
   color: string;
   centroid: Point2D;
+  labelAnchor?: Point2D;
   pointIndices: number[];
   mstEdges: Array<[number, number]>;
   hullPoints: Point2D[];
@@ -420,7 +432,7 @@ export interface CameraState {
 
 export interface SemanticLodWeights {
   tier: 1 | 2 | 3;
-  tierLabel: 'Atlas Overview' | 'Neighborhood' | 'Book Covers';
+  tierLabel: 'Atlas Overview' | 'Neighborhood' | 'Close-Up';
   bannerOpacity: number;
   titleOpacity: number;
   coverOpacity: number;
@@ -435,6 +447,11 @@ export interface ConstellationChartProps {
   crossClusterBridges?: CrossClusterBridge[];
   semanticWebEdges?: SemanticWebEdge[];
   libraryId?: string;
+  isReadingMode?: boolean;
+  isOnline?: boolean;
+  isRefreshing?: boolean;
+  onRefreshMap?: () => void;
+  readingScopeControls?: React.ReactNode;
 }
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -447,28 +464,23 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 
 /**
  * Computes progressive 3-tier semantic zoom weights across [0.55x - 6.0x]:
- * - Tier 1 (0.55x - 1.45x): Celestial Atlas Overview (constellation territory banners + nebula glows)
- * - Tier 2 (1.45x - 2.65x): Constellation Neighborhood (anchor book titles + bridge filaments)
- * - Tier 3 (2.65x - 6.0x): Reading Room Cover Detail (tactile miniature book covers)
+ * - Tier 1 (0.55x - 1.45x): Atlas Overview (unboxed theme titles + pruned asterisms)
+ * - Tier 2 (1.45x - 2.65x): Neighborhood (landmark book titles + kinship filaments)
+ * - Tier 3 (2.65x - 6.0x): Close-Up (full-size stars + dense title labels; book covers
+ *   appear strictly when the reader taps/clicks a star)
  */
 export function computeSemanticLod(zoom: number): SemanticLodWeights {
   const tier: 1 | 2 | 3 = zoom < 1.45 ? 1 : zoom < 2.65 ? 2 : 3;
   const tierLabel =
-    tier === 1 ? 'Atlas Overview' : tier === 2 ? 'Neighborhood' : 'Book Covers';
+    tier === 1 ? 'Atlas Overview' : tier === 2 ? 'Neighborhood' : 'Close-Up';
 
-  // Constellation banners visible in Tier 1 & early Tier 2, fading out by 2.15x
   const bannerOpacity = 1 - smoothstep(1.35, 2.15, zoom);
 
-  // Neighborhood book title callouts peak in Tier 2, crossfading to covers in Tier 3
-  const titleFadeIn = smoothstep(1.2, 1.55, zoom);
-  const titleFadeOut = 1 - smoothstep(2.45, 2.95, zoom);
-  const titleOpacity = titleFadeIn * titleFadeOut;
+  const titleOpacity = smoothstep(1.2, 1.55, zoom);
+  const coverOpacity = 0;
 
-  // Miniature book cover plates emerge smoothly as zoom enters Tier 3 (>= 2.45x)
-  const coverOpacity = smoothstep(2.45, 2.95, zoom);
-
-  const nebulaAlphaMultiplier = 1 - 0.35 * smoothstep(2.0, 3.8, zoom);
-  const starScaleMultiplier = 1 - 0.45 * coverOpacity;
+  const nebulaAlphaMultiplier = 1 - 0.3 * smoothstep(2.0, 3.8, zoom);
+  const starScaleMultiplier = 1;
 
   return {
     tier,

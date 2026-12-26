@@ -272,7 +272,7 @@ export function computeClusterMST(
 
   const sortedDists = rawEdges.map(e => e.dist).sort((a, b) => a - b);
   const medianDist = sortedDists[Math.floor(sortedDists.length / 2)] || 1;
-  const maxAllowedDist = Math.max(38, medianDist * 2.6);
+  const maxAllowedDist = Math.max(24, Math.min(54, medianDist * 2.05));
 
   return rawEdges
     .filter(

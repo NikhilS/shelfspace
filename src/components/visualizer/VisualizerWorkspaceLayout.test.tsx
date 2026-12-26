@@ -1,60 +1,32 @@
 import {describe, it, expect, vi, afterEach} from 'vitest';
 import {render, screen} from '@testing-library/react';
-import {MemoryRouter} from 'react-router-dom';
-import {
-  VisualizerPerspectiveNav,
-  VisualizerWorkspaceLayout,
-} from './VisualizerWorkspaceLayout';
+import {VisualizerWorkspaceLayout} from './VisualizerWorkspaceLayout';
 
-describe('VisualizerPerspectiveNav & VisualizerWorkspaceLayout', () => {
+describe('VisualizerWorkspaceLayout', () => {
   const originalMatchMedia = window.matchMedia;
 
   afterEach(() => {
     window.matchMedia = originalMatchMedia;
   });
 
-  it('renders cross-visualizer links preserving library vs reading-room scope and marks active page', () => {
-    const {rerender} = render(
-      <MemoryRouter>
-        <VisualizerPerspectiveNav
-          activeVisualizer="worldMap"
-          libraryId="lib-42"
-        />
-      </MemoryRouter>,
+  it('supports placing toolbar controls below the primary stage when toolbarPosition="bottom"', () => {
+    render(
+      <VisualizerWorkspaceLayout
+        toolbarPosition="bottom"
+        desktopRailMode="persistent-rail"
+        inspectorOpen={false}
+        toolbar={<div data-testid="controls-deck">Controls Deck</div>}
+        stage={<div data-testid="primary-stage">Primary Stage</div>}
+        inspector={<div>Inspector Rail</div>}
+      />,
     );
 
-    const timelineLink = screen.getByRole('link', {name: /Timeline/i});
-    const mapLink = screen.getByRole('link', {name: /World Map/i});
-    const constellationLink = screen.getByRole('link', {
-      name: /Constellations/i,
-    });
-
-    expect(timelineLink).toHaveAttribute('href', '/library/lib-42/timeline');
-    expect(mapLink).toHaveAttribute('href', '/library/lib-42/map');
-    expect(mapLink).toHaveAttribute('aria-current', 'page');
-    expect(constellationLink).toHaveAttribute(
-      'href',
-      '/library/lib-42/constellation',
-    );
-
-    rerender(
-      <MemoryRouter>
-        <VisualizerPerspectiveNav activeVisualizer="timeline" />
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByRole('link', {name: /Timeline/i})).toHaveAttribute(
-      'href',
-      '/reading/timeline',
-    );
-    expect(screen.getByRole('link', {name: /Timeline/i})).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-    expect(screen.getByRole('link', {name: /World Map/i})).toHaveAttribute(
-      'href',
-      '/reading/map',
-    );
+    const stageEl = screen.getByTestId('primary-stage');
+    const controlsEl = screen.getByTestId('controls-deck');
+    expect(
+      stageEl.compareDocumentPosition(controlsEl) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('keeps persistent desktop rail mounted when unselected and renders mobile sheet dialog on narrow screens', () => {
@@ -100,5 +72,11 @@ describe('VisualizerPerspectiveNav & VisualizerWorkspaceLayout', () => {
       screen.getByRole('dialog', {name: /Selected Epoch/i}),
     ).toBeInTheDocument();
     expect(screen.getByText('Mobile Inspector Body')).toBeInTheDocument();
+
+    const sheetBody = screen.getByTestId('visualizer-mobile-sheet-body');
+    expect(sheetBody.className).toContain('overflow-y-auto');
+    expect(sheetBody.className).toContain('overflow-x-hidden');
+    expect(sheetBody.className).toContain('overscroll-contain');
+    expect(sheetBody.className).toContain('min-w-0');
   });
 });

@@ -97,10 +97,10 @@ export async function runUmapWorkerFullTopology(params: {
       const {UMAP} = await import('umap-js');
       const umap = new UMAP({
         nNeighbors,
-        minDist: 0.24,
-        spread: 1.0,
+        minDist: 0.62,
+        spread: 1.75,
         nComponents: 2,
-        nEpochs: 400,
+        nEpochs: 420,
       });
       return {reduced: umap.fit(embeddingData)};
     };

@@ -1,11 +1,14 @@
 import type {ScatterPoint} from '../../hooks/useConstellationData';
-import type {
-  CrossClusterBridge,
-  Point2D,
-  SemanticWebEdge,
+import {
+  CONSTELLATION_WORLD_HALF_X,
+  CONSTELLATION_WORLD_HALF_Y,
+  type CrossClusterBridge,
+  type Point2D,
+  type SemanticWebEdge,
 } from '../../lib/clustering';
 import {
-  OFFSCREEN_WORLD_SPAN,
+  OFFSCREEN_WORLD_HALF_X,
+  OFFSCREEN_WORLD_HALF_Y,
   getOrBuildStaticWorldLayer,
   renderDirectNebulaAndWebFallback,
   traceSmoothClosedHull,
@@ -22,68 +25,26 @@ import {
 
 export {traceSmoothClosedHull};
 
-const STAR_HALO_SPRITE_SIZE = 64;
-const MAX_HALO_SPRITES = 64;
-const starHaloSpriteCache = new Map<string, HTMLCanvasElement>();
-
-/**
- * Returns a pre-rendered offscreen radial glow sprite for `(primaryColor, secondaryColor, isAlphaHub)`,
- * eliminating per-star `ctx.createRadialGradient()` allocations during 60fps pans/zooms.
- */
-function getOrCreateStarHaloSprite(
-  primaryColor: string,
-  secondaryColor: string,
-  isAlphaHub: boolean,
-): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') {
-    return null;
-  }
-  const cacheKey = `${primaryColor}|${secondaryColor}|${isAlphaHub ? '1' : '0'}`;
-  const cached = starHaloSpriteCache.get(cacheKey);
-  if (cached) {
-    return cached;
-  }
-
-  const sprite = document.createElement('canvas');
-  sprite.width = STAR_HALO_SPRITE_SIZE;
-  sprite.height = STAR_HALO_SPRITE_SIZE;
-
-  let sCtx: CanvasRenderingContext2D | null;
-  try {
-    sCtx = sprite.getContext('2d');
-  } catch {
-    return null;
-  }
-  if (!sCtx) {
-    return null;
-  }
-
-  const half = STAR_HALO_SPRITE_SIZE * 0.5;
-  const grad = sCtx.createRadialGradient(
-    half,
-    half,
-    half * 0.08,
-    half,
-    half,
-    half,
-  );
-  grad.addColorStop(0, hexToRgba(primaryColor, isAlphaHub ? 0.42 : 0.36));
-  grad.addColorStop(0.55, hexToRgba(secondaryColor, 0.14));
-  grad.addColorStop(1, hexToRgba(secondaryColor, 0));
-
-  sCtx.fillStyle = grad;
-  sCtx.beginPath();
-  sCtx.arc(half, half, half, 0, Math.PI * 2);
-  sCtx.fill();
-
-  if (starHaloSpriteCache.size >= MAX_HALO_SPRITES) {
-    const oldestKey = starHaloSpriteCache.keys().next().value;
-    if (oldestKey) {
-      starHaloSpriteCache.delete(oldestKey);
+function drawFourPointStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number,
+): void {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const angle = (i * Math.PI) / 4 - Math.PI / 2;
+    const r = i % 2 === 0 ? outerR : innerR;
+    const px = cx + Math.cos(angle) * r;
+    const py = cy + Math.sin(angle) * r;
+    if (i === 0) {
+      ctx.moveTo(px, py);
+    } else {
+      ctx.lineTo(px, py);
     }
   }
-  starHaloSpriteCache.set(cacheKey, sprite);
-  return sprite;
+  ctx.closePath();
 }
 
 export interface RenderConstellationParams {
@@ -106,6 +67,7 @@ export interface RenderConstellationParams {
   activeClusterId: number | null;
   hoveredStarId: string | null;
   matchingStarIds: Set<string> | null;
+  statusMatchedIds?: Set<string> | null;
   starById: Map<string, {point: ScatterPoint; index: number}>;
   worldToScreen: (
     wx: number,
@@ -137,6 +99,7 @@ export function renderConstellationFrame({
   activeClusterId,
   hoveredStarId,
   matchingStarIds,
+  statusMatchedIds = null,
   starById,
   worldToScreen,
   getBaseScale,
@@ -144,80 +107,100 @@ export function renderConstellationFrame({
   ctx.save();
   ctx.scale(dpr, dpr);
 
-  // LAYER 1: Warm Archival Parchment / Vellum Plate & Astrolabe Graticule
-  const bgGrad = ctx.createRadialGradient(
-    width * 0.5,
-    height * 0.5,
-    Math.min(width, height) * 0.06,
-    width * 0.5,
-    height * 0.5,
-    Math.max(width, height) * 0.78,
-  );
-  if (isDark) {
-    bgGrad.addColorStop(0, '#211D19');
-    bgGrad.addColorStop(0.6, '#181512');
-    bgGrad.addColorStop(1, '#12100E');
-  } else {
-    bgGrad.addColorStop(0, '#FAF7F0');
-    bgGrad.addColorStop(0.62, '#F3EDE0');
-    bgGrad.addColorStop(1, '#E8DFCE');
-  }
-  ctx.fillStyle = bgGrad;
+  const canvasBg = isDark ? '#161310' : '#FAF7F2';
+  const accentTerracotta = isDark ? '#FB923C' : '#9A3412';
+  const accentBrass = isDark ? '#D9A85F' : '#8A6232';
+  const mutedStone = isDark ? '#9C948A' : '#78716C';
+
+  // LAYER 1: Quiet Warm Archival Paper / Espresso Obsidian Plate
+  ctx.fillStyle = canvasBg;
   ctx.fillRect(0, 0, width, height);
 
-  const originScreen = worldToScreen(0, 0, cam, width, height);
   const worldScale = getBaseScale(width, height) * cam.zoom;
+  const plateHalfX = CONSTELLATION_WORLD_HALF_X + 12;
+  const plateHalfY = CONSTELLATION_WORLD_HALF_Y + 10;
+  const plateTL = worldToScreen(-plateHalfX, -plateHalfY, cam, width, height);
+  const plateBR = worldToScreen(plateHalfX, plateHalfY, cam, width, height);
+  const plateW = plateBR.x - plateTL.x;
+  const plateH = plateBR.y - plateTL.y;
 
-  ctx.strokeStyle = isDark
-    ? 'rgba(214, 206, 190, 0.065)'
-    : 'rgba(120, 108, 92, 0.12)';
-  ctx.lineWidth = 1;
-  for (const rWorld of [32, 64, 96, 128]) {
-    ctx.beginPath();
-    ctx.arc(
-      originScreen.x,
-      originScreen.y,
-      rWorld * worldScale,
-      0,
-      Math.PI * 2,
-    );
-    ctx.stroke();
-  }
-
+  // Whisper-quiet archival plate border, margin ticks & celestial declination grid
   ctx.save();
-  ctx.setLineDash([3, 6]);
   ctx.strokeStyle = isDark
-    ? 'rgba(214, 206, 190, 0.05)'
-    : 'rgba(120, 108, 92, 0.1)';
+    ? 'rgba(214, 206, 190, 0.08)'
+    : 'rgba(120, 113, 108, 0.13)';
+  ctx.lineWidth = 0.85;
+  ctx.strokeRect(plateTL.x, plateTL.y, plateW, plateH);
+
+  // Subtle tick graduations along plate perimeter (matching ArchivalWorldMapSvg)
+  const xTicks = [-120, -60, 0, 60, 120];
+  const yTicks = [-60, 0, 60];
   ctx.beginPath();
-  ctx.arc(originScreen.x, originScreen.y, 48 * worldScale, 0, Math.PI * 2);
-  ctx.arc(originScreen.x, originScreen.y, 80 * worldScale, 0, Math.PI * 2);
+  for (const tx of xTicks) {
+    const topPt = worldToScreen(tx, -plateHalfY, cam, width, height);
+    const botPt = worldToScreen(tx, plateHalfY, cam, width, height);
+    ctx.moveTo(topPt.x, topPt.y);
+    ctx.lineTo(topPt.x, topPt.y + 5);
+    ctx.moveTo(botPt.x, botPt.y);
+    ctx.lineTo(botPt.x, botPt.y - 5);
+  }
+  for (const ty of yTicks) {
+    const leftPt = worldToScreen(-plateHalfX, ty, cam, width, height);
+    const rightPt = worldToScreen(plateHalfX, ty, cam, width, height);
+    ctx.moveTo(leftPt.x, leftPt.y);
+    ctx.lineTo(leftPt.x + 5, leftPt.y);
+    ctx.moveTo(rightPt.x, rightPt.y);
+    ctx.lineTo(rightPt.x - 5, rightPt.y);
+  }
+  ctx.stroke();
+
+  // Faint dotted equatorial & prime-meridian reference lines inside the plate
+  ctx.setLineDash([2, 7]);
+  ctx.strokeStyle = isDark
+    ? 'rgba(214, 206, 190, 0.055)'
+    : 'rgba(120, 113, 108, 0.085)';
+  ctx.lineWidth = 0.7;
+  const originPt = worldToScreen(0, 0, cam, width, height);
+  ctx.beginPath();
+  ctx.moveTo(plateTL.x, originPt.y);
+  ctx.lineTo(plateBR.x, originPt.y);
+  ctx.moveTo(originPt.x, plateTL.y);
+  ctx.lineTo(originPt.x, plateBR.y);
+  ctx.stroke();
+
+  // Subtle archival celestial dome ellipse framing the open sky
+  ctx.setLineDash([]);
+  ctx.strokeStyle = isDark
+    ? 'rgba(214, 206, 190, 0.04)'
+    : 'rgba(120, 113, 108, 0.065)';
+  ctx.lineWidth = 0.75;
+  ctx.beginPath();
+  ctx.ellipse(
+    originPt.x,
+    originPt.y,
+    plateHalfX * 0.92 * worldScale,
+    plateHalfY * 0.92 * worldScale,
+    0,
+    0,
+    Math.PI * 2,
+  );
   ctx.stroke();
   ctx.restore();
 
-  ctx.strokeStyle = isDark
-    ? 'rgba(214, 206, 190, 0.05)'
-    : 'rgba(120, 108, 92, 0.09)';
-  ctx.beginPath();
-  ctx.moveTo(0, originScreen.y);
-  ctx.lineTo(width, originScreen.y);
-  ctx.moveTo(originScreen.x, 0);
-  ctx.lineTo(originScreen.x, height);
-  ctx.stroke();
-
+  // Quiet parallax micro-stipple background texture
   const parallaxCam = {
-    x: cam.x * 0.25,
-    y: cam.y * 0.25,
-    zoom: 1 + (cam.zoom - 1) * 0.18,
+    x: cam.x * 0.22,
+    y: cam.y * 0.22,
+    zoom: 1 + (cam.zoom - 1) * 0.14,
   };
   for (const grain of paperStipples) {
     const sp = worldToScreen(grain.x, grain.y, parallaxCam, width, height);
-    if (sp.x < -10 || sp.x > width + 10 || sp.y < -10 || sp.y > height + 10) {
+    if (sp.x < -8 || sp.x > width + 8 || sp.y < -8 || sp.y > height + 8) {
       continue;
     }
     ctx.fillStyle = isDark
-      ? `rgba(214, 206, 190, ${grain.alpha * 0.85})`
-      : `rgba(120, 108, 92, ${grain.alpha})`;
+      ? `rgba(214, 206, 190, ${grain.alpha})`
+      : `rgba(120, 113, 108, ${grain.alpha * 1.1})`;
     ctx.beginPath();
     ctx.arc(sp.x, sp.y, grain.radius, 0, Math.PI * 2);
     ctx.fill();
@@ -227,6 +210,9 @@ export function renderConstellationFrame({
     worldToScreen(p.x, p.y, cam, width, height),
   );
 
+  const hoveredEntry = hoveredStarId ? starById.get(hoveredStarId) : undefined;
+  const hoveredStar = hoveredEntry?.point ?? null;
+
   const focusedClusterId =
     activeClusterId !== null
       ? activeClusterId
@@ -234,6 +220,7 @@ export function renderConstellationFrame({
         ? selectedStar.clusterId
         : null;
   const hasSearchFilter = matchingStarIds !== null && matchingStarIds.size > 0;
+  const hasStatusFilter = statusMatchedIds !== null;
 
   const selectedNeighborMap = new Map<string, number>();
   if (selectedStar) {
@@ -242,7 +229,14 @@ export function renderConstellationFrame({
     }
   }
 
-  // LAYER 2 & 3: Offscreen-Cached Nebula Glow Fields & Semantic Web Filaments
+  const hoveredNeighborSet = new Set<string>();
+  if (hoveredStar && !selectedStar) {
+    for (const nb of hoveredStar.neighbors.slice(0, 3)) {
+      hoveredNeighborSet.add(nb.bookId);
+    }
+  }
+
+  // LAYER 2: Offscreen-Cached Pruned Asterisms & Focus-Only Contour
   const cachedWorldCanvas = getOrBuildStaticWorldLayer(
     plotData,
     clustersGeometry,
@@ -254,15 +248,15 @@ export function renderConstellationFrame({
 
   if (cachedWorldCanvas && typeof ctx.drawImage === 'function') {
     const topLeft = worldToScreen(
-      -OFFSCREEN_WORLD_SPAN,
-      -OFFSCREEN_WORLD_SPAN,
+      -OFFSCREEN_WORLD_HALF_X,
+      -OFFSCREEN_WORLD_HALF_Y,
       cam,
       width,
       height,
     );
     const bottomRight = worldToScreen(
-      OFFSCREEN_WORLD_SPAN,
-      OFFSCREEN_WORLD_SPAN,
+      OFFSCREEN_WORLD_HALF_X,
+      OFFSCREEN_WORLD_HALF_Y,
       cam,
       width,
       height,
@@ -286,6 +280,7 @@ export function renderConstellationFrame({
       cam,
       worldScale,
       focusedClusterId,
+      colorLens,
       clustersGeometry,
       semanticWebEdges,
       screenPts,
@@ -293,8 +288,8 @@ export function renderConstellationFrame({
     });
   }
 
-  // LAYER 3.5: Cross-Cluster Bridge Filaments
-  if (!selectedStar && crossClusterBridges.length > 0) {
+  // LAYER 3: On-Demand Cross-Theme Bridges (visible only when a theme is focused or star hovered)
+  if (!selectedStar && (focusedClusterId !== null || hoveredStarId !== null)) {
     ctx.save();
     for (let bIdx = 0; bIdx < crossClusterBridges.length; bIdx++) {
       const bridge = crossClusterBridges[bIdx];
@@ -316,18 +311,14 @@ export function renderConstellationFrame({
         (bridge.sourceClusterId === focusedClusterId ||
           bridge.targetClusterId === focusedClusterId);
 
-      if (
-        focusedClusterId !== null &&
-        !isClusterFocusedBridge &&
-        !isHoveredBridge
-      ) {
+      if (!isClusterFocusedBridge && !isHoveredBridge) {
         continue;
       }
 
       const dx = pEnd.x - pStart.x;
       const dy = pEnd.y - pStart.y;
       const dist = Math.hypot(dx, dy);
-      if (dist < 8) {
+      if (dist < 10) {
         continue;
       }
 
@@ -338,24 +329,15 @@ export function renderConstellationFrame({
       const ctrlX = (pStart.x + pEnd.x) * 0.5 + nx * arcOffset;
       const ctrlY = (pStart.y + pEnd.y) * 0.5 + ny * arcOffset;
 
-      const bridgeAlpha = isHoveredBridge
-        ? 0.68
-        : isClusterFocusedBridge
-          ? 0.44
-          : 0.2;
-
+      const bridgeAlpha = isHoveredBridge ? 0.65 : 0.42;
       const colorStart =
         bridge.sourceClusterId >= 0
           ? getClusterColor(bridge.sourceClusterId, isDark)
-          : isDark
-            ? '#FBBF24'
-            : '#B45309';
+          : accentBrass;
       const colorEnd =
         bridge.targetClusterId >= 0
           ? getClusterColor(bridge.targetClusterId, isDark)
-          : isDark
-            ? '#FB923C'
-            : '#9A3412';
+          : accentTerracotta;
 
       const bridgeGrad = ctx.createLinearGradient(
         pStart.x,
@@ -366,15 +348,15 @@ export function renderConstellationFrame({
       bridgeGrad.addColorStop(0, hexToRgba(colorStart, bridgeAlpha));
       bridgeGrad.addColorStop(1, hexToRgba(colorEnd, bridgeAlpha));
 
-      ctx.setLineDash([4, 6]);
+      ctx.setLineDash([4, 5]);
       ctx.strokeStyle = bridgeGrad;
-      ctx.lineWidth = isHoveredBridge || isClusterFocusedBridge ? 1.35 : 1.0;
+      ctx.lineWidth = isHoveredBridge ? 1.35 : 1.05;
       ctx.beginPath();
       ctx.moveTo(pStart.x, pStart.y);
       ctx.quadraticCurveTo(ctrlX, ctrlY, pEnd.x, pEnd.y);
       ctx.stroke();
 
-      if ((isHoveredBridge || isClusterFocusedBridge) && dist > 68) {
+      if (dist > 78) {
         const midX = 0.25 * pStart.x + 0.5 * ctrlX + 0.25 * pEnd.x;
         const midY = 0.25 * pStart.y + 0.5 * ctrlY + 0.25 * pEnd.y;
         const pctLabel = `${Math.round(bridge.similarity * 100)}%`;
@@ -387,18 +369,16 @@ export function renderConstellationFrame({
         const boxH = 14;
 
         ctx.fillStyle = isDark
-          ? 'rgba(28, 25, 23, 0.92)'
-          : 'rgba(250, 247, 242, 0.94)';
-        ctx.strokeStyle = isDark
-          ? 'rgba(245, 158, 11, 0.48)'
-          : 'rgba(180, 83, 9, 0.38)';
-        ctx.lineWidth = 1;
+          ? 'rgba(26, 23, 20, 0.94)'
+          : 'rgba(255, 255, 255, 0.95)';
+        ctx.strokeStyle = hexToRgba(accentTerracotta, isDark ? 0.45 : 0.35);
+        ctx.lineWidth = 0.9;
         ctx.beginPath();
         ctx.roundRect(midX - boxW * 0.5, midY - boxH * 0.5, boxW, boxH, 3);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = isDark ? '#FDE68A' : '#9A3412';
+        ctx.fillStyle = isDark ? '#F5F2EB' : '#9A3412';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(pctLabel, midX, midY + 0.5);
@@ -408,7 +388,45 @@ export function renderConstellationFrame({
     ctx.restore();
   }
 
-  // LAYER 4: Warm Terracotta & Brass Semantic Kinship Arcs
+  // LAYER 3.5: Gentle Hover Kinship Preview Arcs (when hovering a star without selection)
+  if (!selectedStar && hoveredStar && hoveredEntry) {
+    const pStart = screenPts[hoveredEntry.index];
+    ctx.save();
+    for (
+      let nIdx = 0;
+      nIdx < Math.min(3, hoveredStar.neighbors.length);
+      nIdx++
+    ) {
+      const nb = hoveredStar.neighbors[nIdx];
+      const targetEntry = starById.get(nb.bookId);
+      if (!targetEntry) {
+        continue;
+      }
+      const pEnd = screenPts[targetEntry.index];
+      const dx = pEnd.x - pStart.x;
+      const dy = pEnd.y - pStart.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 4) {
+        continue;
+      }
+      const nx = -dy / dist;
+      const ny = dx / dist;
+      const arcOffset = Math.min(36, dist * 0.15) * (nIdx % 2 === 0 ? 1 : -1);
+      const ctrlX = (pStart.x + pEnd.x) * 0.5 + nx * arcOffset;
+      const ctrlY = (pStart.y + pEnd.y) * 0.5 + ny * arcOffset;
+
+      ctx.setLineDash([3, 4]);
+      ctx.strokeStyle = hexToRgba(accentTerracotta, isDark ? 0.45 : 0.36);
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.moveTo(pStart.x, pStart.y);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, pEnd.x, pEnd.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // LAYER 4: Selected Book Terracotta & Brass Kinship Arcs
   if (selectedStar) {
     const selectedEntry = starById.get(selectedStar.id || selectedStar.book.id);
     if (selectedEntry) {
@@ -432,70 +450,31 @@ export function renderConstellationFrame({
         const nx = -dy / dist;
         const ny = dx / dist;
         const bendSign = nIdx % 2 === 0 ? 1 : -1;
-        const arcOffset = Math.min(52, dist * 0.21) * bendSign;
+        const arcOffset = Math.min(48, dist * 0.19) * bendSign;
         const ctrlX = (pStart.x + pEnd.x) * 0.5 + nx * arcOffset;
         const ctrlY = (pStart.y + pEnd.y) * 0.5 + ny * arcOffset;
 
         ctx.save();
-        ctx.strokeStyle = isDark
-          ? 'rgba(217, 119, 6, 0.16)'
-          : 'rgba(154, 52, 18, 0.12)';
-        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = hexToRgba(accentTerracotta, isDark ? 0.14 : 0.1);
+        ctx.lineWidth = 3.2;
         ctx.beginPath();
         ctx.moveTo(pStart.x, pStart.y);
         ctx.quadraticCurveTo(ctrlX, ctrlY, pEnd.x, pEnd.y);
         ctx.stroke();
 
         ctx.setLineDash([5, 4]);
-        ctx.strokeStyle =
-          nIdx === 0
-            ? isDark
-              ? '#F59E0B'
-              : '#9A3412'
-            : isDark
-              ? '#D97706'
-              : '#854D0E';
-        ctx.lineWidth = nIdx === 0 ? 1.75 : 1.3;
+        ctx.strokeStyle = nIdx === 0 ? accentTerracotta : accentBrass;
+        ctx.lineWidth = nIdx === 0 ? 1.65 : 1.2;
         ctx.beginPath();
         ctx.moveTo(pStart.x, pStart.y);
         ctx.quadraticCurveTo(ctrlX, ctrlY, pEnd.x, pEnd.y);
         ctx.stroke();
         ctx.restore();
-
-        if (dist > 64) {
-          const midX = 0.25 * pStart.x + 0.5 * ctrlX + 0.25 * pEnd.x;
-          const midY = 0.25 * pStart.y + 0.5 * ctrlY + 0.25 * pEnd.y;
-          const pctLabel = `${Math.round(nb.similarity * 100)}%`;
-
-          ctx.save();
-          ctx.font = '600 10px "JetBrains Mono", monospace';
-          const textW = ctx.measureText(pctLabel).width;
-          const boxW = textW + 10;
-          const boxH = 16;
-
-          ctx.fillStyle = isDark
-            ? 'rgba(28, 25, 23, 0.94)'
-            : 'rgba(250, 247, 242, 0.95)';
-          ctx.strokeStyle = isDark
-            ? 'rgba(217, 119, 6, 0.55)'
-            : 'rgba(154, 52, 18, 0.45)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.roundRect(midX - boxW * 0.5, midY - boxH * 0.5, boxW, boxH, 4);
-          ctx.fill();
-          ctx.stroke();
-
-          ctx.fillStyle = isDark ? '#FDE68A' : '#9A3412';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(pctLabel, midX, midY + 0.5);
-          ctx.restore();
-        }
       }
     }
   }
 
-  // LAYER 5: Cartographic Star Nodes, Alpha Hub Hierarchy & Calipers
+  // LAYER 5: Crisp Engraving Book Stars & 4-Point Landmark Diamonds (Zero Blurry Halos)
   const anchorStarSet = new Set<number>();
   for (const cluster of clustersGeometry) {
     if (cluster.anchorIndices) {
@@ -506,7 +485,7 @@ export function renderConstellationFrame({
   }
 
   const defaultStarBase =
-    plotData.length > 500 ? 2.6 : plotData.length > 200 ? 3.1 : 3.6;
+    plotData.length > 500 ? 3.35 : plotData.length > 180 ? 3.75 : 4.2;
   const starScaleMult = lod ? lod.starScaleMultiplier : 1;
 
   for (let i = 0; i < plotData.length; i++) {
@@ -520,14 +499,17 @@ export function renderConstellationFrame({
     const isSelected = id === selectedStarId;
     const isHovered = id === hoveredStarId;
     const isNeighbor = selectedNeighborMap.has(id);
+    const isHoverNeighbor = hoveredNeighborSet.has(id);
     const isSearchMatch = matchingStarIds ? matchingStarIds.has(id) : false;
-    const isAlphaHub = anchorStarSet.has(i);
+    const isStatusMatch = statusMatchedIds ? statusMatchedIds.has(id) : true;
+    const isLandmark = anchorStarSet.has(i);
 
-    const {
-      primary: primaryColor,
-      secondary: secondaryColor,
-      blended: baseColor,
-    } = resolveStarLensColor(pt, colorLens, isDark, genreIndexMap);
+    const {blended: rawColor} = resolveStarLensColor(
+      pt,
+      colorLens,
+      isDark,
+      genreIndexMap,
+    );
 
     const hasSecondaryAffinity =
       colorLens === 'themes' &&
@@ -537,179 +519,139 @@ export function renderConstellationFrame({
       pt.secondaryWeight >= 0.14;
 
     let alpha = 1;
-    if (hasSearchFilter && !isSearchMatch && !isSelected) {
-      alpha = 0.18;
+    let useMutedColor = false;
+
+    if (hasStatusFilter && !isStatusMatch && !isSelected) {
+      alpha = 0.14;
+      useMutedColor = true;
+    } else if (hasSearchFilter && !isSearchMatch && !isSelected) {
+      alpha = 0.16;
+      useMutedColor = true;
     } else if (selectedStarId) {
       if (!isSelected && !isNeighbor && !isHovered) {
-        alpha = pt.clusterId === selectedStar?.clusterId ? 0.52 : 0.22;
+        alpha = pt.clusterId === selectedStar?.clusterId ? 0.45 : 0.18;
       }
     } else if (
       focusedClusterId !== null &&
       pt.clusterId !== focusedClusterId &&
-      !isHovered
+      !isHovered &&
+      !isHoverNeighbor
     ) {
       alpha =
         hasSecondaryAffinity && pt.secondaryClusterId === focusedClusterId
-          ? 0.68
-          : 0.22;
+          ? 0.65
+          : 0.2;
     }
 
+    const baseColor = useMutedColor ? mutedStone : rawColor;
+
     const rawRadius = isSelected
-      ? 6.6
+      ? 6.5
       : isHovered
-        ? 5.8
+        ? 5.6
         : isNeighbor || isSearchMatch
           ? 4.9
-          : Math.max(
-              2.4,
-              Math.min(
-                5.6,
-                (defaultStarBase + (isAlphaHub ? 0.95 : 0)) *
-                  Math.pow(cam.zoom, 0.25),
-              ),
-            );
+          : isHoverNeighbor
+            ? 4.5
+            : Math.max(
+                3.0,
+                Math.min(5.8, defaultStarBase * Math.pow(cam.zoom, 0.22)),
+              );
 
     const coreRadius =
       isSelected || isHovered ? rawRadius : rawRadius * starScaleMult;
 
-    const haloRadius =
-      coreRadius * (isSelected || isHovered ? 3.8 : isAlphaHub ? 3.05 : 2.65);
-    const haloSprite = getOrCreateStarHaloSprite(
-      primaryColor,
-      hasSecondaryAffinity ? secondaryColor : primaryColor,
-      isAlphaHub,
-    );
-    if (haloSprite && typeof ctx.drawImage === 'function') {
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.drawImage(
-        haloSprite,
-        sp.x - haloRadius,
-        sp.y - haloRadius,
-        haloRadius * 2,
-        haloRadius * 2,
-      );
-      ctx.restore();
-    } else {
-      const glowGrad = ctx.createRadialGradient(
-        sp.x,
-        sp.y,
-        coreRadius * 0.2,
-        sp.x,
-        sp.y,
-        haloRadius,
-      );
-      glowGrad.addColorStop(
-        0,
-        hexToRgba(primaryColor, (isAlphaHub ? 0.42 : 0.36) * alpha),
-      );
-      glowGrad.addColorStop(
-        0.55,
-        hexToRgba(
-          hasSecondaryAffinity ? secondaryColor : primaryColor,
-          0.14 * alpha,
-        ),
-      );
-      glowGrad.addColorStop(1, hexToRgba(secondaryColor, 0));
-      ctx.fillStyle = glowGrad;
-      ctx.beginPath();
-      ctx.arc(sp.x, sp.y, haloRadius, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    if (
-      isAlphaHub &&
-      !isSelected &&
-      !isHovered &&
-      alpha > 0.45 &&
-      starScaleMult > 0.7
-    ) {
-      ctx.strokeStyle = hexToRgba(baseColor, 0.35 * alpha);
-      ctx.lineWidth = 0.95;
-      ctx.beginPath();
-      ctx.arc(sp.x, sp.y, coreRadius + 2.8, 0, Math.PI * 2);
-      ctx.stroke();
-
-      const tickLen = coreRadius + 5.2;
-      ctx.strokeStyle = hexToRgba(baseColor, 0.42 * alpha);
-      ctx.lineWidth = 0.85;
-      ctx.beginPath();
-      ctx.moveTo(sp.x - tickLen, sp.y);
-      ctx.lineTo(sp.x + tickLen, sp.y);
-      ctx.moveTo(sp.x, sp.y - tickLen);
-      ctx.lineTo(sp.x, sp.y + tickLen);
-      ctx.stroke();
-    }
-
+    // Focus / Match / Selection Crisp Hairline Rings
     if (isSearchMatch && !isSelected) {
-      ctx.strokeStyle = isDark ? '#F59E0B' : '#B45309';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = accentBrass;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(sp.x, sp.y, coreRadius + 5, 0, Math.PI * 2);
+      ctx.arc(sp.x, sp.y, coreRadius + 4.5, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    if (isNeighbor && !isSelected) {
-      ctx.strokeStyle = isDark ? '#D97706' : '#9A3412';
-      ctx.lineWidth = 1.4;
+    if ((isNeighbor || isHoverNeighbor) && !isSelected) {
+      ctx.strokeStyle = hexToRgba(accentTerracotta, isNeighbor ? 0.9 : 0.55);
+      ctx.lineWidth = isNeighbor ? 1.35 : 1.05;
       ctx.beginPath();
-      ctx.arc(sp.x, sp.y, coreRadius + 4, 0, Math.PI * 2);
+      ctx.arc(sp.x, sp.y, coreRadius + 3.8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    if (isHovered && !isSelected) {
+      ctx.strokeStyle = hexToRgba(baseColor, 0.55);
+      ctx.lineWidth = 1.35;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, coreRadius + 4.5, 0, Math.PI * 2);
       ctx.stroke();
     }
 
     if (isSelected) {
       ctx.save();
-      ctx.strokeStyle = isDark ? '#F59E0B' : '#9A3412';
+      ctx.strokeStyle = accentTerracotta;
       ctx.lineWidth = 1.75;
       ctx.beginPath();
-      ctx.arc(sp.x, sp.y, coreRadius + 5.5, 0, Math.PI * 2);
+      ctx.arc(sp.x, sp.y, coreRadius + 5, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.setLineDash([4, 3]);
-      ctx.strokeStyle = isDark
-        ? 'rgba(245, 158, 11, 0.65)'
-        : 'rgba(154, 52, 18, 0.55)';
-      ctx.lineWidth = 1.15;
+      ctx.setLineDash([3, 4]);
+      ctx.strokeStyle = hexToRgba(accentTerracotta, isDark ? 0.6 : 0.48);
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
-      ctx.arc(sp.x, sp.y, coreRadius + 10.5, 0, Math.PI * 2);
+      ctx.arc(sp.x, sp.y, coreRadius + 9.5, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
-    if (isSelected || isHovered) {
-      const spikeLen = isSelected ? 15 : 12;
-      ctx.strokeStyle = isSelected
-        ? isDark
-          ? '#F59E0B'
-          : '#9A3412'
-        : hexToRgba(baseColor, 0.8);
-      ctx.lineWidth = 1.15;
-      ctx.beginPath();
-      ctx.moveTo(sp.x - spikeLen, sp.y);
-      ctx.lineTo(sp.x + spikeLen, sp.y);
-      ctx.moveTo(sp.x, sp.y - spikeLen);
-      ctx.lineTo(sp.x, sp.y + spikeLen);
-      ctx.stroke();
+    if (
+      isLandmark &&
+      !isSelected &&
+      !isHovered &&
+      alpha > 0.35 &&
+      starScaleMult > 0.65
+    ) {
+      // Crisp 4-point archival engraving diamond for landmark cluster books
+      const outerR = coreRadius * 1.95;
+      const innerR = coreRadius * 0.64;
+
+      ctx.save();
+      drawFourPointStar(ctx, sp.x, sp.y, outerR + 1.4, innerR + 0.8);
+      ctx.fillStyle = hexToRgba(canvasBg, 0.95 * alpha);
+      ctx.fill();
+
+      drawFourPointStar(ctx, sp.x, sp.y, outerR, innerR);
+      ctx.fillStyle = hexToRgba(baseColor, alpha);
+      ctx.fill();
+
+      if (isDark && alpha > 0.5) {
+        ctx.fillStyle = `rgba(250, 247, 242, ${0.5 * alpha})`;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, Math.max(0.9, coreRadius * 0.22), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      continue;
     }
 
-    ctx.fillStyle = isDark
-      ? `rgba(24, 21, 18, ${0.9 * alpha})`
-      : `rgba(250, 247, 240, ${0.95 * alpha})`;
+    // Crisp paper/obsidian knockout ring so asterism hairlines break cleanly around every star
+    ctx.fillStyle = hexToRgba(canvasBg, 0.96 * Math.min(1, alpha + 0.15));
     ctx.beginPath();
-    ctx.arc(sp.x, sp.y, coreRadius + 1.4, 0, Math.PI * 2);
+    ctx.arc(sp.x, sp.y, coreRadius + 1.35, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = hexToRgba(baseColor, Math.min(1, alpha * 1.05));
+    // Solid saturated jewel/gouache ink core (no milky center dot bleaching out resting stars)
+    ctx.fillStyle = hexToRgba(baseColor, alpha);
     ctx.beginPath();
     ctx.arc(sp.x, sp.y, coreRadius, 0, Math.PI * 2);
     ctx.fill();
 
-    if (alpha > 0.4) {
+    // Specular pinpoint reserved strictly for selected or hovered stars
+    if ((isSelected || isHovered) && alpha > 0.45) {
       ctx.fillStyle = isDark
         ? `rgba(250, 247, 242, ${0.85 * alpha})`
-        : `rgba(255, 252, 245, ${0.9 * alpha})`;
+        : `rgba(255, 255, 255, ${0.88 * alpha})`;
       ctx.beginPath();
-      ctx.arc(sp.x, sp.y, coreRadius * 0.38, 0, Math.PI * 2);
+      ctx.arc(sp.x, sp.y, coreRadius * 0.28, 0, Math.PI * 2);
       ctx.fill();
     }
   }

@@ -45,7 +45,7 @@ export function TimelineInspectorRail({
     return (
       <aside
         aria-label={`Selected epoch: ${selectedCluster.label}`}
-        className="bg-surface-container-low rounded-3xl p-5 sm:p-6 border border-outline-variant/60 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-120px)] flex flex-col shadow-xs"
+        className="bg-surface-container-low rounded-3xl p-5 sm:p-6 border border-outline-variant/60 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-120px)] flex flex-col min-w-0 max-w-full overflow-x-hidden shadow-xs"
       >
         <div className="flex items-start justify-between gap-4 pb-4 mb-4 border-b border-outline-variant/50">
           <div className="min-w-0">

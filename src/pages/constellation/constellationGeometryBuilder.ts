@@ -1,5 +1,7 @@
 import type {ScatterPoint} from '../../hooks/useConstellationData';
 import {
+  CONSTELLATION_WORLD_HALF_X,
+  CONSTELLATION_WORLD_HALF_Y,
   type Point2D,
   type SemanticNeighborIndex,
   type SemanticWebEdge,
@@ -10,18 +12,17 @@ import {
 } from '../../lib/clustering';
 import {
   type ClusterGeometry,
-  type NebulaKernel,
   type StippleGrain,
   getClusterColor,
 } from './types';
 
 export function buildPaperStipples(seed = 90210): StippleGrain[] {
   const rng = createSeededRng(seed);
-  return Array.from({length: 140}, () => ({
-    x: (rng() - 0.5) * 320,
-    y: (rng() - 0.5) * 320,
-    radius: 0.6 + rng() * 1.1,
-    alpha: 0.08 + rng() * 0.16,
+  return Array.from({length: 165}, () => ({
+    x: (rng() - 0.5) * 440,
+    y: (rng() - 0.5) * 290,
+    radius: 0.45 + rng() * 0.65,
+    alpha: 0.045 + rng() * 0.085,
   }));
 }
 
@@ -34,6 +35,92 @@ export function buildStarByIdMap(
     map.set(id, {point, index});
   });
   return map;
+}
+
+/**
+ * Selects an uncluttered perimeter or low-density pocket for an unboxed theme title
+ * so typography floats gracefully alongside its constellation rather than covering core stars.
+ */
+function computeClusterLabelAnchor(
+  clusterPts: readonly Point2D[],
+  allWorldPoints: readonly Point2D[],
+  centroid: Point2D,
+): Point2D {
+  if (clusterPts.length === 0) {
+    return centroid;
+  }
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const pt of clusterPts) {
+    if (pt.x < minX) {
+      minX = pt.x;
+    }
+    if (pt.x > maxX) {
+      maxX = pt.x;
+    }
+    if (pt.y < minY) {
+      minY = pt.y;
+    }
+    if (pt.y > maxY) {
+      maxY = pt.y;
+    }
+  }
+
+  const spanX = Math.max(10, maxX - minX);
+  const spanY = Math.max(10, maxY - minY);
+  const marginX = CONSTELLATION_WORLD_HALF_X - 10;
+  const marginY = CONSTELLATION_WORLD_HALF_Y - 8;
+
+  // Prefer gentle perimeter pockets above or below the constellation silhouette
+  const candidates: Array<{pt: Point2D; bias: number}> = [
+    {pt: {x: centroid.x, y: minY - 6.5}, bias: 2.6},
+    {pt: {x: centroid.x, y: maxY + 6.5}, bias: 2.1},
+    {pt: {x: centroid.x - spanX * 0.25, y: minY - 5.5}, bias: 1.8},
+    {pt: {x: centroid.x + spanX * 0.25, y: minY - 5.5}, bias: 1.8},
+    {pt: {x: centroid.x - spanX * 0.25, y: maxY + 5.5}, bias: 1.5},
+    {pt: {x: centroid.x + spanX * 0.25, y: maxY + 5.5}, bias: 1.5},
+    {pt: {x: centroid.x, y: centroid.y - spanY * 0.35}, bias: 0.9},
+    {pt: {x: centroid.x, y: centroid.y + spanY * 0.35}, bias: 0.7},
+    {pt: centroid, bias: 0},
+  ];
+
+  let bestPoint = centroid;
+  let bestScore = -Infinity;
+
+  for (const cand of candidates) {
+    const cx = Math.max(-marginX, Math.min(marginX, cand.pt.x));
+    const cy = Math.max(-marginY, Math.min(marginY, cand.pt.y));
+
+    let minStarDist = Infinity;
+    let nearbyCount = 0;
+    for (let i = 0; i < allWorldPoints.length; i++) {
+      const p = allWorldPoints[i];
+      const dx = (p.x - cx) * 0.75;
+      const dy = (p.y - cy) * 1.25;
+      const d = Math.hypot(dx, dy);
+      if (d < minStarDist) {
+        minStarDist = d;
+      }
+      if (d < 10) {
+        nearbyCount += 1;
+      }
+    }
+
+    const distFromCentroid = Math.hypot(cx - centroid.x, cy - centroid.y);
+    const clearanceScore = Math.min(14, minStarDist) * 1.35;
+    const score =
+      clearanceScore - nearbyCount * 3.2 - distFromCentroid * 0.08 + cand.bias;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestPoint = {x: cx, y: cy};
+    }
+  }
+
+  return bestPoint;
 }
 
 export function buildClustersGeometry(
@@ -49,9 +136,12 @@ export function buildClustersGeometry(
     if (p.clusterId < 0) {
       return;
     }
-    const list = grouped.get(p.clusterId) || [];
-    list.push(idx);
-    grouped.set(p.clusterId, list);
+    const list = grouped.get(p.clusterId);
+    if (list) {
+      list.push(idx);
+    } else {
+      grouped.set(p.clusterId, [idx]);
+    }
   });
 
   const result: ClusterGeometry[] = [];
@@ -82,8 +172,19 @@ export function buildClustersGeometry(
       y: sumY / indices.length,
     };
 
+    const mstEdges = computeClusterMST(allWorldPoints, indices);
+
+    // Promote central & well-connected books as subtle 4-point engraving landmarks
+    const degreeByIdx = new Map<number, number>();
+    for (const [u, v] of mstEdges) {
+      degreeByIdx.set(u, (degreeByIdx.get(u) ?? 0) + 1);
+      degreeByIdx.set(v, (degreeByIdx.get(v) ?? 0) + 1);
+    }
+
+    const maxAnchors = indices.length >= 16 ? 3 : indices.length >= 6 ? 2 : 1;
     const anchorIndices = [...indices]
       .sort((a, b) => {
+        const degDiff = (degreeByIdx.get(b) ?? 0) - (degreeByIdx.get(a) ?? 0);
         const da = Math.hypot(
           allWorldPoints[a].x - centroid.x,
           allWorldPoints[a].y - centroid.y,
@@ -92,70 +193,16 @@ export function buildClustersGeometry(
           allWorldPoints[b].x - centroid.x,
           allWorldPoints[b].y - centroid.y,
         );
-        return da - db;
+        return da - db - degDiff * 3.5;
       })
-      .slice(0, 3);
+      .slice(0, maxAnchors);
 
-    let sqDistSum = 0;
-    for (const pt of clusterPts) {
-      const d = Math.hypot(pt.x - centroid.x, pt.y - centroid.y);
-      sqDistSum += d * d;
-    }
-    const rmsSpread = Math.sqrt(sqDistSum / Math.max(1, clusterPts.length));
-    const baseRadius = Math.max(18, Math.min(48, rmsSpread * 1.65 + 10));
-
-    const nebulaKernels: NebulaKernel[] = [
-      {
-        x: centroid.x,
-        y: centroid.y,
-        radius: baseRadius,
-        weight: 1.0,
-      },
-    ];
-
-    if (clusterPts.length >= 4) {
-      const sectorBuckets: Point2D[][] = [[], [], []];
-      for (const pt of clusterPts) {
-        const dx = pt.x - centroid.x;
-        const dy = pt.y - centroid.y;
-        if (Math.hypot(dx, dy) < 3) {
-          continue;
-        }
-        const angle = Math.atan2(dy, dx) + Math.PI;
-        const bucketIdx = Math.min(2, Math.floor((angle / (Math.PI * 2)) * 3));
-        sectorBuckets[bucketIdx].push(pt);
-      }
-
-      for (const bucket of sectorBuckets) {
-        if (bucket.length === 0) {
-          continue;
-        }
-        let bx = 0;
-        let by = 0;
-        for (const bp of bucket) {
-          bx += bp.x;
-          by += bp.y;
-        }
-        bx /= bucket.length;
-        by /= bucket.length;
-        let maxBucketD = 10;
-        for (const bp of bucket) {
-          const d = Math.hypot(bp.x - bx, bp.y - by);
-          if (d > maxBucketD) {
-            maxBucketD = d;
-          }
-        }
-        nebulaKernels.push({
-          x: bx,
-          y: by,
-          radius: Math.max(14, Math.min(38, maxBucketD * 1.35 + 8)),
-          weight: Math.min(0.85, 0.45 + bucket.length / clusterPts.length),
-        });
-      }
-    }
-
-    const mstEdges = computeClusterMST(allWorldPoints, indices);
-    const hullPoints = computePaddedConvexHull(clusterPts, 6.2);
+    const hullPoints = computePaddedConvexHull(clusterPts, 8.2);
+    const labelAnchor = computeClusterLabelAnchor(
+      clusterPts,
+      allWorldPoints,
+      centroid,
+    );
     const dominantGenres = Array.from(genreCounts.entries())
       .sort((a, b) => b[1] - a[1])
       .slice(0, 2)
@@ -163,14 +210,14 @@ export function buildClustersGeometry(
 
     result.push({
       clusterId: cid,
-      name: clusterNames[cid] || `Constellation ${cid + 1}`,
+      name: clusterNames[cid] || `Theme ${cid + 1}`,
       thesis: clusterTheses[cid],
       color: getClusterColor(cid, isDark),
       centroid,
+      labelAnchor,
       pointIndices: indices,
       mstEdges,
       hullPoints,
-      nebulaKernels,
       dominantGenres,
       anchorIndices,
     });

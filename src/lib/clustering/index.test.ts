@@ -1,5 +1,8 @@
 import {describe, it, expect} from 'vitest';
 import {
+  CONSTELLATION_LAYOUT_VERSION,
+  CONSTELLATION_WORLD_HALF_X,
+  CONSTELLATION_WORLD_HALF_Y,
   createSeededRng,
   euclideanDistance,
   kmeans,
@@ -7,6 +10,7 @@ import {
   getOptimalClusterBounds,
   optimalKMeans,
   normalizeAndRelaxPositions,
+  isCrampedLegacyLayout,
   isLegacyIslandLayout,
   computeSoftClusterMemberships,
   computeUnifiedSemanticWeb,
@@ -316,6 +320,100 @@ describe('clustering & constellation geometry engine', () => {
 
       expect(isLegacyIslandLayout(islandPts, cids)).toBe(true);
       expect(isLegacyIslandLayout(continuousPts, cids)).toBe(false);
+    });
+
+    it('spreads dense multi-cluster starfields across a 16:10 widescreen sky without outlier compression', () => {
+      const rawPoints: Point2D[] = [];
+      const clusterIds: number[] = [];
+      // 40 books tightly bunched around 4 nearby cores plus 1 extreme outlier
+      for (let c = 0; c < 4; c++) {
+        const cx = (c % 2) * 1.5;
+        const cy = Math.floor(c / 2) * 1.5;
+        for (let i = 0; i < 10; i++) {
+          rawPoints.push({
+            x: cx + ((i % 5) - 2) * 0.12,
+            y: cy + (Math.floor(i / 5) - 0.5) * 0.12,
+          });
+          clusterIds.push(c);
+        }
+      }
+      // Single extreme outlier that previously crushed min-max scaling
+      rawPoints.push({x: 240, y: -180});
+      clusterIds.push(3);
+
+      const relaxed = normalizeAndRelaxPositions(rawPoints, {clusterIds});
+      expect(relaxed).toHaveLength(rawPoints.length);
+
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const pt of relaxed) {
+        expect(Math.abs(pt.x)).toBeLessThanOrEqual(
+          CONSTELLATION_WORLD_HALF_X + 1e-4,
+        );
+        expect(Math.abs(pt.y)).toBeLessThanOrEqual(
+          CONSTELLATION_WORLD_HALF_Y + 1e-4,
+        );
+        if (pt.x < minX) {
+          minX = pt.x;
+        }
+        if (pt.x > maxX) {
+          maxX = pt.x;
+        }
+        if (pt.y < minY) {
+          minY = pt.y;
+        }
+        if (pt.y > maxY) {
+          maxY = pt.y;
+        }
+      }
+
+      // Main 40 books (excluding outlier) still occupy generous widescreen space
+      const coreXs = relaxed.slice(0, 40).map(p => p.x);
+      const coreSpanX = Math.max(...coreXs) - Math.min(...coreXs);
+      expect(coreSpanX).toBeGreaterThan(150);
+      expect(maxX - minX).toBeGreaterThan(maxY - minY);
+
+      // Pairwise minimum separation keeps stars cleanly spaced
+      const nearestDists: number[] = [];
+      for (let i = 0; i < 40; i++) {
+        let best = Infinity;
+        for (let j = 0; j < 40; j++) {
+          if (i === j) {
+            continue;
+          }
+          const d = Math.hypot(
+            relaxed[i].x - relaxed[j].x,
+            relaxed[i].y - relaxed[j].y,
+          );
+          if (d < best) {
+            best = d;
+          }
+        }
+        nearestDists.push(best);
+      }
+      nearestDists.sort((a, b) => a - b);
+      const medianNearest = nearestDists[Math.floor(nearestDists.length / 2)];
+      expect(medianNearest).toBeGreaterThan(7);
+    });
+
+    it('detects cramped legacy v1 layouts vs upgraded v2 open-starfield layouts', () => {
+      const crampedSquare: Point2D[] = Array.from({length: 20}, (_, i) => ({
+        x: ((i % 5) - 2) * 14,
+        y: (Math.floor(i / 5) - 2) * 14,
+      }));
+      const wideOpen: Point2D[] = Array.from({length: 20}, (_, i) => ({
+        x: ((i % 5) - 2) * 65,
+        y: (Math.floor(i / 5) - 2) * 40,
+      }));
+
+      expect(isCrampedLegacyLayout(crampedSquare)).toBe(true);
+      expect(isCrampedLegacyLayout(wideOpen, 1)).toBe(true);
+      expect(
+        isCrampedLegacyLayout(wideOpen, CONSTELLATION_LAYOUT_VERSION),
+      ).toBe(false);
+      expect(isCrampedLegacyLayout(wideOpen)).toBe(false);
     });
   });
 

@@ -128,7 +128,7 @@ The main browser thread must remain silky smooth ($60\text{fps}$). Any mathemati
   - Cold recomputation runs UMAP dimensionality reduction and K-Means++ clustering inside `src/workers/umap.worker.ts` and persists cluster coordinates via `book.saveClusterCoordinates` (`bookDetails`-only write that preserves `books.updatedAt`).
   - Canvas rendering uses offscreen star sprite stamps, ref-driven `usePanZoomCamera` (`src/hooks/usePanZoomCamera.ts`), and rAF `translate3d` DOM overlay plates (committing React state only on LOD threshold changes or camera settle—0 React commits per drag/glide frame).
 - **Historical Timeline & Literary World Map (`VisualizerWorkspaceLayout`):**
-  - All three visualizers share `<VisualizerWorkspaceLayout>` (stable desktop inspector rail that never resizes the canvas + mobile `<Dialog>` sheet + cross-visualizer navigation) and synchronize active lenses/selections to URL search parameters.
+  - All three visualizers share `<VisualizerWorkspaceLayout>` (stable desktop inspector rail that never resizes the canvas + mobile `<Dialog>` sheet + top/bottom toolbar placement) and synchronize active lenses/selections to URL search parameters.
   - **Historical Timeline** supports Story Setting Era vs. Publication Year mode, semantic `<SegmentedControl>` zoom (`1x / 5x / 20x`), chronological gap markers, interactive `spanArcs`, and Reading Status filtering.
   - **Literary World Map** uses the ref-driven Pan/Zoom **Archival Vector Atlas** (`scaleClusters` count badges, click-to-zoom, heat halos, Earth vs. non-Earth toggle, and Atlas Insights).
 - **Worker Termination & Duplicate Detection (`src/workers/duplicateDetection.worker.ts`):**

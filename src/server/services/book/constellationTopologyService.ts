@@ -215,6 +215,9 @@ export async function saveConstellationTopology(
 
   const doc: StoredConstellationTopologyDoc = {
     version: 1,
+    ...(input.layoutVersion !== undefined
+      ? {layoutVersion: input.layoutVersion}
+      : {}),
     scope: input.libraryId ? 'library' : 'reading',
     ...(input.libraryId ? {libraryId: input.libraryId} : {}),
     ...(input.includeWantToRead !== undefined

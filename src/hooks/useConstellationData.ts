@@ -1,9 +1,12 @@
 import {useState, useEffect, useRef, useMemo, useCallback} from 'react';
 import {
+  CONSTELLATION_LAYOUT_VERSION,
   type CrossClusterBridge,
   optimalKMeans,
   getOptimalClusterBounds,
+  isCrampedLegacyLayout,
   isLegacyIslandLayout,
+  normalizeAndRelaxPositions,
 } from '../lib/clustering';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {
@@ -400,8 +403,30 @@ export function useConstellationData(libraryId: string | undefined) {
               indexRemap.set(entry.originalIdx, newIdx);
             });
 
+            const cachedCoords = matchedEntries.map(({pt}) => ({
+              x: pt.x,
+              y: pt.y,
+            }));
+            const cachedClusterIds = matchedEntries.map(({pt}) => pt.clusterId);
+            const needsOpenSkyUpgrade = isCrampedLegacyLayout(
+              cachedCoords,
+              cachedTopology.layoutVersion,
+            );
+            const displayCoords = needsOpenSkyUpgrade
+              ? normalizeAndRelaxPositions(cachedCoords, {
+                  clusterIds: cachedClusterIds,
+                  secondaryClusterIds: matchedEntries.map(
+                    ({pt}) => pt.secondaryClusterId ?? -1,
+                  ),
+                  secondaryWeights: matchedEntries.map(
+                    ({pt}) => pt.secondaryWeight ?? 0,
+                  ),
+                })
+              : cachedCoords;
+
             const hydratedPoints: ScatterPoint[] = matchedEntries.map(
-              ({pt, book}) => {
+              ({pt, book}, entryIdx) => {
+                const pos = displayCoords[entryIdx] ?? {x: pt.x, y: pt.y};
                 const targetLibId =
                   pt.libraryId || book.libraryId || libraryId || '';
                 const hydratedBook: BookDoc = {
@@ -409,8 +434,8 @@ export function useConstellationData(libraryId: string | undefined) {
                   id: book.id,
                   libraryId: targetLibId || book.libraryId,
                   clusterCoordinates: {
-                    x: pt.x,
-                    y: pt.y,
+                    x: pos.x,
+                    y: pos.y,
                     clusterId: pt.clusterId,
                     clusterName: clusterNameById[pt.clusterId],
                     clusterThesis: clusterThesisById[pt.clusterId],
@@ -435,8 +460,8 @@ export function useConstellationData(libraryId: string | undefined) {
 
                 return {
                   id: book.id,
-                  x: pt.x,
-                  y: pt.y,
+                  x: pos.x,
+                  y: pos.y,
                   book: hydratedBook,
                   clusterId: pt.clusterId,
                   ...(pt.secondaryClusterId !== undefined
@@ -699,12 +724,12 @@ export function useConstellationData(libraryId: string | undefined) {
         }
 
         const nNeighbors = Math.min(
-          40,
+          20,
           Math.max(
             5,
             Math.min(
               embeddedBooks.length - 1,
-              Math.round(Math.sqrt(embeddedBooks.length) * 1.35),
+              Math.round(Math.sqrt(embeddedBooks.length) * 0.9),
             ),
           ),
         );
@@ -862,6 +887,7 @@ export function useConstellationData(libraryId: string | undefined) {
               await trpcVanilla.book.saveConstellationTopology.mutate({
                 ...(libraryId && !isReadingMode ? {libraryId} : {}),
                 ...(isReadingMode ? {includeWantToRead} : {}),
+                layoutVersion: CONSTELLATION_LAYOUT_VERSION,
                 bookCount: currentBooks.length,
                 embeddedBookIdsHash: computeConstellationBookIdsHash(
                   embeddedBooks.map(b => b.id),

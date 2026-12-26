@@ -48,6 +48,7 @@ export const constellationBridgeSchema = z
 export const storedConstellationTopologyDocSchema = z
   .object({
     version: z.literal(1),
+    layoutVersion: z.number().int().min(1).max(10).optional(),
     scope: z.enum(['library', 'reading']),
     libraryId: safeIdSchema.optional(),
     includeWantToRead: z.boolean().optional(),
@@ -64,6 +65,7 @@ export const saveConstellationTopologyInputSchema = z
   .object({
     libraryId: safeIdSchema.optional(),
     includeWantToRead: z.boolean().optional(),
+    layoutVersion: z.number().int().min(1).max(10).optional(),
     bookCount: z.number().int().nonnegative().max(10000),
     embeddedBookIdsHash: z.string().min(1).max(128),
     clusters: z.array(constellationClusterMetaSchema).max(64),

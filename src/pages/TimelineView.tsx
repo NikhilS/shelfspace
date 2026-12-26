@@ -16,10 +16,7 @@ import {
 import {BulkEnrichmentBanner} from '../components/import/BulkEnrichmentBanner';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
-import {
-  VisualizerPerspectiveNav,
-  VisualizerWorkspaceLayout,
-} from '../components/visualizer/VisualizerWorkspaceLayout';
+import {VisualizerWorkspaceLayout} from '../components/visualizer/VisualizerWorkspaceLayout';
 import {BookLoader} from '../components/ui/loader';
 import {type Book} from '../types';
 import {
@@ -471,20 +468,16 @@ export function TimelineView() {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <VisualizerPerspectiveNav
-            activeVisualizer="timeline"
-            libraryId={isReadingMode ? undefined : libraryId}
-          />
-          {isReadingMode && (
+        {isReadingMode && (
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <ReadingScopeToggle
               readAndReadingCount={readAndReadingCount}
               wantToReadCount={wantToReadCount}
               includeWantToRead={includeWantToRead}
               onToggleWantToRead={setIncludeWantToRead}
             />
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* 2-State Action CTA / Live Progress Banner (Story Setting Era enrichment) */}

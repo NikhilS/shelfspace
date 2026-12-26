@@ -626,7 +626,7 @@ describe('Interactive <canvas> keyboard accessibility & page landmarks', () => {
     );
 
     const canvas = screen.getByRole('region', {
-      name: /Interactive literary constellation map with 2 books/i,
+      name: /Interactive thematic constellation star chart with 2 books/i,
     });
     expect(canvas.tagName).toBe('CANVAS');
     expect(canvas).toHaveAttribute('tabindex', '0');
@@ -637,12 +637,12 @@ describe('Interactive <canvas> keyboard accessibility & page landmarks', () => {
 
     fireEvent.keyDown(canvas, {key: 'ArrowRight'});
     expect(screen.getByRole('status')).toHaveTextContent(
-      /Selected book: Dune by Frank Herbert, constellation Desert Epics/i,
+      /Selected book: Dune by Frank Herbert, theme Desert Epics/i,
     );
 
     fireEvent.keyDown(canvas, {key: 'End'});
     expect(screen.getByRole('status')).toHaveTextContent(
-      /Selected book: The Name of the Rose by Umberto Eco, constellation Monastic Mysteries/i,
+      /Selected book: The Name of the Rose by Umberto Eco, theme Monastic Mysteries/i,
     );
 
     // Modifier-key browser zoom (Cmd/Ctrl + '+' / '-' / '0') and Back/Forward must NOT be intercepted
@@ -661,7 +661,7 @@ describe('Interactive <canvas> keyboard accessibility & page landmarks', () => {
       expect(shortcutEvent.defaultPrevented).toBe(false);
     }
     expect(screen.getByRole('status')).toHaveTextContent(
-      /Selected book: The Name of the Rose by Umberto Eco, constellation Monastic Mysteries/i,
+      /Selected book: The Name of the Rose by Umberto Eco, theme Monastic Mysteries/i,
     );
 
     fireEvent.keyDown(canvas, {key: 'Escape'});

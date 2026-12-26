@@ -43,16 +43,25 @@ export function assembleScatterPoints(
 
   const clusterIds = rawItems.map(item => item.clusterId);
   const embeddings = rawItems.map(item => item.book.embedding);
-  const relaxedCoords =
+  const rawPoints = rawItems.map(item => ({x: item.rawX, y: item.rawY}));
+  let relaxedCoords: Point2D[];
+  if (
     precomputed?.relaxedCoords &&
     precomputed.relaxedCoords.length === rawItems.length
-      ? precomputed.relaxedCoords
-      : normalizeAndRelaxPositions(
-          rawItems.map(item => ({x: item.rawX, y: item.rawY})),
-          {
-            clusterIds,
-          },
-        );
+  ) {
+    relaxedCoords = precomputed.relaxedCoords;
+  } else {
+    const preSoft = computeSoftClusterMemberships(
+      rawPoints,
+      clusterIds,
+      embeddings,
+    );
+    relaxedCoords = normalizeAndRelaxPositions(rawPoints, {
+      clusterIds,
+      secondaryClusterIds: preSoft.map(m => m.secondaryClusterId),
+      secondaryWeights: preSoft.map(m => m.secondaryWeight),
+    });
+  }
 
   const neighborIndexLists =
     precomputed?.neighborIndexLists &&

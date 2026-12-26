@@ -4,7 +4,11 @@ import {
   usePanZoomCamera,
   type PanZoomSnapshot,
 } from '../../hooks/usePanZoomCamera';
-import type {Point2D} from '../../lib/clustering';
+import {
+  CONSTELLATION_WORLD_HALF_X,
+  CONSTELLATION_WORLD_HALF_Y,
+  type Point2D,
+} from '../../lib/clustering';
 import {
   type ClusterGeometry,
   type SemanticLodWeights,
@@ -24,12 +28,13 @@ export interface UseConstellationCameraParams {
 
 const MIN_ZOOM = 0.55;
 const MAX_ZOOM = 6.0;
-const WORLD_PAN_LIMIT = 145;
+const WORLD_PAN_LIMIT_X = 195;
+const WORLD_PAN_LIMIT_Y = 130;
 
 function clampConstellationBounds(x: number, y: number): Point2D {
   return {
-    x: Math.max(-WORLD_PAN_LIMIT, Math.min(WORLD_PAN_LIMIT, x)),
-    y: Math.max(-WORLD_PAN_LIMIT, Math.min(WORLD_PAN_LIMIT, y)),
+    x: Math.max(-WORLD_PAN_LIMIT_X, Math.min(WORLD_PAN_LIMIT_X, x)),
+    y: Math.max(-WORLD_PAN_LIMIT_Y, Math.min(WORLD_PAN_LIMIT_Y, y)),
   };
 }
 
@@ -71,8 +76,11 @@ export function useConstellationCamera({
     [cameraSnapshot.zoom],
   );
 
+  // Aspect-aware 16:10 plate scaling so the constellation utilizes full desktop width cleanly
   const getBaseScale = useCallback((width: number, height: number) => {
-    return (Math.min(width, height) * 0.42) / 100;
+    const scaleX = (width * 0.455) / (CONSTELLATION_WORLD_HALF_X + 10);
+    const scaleY = (height * 0.445) / (CONSTELLATION_WORLD_HALF_Y + 8);
+    return Math.min(scaleX, scaleY);
   }, []);
 
   const worldToScreen = useCallback(
@@ -161,14 +169,27 @@ export function useConstellationCamera({
         }
       }
 
-      const span = Math.max(26, maxX - minX, maxY - minY);
-      const fitZoom = Math.max(1.35, Math.min(3.1, 130 / span));
+      const spanX = Math.max(36, maxX - minX + 20);
+      const spanY = Math.max(26, maxY - minY + 18);
+      const baseScale = Math.max(
+        1e-4,
+        getBaseScale(viewportSize.width, viewportSize.height),
+      );
+      const fitZoomX = (viewportSize.width * 0.66) / (baseScale * spanX);
+      const fitZoomY = (viewportSize.height * 0.64) / (baseScale * spanY);
+      const fitZoom = Math.max(
+        1.35,
+        Math.min(3.0, Math.min(fitZoomX, fitZoomY)),
+      );
 
       setTarget((minX + maxX) * 0.5, (minY + maxY) * 0.5, fitZoom);
     },
     [
       clusterById,
       plotData,
+      viewportSize.width,
+      viewportSize.height,
+      getBaseScale,
       onSelectStar,
       onSelectCluster,
       onOpenDrawer,
@@ -284,9 +305,9 @@ export function useConstellationCamera({
     cameraRef,
     cameraSnapshot,
     lastCommittedRef,
+    triggerRenderRef,
     zoomDisplay,
     lodWeights,
-    triggerRenderRef,
     getBaseScale,
     worldToScreen,
     screenToWorld,

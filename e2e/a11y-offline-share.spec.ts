@@ -3,6 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import {
   resetEmulators,
   seedBook,
+  seedConstellationTopology,
   seedEmulatorUser,
   seedLibrary,
   signInViaEmulator,
@@ -122,7 +123,7 @@ test.describe('WCAG Accessibility (Light & Dark) & Offline SW / Share Target', (
       ownerId: 'a11y-reader-1',
       ownerName: 'Ada Reader',
       ownerEmail: 'a11y@bookish.test',
-      bookCount: 1,
+      bookCount: 3,
     });
     await seedBook({
       libraryId: 'lib-a11y',
@@ -132,6 +133,77 @@ test.describe('WCAG Accessibility (Light & Dark) & Offline SW / Share Target', (
       addedBy: 'a11y-reader-1',
       primaryGenre: 'Fantasy',
       publishedDate: '2020',
+    });
+    await seedBook({
+      libraryId: 'lib-a11y',
+      bookId: 'book-a11y-2',
+      title: 'Invisible Cities',
+      author: 'Italo Calvino',
+      addedBy: 'a11y-reader-1',
+      primaryGenre: 'Literary Fiction',
+      publishedDate: '1972',
+    });
+    await seedBook({
+      libraryId: 'lib-a11y',
+      bookId: 'book-a11y-3',
+      title: 'The Name of the Rose',
+      author: 'Umberto Eco',
+      addedBy: 'a11y-reader-1',
+      primaryGenre: 'Historical Mystery',
+      publishedDate: '1980',
+    });
+    await seedConstellationTopology('lib-a11y', {
+      version: 1,
+      layoutVersion: 2,
+      scope: 'library',
+      libraryId: 'lib-a11y',
+      bookCount: 3,
+      embeddedBookIdsHash: 'e2e_3_a11y',
+      clusters: [
+        {
+          id: 0,
+          name: 'Labyrinthine Architecture',
+          thesis: 'Imagined halls, memory palaces, and quiet wonder.',
+        },
+        {
+          id: 1,
+          name: 'Cloistered Mysteries',
+          thesis: 'Scholarly puzzles set in storied libraries.',
+        },
+      ],
+      points: [
+        {
+          bookId: 'book-a11y-1',
+          x: -72,
+          y: -18,
+          clusterId: 0,
+          neighbors: [{bookId: 'book-a11y-2', clusterId: 0, similarity: 0.91}],
+        },
+        {
+          bookId: 'book-a11y-2',
+          x: -44,
+          y: 12,
+          clusterId: 0,
+          neighbors: [{bookId: 'book-a11y-1', clusterId: 0, similarity: 0.91}],
+        },
+        {
+          bookId: 'book-a11y-3',
+          x: 78,
+          y: 22,
+          clusterId: 1,
+          neighbors: [{bookId: 'book-a11y-1', clusterId: 0, similarity: 0.76}],
+        },
+      ],
+      bridges: [
+        {
+          sourceIndex: 0,
+          targetIndex: 2,
+          sourceClusterId: 0,
+          targetClusterId: 1,
+          similarity: 0.76,
+        },
+      ],
+      updatedAt: new Date().toISOString(),
     });
 
     await signInViaEmulator(page, 'a11y@bookish.test', 'Password123!');
@@ -167,6 +239,24 @@ test.describe('WCAG Accessibility (Light & Dark) & Offline SW / Share Target', (
     ).toBeVisible();
     await assertZeroAxeViolations(page, '/library/lib-a11y/staging', 'light');
     await assertZeroAxeViolations(page, '/library/lib-a11y/staging', 'dark');
+
+    await page.goto('/library/lib-a11y/constellation', {
+      waitUntil: 'domcontentloaded',
+    });
+    await expect(
+      page.getByRole('heading', {level: 1, name: /Thematic Constellations/i}),
+    ).toBeVisible();
+    await expect(page.getByText('Theme Directory')).toBeVisible();
+    await assertZeroAxeViolations(
+      page,
+      '/library/lib-a11y/constellation',
+      'light',
+    );
+    await assertZeroAxeViolations(
+      page,
+      '/library/lib-a11y/constellation',
+      'dark',
+    );
 
     // 3. Global Cmd+K Command Palette & Wayfinding Header (instant cached search + WCAG AA)
     await page.getByTestId('command-palette-trigger').click();

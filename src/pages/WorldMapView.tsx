@@ -13,10 +13,7 @@ import {
 import {BulkEnrichmentBanner} from '../components/import/BulkEnrichmentBanner';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
-import {
-  VisualizerPerspectiveNav,
-  VisualizerWorkspaceLayout,
-} from '../components/visualizer/VisualizerWorkspaceLayout';
+import {VisualizerWorkspaceLayout} from '../components/visualizer/VisualizerWorkspaceLayout';
 import {Flame, Globe2, Grid, Sparkles} from 'lucide-react';
 import {SearchInput} from '../components/ui/search-input';
 import {SegmentedControl} from '../components/ui/segmented-control';
@@ -397,21 +394,16 @@ export function WorldMapView() {
           </p>
         </div>
 
-        {/* Cross-visualizer switcher & presentation toggles */}
-        <div className="flex flex-wrap items-center justify-start lg:justify-end gap-2.5 shrink-0">
-          <VisualizerPerspectiveNav
-            activeVisualizer="worldMap"
-            libraryId={isReadingMode ? undefined : libraryId}
-          />
-          {isReadingMode && (
+        {isReadingMode && (
+          <div className="flex flex-wrap items-center justify-start lg:justify-end gap-2.5 shrink-0">
             <ReadingScopeToggle
               readAndReadingCount={readAndReadingCount}
               wantToReadCount={wantToReadCount}
               includeWantToRead={includeWantToRead}
               onToggleWantToRead={setIncludeWantToRead}
             />
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* 2-State Action CTA / Live Progress Banner */}

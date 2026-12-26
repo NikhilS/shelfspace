@@ -3,19 +3,20 @@ import type {Point2D, SemanticWebEdge} from '../../lib/clustering';
 import {
   type ClusterGeometry,
   type ConstellationColorLens,
-  blendHexColors,
-  getClusterColor,
   hexToRgba,
 } from './types';
 
-export const OFFSCREEN_WORLD_SPAN = 165;
-const OFFSCREEN_SIZE_PX = 1650;
+export const OFFSCREEN_WORLD_HALF_X = 185;
+export const OFFSCREEN_WORLD_HALF_Y = 118;
+export const OFFSCREEN_WORLD_SPAN = OFFSCREEN_WORLD_HALF_X;
+
+const OFFSCREEN_WIDTH_PX = 2220;
+const OFFSCREEN_HEIGHT_PX = 1416;
 
 interface StaticWorldLayerCache {
   canvas: HTMLCanvasElement;
   plotDataRef: ScatterPoint[];
   clustersRef: ClusterGeometry[];
-  edgesRef: SemanticWebEdge[];
   isDark: boolean;
   focusedClusterId: number | null;
   colorLens: ConstellationColorLens;
@@ -57,18 +58,24 @@ export function traceSmoothClosedHull(
 }
 
 function worldToOffscreen(wx: number, wy: number): Point2D {
-  const half = OFFSCREEN_SIZE_PX * 0.5;
-  const scale = half / OFFSCREEN_WORLD_SPAN;
+  const halfW = OFFSCREEN_WIDTH_PX * 0.5;
+  const halfH = OFFSCREEN_HEIGHT_PX * 0.5;
   return {
-    x: half + wx * scale,
-    y: half + wy * scale,
+    x: halfW + (wx / OFFSCREEN_WORLD_HALF_X) * halfW,
+    y: halfH + (wy / OFFSCREEN_WORLD_HALF_Y) * halfH,
   };
 }
 
+/**
+ * Pre-renders the Open Starfield Continuum static layer into a 16:10 offscreen canvas:
+ * - Zero resting nebula blobs or territory washes (unobstructed archival star plate).
+ * - When a theme is focused, renders a whisper-quiet organic contour wash + dashed hairline.
+ * - Renders crisp, pruned intra-cluster constellation asterisms in restrained archival ink.
+ */
 export function getOrBuildStaticWorldLayer(
   plotData: ScatterPoint[],
   clustersGeometry: ClusterGeometry[],
-  semanticWebEdges: SemanticWebEdge[],
+  _semanticWebEdges: SemanticWebEdge[],
   isDark: boolean,
   focusedClusterId: number | null,
   colorLens: ConstellationColorLens = 'themes',
@@ -81,7 +88,6 @@ export function getOrBuildStaticWorldLayer(
     staticWorldCache &&
     staticWorldCache.plotDataRef === plotData &&
     staticWorldCache.clustersRef === clustersGeometry &&
-    staticWorldCache.edgesRef === semanticWebEdges &&
     staticWorldCache.isDark === isDark &&
     staticWorldCache.focusedClusterId === focusedClusterId &&
     staticWorldCache.colorLens === colorLens
@@ -91,8 +97,8 @@ export function getOrBuildStaticWorldLayer(
 
   const offCanvas =
     staticWorldCache?.canvas ?? document.createElement('canvas');
-  offCanvas.width = OFFSCREEN_SIZE_PX;
-  offCanvas.height = OFFSCREEN_SIZE_PX;
+  offCanvas.width = OFFSCREEN_WIDTH_PX;
+  offCanvas.height = OFFSCREEN_HEIGHT_PX;
 
   let offCtx: CanvasRenderingContext2D | null;
   try {
@@ -104,163 +110,87 @@ export function getOrBuildStaticWorldLayer(
     return null;
   }
 
-  offCtx.clearRect(0, 0, OFFSCREEN_SIZE_PX, OFFSCREEN_SIZE_PX);
-  const offScale = (OFFSCREEN_SIZE_PX * 0.5) / OFFSCREEN_WORLD_SPAN;
+  offCtx.clearRect(0, 0, OFFSCREEN_WIDTH_PX, OFFSCREEN_HEIGHT_PX);
 
-  const lensNebulaDampen = colorLens === 'themes' ? 1 : 0.35;
-
-  // 1. Pre-render Multi-Kernel Nebula Glow Fields into offscreen world bitmap
-  for (const cluster of clustersGeometry) {
-    const isClusterActive =
-      focusedClusterId === null || focusedClusterId === cluster.clusterId;
-
-    const baseFillAlpha =
-      (isClusterActive
-        ? focusedClusterId === cluster.clusterId
-          ? isDark
-            ? 0.21
-            : 0.165
-          : isDark
-            ? 0.135
-            : 0.105
-        : 0.03) * lensNebulaDampen;
-
-    const kernels =
-      cluster.nebulaKernels && cluster.nebulaKernels.length > 0
-        ? cluster.nebulaKernels
-        : [
-            {
-              x: cluster.centroid.x,
-              y: cluster.centroid.y,
-              radius: 28,
-              weight: 1.0,
-            },
-          ];
-
-    for (const kernel of kernels) {
-      const kPos = worldToOffscreen(kernel.x, kernel.y);
-      const rPx = Math.max(44, kernel.radius * offScale * 1.42);
-      const kAlpha = baseFillAlpha * kernel.weight;
-
-      const nebulaGrad = offCtx.createRadialGradient(
-        kPos.x,
-        kPos.y,
-        rPx * 0.04,
-        kPos.x,
-        kPos.y,
-        rPx,
+  // 1. Focus-Only Subtle Organic Contour (Open Starfield Continuum: zero resting blobs!)
+  if (focusedClusterId !== null) {
+    const focusedCluster = clustersGeometry.find(
+      c => c.clusterId === focusedClusterId,
+    );
+    if (focusedCluster && focusedCluster.hullPoints.length >= 3) {
+      const hullOff = focusedCluster.hullPoints.map(p =>
+        worldToOffscreen(p.x, p.y),
       );
-      nebulaGrad.addColorStop(0, hexToRgba(cluster.color, kAlpha * 1.18));
-      nebulaGrad.addColorStop(0.38, hexToRgba(cluster.color, kAlpha * 0.74));
-      nebulaGrad.addColorStop(0.72, hexToRgba(cluster.color, kAlpha * 0.28));
-      nebulaGrad.addColorStop(1, hexToRgba(cluster.color, 0));
+      const contourColor =
+        colorLens === 'themes'
+          ? focusedCluster.color
+          : isDark
+            ? '#FF5A36'
+            : '#D13B1F';
 
-      offCtx.fillStyle = nebulaGrad;
-      offCtx.beginPath();
-      offCtx.arc(kPos.x, kPos.y, rPx, 0, Math.PI * 2);
+      offCtx.save();
+      traceSmoothClosedHull(offCtx, hullOff, 0.28);
+      offCtx.fillStyle = hexToRgba(contourColor, isDark ? 0.1 : 0.07);
       offCtx.fill();
+
+      offCtx.setLineDash([12, 10]);
+      offCtx.strokeStyle = hexToRgba(contourColor, isDark ? 0.44 : 0.34);
+      offCtx.lineWidth = 1.6;
+      offCtx.stroke();
+      offCtx.restore();
     }
   }
 
-  // 2. Pre-render Unified Semantic Web Filaments into offscreen world bitmap
+  // 2. Pruned Intra-Cluster Constellation Asterisms (clean engraving hairlines)
   const offPts = plotData.map(p => worldToOffscreen(p.x, p.y));
-  if (semanticWebEdges.length > 0) {
-    for (const edge of semanticWebEdges) {
-      const pu = offPts[edge.u];
-      const pv = offPts[edge.v];
+  const neutralInk = isDark ? '#9C948A' : '#78716C';
+
+  for (const cluster of clustersGeometry) {
+    if (cluster.mstEdges.length === 0) {
+      continue;
+    }
+
+    const isFocused = focusedClusterId === cluster.clusterId;
+    const isDimmed = focusedClusterId !== null && !isFocused;
+
+    const lineColor = colorLens === 'themes' ? cluster.color : neutralInk;
+    const lineAlpha = isFocused
+      ? isDark
+        ? 0.62
+        : 0.54
+      : isDimmed
+        ? 0.06
+        : colorLens === 'themes'
+          ? isDark
+            ? 0.3
+            : 0.25
+          : isDark
+            ? 0.18
+            : 0.16;
+
+    offCtx.save();
+    offCtx.strokeStyle = hexToRgba(lineColor, lineAlpha);
+    offCtx.lineWidth = isFocused ? 2.4 : 1.5;
+    offCtx.lineCap = 'round';
+
+    offCtx.beginPath();
+    for (const [uIdx, vIdx] of cluster.mstEdges) {
+      const pu = offPts[uIdx];
+      const pv = offPts[vIdx];
       if (!pu || !pv) {
         continue;
       }
-
-      const touchesFocused =
-        focusedClusterId === null ||
-        edge.sourceClusterId === focusedClusterId ||
-        edge.targetClusterId === focusedClusterId;
-
-      const colorU =
-        colorLens === 'themes'
-          ? getClusterColor(edge.sourceClusterId, isDark)
-          : isDark
-            ? '#A8A29E'
-            : '#78716C';
-      const colorV =
-        colorLens === 'themes'
-          ? getClusterColor(edge.targetClusterId, isDark)
-          : isDark
-            ? '#A8A29E'
-            : '#78716C';
-
-      if (!edge.isCrossCluster) {
-        const intraAlpha = touchesFocused
-          ? focusedClusterId === edge.sourceClusterId
-            ? 0.56
-            : 0.34
-          : 0.075;
-
-        offCtx.strokeStyle = hexToRgba(colorU, intraAlpha);
-        offCtx.lineWidth =
-          focusedClusterId === edge.sourceClusterId ? 2.1 : 1.5;
-        offCtx.beginPath();
-        offCtx.moveTo(pu.x, pu.y);
-        offCtx.lineTo(pv.x, pv.y);
-        offCtx.stroke();
-      } else {
-        const crossAlpha = touchesFocused
-          ? focusedClusterId !== null
-            ? 0.5
-            : 0.3
-          : 0.065;
-
-        const grad = offCtx.createLinearGradient(pu.x, pu.y, pv.x, pv.y);
-        grad.addColorStop(0, hexToRgba(colorU, crossAlpha));
-        grad.addColorStop(
-          0.5,
-          hexToRgba(blendHexColors(colorU, colorV, 0.5), crossAlpha * 0.9),
-        );
-        grad.addColorStop(1, hexToRgba(colorV, crossAlpha));
-
-        offCtx.strokeStyle = grad;
-        offCtx.lineWidth =
-          focusedClusterId !== null && touchesFocused ? 1.95 : 1.35;
-        offCtx.beginPath();
-        offCtx.moveTo(pu.x, pu.y);
-        offCtx.lineTo(pv.x, pv.y);
-        offCtx.stroke();
-      }
+      offCtx.moveTo(pu.x, pu.y);
+      offCtx.lineTo(pv.x, pv.y);
     }
-  } else {
-    for (const cluster of clustersGeometry) {
-      const isClusterActive =
-        focusedClusterId === null || focusedClusterId === cluster.clusterId;
-
-      const baseLineAlpha = isClusterActive
-        ? focusedClusterId === cluster.clusterId
-          ? 0.58
-          : 0.36
-        : 0.08;
-
-      offCtx.strokeStyle = hexToRgba(cluster.color, baseLineAlpha);
-      offCtx.lineWidth = focusedClusterId === cluster.clusterId ? 2.2 : 1.6;
-
-      offCtx.beginPath();
-      for (const [uIdx, vIdx] of cluster.mstEdges) {
-        const pu = offPts[uIdx];
-        const pv = offPts[vIdx];
-        if (!pu || !pv) {
-          continue;
-        }
-        offCtx.moveTo(pu.x, pu.y);
-        offCtx.lineTo(pv.x, pv.y);
-      }
-      offCtx.stroke();
-    }
+    offCtx.stroke();
+    offCtx.restore();
   }
 
   staticWorldCache = {
     canvas: offCanvas,
     plotDataRef: plotData,
     clustersRef: clustersGeometry,
-    edgesRef: semanticWebEdges,
     isDark,
     focusedClusterId,
     colorLens,
@@ -277,6 +207,7 @@ export function renderDirectNebulaAndWebFallback(params: {
   cam: {x: number; y: number; zoom: number};
   worldScale: number;
   focusedClusterId: number | null;
+  colorLens?: ConstellationColorLens;
   clustersGeometry: ClusterGeometry[];
   semanticWebEdges: SemanticWebEdge[];
   screenPts: Point2D[];
@@ -294,152 +225,73 @@ export function renderDirectNebulaAndWebFallback(params: {
     height,
     isDark,
     cam,
-    worldScale,
     focusedClusterId,
+    colorLens = 'themes',
     clustersGeometry,
-    semanticWebEdges,
     screenPts,
     worldToScreen,
   } = params;
 
-  for (const cluster of clustersGeometry) {
-    const isClusterActive =
-      focusedClusterId === null || focusedClusterId === cluster.clusterId;
-
-    const baseFillAlpha = isClusterActive
-      ? focusedClusterId === cluster.clusterId
-        ? isDark
-          ? 0.19
-          : 0.15
-        : isDark
-          ? 0.12
-          : 0.095
-      : 0.025;
-
-    const kernels =
-      cluster.nebulaKernels && cluster.nebulaKernels.length > 0
-        ? cluster.nebulaKernels
-        : [
-            {
-              x: cluster.centroid.x,
-              y: cluster.centroid.y,
-              radius: 28,
-              weight: 1.0,
-            },
-          ];
-
-    for (const kernel of kernels) {
-      const kScreen = worldToScreen(kernel.x, kernel.y, cam, width, height);
-      const rScreen = Math.max(42, kernel.radius * worldScale * 1.42);
-
-      if (
-        kScreen.x + rScreen < 0 ||
-        kScreen.x - rScreen > width ||
-        kScreen.y + rScreen < 0 ||
-        kScreen.y - rScreen > height
-      ) {
-        continue;
-      }
-
-      const kAlpha = baseFillAlpha * kernel.weight;
-      const nebulaGrad = ctx.createRadialGradient(
-        kScreen.x,
-        kScreen.y,
-        rScreen * 0.04,
-        kScreen.x,
-        kScreen.y,
-        rScreen,
+  if (focusedClusterId !== null) {
+    const focusedCluster = clustersGeometry.find(
+      c => c.clusterId === focusedClusterId,
+    );
+    if (focusedCluster && focusedCluster.hullPoints.length >= 3) {
+      const hullScreen = focusedCluster.hullPoints.map(p =>
+        worldToScreen(p.x, p.y, cam, width, height),
       );
-      nebulaGrad.addColorStop(0, hexToRgba(cluster.color, kAlpha * 1.15));
-      nebulaGrad.addColorStop(0.38, hexToRgba(cluster.color, kAlpha * 0.72));
-      nebulaGrad.addColorStop(0.72, hexToRgba(cluster.color, kAlpha * 0.26));
-      nebulaGrad.addColorStop(1, hexToRgba(cluster.color, 0));
+      const contourColor =
+        colorLens === 'themes'
+          ? focusedCluster.color
+          : isDark
+            ? '#FF5A36'
+            : '#D13B1F';
 
-      ctx.fillStyle = nebulaGrad;
-      ctx.beginPath();
-      ctx.arc(kScreen.x, kScreen.y, rScreen, 0, Math.PI * 2);
+      ctx.save();
+      traceSmoothClosedHull(ctx, hullScreen, 0.28);
+      ctx.fillStyle = hexToRgba(contourColor, isDark ? 0.1 : 0.07);
       ctx.fill();
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = hexToRgba(contourColor, isDark ? 0.44 : 0.34);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
     }
   }
 
-  if (semanticWebEdges.length > 0) {
-    for (const edge of semanticWebEdges) {
-      const pu = screenPts[edge.u];
-      const pv = screenPts[edge.v];
+  const neutralInk = isDark ? '#9C948A' : '#78716C';
+  for (const cluster of clustersGeometry) {
+    if (cluster.mstEdges.length === 0) {
+      continue;
+    }
+    const isFocused = focusedClusterId === cluster.clusterId;
+    const isDimmed = focusedClusterId !== null && !isFocused;
+    const lineColor = colorLens === 'themes' ? cluster.color : neutralInk;
+    const lineAlpha = isFocused
+      ? isDark
+        ? 0.6
+        : 0.52
+      : isDimmed
+        ? 0.06
+        : isDark
+          ? 0.28
+          : 0.24;
+
+    ctx.save();
+    ctx.strokeStyle = hexToRgba(lineColor, lineAlpha);
+    ctx.lineWidth = isFocused ? 1.35 : 0.9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const [uIdx, vIdx] of cluster.mstEdges) {
+      const pu = screenPts[uIdx];
+      const pv = screenPts[vIdx];
       if (!pu || !pv) {
         continue;
       }
-
-      const touchesFocused =
-        focusedClusterId === null ||
-        edge.sourceClusterId === focusedClusterId ||
-        edge.targetClusterId === focusedClusterId;
-
-      const colorU = getClusterColor(edge.sourceClusterId, isDark);
-      const colorV = getClusterColor(edge.targetClusterId, isDark);
-
-      if (!edge.isCrossCluster) {
-        const intraAlpha = touchesFocused
-          ? focusedClusterId === edge.sourceClusterId
-            ? 0.54
-            : 0.32
-          : 0.07;
-
-        ctx.strokeStyle = hexToRgba(colorU, intraAlpha);
-        ctx.lineWidth = focusedClusterId === edge.sourceClusterId ? 1.45 : 1.05;
-        ctx.beginPath();
-        ctx.moveTo(pu.x, pu.y);
-        ctx.lineTo(pv.x, pv.y);
-        ctx.stroke();
-      } else {
-        const crossAlpha = touchesFocused
-          ? focusedClusterId !== null
-            ? 0.48
-            : 0.28
-          : 0.06;
-
-        const grad = ctx.createLinearGradient(pu.x, pu.y, pv.x, pv.y);
-        grad.addColorStop(0, hexToRgba(colorU, crossAlpha));
-        grad.addColorStop(
-          0.5,
-          hexToRgba(blendHexColors(colorU, colorV, 0.5), crossAlpha * 0.9),
-        );
-        grad.addColorStop(1, hexToRgba(colorV, crossAlpha));
-
-        ctx.strokeStyle = grad;
-        ctx.lineWidth =
-          focusedClusterId !== null && touchesFocused ? 1.35 : 0.95;
-        ctx.beginPath();
-        ctx.moveTo(pu.x, pu.y);
-        ctx.lineTo(pv.x, pv.y);
-        ctx.stroke();
-      }
+      ctx.moveTo(pu.x, pu.y);
+      ctx.lineTo(pv.x, pv.y);
     }
-  } else {
-    for (const cluster of clustersGeometry) {
-      const isClusterActive =
-        focusedClusterId === null || focusedClusterId === cluster.clusterId;
-
-      const baseLineAlpha = isClusterActive
-        ? focusedClusterId === cluster.clusterId
-          ? 0.58
-          : 0.36
-        : 0.08;
-
-      ctx.strokeStyle = hexToRgba(cluster.color, baseLineAlpha);
-      ctx.lineWidth = focusedClusterId === cluster.clusterId ? 1.55 : 1.15;
-
-      ctx.beginPath();
-      for (const [uIdx, vIdx] of cluster.mstEdges) {
-        const pu = screenPts[uIdx];
-        const pv = screenPts[vIdx];
-        if (!pu || !pv) {
-          continue;
-        }
-        ctx.moveTo(pu.x, pu.y);
-        ctx.lineTo(pv.x, pv.y);
-      }
-      ctx.stroke();
-    }
+    ctx.stroke();
+    ctx.restore();
   }
 }

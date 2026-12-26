@@ -14,8 +14,12 @@ export {
   optimalKMeans,
 } from './kmeansEngine';
 export {
+  CONSTELLATION_LAYOUT_VERSION,
+  CONSTELLATION_WORLD_HALF_X,
+  CONSTELLATION_WORLD_HALF_Y,
   computePaddedConvexHull,
   computeSoftClusterMemberships,
+  isCrampedLegacyLayout,
   isLegacyIslandLayout,
   normalizeAndRelaxPositions,
 } from './spatialManifold';

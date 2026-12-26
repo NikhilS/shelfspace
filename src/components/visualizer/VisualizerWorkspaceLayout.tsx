@@ -1,12 +1,5 @@
 import type React from 'react';
 import {useEffect, useState} from 'react';
-import {Link} from 'react-router-dom';
-import {Clock, Globe2, Sparkles} from 'lucide-react';
-import {
-  getVisualizersForScope,
-  type VisualizerId,
-} from '../../constants/visualizerDescriptors';
-import {preloadRouteChunk} from '../../lib/routePreload';
 import {cn} from '../../lib/utils';
 import {
   Dialog,
@@ -15,89 +8,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../ui/dialog';
-
-const ATLAS_PERSPECTIVE_IDS: readonly VisualizerId[] = [
-  'timeline',
-  'worldMap',
-  'constellation',
-];
-
-const SHORT_LABELS: Record<string, string> = {
-  timeline: 'Timeline',
-  worldMap: 'World Map',
-  constellation: 'Constellations',
-};
-
-function PerspectiveIcon({id}: {id: VisualizerId}) {
-  switch (id) {
-    case 'timeline':
-      return <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />;
-    case 'worldMap':
-      return <Globe2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />;
-    case 'constellation':
-    case 'readSwipe':
-    default:
-      return <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />;
-  }
-}
-
-export interface VisualizerPerspectiveNavProps {
-  activeVisualizer: 'timeline' | 'worldMap' | 'constellation';
-  libraryId?: string;
-  className?: string;
-}
-
-/**
- * Unified cross-visualizer switcher allowing readers to jump directly between
- * Historical Timeline, Literary World Map, and Thematic Constellations while
- * preserving library vs. Reading Room scope and preloading route chunks on hover.
- */
-export function VisualizerPerspectiveNav({
-  activeVisualizer,
-  libraryId,
-  className,
-}: VisualizerPerspectiveNavProps) {
-  const scope = libraryId ? 'library' : 'readingRoom';
-  const basePath = libraryId ? `/library/${libraryId}` : '/reading';
-
-  const perspectives = getVisualizersForScope(scope, {
-    showReadSwipe: false,
-  }).filter(descriptor => ATLAS_PERSPECTIVE_IDS.includes(descriptor.id));
-
-  return (
-    <nav
-      aria-label="Switch perspective"
-      className={cn(
-        'inline-flex items-center gap-1 p-1 rounded-lg bg-surface-container border border-outline-variant/60 overflow-x-auto hide-scrollbar max-w-full',
-        className,
-      )}
-    >
-      {perspectives.map(descriptor => {
-        const isCurrent = descriptor.id === activeVisualizer;
-        const targetHref = `${basePath}${descriptor.routeSuffix}`;
-        return (
-          <Link
-            key={descriptor.id}
-            to={targetHref}
-            aria-current={isCurrent ? 'page' : undefined}
-            onMouseEnter={() => preloadRouteChunk(descriptor.preloadKey)}
-            onFocus={() => preloadRouteChunk(descriptor.preloadKey)}
-            onTouchStart={() => preloadRouteChunk(descriptor.preloadKey)}
-            className={cn(
-              'inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[34px] rounded-md text-xs font-sans whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-              isCurrent
-                ? 'bg-surface text-primary font-semibold shadow-2xs border border-outline-variant/60'
-                : 'text-on-surface-variant hover:text-on-surface hover:bg-surface/60 border border-transparent font-medium',
-            )}
-          >
-            <PerspectiveIcon id={descriptor.id} />
-            <span>{SHORT_LABELS[descriptor.id] ?? descriptor.title}</span>
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
 
 function readIsMobileViewport(): boolean {
   if (
@@ -111,6 +21,11 @@ function readIsMobileViewport(): boolean {
 
 export interface VisualizerWorkspaceLayoutProps {
   toolbar?: React.ReactNode;
+  /**
+   * Controls whether `toolbar` renders above or below the primary stage + inspector workspace.
+   * Defaults to `'top'`; pass `'bottom'` to give the stage full above-the-fold prominence.
+   */
+  toolbarPosition?: 'top' | 'bottom';
   stage: React.ReactNode;
   inspector: React.ReactNode;
   inspectorOpen: boolean;
@@ -144,6 +59,7 @@ export interface VisualizerWorkspaceLayoutProps {
  */
 export function VisualizerWorkspaceLayout({
   toolbar,
+  toolbarPosition = 'top',
   stage,
   inspector,
   inspectorOpen,
@@ -194,7 +110,7 @@ export function VisualizerWorkspaceLayout({
 
   return (
     <div className={cn('@container flex flex-col gap-3', className)}>
-      {toolbar}
+      {toolbarPosition === 'top' ? toolbar : null}
 
       <div className="flex flex-col lg:flex-row lg:items-start gap-4 min-w-0">
         <div className={cn('min-w-0 flex-1', stageClassName)}>{stage}</div>
@@ -211,6 +127,8 @@ export function VisualizerWorkspaceLayout({
         )}
       </div>
 
+      {toolbarPosition === 'bottom' ? toolbar : null}
+
       {mobileSheet && (
         <Dialog
           open={showMobileDialog}
@@ -223,7 +141,7 @@ export function VisualizerWorkspaceLayout({
           <DialogContent
             aria-label={mobileSheetAriaLabel}
             className={cn(
-              'max-h-[85dvh] overflow-y-auto p-4 sm:p-5',
+              'flex flex-col gap-0 max-h-[88dvh] overflow-hidden p-0 max-sm:p-0 max-sm:pt-2 max-sm:pb-0 sm:p-0 sm:pt-3',
               mobileSheetClassName,
             )}
           >
@@ -231,7 +149,17 @@ export function VisualizerWorkspaceLayout({
               <DialogTitle>{mobileSheetTitle}</DialogTitle>
               <DialogDescription>{mobileSheetDescription}</DialogDescription>
             </DialogHeader>
-            {inspector}
+            <div className="flex items-center min-h-[36px] sm:min-h-[48px] px-4 sm:px-5 pr-14 sm:pr-14 pb-2 sm:pb-3 border-b border-outline-variant/45 shrink-0 min-w-0">
+              <span className="metadata-eyebrow truncate">
+                {mobileSheetTitle}
+              </span>
+            </div>
+            <div
+              data-testid="visualizer-mobile-sheet-body"
+              className="min-w-0 w-full flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:px-5 sm:pt-4 sm:pb-5 custom-scrollbar [&>aside]:border-0 [&>aside]:bg-transparent [&>aside]:shadow-none [&>aside]:p-0 [&>aside]:rounded-none"
+            >
+              {inspector}
+            </div>
           </DialogContent>
         </Dialog>
       )}

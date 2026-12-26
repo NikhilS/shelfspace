@@ -36,6 +36,7 @@ describe('constellationTopologyService', () => {
 
     const saved = await saveConstellationTopology('user-1', {
       libraryId: 'lib-1',
+      layoutVersion: 2,
       bookCount: 2,
       embeddedBookIdsHash: 'h_2_abc',
       clusters: [
@@ -65,6 +66,7 @@ describe('constellationTopologyService', () => {
     });
 
     expect(saved.scope).toBe('library');
+    expect(saved.layoutVersion).toBe(2);
     expect(saved.points[0].x).toBe(-25.1235);
     expect(saved.points[0].neighbors[0].similarity).toBe(0.9412);
 
@@ -74,6 +76,7 @@ describe('constellationTopologyService', () => {
       libraryId: 'lib-1',
     });
     expect(readSpy).toHaveBeenCalledTimes(1);
+    expect(fetched?.layoutVersion).toBe(2);
     expect(fetched?.embeddedBookIdsHash).toBe('h_2_abc');
     expect(fetched?.points).toHaveLength(2);
 

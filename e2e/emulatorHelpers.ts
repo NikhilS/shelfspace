@@ -208,6 +208,14 @@ export async function patchBookTemporalMetadata(
   });
 }
 
+export async function seedConstellationTopology(
+  libraryId: string,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  const db = getE2eDb();
+  await db.doc(`libraries/${libraryId}/computed/constellation`).set(payload);
+}
+
 export async function countLibraryJobs(libraryId: string): Promise<number> {
   const db = getE2eDb();
   const snap = await db.collection(`libraries/${libraryId}/jobs`).get();

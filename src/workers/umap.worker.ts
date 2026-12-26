@@ -38,8 +38,15 @@ self.onmessage = function (e: MessageEvent<UmapWorkerRequest>) {
         return;
       }
 
+      const preSoft = computeSoftClusterMemberships(
+        rawCoords,
+        clusterIds || rawCoords.map(() => 0),
+        embeddings,
+      );
       const relaxedCoords = normalizeAndRelaxPositions(rawCoords, {
         clusterIds,
+        secondaryClusterIds: preSoft.map(m => m.secondaryClusterId),
+        secondaryWeights: preSoft.map(m => m.secondaryWeight),
       });
       const neighborIndexLists = computeSemanticNeighbors(
         relaxedCoords,
@@ -72,14 +79,14 @@ self.onmessage = function (e: MessageEvent<UmapWorkerRequest>) {
     const rng = createSeededRng(seed);
     const effectiveNeighbors = Math.max(
       2,
-      Math.min(validEmbeddings.length - 1, Math.min(40, nNeighbors || 15)),
+      Math.min(validEmbeddings.length - 1, Math.min(22, nNeighbors || 12)),
     );
     const umap = new UMAP({
       nNeighbors: effectiveNeighbors,
-      minDist: 0.24,
-      spread: 1.0,
+      minDist: 0.62,
+      spread: 1.75,
       nComponents: 2,
-      nEpochs: 400,
+      nEpochs: 420,
       random: rng,
     });
 
@@ -87,8 +94,15 @@ self.onmessage = function (e: MessageEvent<UmapWorkerRequest>) {
     const {labels} = optimalKMeans(reduced, seed, validEmbeddings);
 
     const rawPoints: Point2D[] = reduced.map(pt => ({x: pt[0], y: pt[1]}));
+    const preSoft = computeSoftClusterMemberships(
+      rawPoints,
+      labels,
+      validEmbeddings,
+    );
     const relaxedCoords = normalizeAndRelaxPositions(rawPoints, {
       clusterIds: labels,
+      secondaryClusterIds: preSoft.map(m => m.secondaryClusterId),
+      secondaryWeights: preSoft.map(m => m.secondaryWeight),
     });
     const neighborIndexLists = computeSemanticNeighbors(
       relaxedCoords,
