@@ -3,19 +3,30 @@ import fs from 'fs';
 import path from 'path';
 
 describe('PWA, Service Worker & Stale-Bundle Boot Recovery Configuration', () => {
-  it('includes theme-color, apple-touch-icon, and capture-phase stale-bundle auto-recovery in index.html', () => {
+  it('keeps index.html lean (<8 KB) with theme-color, apple-touch-icon, early capture listener, and deferred boot-recovery.js auto-recovery', () => {
     const indexPath = path.resolve(process.cwd(), 'index.html');
     const html = fs.readFileSync(indexPath, 'utf-8');
+    const bootRecoveryPath = path.resolve(
+      process.cwd(),
+      'public/boot-recovery.js',
+    );
+    const bootRecoveryCode = fs.readFileSync(bootRecoveryPath, 'utf-8');
 
+    expect(Buffer.byteLength(html, 'utf-8')).toBeLessThan(8 * 1024);
     expect(html).toContain('<meta name="theme-color" content="#faf7f2" />');
     expect(html).toContain('<link rel="apple-touch-icon" href="/icon.png" />');
-    expect(html).toContain('attemptBootAutoRecovery');
-    expect(html).toContain('__bookish_boot_recovery_ts');
-    expect(html).toContain('readLastRecoveryTimestamp');
-    expect(html).toContain("u.searchParams.set('_cb'");
-    // Must register capture-phase error listener (`true`) so non-bubbling <script>/<link> 404s are caught
+    expect(html).toContain('src="/boot-recovery.js"');
+    // Must register capture-phase error listener (`true`) so non-bubbling <script>/<link> 404s are caught early
     expect(html).toMatch(
       /window\.addEventListener\(\s*'error'[\s\S]*?,\s*true\s*\)/,
+    );
+
+    expect(bootRecoveryCode).toContain('attemptBootAutoRecovery');
+    expect(bootRecoveryCode).toContain('__bookish_boot_recovery_ts');
+    expect(bootRecoveryCode).toContain('readLastRecoveryTimestamp');
+    expect(bootRecoveryCode).toContain("u.searchParams.set('_cb'");
+    expect(bootRecoveryCode).toMatch(
+      /window\.addEventListener\(\s*'error'[\s\S]*?,\s*true,?\s*\)/,
     );
   });
 
@@ -38,7 +49,9 @@ describe('PWA, Service Worker & Stale-Bundle Boot Recovery Configuration', () =>
     const viteConfigPath = path.resolve(process.cwd(), 'vite.config.ts');
     const config = fs.readFileSync(viteConfigPath, 'utf-8');
     expect(config).not.toContain('vite-plugin-pwa');
-    expect(config).toContain('stampServiceWorkerBuildVersion');
+    expect(config).toContain('stampServiceWorkerFile');
+    expect(config).toContain('writeOfflineChunksManifest');
+    expect(config).toContain('precompressDistAssets');
     expect(config).toContain('inlineFirebaseAppletConfigInDev');
     expect(config).toContain('react-markdown');
     expect(config).toContain('umap-js');
@@ -74,6 +87,7 @@ describe('PWA, Service Worker & Stale-Bundle Boot Recovery Configuration', () =>
     expect(swCode).toContain('evictStaleAppShell');
     expect(swCode).toContain("url.pathname === '/share-target'");
     expect(swCode).toContain("self.addEventListener('notificationclick'");
+    expect(swCode).toContain('WARM_OFFLINE_CHUNKS');
   });
 
   it('ships genuine PNG icons (including separate padded maskable icon), Android shortcuts, Web Share Target, and viewport-fit=cover', () => {

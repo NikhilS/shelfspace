@@ -15,6 +15,10 @@ function collectFilesRecursively(dirPath: string, rootDir: string): string[] {
     if (entry.isDirectory()) {
       collected.push(...collectFilesRecursively(fullPath, rootDir));
     } else if (entry.isFile()) {
+      const lower = entry.name.toLowerCase();
+      if (lower.endsWith('.br') || lower.endsWith('.gz')) {
+        continue;
+      }
       collected.push(path.relative(rootDir, fullPath).replace(/\\/g, '/'));
     }
   }
@@ -32,7 +36,13 @@ export function computeServiceWorkerBuildDigest(distDir: string): string {
   const hash = crypto.createHash('sha256');
   let hashedAnyFile = false;
 
-  const topLevelInputs = ['index.html', 'sw.js', 'manifest.webmanifest'];
+  const topLevelInputs = [
+    'index.html',
+    'sw.js',
+    'manifest.webmanifest',
+    'boot-recovery.js',
+    'offline-chunks.json',
+  ];
   for (const relPath of topLevelInputs) {
     const fullPath = path.join(distDir, relPath);
     if (!fs.existsSync(fullPath)) {

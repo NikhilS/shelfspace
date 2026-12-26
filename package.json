@@ -21,6 +21,7 @@
     "security:scan": "node scripts/secret-scan.mjs",
     "security:scan:staged": "node scripts/secret-scan.mjs --staged",
     "security:scan:dist": "node scripts/secret-scan.mjs --check-dist",
+    "budget:check": "node scripts/check-bundle-budgets.mjs",
     "hooks:install": "node scripts/install-git-hooks.mjs",
     "prepare": "test -f scripts/install-git-hooks.mjs && node scripts/install-git-hooks.mjs --silent-if-no-git || true",
     "posttest": "npm run lint"

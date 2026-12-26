@@ -1,9 +1,15 @@
-import {render, waitFor} from '@testing-library/react';
+import {render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {ShareTargetView} from './ShareTargetView';
+import * as shareTargetStore from '../lib/shareTargetStore';
 
 const mockNavigate = vi.fn();
+const mockUseOnlineStatus = vi.fn(() => true);
+
+vi.mock('../hooks/useOnlineStatus', () => ({
+  useOnlineStatus: () => mockUseOnlineStatus(),
+}));
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom');
@@ -38,6 +44,7 @@ vi.mock('./dashboard/useLibraries', () => ({
 describe('ShareTargetView', () => {
   beforeEach(() => {
     mockNavigate.mockReset();
+    mockUseOnlineStatus.mockReturnValue(true);
   });
 
   it('routes shared book URL/text parameters straight into unified book search with extracted query', async () => {
@@ -57,5 +64,52 @@ describe('ShareTargetView', () => {
         {replace: true},
       );
     });
+  });
+
+  it('preserves offline share payloads without consuming them and automatically resumes once back online', async () => {
+    mockUseOnlineStatus.mockReturnValue(false);
+    const consumeSpy = vi
+      .spyOn(shareTargetStore, 'consumeIncomingSharePayload')
+      .mockResolvedValue({
+        title: 'The Left Hand of Darkness',
+        text: 'ISBN 9780441478125',
+        url: '',
+        fileBlob: null,
+        fileName: '',
+        fileType: '',
+        receivedAtMs: Date.now(),
+      });
+
+    try {
+      const {rerender} = render(
+        <MemoryRouter initialEntries={['/share-target?received=1']}>
+          <ShareTargetView />
+        </MemoryRouter>,
+      );
+
+      expect(
+        screen.getByTestId('share-target-offline-saved'),
+      ).toBeInTheDocument();
+      expect(consumeSpy).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      // Reconnect -> automatically consumes the preserved payload and navigates
+      mockUseOnlineStatus.mockReturnValue(true);
+      rerender(
+        <MemoryRouter initialEntries={['/share-target?received=1']}>
+          <ShareTargetView />
+        </MemoryRouter>,
+      );
+
+      await waitFor(() => {
+        expect(consumeSpy).toHaveBeenCalledTimes(1);
+        expect(mockNavigate).toHaveBeenCalledWith(
+          '/reading/add?tab=search&q=9780441478125',
+          {replace: true},
+        );
+      });
+    } finally {
+      consumeSpy.mockRestore();
+    }
   });
 });

@@ -70,9 +70,21 @@ test.describe('WCAG Accessibility (Light & Dark) & Offline SW / Share Target', (
     await resetEmulators();
   });
 
-  test('passes WCAG 2.1 AA contrast, tablist, and landmark audits across public and authenticated routes in light and dark archival themes', async ({
+  test('passes WCAG 2.1 AA contrast, tablist, Cmd+K palette, CSP, and landmark audits across public and authenticated routes in light and dark archival themes', async ({
     page,
   }) => {
+    const cspViolations: string[] = [];
+    page.on('console', msg => {
+      if (
+        msg.type() === 'error' &&
+        /content security policy|refused to (load|execute|connect)/i.test(
+          msg.text(),
+        )
+      ) {
+        cspViolations.push(msg.text());
+      }
+    });
+
     // 1. Public routes: /login, /developers, /oauth/authorize
     await page.goto('/login', {waitUntil: 'domcontentloaded'});
     await expect(
@@ -151,6 +163,22 @@ test.describe('WCAG Accessibility (Light & Dark) & Offline SW / Share Target', (
     ).toBeVisible();
     await assertZeroAxeViolations(page, '/library/lib-a11y/staging', 'light');
     await assertZeroAxeViolations(page, '/library/lib-a11y/staging', 'dark');
+
+    // 3. Global Cmd+K Command Palette & Wayfinding Header (instant cached search + WCAG AA)
+    await page.getByTestId('command-palette-trigger').click();
+    await expect(page.getByTestId('command-palette-dialog')).toBeVisible();
+    await page.getByTestId('command-palette-input').fill('Piranesi');
+    await expect(page.getByRole('option', {name: /Piranesi/i})).toBeVisible();
+    await assertZeroAxeViolations(page, 'Cmd+K Command Palette', 'light');
+    await assertZeroAxeViolations(page, 'Cmd+K Command Palette', 'dark');
+
+    await page.getByTestId('command-palette-input').press('Enter');
+    await expect(page).toHaveURL(/\/library\/lib-a11y\/book\/book-a11y-1/);
+    await expect(
+      page.getByRole('heading', {level: 1, name: /Piranesi/i}),
+    ).toBeVisible();
+
+    expect(cspViolations).toEqual([]);
   });
 
   test('caches app shell for offline Service Worker reload and handles POST /share-target', async ({
@@ -160,6 +188,28 @@ test.describe('WCAG Accessibility (Light & Dark) & Offline SW / Share Target', (
     baseURL,
   }) => {
     const origin = baseURL || 'http://127.0.0.1:3100';
+
+    // 0. Verify offline-chunks.json manifest & Brotli pre-compressed static asset serving
+    const manifestRes = await request.get(`${origin}/offline-chunks.json`);
+    expect(manifestRes.status()).toBe(200);
+    const offlineManifest = (await manifestRes.json()) as {
+      version: number;
+      chunks: string[];
+    };
+    expect(offlineManifest.version).toBe(1);
+    expect(offlineManifest.chunks.length).toBeGreaterThan(5);
+    const sampleAsset = offlineManifest.chunks.find(
+      c => c.startsWith('/assets/') && c.endsWith('.js'),
+    );
+    expect(sampleAsset).toBeTruthy();
+    if (sampleAsset) {
+      const brRes = await request.get(`${origin}${sampleAsset}`, {
+        headers: {'Accept-Encoding': 'br, gzip'},
+      });
+      expect(brRes.status()).toBe(200);
+      expect(brRes.headers()['content-encoding']).toBe('br');
+      expect(brRes.headers()['cache-control']).toContain('immutable');
+    }
 
     // 1. Verify Express POST /share-target fallback directly returns 303 -> /share-target?fallback=1
     const fallbackRes = await request.post(`${origin}/share-target`, {
@@ -243,6 +293,29 @@ test.describe('WCAG Accessibility (Light & Dark) & Offline SW / Share Target', (
     expect(swShareResult.storedPayload?.title).toBe(
       'The Left Hand of Darkness',
     );
+
+    // Trigger SW WARM_OFFLINE_CHUNKS and confirm core chunks land in bookish-static-*
+    const warmedStaticCount = await page.evaluate(async () => {
+      navigator.serviceWorker?.controller?.postMessage({
+        type: 'WARM_OFFLINE_CHUNKS',
+      });
+      for (let i = 0; i < 40; i++) {
+        const keys = await caches.keys();
+        const staticName = keys.find(k => k.startsWith('bookish-static-'));
+        if (staticName) {
+          const cache = await caches.open(staticName);
+          const entries = await cache.keys();
+          if (entries.length >= 5) {
+            return entries.length;
+          }
+        }
+        await new Promise<void>(resolve => {
+          setTimeout(resolve, 150);
+        });
+      }
+      return 0;
+    });
+    expect(warmedStaticCount).toBeGreaterThanOrEqual(5);
 
     // 4. Switch offline and reload — Service Worker must serve the cached app shell cleanly
     await context.setOffline(true);

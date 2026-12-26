@@ -81,6 +81,13 @@ const WaitlistScreen = lazy(() =>
     })),
   ),
 );
+const AccessGateIllustration = lazy(() =>
+  retryModuleImport(() =>
+    import('./components/ui/gate-spot-illustrations').then(m => ({
+      default: m.AccessGateIllustration,
+    })),
+  ),
+);
 const LibraryView = lazy(() =>
   retryModuleImport(() =>
     import('./pages/LibraryView').then(m => ({default: m.LibraryView})),
@@ -400,8 +407,11 @@ function AuthGuard({children}: {children: React.ReactNode}) {
         tabIndex={-1}
         className="min-h-screen bg-surface flex flex-col items-center justify-center p-6 text-center text-on-surface"
       >
-        <div className="max-w-md w-full bg-surface-variant/30 border border-outline-variant/30 rounded-2xl p-8 space-y-6">
-          <h1 className="text-2xl font-sans font-bold text-on-surface">
+        <div className="max-w-md w-full bento-card rounded-2xl p-8 space-y-5 shadow-elevation-2">
+          <Suspense fallback={<div className="h-[72px]" aria-hidden="true" />}>
+            <AccessGateIllustration variant="unavailable" />
+          </Suspense>
+          <h1 className="text-2xl font-serif font-semibold tracking-tight text-on-surface [text-wrap:balance]">
             Temporarily Unable to Verify Access
           </h1>
           <p className="text-on-surface-variant leading-relaxed">
@@ -457,31 +467,20 @@ function AuthGuard({children}: {children: React.ReactNode}) {
 
   if (isAuthReady && authError) {
     return (
-      <div className="min-h-screen bg-surface flex flex-col items-center justify-center p-6 text-center text-on-surface">
-        <div className="max-w-md w-full bg-surface-variant/30 border border-outline-variant/30 rounded-2xl p-8 space-y-6">
-          <div className="w-16 h-16 bg-error/10 text-error rounded-full flex items-center justify-center mx-auto mb-4">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="w-8 h-8"
-            >
-              <circle cx="12" cy="12" r="10" />
-              <line x1="12" y1="8" x2="12" y2="12" />
-              <line x1="12" y1="16" x2="12.01" y2="16" />
-            </svg>
-          </div>
-          <h1 className="text-3xl font-sans font-bold text-on-surface">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="min-h-screen bg-background flex flex-col items-center justify-center p-6 text-center text-on-surface"
+      >
+        <div className="max-w-md w-full bento-card rounded-2xl p-8 space-y-5 shadow-elevation-2">
+          <Suspense fallback={<div className="h-[72px]" aria-hidden="true" />}>
+            <AccessGateIllustration variant="denied" />
+          </Suspense>
+          <h1 className="text-2xl sm:text-3xl font-serif font-semibold tracking-tight text-on-surface [text-wrap:balance]">
             Access Denied
           </h1>
           <p className="text-on-surface-variant leading-relaxed">{authError}</p>
-          <div className="pt-4">
+          <div className="pt-2">
             <Button
               type="button"
               variant="default"
@@ -492,7 +491,7 @@ function AuthGuard({children}: {children: React.ReactNode}) {
             </Button>
           </div>
         </div>
-      </div>
+      </main>
     );
   }
 

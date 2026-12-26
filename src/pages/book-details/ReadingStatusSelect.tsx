@@ -1,7 +1,8 @@
-import {memo} from 'react';
+import {memo, useEffect, useRef, useState} from 'react';
 import {toast} from 'sonner';
 import {useAuth} from '../../stores/authStore';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
+import {cn} from '../../lib/utils';
 import {Book, BookDetailsPayload, type OptimisticBookPatch} from './useBook';
 import {
   Select,
@@ -36,11 +37,26 @@ export const ReadingStatusSelect = memo(
   }: ReadingStatusSelectProps) => {
     const {user} = useAuth();
     const isOnline = useOnlineStatus();
+    const [isCommittingPulse, setIsCommittingPulse] = useState(false);
+    const pulseTimerRef = useRef<number | null>(null);
+
+    useEffect(() => {
+      return () => {
+        if (pulseTimerRef.current !== null) {
+          window.clearTimeout(pulseTimerRef.current);
+        }
+      };
+    }, []);
 
     const currentStatus = book.readingStatus || 'unset';
 
     return (
-      <section className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bento-card p-3.5 sm:p-4 w-full sm:w-fit swiper-no-swiping">
+      <section
+        className={cn(
+          'flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bento-card p-3.5 sm:p-4 w-full sm:w-fit swiper-no-swiping',
+          isCommittingPulse && 'animate-archival-ink-press',
+        )}
+      >
         <label
           htmlFor="readingStatus"
           className="metadata-eyebrow shrink-0 pr-2"
@@ -58,7 +74,14 @@ export const ReadingStatusSelect = memo(
             const originalBookBase = bookBase ? {...bookBase} : null;
             const originalBookDetails = bookDetails ? {...bookDetails} : null;
 
-            // Optimistic update
+            // Optimistic update + 180ms tactile bookmark ink-press
+            setIsCommittingPulse(true);
+            if (pulseTimerRef.current !== null) {
+              window.clearTimeout(pulseTimerRef.current);
+            }
+            pulseTimerRef.current = window.setTimeout(() => {
+              setIsCommittingPulse(false);
+            }, 200);
             updateBookOptimistically({
               readingStatus: newStatus,
             });

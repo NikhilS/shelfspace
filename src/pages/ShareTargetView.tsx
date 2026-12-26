@@ -7,6 +7,7 @@ import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {useLibraries} from './dashboard/useLibraries';
 import {getAccessFromLibrary} from '../lib/permissions';
 import {BookLoader} from '@/components/ui/loader';
+import {SharedParcelIllustration} from '@/components/ui/gate-spot-illustrations';
 import {Button} from '../components/ui/button';
 import {Input} from '../components/ui/input';
 import {toTitleCase} from '../lib/utils';
@@ -139,6 +140,7 @@ export function ShareTargetView() {
         className="layout-page-content max-w-md mx-auto py-16 text-center space-y-4"
         data-testid="share-target-offline-saved"
       >
+        <SharedParcelIllustration className="mb-1" />
         <span className="metadata-eyebrow block">Saved for Later</span>
         <h1 className="layout-header-title">
           Shared Item Ready When You&apos;re Back Online
@@ -182,12 +184,15 @@ export function ShareTargetView() {
       className="layout-page-content max-w-xl mx-auto py-8 space-y-6"
       data-testid="share-target-library-picker"
     >
-      <div className="space-y-1">
-        <span className="metadata-eyebrow block">Shared Photo</span>
-        <h1 className="layout-header-title">Choose a Shelf to Scan Into</h1>
-        <p className="font-sans text-sm text-on-surface-variant">
-          Pick which library should receive the books detected in your photo.
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div className="space-y-1">
+          <span className="metadata-eyebrow block">Shared Photo</span>
+          <h1 className="layout-header-title">Choose a Shelf to Scan Into</h1>
+          <p className="font-sans text-sm text-on-surface-variant">
+            Pick which library should receive the books detected in your photo.
+          </p>
+        </div>
+        <SharedParcelIllustration className="w-16 h-14 mx-0 shrink-0 hidden sm:block" />
       </div>
 
       <div className="p-4 rounded-xl bg-surface border border-outline-variant/50 flex items-center gap-4">

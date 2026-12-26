@@ -35,6 +35,7 @@ interface ImageCaptureConstructorLike {
 interface Window {
   __BOOKISH_BOOT_START__?: number;
   __BOOKISH_BOOTED__?: boolean;
+  __BOOKISH_EARLY_ERRORS__?: string[];
   __bookishHardResetAndReload?: () => void;
   __bookish?: BookishDebugToolkit;
   __reportClientLog?: (

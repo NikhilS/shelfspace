@@ -344,9 +344,10 @@ export function ExportBooksDialog({
             >
               <button
                 type="button"
+                aria-pressed={slice === 'all'}
                 disabled={isWorking}
                 onClick={() => setSlice('all')}
-                className={`px-3 py-1.5 rounded-md text-xs font-sans font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-md text-xs font-sans font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                   slice === 'all'
                     ? 'bg-surface text-primary font-semibold shadow-2xs border border-outline-variant/50'
                     : 'text-on-surface-variant hover:text-on-surface'
@@ -359,9 +360,10 @@ export function ExportBooksDialog({
               </button>
               <button
                 type="button"
+                aria-pressed={slice === 'filtered'}
                 disabled={isWorking}
                 onClick={() => setSlice('filtered')}
-                className={`px-3 py-1.5 rounded-md text-xs font-sans font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-md text-xs font-sans font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                   slice === 'filtered'
                     ? 'bg-surface text-primary font-semibold shadow-2xs border border-outline-variant/50'
                     : 'text-on-surface-variant hover:text-on-surface'

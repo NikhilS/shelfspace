@@ -279,7 +279,7 @@ export function ShelfViewfinderIllustration({
           y1="33"
           x2="70"
           y2="33"
-          className="stroke-tertiary animate-pulse"
+          className="stroke-tertiary animate-archival-scanline"
           strokeWidth="1.6"
           strokeDasharray="3 2.5"
           strokeLinecap="round"

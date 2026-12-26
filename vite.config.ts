@@ -4,6 +4,11 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig, type Plugin} from 'vite';
+import {
+  collectOfflineChunkUrlsFromBundle,
+  precompressDistAssets,
+  writeOfflineChunksManifest,
+} from './src/lib/buildPostProcess.ts';
 import {stampServiceWorkerFile} from './src/lib/swBuildVersion.ts';
 
 function resolveVendorChunkGroup(id: string): string | null {
@@ -52,13 +57,19 @@ function resolveVendorChunkGroup(id: string): string | null {
   return null;
 }
 
-function stampServiceWorkerBuildVersion(): Plugin {
+function bookishBuildPostProcess(): Plugin {
+  let offlineChunkUrls: string[] = [];
   return {
-    name: 'bookish-stamp-sw-build-version',
+    name: 'bookish-build-post-process',
     apply: 'build',
+    generateBundle(_options, bundle) {
+      offlineChunkUrls = collectOfflineChunkUrlsFromBundle(bundle);
+    },
     closeBundle() {
       const distDir = path.resolve(process.cwd(), 'dist');
+      writeOfflineChunksManifest(distDir, offlineChunkUrls);
       stampServiceWorkerFile(distDir);
+      precompressDistAssets(distDir);
     },
   };
 }
@@ -95,7 +106,7 @@ export default defineConfig(() => {
       inlineFirebaseAppletConfigInDev(),
       react(),
       tailwindcss(),
-      stampServiceWorkerBuildVersion(),
+      bookishBuildPostProcess(),
     ],
     test: {
       sharedViteServer: true,

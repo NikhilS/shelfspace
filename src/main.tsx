@@ -2,7 +2,10 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {App} from './App';
 import './index.css';
-import {preloadCoreRouteChunks} from './lib/routePreload';
+import {
+  preloadCoreRouteChunks,
+  shouldSkipBackgroundPreload,
+} from './lib/routePreload';
 
 const bootStart =
   typeof window !== 'undefined' &&
@@ -51,6 +54,13 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
           void reg.update().catch(() => {});
           scheduleIdleWork(() => {
             preloadCoreRouteChunks();
+            if (!shouldSkipBackgroundPreload()) {
+              const swTarget =
+                navigator.serviceWorker.controller || reg.active || reg.waiting;
+              if (swTarget && typeof swTarget.postMessage === 'function') {
+                swTarget.postMessage({type: 'WARM_OFFLINE_CHUNKS'});
+              }
+            }
           });
         })
         .catch(err => {

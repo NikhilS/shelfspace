@@ -1,15 +1,9 @@
 import React, {useMemo, useState} from 'react';
 import {Link, useSearchParams} from 'react-router-dom';
-import {
-  AlertCircle,
-  ArrowRight,
-  Check,
-  KeyRound,
-  Lock,
-  ShieldAlert,
-} from 'lucide-react';
+import {ArrowRight, Check, Lock} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button, buttonVariants} from '@/components/ui/button';
+import {OauthSealIllustration} from '@/components/ui/gate-spot-illustrations';
 import {cn} from '@/lib/utils';
 import {BookLoader} from '@/components/ui/loader';
 import {SkipToContentLink} from '../components/layout/SkipToContentLink';
@@ -146,9 +140,7 @@ export function OauthAuthorizeView({
       'Missing or invalid OAuth 2.0 authorization parameters.';
     return renderShell(
       <div className="space-y-5">
-        <div className="w-11 h-11 rounded-xl bg-error-container/40 text-error flex items-center justify-center">
-          <AlertCircle className="w-5 h-5" />
-        </div>
+        <OauthSealIllustration variant="warning" />
         <div className="space-y-2">
           <h1 className="font-serif text-2xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
             Invalid Authorization Request
@@ -191,9 +183,7 @@ export function OauthAuthorizeView({
   if (!user) {
     return renderShell(
       <div className="space-y-6">
-        <div className="w-11 h-11 rounded-xl bg-surface-container border border-outline-variant/50 text-tertiary flex items-center justify-center">
-          <KeyRound className="w-5 h-5" />
-        </div>
+        <OauthSealIllustration variant="authorize" />
         <div className="space-y-2">
           <h1 className="font-serif text-2xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
             Sign in to review API access
@@ -223,9 +213,7 @@ export function OauthAuthorizeView({
   if (!isAppAllowed || !isAdmin) {
     return renderShell(
       <div className="space-y-5">
-        <div className="w-11 h-11 rounded-xl bg-error-container/40 text-error flex items-center justify-center">
-          <ShieldAlert className="w-5 h-5" />
-        </div>
+        <OauthSealIllustration variant="warning" />
         <div className="space-y-2">
           <h1 className="font-serif text-2xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
             Administrator Account Required
@@ -274,9 +262,7 @@ export function OauthAuthorizeView({
   if (contextQuery.error || !contextQuery.data) {
     return renderShell(
       <div className="space-y-5">
-        <div className="w-11 h-11 rounded-xl bg-error-container/40 text-error flex items-center justify-center">
-          <AlertCircle className="w-5 h-5" />
-        </div>
+        <OauthSealIllustration variant="warning" />
         <div className="space-y-2">
           <h1 className="font-serif text-2xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
             Cannot Verify OAuth Application
@@ -313,6 +299,7 @@ export function OauthAuthorizeView({
   return renderShell(
     <div className="space-y-6">
       <div className="space-y-2 pb-5 border-b border-outline-variant/30">
+        <OauthSealIllustration variant="authorize" className="mb-2" />
         <div className="text-xs font-sans text-on-surface-variant flex flex-wrap items-center gap-1.5">
           <span className="font-mono">{client.id}</span>
           <span aria-hidden="true">·</span>

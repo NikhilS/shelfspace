@@ -46,7 +46,7 @@ export function ArchivalBookLoaderIllustration({
       {/* Turning leaf in terracotta */}
       <path
         d="M32 15C35.5 11.5 43 11.5 47 13.5V31.5C43 29.5 35.5 30 32 34V15Z"
-        className="fill-tertiary/16 dark:fill-tertiary/25 stroke-tertiary animate-pulse"
+        className="fill-tertiary/16 dark:fill-tertiary/25 stroke-tertiary animate-archival-page-turn"
         strokeWidth="1.4"
         strokeLinejoin="round"
       />

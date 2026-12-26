@@ -185,7 +185,29 @@ function loadSwRuntimeHarness(
     return {response};
   };
 
-  return {dispatchFetch, buckets: memoryCaches.buckets, origin};
+  const dispatchMessage = async (data: unknown): Promise<void> => {
+    const msgListeners = listeners.get('message') ?? [];
+    const waitPromises: Array<Promise<unknown>> = [];
+    const evt = {
+      data,
+      waitUntil: (p: Promise<unknown>) => {
+        waitPromises.push(Promise.resolve(p));
+      },
+    } as unknown as SwRuntimeFetchEvent;
+    for (const handler of msgListeners) {
+      handler(evt);
+    }
+    if (waitPromises.length > 0) {
+      await Promise.all(waitPromises);
+    }
+  };
+
+  return {
+    dispatchFetch,
+    dispatchMessage,
+    buckets: memoryCaches.buckets,
+    origin,
+  };
 }
 
 describe('Service Worker runtime cache eviction, app-shell diffing, build digest, and index.html boot shims', () => {
@@ -369,12 +391,61 @@ describe('Service Worker runtime cache eviction, app-shell diffing, build digest
     expect(afterAsset).not.toBe(afterManifest);
   });
 
+  it('warms core offline chunks into STATIC_CACHE idempotently on WARM_OFFLINE_CHUNKS message', async () => {
+    const requestedUrls: string[] = [];
+    const harness = loadSwRuntimeHarness(async req => {
+      const reqUrl = typeof req === 'string' ? req : req.url;
+      requestedUrls.push(reqUrl);
+      if (reqUrl.endsWith('/offline-chunks.json')) {
+        return new Response(
+          JSON.stringify({
+            version: 1,
+            chunks: [
+              '/assets/Dashboard-111.js',
+              '/assets/LibraryView-222.js',
+              '/assets/index-333.css',
+            ],
+          }),
+          {status: 200, headers: {'Content-Type': 'application/json'}},
+        );
+      }
+      if (reqUrl.endsWith('.css')) {
+        return new Response('body{}', {
+          status: 200,
+          headers: {'Content-Type': 'text/css; charset=utf-8'},
+        });
+      }
+      return new Response('export const ok = true;', {
+        status: 200,
+        headers: {'Content-Type': 'application/javascript; charset=utf-8'},
+      });
+    });
+
+    await harness.dispatchMessage({type: 'WARM_OFFLINE_CHUNKS'});
+
+    const staticBucket = harness.buckets.get('bookish-static-v2');
+    expect(staticBucket?.entries.size).toBe(3);
+    expect(
+      staticBucket?.entries.has(`${harness.origin}/assets/Dashboard-111.js`),
+    ).toBe(true);
+    expect(
+      staticBucket?.entries.has(`${harness.origin}/assets/index-333.css`),
+    ).toBe(true);
+
+    const fetchCountAfterFirstWarm = requestedUrls.length;
+    // Running WARM_OFFLINE_CHUNKS again skips all already-cached chunks
+    await harness.dispatchMessage({type: 'WARM_OFFLINE_CHUNKS'});
+    expect(requestedUrls.length).toBe(fetchCountAfterFirstWarm + 1); // Only manifest check
+    expect(staticBucket?.putCount).toBe(3);
+  });
+
   it('scopes index.html Object.defineProperty shim strictly to AI Studio iframes and never swallows normal unhandledrejection events', () => {
     const html = fs.readFileSync(
       path.resolve(process.cwd(), 'index.html'),
       'utf-8',
     );
-    const scriptMatch = /<script>\s*([\s\S]*?)<\/script>/.exec(html);
+    const scriptMatch =
+      /<script(?:\s+nonce="__CSP_NONCE__")?>\s*([\s\S]*?)<\/script>/.exec(html);
     expect(scriptMatch?.[1]).toBeTruthy();
     const inlineBootScript = scriptMatch![1];
 

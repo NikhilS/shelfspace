@@ -19,545 +19,58 @@
     <link rel="preconnect" href="https://books.google.com" crossorigin />
     <link rel="preconnect" href="https://covers.openlibrary.org" crossorigin />
     <link rel="preconnect" href="https://firebasestorage.googleapis.com" crossorigin />
-    <link
-      rel="preload"
-      as="style"
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
-    />
-    <link
-      rel="preload"
-      as="style"
-      href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,700&text=book(ish)&display=swap"
-    />
-    <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
-      rel="stylesheet"
-      media="print"
-      onload="this.media='all'"
-    />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,700&text=book(ish)&display=swap"
-      rel="stylesheet"
-      media="print"
-      onload="this.media='all'"
-    />
-    <noscript>
-      <link
-        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
-        rel="stylesheet"
-      />
-      <link
-        href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,700&text=book(ish)&display=swap"
-        rel="stylesheet"
-      />
-    </noscript>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,700&text=book(ish)&display=swap" rel="stylesheet" />
     <title>book(ish) — Shelves &amp; Reading Life</title>
     <style>
-      @font-face {
-        font-family: 'Plus Jakarta Sans Fallback';
-        src: local('Arial'), local('Helvetica Neue'), local('Helvetica');
-        size-adjust: 101%;
-        ascent-override: 97%;
-        descent-override: 24%;
-        line-gap-override: 0%;
-      }
-      @font-face {
-        font-family: 'Manrope Fallback';
-        src: local('Arial'), local('Helvetica Neue'), local('Helvetica');
-        size-adjust: 100%;
-        ascent-override: 96%;
-        descent-override: 26%;
-        line-gap-override: 0%;
-      }
-      :root {
-        --boot-bg: #faf7f2;
-        --boot-fg: #1c1917;
-        --boot-card-bg: #ffffff;
-        --boot-card-border: #e4ddd0;
-        --boot-muted: #686259;
-        --boot-btn-bg: #1c1917;
-        --boot-btn-fg: #faf7f2;
-      }
-      @media (prefers-color-scheme: dark) {
-        :root:not(.light) {
-          --boot-bg: #12100e;
-          --boot-fg: #f5f2eb;
-          --boot-card-bg: #1a1714;
-          --boot-card-border: #332d27;
-          --boot-muted: #a8a29e;
-          --boot-btn-bg: #f5f2eb;
-          --boot-btn-fg: #12100e;
-        }
-      }
-      :root.dark {
-        --boot-bg: #12100e;
-        --boot-fg: #f5f2eb;
-        --boot-card-bg: #1a1714;
-        --boot-card-border: #332d27;
-        --boot-muted: #a8a29e;
-        --boot-btn-bg: #f5f2eb;
-        --boot-btn-fg: #12100e;
-      }
-      body {
-        margin: 0;
-        background-color: var(--boot-bg);
-        color: var(--boot-fg);
-        font-family: 'Manrope', 'Manrope Fallback', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      }
-      @keyframes bookish-pulse {
-        0%, 100% { opacity: 1; }
-        50% { opacity: 0.45; }
-      }
-      .boot-shell {
-        min-height: 100vh;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        padding: 24px;
-        box-sizing: border-box;
-        text-align: center;
-      }
-      .boot-card {
-        max-width: 440px;
-        width: 100%;
-        background: var(--boot-card-bg);
-        border: 1px solid var(--boot-card-border);
-        border-radius: 12px;
-        padding: 32px 24px;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-      }
-      .boot-title {
-        font-family: 'Playfair Display', Georgia, Cambria, 'Times New Roman', serif;
-        font-style: italic;
-        font-size: 26px;
-        font-weight: 700;
-        color: var(--boot-fg);
-        margin: 0 0 8px 0;
-      }
-      .boot-subtitle {
-        font-size: 12px;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: var(--boot-muted);
-        font-weight: 600;
-      }
-      @media (prefers-reduced-motion: no-preference) {
-        .boot-subtitle {
-          animation: bookish-pulse 1.8s ease-in-out infinite;
-        }
-      }
-      .boot-error-box {
-        display: none;
-        margin-top: 16px;
-        text-align: left;
-        background: #fef2f2;
-        border: 1px solid #fecaca;
-        color: #991b1b;
-        padding: 12px;
-        border-radius: 8px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 11px;
-        white-space: pre-wrap;
-        word-break: break-word;
-        max-height: 180px;
-        overflow: auto;
-      }
-      .boot-actions {
-        display: none;
-        margin-top: 16px;
-        gap: 8px;
-        justify-content: center;
-      }
-      .boot-btn {
-        background: var(--boot-btn-bg);
-        color: var(--boot-btn-fg);
-        border: none;
-        border-radius: 8px;
-        padding: 10px 16px;
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-      }
+      :root{--boot-bg:#faf7f2;--boot-fg:#1c1917;--boot-card:#fff;--boot-border:#e4ddd0;--boot-muted:#686259}
+      @media(prefers-color-scheme:dark){:root:not(.light){--boot-bg:#12100e;--boot-fg:#f5f2eb;--boot-card:#1a1714;--boot-border:#332d27;--boot-muted:#a8a29e}}
+      :root.dark{--boot-bg:#12100e;--boot-fg:#f5f2eb;--boot-card:#1a1714;--boot-border:#332d27;--boot-muted:#a8a29e}
+      body{margin:0;background:var(--boot-bg);color:var(--boot-fg);font-family:'Manrope',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+      .boot-shell{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;text-align:center}
+      .boot-card{max-width:440px;width:100%;background:var(--boot-card);border:1px solid var(--boot-border);border-radius:12px;padding:32px 24px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+      .boot-title{font-family:'Playfair Display',Georgia,serif;font-style:italic;font-size:26px;font-weight:700;color:var(--boot-fg);margin:0 0 8px}
+      .boot-subtitle{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--boot-muted);font-weight:600}
+      @keyframes bp{0%,100%{opacity:1}50%{opacity:.45}}
+      @media(prefers-reduced-motion:no-preference){.boot-subtitle{animation:bp 1.8s ease-in-out infinite}}
+      .boot-error-box,.boot-actions{display:none;margin-top:16px}
+      .boot-actions{gap:8px;justify-content:center}
+      .boot-btn{background:var(--boot-fg);color:var(--boot-bg);border:0;border-radius:8px;padding:10px 16px;font-size:12px;font-weight:600;cursor:pointer}
     </style>
-    <script>
-      (function () {
-        window.__BOOKISH_BOOT_START__ = Date.now();
-        window.__BOOKISH_BOOTED__ = false;
-
-        try {
-          var persistedUi = localStorage.getItem('app-ui-state');
-          var parsedTheme = persistedUi ? JSON.parse(persistedUi) : null;
-          var prefTheme = (parsedTheme && parsedTheme.state && parsedTheme.state.theme) || 'system';
-          var isDarkBoot =
-            prefTheme === 'dark' ||
-            (prefTheme !== 'light' &&
-              window.matchMedia &&
-              window.matchMedia('(prefers-color-scheme: dark)').matches);
-          var rootEl = document.documentElement;
-          rootEl.classList.remove('light', 'dark');
-          rootEl.classList.add(isDarkBoot ? 'dark' : 'light');
-          rootEl.style.colorScheme = isDarkBoot ? 'dark' : 'light';
-          var themeMeta = document.querySelector('meta[name="theme-color"]');
-          if (themeMeta) {
-            themeMeta.setAttribute('content', isDarkBoot ? '#12100e' : '#faf7f2');
-          }
-        } catch (e) {}
-
-        try {
-          if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
-            var nativeFetch = window.fetch.bind(window);
-            window.__nativeFetch = nativeFetch;
-            var bootHost = (window.location && window.location.hostname) || '';
-            var isAiStudioIframe =
-              window.self !== window.top &&
-              (bootHost.indexOf('ais-dev-') === 0 ||
-                bootHost.indexOf('ais-pre-') === 0 ||
-                bootHost.indexOf('.aistudio.') !== -1 ||
-                bootHost.indexOf('.usercontent.goog') !== -1);
-            if (isAiStudioIframe) {
-              var origDefineProperty = Object.defineProperty;
-              Object.defineProperty = function (obj, prop, descriptor) {
-                if (obj === window && prop === 'fetch' && descriptor && typeof descriptor.get === 'function') {
-                  var iframeFetchGetter = descriptor.get;
-                  return origDefineProperty.call(Object, obj, prop, {
-                    configurable: true,
-                    enumerable: true,
-                    get: function () {
-                      return function (resource, options) {
-                        var url = typeof resource === 'string' ? resource : (resource && resource.url) || '';
-                        if (url.indexOf('generativelanguage.googleapis.com') === -1) {
-                          return nativeFetch(resource, options);
-                        }
-                        return iframeFetchGetter.call(window)(resource, options);
-                      };
-                    },
-                  });
+    <script nonce="__CSP_NONCE__">
+      (function(){
+        window.__BOOKISH_BOOT_START__=Date.now();window.__BOOKISH_BOOTED__=false;window.__BOOKISH_EARLY_ERRORS__=[];
+        try{
+          var r=localStorage.getItem('app-ui-state'),p=r?JSON.parse(r):null,t=(p&&p.state&&p.state.theme)||'system';
+          var d=t==='dark'||(t!=='light'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var el=document.documentElement;el.classList.remove('light','dark');el.classList.add(d?'dark':'light');el.style.colorScheme=d?'dark':'light';
+          var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',d?'#12100e':'#faf7f2');
+        }catch(e){}
+        try{
+          if(typeof window.fetch==='function'){
+            var nf=window.fetch.bind(window);window.__nativeFetch=nf;
+            var h=(window.location&&window.location.hostname)||'';
+            if(window.self!==window.top&&(h.indexOf('ais-dev-')===0||h.indexOf('ais-pre-')===0||h.indexOf('.aistudio.')!==-1||h.indexOf('.usercontent.goog')!==-1)){
+              var od=Object.defineProperty;
+              Object.defineProperty=function(o,k,desc){
+                if(o===window&&k==='fetch'&&desc&&typeof desc.get==='function'){
+                  var g=desc.get;
+                  return od.call(Object,o,k,{configurable:true,enumerable:true,get:function(){return function(res,opts){var u=typeof res==='string'?res:(res&&res.url)||'';return u.indexOf('generativelanguage.googleapis.com')===-1?nf(res,opts):g.call(window)(res,opts);};}});
                 }
-                return origDefineProperty.call(Object, obj, prop, descriptor);
+                return od.call(Object,o,k,desc);
               };
             }
           }
-        } catch (e) {}
-
-        function reportClientLog(level, message, stack, meta) {
-          try {
-            var fn = window.__nativeFetch || window.fetch;
-            if (typeof fn === 'function') {
-              fn('/api/client-log', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({
-                  level: level,
-                  message: String(message || ''),
-                  stack: stack ? String(stack) : undefined,
-                  url: window.location.href,
-                  userAgent: navigator.userAgent,
-                  meta: meta,
-                }),
-              }).catch(function () {});
-            }
-          } catch (e) {}
-        }
-        window.__reportClientLog = reportClientLog;
-
-        var RECOVERY_TS_KEY = '__bookish_boot_recovery_ts';
-        var WINDOW_NAME_PREFIX = '__bookish_cb:';
-        var RECOVERY_COOLDOWN_MS = 25000;
-        var isRecovering = false;
-        var didInlineModuleRetry = false;
-        var failedResources = [];
-
-        function buildCacheBustedUrl() {
-          try {
-            var u = new URL(window.location.href);
-            u.searchParams.set('_cb', String(Date.now()));
-            return u.toString();
-          } catch (e) {
-            var sep = window.location.href.indexOf('?') === -1 ? '?' : '&';
-            return window.location.href + sep + '_cb=' + Date.now();
-          }
-        }
-
-        function clearServiceWorkersAndCaches() {
-          var tasks = [];
-          try {
-            if ('serviceWorker' in navigator) {
-              var unregisterAll = function () {
-                return navigator.serviceWorker
-                  .getRegistrations()
-                  .then(function (regs) {
-                    return Promise.all(regs.map(function (r) { return r.unregister().catch(function () {}); }));
-                  })
-                  .catch(function () {});
-              };
-              if (
-                navigator.serviceWorker.controller &&
-                window.location &&
-                window.location.hostname.indexOf('ais-dev-') === 0
-              ) {
-                tasks.push(
-                  navigator.serviceWorker
-                    .register('/sw.js', {scope: '/'})
-                    .then(function (reg) {
-                      return reg.update().then(function () {
-                        return new Promise(function (resolve) { setTimeout(resolve, 350); });
-                      });
-                    })
-                    .catch(function () {})
-                    .then(unregisterAll)
-                );
-              } else {
-                tasks.push(unregisterAll());
-              }
-            }
-            if ('caches' in window) {
-              tasks.push(
-                caches.keys().then(function (keys) {
-                  return Promise.all(keys.map(function (k) { return caches.delete(k); }));
-                }).catch(function () {})
-              );
-            }
-          } catch (e) {}
-          return Promise.race([
-            Promise.all(tasks),
-            new Promise(function (resolve) { setTimeout(resolve, 1500); }),
-          ]);
-        }
-
-        try {
-          if (
-            typeof window !== 'undefined' &&
-            window.location &&
-            window.location.hostname.indexOf('ais-dev-') === 0
-          ) {
-            clearServiceWorkersAndCaches();
-          }
-        } catch (e) {}
-
-        function readLastRecoveryTimestamp() {
-          var maxTs = 0;
-          try {
-            var cbVal = parseInt(new URLSearchParams(window.location.search).get('_cb') || '0', 10);
-            if (cbVal > maxTs) maxTs = cbVal;
-          } catch (e) {}
-          try {
-            var sessionTs = parseInt(sessionStorage.getItem(RECOVERY_TS_KEY) || '0', 10);
-            if (sessionTs > maxTs) maxTs = sessionTs;
-          } catch (e) {}
-          try {
-            if (typeof window.name === 'string' && window.name.indexOf(WINDOW_NAME_PREFIX) === 0) {
-              var nameTs = parseInt(window.name.slice(WINDOW_NAME_PREFIX.length), 10);
-              if (nameTs > maxTs) maxTs = nameTs;
-            }
-          } catch (e) {}
-          return maxTs;
-        }
-
-        function writeRecoveryTimestamp(ts) {
-          try {
-            sessionStorage.setItem(RECOVERY_TS_KEY, String(ts));
-            sessionStorage.removeItem('__bookish_stale_asset_reload');
-          } catch (e) {}
-          try {
-            if (!window.name || window.name.indexOf(WINDOW_NAME_PREFIX) === 0) {
-              window.name = WINDOW_NAME_PREFIX + String(ts);
-            }
-          } catch (e) {}
-        }
-
-        function clearRecoveryTimestamps() {
-          try {
-            sessionStorage.removeItem(RECOVERY_TS_KEY);
-            sessionStorage.removeItem('__bookish_stale_asset_reload');
-          } catch (e) {}
-          try {
-            if (typeof window.name === 'string' && window.name.indexOf(WINDOW_NAME_PREFIX) === 0) {
-              window.name = '';
-            }
-          } catch (e) {}
-        }
-
-        window.__bookishHardResetAndReload = function () {
-          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-            window.location.reload();
-            return;
-          }
-          clearRecoveryTimestamps();
-          clearServiceWorkersAndCaches().finally(function () {
-            window.location.replace(buildCacheBustedUrl());
-          });
-        };
-
-        function attemptBootAutoRecovery(reason, detailUrl) {
-          if (isRecovering || window.__BOOKISH_BOOTED__) return false;
-          if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
-          var lastTs = readLastRecoveryTimestamp();
-          if (lastTs && Date.now() - lastTs < RECOVERY_COOLDOWN_MS) return false;
-          writeRecoveryTimestamp(Date.now());
-          isRecovering = true;
-          var subtitleEl = document.getElementById('boot-subtitle');
-          if (subtitleEl) subtitleEl.textContent = 'Refreshing Archive…';
-          reportClientLog('warn', 'Auto-recovering boot: ' + reason, undefined, {
-            detailUrl: detailUrl || undefined,
-            swControlled: Boolean(navigator.serviceWorker && navigator.serviceWorker.controller),
-          });
-          clearServiceWorkersAndCaches().finally(function () {
-            window.location.replace(buildCacheBustedUrl());
-          });
-          return true;
-        }
-
-        function isStaleModuleRuntimeError(msg) {
-          var lower = String(msg || '').toLowerCase();
-          return (
-            lower.indexOf('does not provide an export named') !== -1 ||
-            lower.indexOf('failed to fetch dynamically imported module') !== -1 ||
-            lower.indexOf('importing a module script failed') !== -1 ||
-            lower.indexOf('error loading dynamically imported module') !== -1 ||
-            lower.indexOf('unable to preload css') !== -1
-          );
-        }
-
-        function isBenignViteWsError(msg, stack) {
-          var combined = (String(msg || '') + ' ' + String(stack || '')).toLowerCase();
-          return (
-            combined.indexOf('websocket closed without opened') !== -1 ||
-            combined.indexOf('failed to connect to websocket') !== -1 ||
-            combined.indexOf('@vite/client') !== -1
-          );
-        }
-
-        function showBootFailureUI(title, detail) {
-          if (window.__BOOKISH_BOOTED__ || isRecovering) return;
-          var subtitleEl = document.getElementById('boot-subtitle');
-          var errBox = document.getElementById('boot-error-box');
-          var actionsEl = document.getElementById('boot-actions');
-          if (subtitleEl) {
-            subtitleEl.textContent = title || 'Startup error detected';
-            subtitleEl.style.animation = 'none';
-            subtitleEl.style.color = '#991b1b';
-          }
-          if (errBox && detail) {
-            errBox.style.display = 'block';
-            errBox.textContent = detail;
-          }
-          if (actionsEl) actionsEl.style.display = 'flex';
-        }
-
-        window.addEventListener('vite:preloadError', function (event) {
-          if (event && typeof event.preventDefault === 'function') event.preventDefault();
-          if (!attemptBootAutoRecovery('vite-preload-error', window.location.href)) {
-            reportClientLog('warn', 'Vite chunk preload error', undefined, {href: window.location.href});
-          }
+        }catch(e){}
+        window.addEventListener('error',function(ev){
+          var t=ev&&ev.target;if(!t||t===window)return;
+          var tag=String(t.tagName||'').toUpperCase();if(tag!=='SCRIPT'&&tag!=='LINK')return;
+          var u=String(t.src||t.href||'');if(u&&u.indexOf('fonts.g')===-1&&window.__BOOKISH_EARLY_ERRORS__.length<8)window.__BOOKISH_EARLY_ERRORS__.push(u);
+        },true);
+        window.addEventListener('unhandledrejection',function(ev){
+          var r=ev&&ev.reason,m=((r&&(r.message||String(r)))||'').toLowerCase(),s=(r&&r.stack?String(r.stack):'').toLowerCase();
+          if(m.indexOf('websocket closed without opened')!==-1||m.indexOf('failed to connect to websocket')!==-1||s.indexOf('@vite/client')!==-1){if(ev&&typeof ev.preventDefault==='function')ev.preventDefault();}
         });
-
-        window.addEventListener(
-          'error',
-          function (event) {
-            var target = event && event.target;
-            if (!target || target === window) return;
-            var tag = String(target.tagName || '').toUpperCase();
-            if (tag !== 'SCRIPT' && tag !== 'LINK') return;
-            var resourceUrl = String(target.src || target.href || '');
-            if (
-              !resourceUrl ||
-              resourceUrl.indexOf('fonts.googleapis.com') !== -1 ||
-              resourceUrl.indexOf('fonts.gstatic.com') !== -1 ||
-              resourceUrl.indexOf('_aistudio-iframe') !== -1
-            ) {
-              return;
-            }
-            var rel = String(target.rel || '').toLowerCase();
-            if (tag === 'LINK' && rel && rel !== 'modulepreload' && rel !== 'stylesheet') return;
-            if (failedResources.length < 8) failedResources.push(resourceUrl);
-            if (window.__BOOKISH_BOOTED__) return;
-
-            if (!didInlineModuleRetry && tag === 'SCRIPT' && resourceUrl.indexOf('/src/main.tsx') !== -1) {
-              didInlineModuleRetry = true;
-              var subtitleEl = document.getElementById('boot-subtitle');
-              if (subtitleEl) subtitleEl.textContent = 'Reconnecting to Archive…';
-              clearServiceWorkersAndCaches().then(function () {
-                if (window.__BOOKISH_BOOTED__) return;
-                import('/src/main.tsx?retry=' + Date.now()).catch(function (retryErr) {
-                  if (window.__BOOKISH_BOOTED__) return;
-                  var retryMsg = String((retryErr && (retryErr.message || retryErr)) || 'import retry failed');
-                  if (!attemptBootAutoRecovery('dev-entry-retry-failed', resourceUrl)) {
-                    reportClientLog('error', 'Failed to load boot resource: ' + resourceUrl + ' (' + retryMsg + ')');
-                    showBootFailureUI('Application failed to load scripts', 'Could not load required resource:\n' + resourceUrl + '\n' + retryMsg);
-                  }
-                });
-              });
-              return;
-            }
-
-            if (!attemptBootAutoRecovery('resource-load-error', resourceUrl)) {
-              reportClientLog('error', 'Failed to load boot resource: ' + resourceUrl);
-              showBootFailureUI('Application failed to load scripts', 'Could not load required resource:\n' + resourceUrl);
-            }
-          },
-          true
-        );
-
-        window.addEventListener('error', function (event) {
-          if (event && event.target && event.target !== window) return;
-          var msg = event.message || 'Uncaught window error';
-          var stack = (event.error && event.error.stack) || (event.filename ? event.filename + ':' + event.lineno + ':' + event.colno : '');
-          if (isBenignViteWsError(msg, stack)) return;
-          if (!window.__BOOKISH_BOOTED__ && isStaleModuleRuntimeError(msg) && attemptBootAutoRecovery('stale-module-runtime-error', msg)) return;
-          reportClientLog('error', msg, stack);
-          if (!window.__BOOKISH_BOOTED__) {
-            showBootFailureUI('Application failed to finish loading', msg + (stack ? '\n' + stack : ''));
-          }
-        });
-
-        window.addEventListener('unhandledrejection', function (event) {
-          var reason = event.reason;
-          var msg = (reason && (reason.message || String(reason))) || 'Unhandled Promise Rejection';
-          var stack = reason && reason.stack ? String(reason.stack) : undefined;
-          if (isBenignViteWsError(msg, stack)) {
-            if (event && typeof event.preventDefault === 'function') event.preventDefault();
-            return;
-          }
-          if (!window.__BOOKISH_BOOTED__ && isStaleModuleRuntimeError(msg) && attemptBootAutoRecovery('stale-module-rejection', msg)) {
-            if (event && typeof event.preventDefault === 'function') event.preventDefault();
-            return;
-          }
-          reportClientLog('warn', 'UnhandledRejection: ' + msg, stack);
-        });
-
-        function evaluateBootWatchdog(elapsedLabel) {
-          if (window.__BOOKISH_BOOTED__ || isRecovering) return;
-          var swControlled = Boolean(navigator.serviceWorker && navigator.serviceWorker.controller);
-          if ((swControlled || failedResources.length > 0) && attemptBootAutoRecovery('watchdog-' + elapsedLabel, failedResources[0] || window.location.pathname)) {
-            return;
-          }
-          var detail =
-            'React root did not mount within ' +
-            elapsedLabel +
-            ' on ' +
-            window.location.pathname +
-            '.' +
-            (failedResources.length > 0
-              ? '\nFailed resources: ' + failedResources.join(', ')
-              : ' Click Clear Cache & Reload below to fetch a fresh copy.');
-          reportClientLog('warn', detail, undefined, {
-            readyState: document.readyState,
-            swControlled: swControlled,
-            failedResources: failedResources,
-            online: navigator.onLine,
-          });
-          showBootFailureUI('Taking longer than expected to load', detail);
-        }
-
-        setTimeout(function () {
-          if (window.__BOOKISH_BOOTED__ || isRecovering) return;
-          if (document.readyState === 'loading' && failedResources.length === 0) {
-            setTimeout(function () { evaluateBootWatchdog('22s'); }, 7000);
-            return;
-          }
-          evaluateBootWatchdog('15s');
-        }, 15000);
       })();
     </script>
   </head>
@@ -569,17 +82,12 @@
           <div id="boot-subtitle" class="boot-subtitle">Opening your shelves…</div>
           <pre id="boot-error-box" class="boot-error-box"></pre>
           <div id="boot-actions" class="boot-actions">
-            <button
-              type="button"
-              class="boot-btn"
-              onclick="window.__bookishHardResetAndReload && window.__bookishHardResetAndReload()"
-            >
-              Clear Cache &amp; Reload
-            </button>
+            <button id="boot-reset-btn" type="button" class="boot-btn">Clear Cache &amp; Reload</button>
           </div>
         </div>
       </div>
     </div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script defer nonce="__CSP_NONCE__" src="/boot-recovery.js"></script>
+    <script type="module" nonce="__CSP_NONCE__" src="/src/main.tsx"></script>
   </body>
 </html>

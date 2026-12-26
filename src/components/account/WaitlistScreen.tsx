@@ -3,15 +3,8 @@ import {trpc} from '../../lib/trpc';
 import {Button} from '../ui/button';
 import {BookLoader} from '@/components/ui/loader';
 import {SkipToContentLink} from '../layout/SkipToContentLink';
-import {
-  BookOpen,
-  Clock,
-  CheckCircle2,
-  RefreshCw,
-  LogOut,
-  User,
-  ShieldAlert,
-} from 'lucide-react';
+import {BookOpen, RefreshCw, LogOut, User} from 'lucide-react';
+import {WaitlistPassIllustration} from '../ui/gate-spot-illustrations';
 import {toast} from 'sonner';
 
 interface WaitlistScreenProps {
@@ -150,9 +143,7 @@ export function WaitlistScreen({
           ) : status === 'approved' ? (
             /* State C: Approved */
             <>
-              <div className="w-14 h-14 rounded-full bg-success/10 border border-success/20 text-success flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-7 h-7" />
-              </div>
+              <WaitlistPassIllustration variant="approved" />
 
               <div className="space-y-2">
                 <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold tracking-wide bg-success-container text-on-success-container border border-success/25">
@@ -182,9 +173,7 @@ export function WaitlistScreen({
           ) : status === 'pending' ? (
             /* State B: Pending */
             <>
-              <div className="w-14 h-14 rounded-full bg-warning/10 border border-warning/20 text-warning flex items-center justify-center mx-auto">
-                <Clock className="w-7 h-7" />
-              </div>
+              <WaitlistPassIllustration variant="pending" />
 
               <div className="space-y-2">
                 <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold tracking-wide bg-warning-container text-on-warning-container border border-warning/25">
@@ -274,9 +263,7 @@ export function WaitlistScreen({
           ) : status === 'rejected' ? (
             /* State D: Rejected / Deferred */
             <>
-              <div className="w-14 h-14 rounded-full bg-surface-container-high border border-outline-variant text-on-surface-variant flex items-center justify-center mx-auto">
-                <ShieldAlert className="w-7 h-7" />
-              </div>
+              <WaitlistPassIllustration variant="capacity" />
 
               <div className="space-y-2">
                 <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold tracking-wide bg-surface-container text-on-surface-variant border border-outline-variant">
@@ -312,9 +299,7 @@ export function WaitlistScreen({
           ) : (
             /* State A: Not on Waitlist */
             <>
-              <div className="w-14 h-14 rounded-full bg-primary/10 border border-primary/20 text-primary flex items-center justify-center mx-auto">
-                <BookOpen className="w-7 h-7" />
-              </div>
+              <WaitlistPassIllustration variant="invite" />
 
               <div className="space-y-2">
                 <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold tracking-wide bg-secondary/10 text-secondary border border-secondary/20">

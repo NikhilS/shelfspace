@@ -98,26 +98,33 @@ export function BulkImport({
   };
 
   return (
-    <div className="bg-surface-container-lowest p-6 sm:p-12 rounded-3xl border-2 border-dashed border-outline-variant/60 flex flex-col items-center justify-center text-center">
-      <ArchivalLedgerImportIllustration className="w-24 h-20 mb-5" />
-      <h3 className="font-headline-lg text-headline-lg sm:text-headline-xl text-on-surface mb-3 tracking-tight">
+    <div className="bento-card rounded-2xl p-6 sm:p-10 border-dashed border-outline-variant/75 flex flex-col items-center justify-center text-center">
+      <ArchivalLedgerImportIllustration className="w-24 h-20 mb-4" />
+      <span className="metadata-eyebrow mb-1.5">Spreadsheet Import</span>
+      <h3 className="font-serif text-xl sm:text-2xl font-semibold text-on-surface mb-2 tracking-tight [text-wrap:balance]">
         {mode === 'reading' ? 'Upload Reading List CSV' : 'Upload Library CSV'}
       </h3>
-      <p className="text-on-surface-variant font-body-md text-body-md sm:text-body-lg mb-6 max-w-md leading-relaxed">
+      <p className="text-on-surface-variant font-sans text-xs sm:text-sm mb-6 max-w-md leading-relaxed">
         Upload a CSV export from Goodreads, StoryGraph, Calibre, Amazon, or your
         own spreadsheet. Standard exports are mapped automatically, with AI
         column mapping available for custom layouts.
       </p>
 
-      <div className="mb-8 w-full max-w-xs text-left">
-        <label className="block text-sm font-bold text-on-surface mb-1.5 ml-1 text-center">
+      <div className="mb-6 w-full max-w-xs text-left space-y-1.5">
+        <label
+          htmlFor="bulk-import-format"
+          className="block font-sans text-xs font-medium text-on-surface-variant text-center"
+        >
           Default Format
         </label>
         <Select
           value={csvFormat}
           onValueChange={(val: 'physical' | 'digital') => setCsvFormat(val)}
         >
-          <SelectTrigger className="w-full bg-surface-container border border-outline-variant/80 rounded-2xl px-5 py-6 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/60 transition-all text-on-surface font-medium">
+          <SelectTrigger
+            id="bulk-import-format"
+            className="w-full h-10 bg-surface-container-low border border-outline-variant/70 rounded-lg px-3.5 focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary/60 transition-colors text-sm text-on-surface font-medium"
+          >
             <SelectValue placeholder="Select format" />
           </SelectTrigger>
           <SelectContent>
@@ -136,23 +143,29 @@ export function BulkImport({
       />
 
       <Button
+        type="button"
         onClick={() => fileInputRef.current?.click()}
         disabled={isExtracting || !isOnline}
         title={!isOnline ? 'Cannot import CSV while offline' : undefined}
-        className="rounded-full shadow-elevation-2 hover:shadow-lg hover:-translate-y-0.5 flex items-center justify-center gap-3 px-8 py-6 disabled:opacity-50"
+        className="rounded-lg h-11 px-6 shadow-elevation-1 font-sans font-semibold flex items-center justify-center gap-2.5 disabled:opacity-50"
       >
         {isExtracting ? (
           <>
-            <Loader2 className="animate-spin" size={20} strokeWidth={1.75} />{' '}
-            {extractionStatus || 'Processing CSV...'}
+            <Loader2
+              className="animate-spin w-4 h-4 shrink-0"
+              strokeWidth={1.75}
+            />
+            <span>{extractionStatus || 'Processing CSV...'}</span>
           </>
         ) : !isOnline ? (
           <>
-            <WifiOff size={20} strokeWidth={1.75} /> Offline (Import Disabled)
+            <WifiOff className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+            <span>Offline (Import Disabled)</span>
           </>
         ) : (
           <>
-            <FileText size={20} strokeWidth={1.75} /> Select CSV File
+            <FileText className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+            <span>Select CSV File</span>
           </>
         )}
       </Button>

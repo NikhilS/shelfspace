@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import {SegmentedControl} from '@/components/ui/segmented-control';
 import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
+import {deriveArchivalClothHex} from '../../lib/archivalPalette';
+import {EDITORIAL_EASE} from '../../lib/motion';
 import {getTabPanelAriaProps} from '../../lib/tablistA11y';
 
 type PreviewTab = 'reading' | 'shelf';
@@ -41,31 +43,31 @@ const STACK_SPINES = [
   {
     title: 'Invisible Cities',
     author: 'I. Calvino',
-    color: 'bg-[#292524] text-[#faf7f2]',
+    seed: 'Invisible Cities|I. Calvino',
     width: 'w-[88%]',
   },
   {
     title: 'Project Hail Mary',
     author: 'A. Weir',
-    color: 'bg-[#7c2d12] text-[#ffedd5]',
+    seed: 'Project Hail Mary|A. Weir',
     width: 'w-[94%]',
   },
   {
     title: 'Station Eleven',
     author: 'E. St. John Mandel',
-    color: 'bg-[#44403c] text-[#f5f2eb]',
+    seed: 'Station Eleven|E. St. John Mandel',
     width: 'w-[84%]',
   },
   {
     title: 'Dune',
     author: 'F. Herbert',
-    color: 'bg-[#1c1917] text-[#faf7f2]',
+    seed: 'Dune|F. Herbert',
     width: 'w-[96%]',
   },
   {
     title: 'The Overstory',
     author: 'R. Powers',
-    color: 'bg-[#ece5d8] text-[#1c1917] border border-outline-variant/60',
+    seed: 'The Overstory|R. Powers',
     width: 'w-[91%]',
   },
 ];
@@ -154,7 +156,7 @@ export function HeroShowcaseCard() {
               key="reading-bento"
               initial={{opacity: 0, y: 4}}
               animate={{opacity: 1, y: 0}}
-              transition={{duration: 0.16, ease: [0.22, 1, 0.36, 1]}}
+              transition={{duration: 0.16, ease: EDITORIAL_EASE}}
               className="space-y-4"
             >
               {/* Row 1: Currently Reading (7 cols) + 3D Read Stack (5 cols) */}
@@ -227,20 +229,27 @@ export function HeroShowcaseCard() {
 
                   {/* Tactile Stacked Spines */}
                   <div className="flex flex-col items-center justify-end py-2 space-y-1">
-                    {STACK_SPINES.map((spine, idx) => (
-                      <div
-                        key={spine.title}
-                        style={{
-                          transform: `translateX(${idx % 2 === 0 ? '-4px' : '5px'})`,
-                        }}
-                        className={`${spine.width} ${spine.color} h-6 rounded-xs px-3 flex items-center justify-between text-[11px] font-serif font-medium shadow-2xs transition-transform`}
-                      >
-                        <span className="truncate">{spine.title}</span>
-                        <span className="opacity-75 text-[10px] font-mono shrink-0 ml-2">
-                          {spine.author}
-                        </span>
-                      </div>
-                    ))}
+                    {STACK_SPINES.map((spine, idx) => {
+                      const clothBg = deriveArchivalClothHex(
+                        spine.title,
+                        spine.author,
+                      );
+                      return (
+                        <div
+                          key={spine.title}
+                          style={{
+                            transform: `translateX(${idx % 2 === 0 ? '-4px' : '5px'})`,
+                            backgroundColor: clothBg,
+                          }}
+                          className={`${spine.width} h-6 rounded-xs px-3 flex items-center justify-between text-[11px] font-serif font-medium text-white shadow-2xs border border-black/15 transition-transform`}
+                        >
+                          <span className="truncate">{spine.title}</span>
+                          <span className="text-[10px] font-mono text-white shrink-0 ml-2">
+                            {spine.author}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -347,7 +356,7 @@ export function HeroShowcaseCard() {
               key="shelf-bento"
               initial={{opacity: 0, y: 4}}
               animate={{opacity: 1, y: 0}}
-              transition={{duration: 0.16, ease: [0.22, 1, 0.36, 1]}}
+              transition={{duration: 0.16, ease: EDITORIAL_EASE}}
               className="space-y-4"
             >
               {/* Shelf Header Bar */}

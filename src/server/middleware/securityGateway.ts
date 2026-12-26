@@ -235,9 +235,47 @@ export function sanitizeLogField(input: unknown, maxLength = 1000): string {
 }
 
 /**
+ * Builds the strict nonce-based Content Security Policy for production HTML documents.
+ * Eliminates `'unsafe-inline'` and `'unsafe-eval'` from `script-src` while keeping
+ * Firebase Auth popups, Google Fonts, cover imagery, Web Workers, and local emulators working.
+ */
+export function buildProductionHtmlCsp(
+  nonce: string,
+  options?: {allowLocalEmulators?: boolean},
+): string {
+  const allowLocalEmulators = Boolean(options?.allowLocalEmulators);
+  const connectSrc = allowLocalEmulators
+    ? "'self' https: http://127.0.0.1:* http://localhost:*"
+    : "'self' https:";
+  const imgSrc = allowLocalEmulators
+    ? "'self' data: blob: https: http://127.0.0.1:* http://localhost:*"
+    : "'self' data: blob: https:";
+  const frameSrc = allowLocalEmulators
+    ? "'self' https://*.firebaseapp.com https://accounts.google.com http://127.0.0.1:* http://localhost:*"
+    : "'self' https://*.firebaseapp.com https://accounts.google.com";
+
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' https://apis.google.com`,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com data:",
+    `img-src ${imgSrc}`,
+    `connect-src ${connectSrc}`,
+    `frame-src ${frameSrc}`,
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
+/**
  * Standard HTTP security response headers middleware.
- * Uses popup/Maps/inline-boot/blob-worker-safe CSP directives while enforcing clickjacking
- * protection (`frame-ancestors 'none'`, `X-Frame-Options: DENY`), HSTS on HTTPS, and Permissions-Policy.
+ * Enforces clickjacking protection (`frame-ancestors 'none'`, `X-Frame-Options: DENY`),
+ * COOP/CORP isolation, HSTS on HTTPS, and Permissions-Policy. Production HTML documents
+ * further upgrade `Content-Security-Policy` to a strict per-request nonce policy.
  */
 export function securityHeadersMiddleware(
   req: express.Request,
@@ -248,10 +286,11 @@ export function securityHeadersMiddleware(
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader(
     'Content-Security-Policy',
-    "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+    "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
   );
   res.setHeader(
     'Permissions-Policy',

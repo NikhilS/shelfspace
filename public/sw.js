@@ -19,9 +19,11 @@ const ACTIVE_CACHES = [
 const CORE_SHELL_URLS = [
   '/',
   '/index.html',
+  '/boot-recovery.js',
   '/manifest.webmanifest',
   '/icon-192.png',
 ];
+const WARM_OFFLINE_BATCH_SIZE = 4;
 const MAX_COVER_CACHE_ENTRIES = 500;
 const MAX_OPAQUE_COVER_CACHE_ENTRIES = 25;
 const COVER_TRIM_INTERVAL = 10;
@@ -621,6 +623,82 @@ self.addEventListener('fetch', event => {
         }
       })(),
     );
+  }
+});
+
+async function warmOfflineChunks(explicitUrls) {
+  try {
+    let urls = [];
+    if (Array.isArray(explicitUrls)) {
+      urls = explicitUrls;
+    } else {
+      const manifestRes = await fetch('/offline-chunks.json', {
+        cache: 'no-cache',
+      });
+      if (!manifestRes || !manifestRes.ok) {
+        return;
+      }
+      const parsed = await manifestRes.json().catch(() => null);
+      if (parsed && Array.isArray(parsed.chunks)) {
+        urls = parsed.chunks;
+      }
+    }
+
+    const sanitizedUrls = [];
+    for (const rawUrl of urls) {
+      if (typeof rawUrl !== 'string' || !rawUrl.startsWith('/')) {
+        continue;
+      }
+      try {
+        const resolved = new URL(rawUrl, self.location.origin);
+        if (resolved.origin !== self.location.origin) {
+          continue;
+        }
+        sanitizedUrls.push(resolved.pathname);
+      } catch {
+        // Ignore malformed URL entries
+      }
+    }
+
+    if (sanitizedUrls.length === 0) {
+      return;
+    }
+
+    const staticCache = await caches.open(STATIC_CACHE);
+    for (let i = 0; i < sanitizedUrls.length; i += WARM_OFFLINE_BATCH_SIZE) {
+      const batch = sanitizedUrls.slice(i, i + WARM_OFFLINE_BATCH_SIZE);
+      await Promise.allSettled(
+        batch.map(async pathname => {
+          const resolvedUrl = new URL(pathname, self.location.origin);
+          const absoluteUrl = resolvedUrl.toString();
+          const existing =
+            (await staticCache.match(absoluteUrl)) ||
+            (await staticCache.match(pathname));
+          if (existing) {
+            return;
+          }
+          const res = await fetch(absoluteUrl);
+          if (isCacheableStaticResponse(resolvedUrl, res)) {
+            await staticCache.put(absoluteUrl, res.clone());
+          }
+        }),
+      );
+    }
+  } catch {
+    // Ignore offline or transient warming errors
+  }
+}
+
+self.addEventListener('message', event => {
+  const data = event && event.data;
+  if (!data || typeof data !== 'object') {
+    return;
+  }
+  if (data.type === 'WARM_OFFLINE_CHUNKS') {
+    const task = warmOfflineChunks(data.urls);
+    if (typeof event.waitUntil === 'function') {
+      event.waitUntil(task);
+    }
   }
 });
 

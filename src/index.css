@@ -191,11 +191,79 @@ body {
   }
 }
 
+@keyframes archival-page-turn {
+  0%,
+  100% {
+    transform: rotate(0deg) scaleX(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: rotate(-10deg) scaleX(0.86);
+    opacity: 1;
+  }
+}
+
+@keyframes archival-scanline-sweep {
+  0%,
+  100% {
+    transform: translateY(-12px);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translateY(12px);
+    opacity: 1;
+  }
+}
+
+@keyframes archival-ink-press {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(0.96);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-archival-page-turn {
+    transform-box: fill-box;
+    transform-origin: left center;
+    animation: archival-page-turn 2.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+
+  .animate-archival-scanline {
+    animation: archival-scanline-sweep 2.1s cubic-bezier(0.45, 0, 0.55, 1)
+      infinite;
+  }
+
+  .animate-archival-ink-press {
+    animation: archival-ink-press 180ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 180ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-pulse,
   .animate-ping,
-  .animate-bounce {
+  .animate-bounce,
+  .animate-archival-page-turn,
+  .animate-archival-scanline,
+  .animate-archival-ink-press {
     animation: none;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }
 

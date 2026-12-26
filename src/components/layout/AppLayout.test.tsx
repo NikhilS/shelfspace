@@ -1,8 +1,9 @@
 import {render, screen, fireEvent} from '@testing-library/react';
-import {BrowserRouter} from 'react-router-dom';
+import {MemoryRouter} from 'react-router-dom';
 import {vi, describe, it, expect, beforeEach} from 'vitest';
 import {AppLayout} from './AppLayout';
 import {useAuth} from '../../stores/authStore';
+import {useEntityCacheStore} from '../../stores/entityCacheStore';
 
 vi.mock('../../stores/authStore', () => ({
   useAuth: vi.fn(),
@@ -12,13 +13,13 @@ vi.mock('../../hooks/useAppPermissions', () => ({
   useAppPermissions: vi.fn(() => ({isAdmin: false, isAppAllowed: true})),
 }));
 
-const renderAppLayout = () => {
+const renderAppLayout = (initialEntry = '/') => {
   return render(
-    <BrowserRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <AppLayout>
         <div data-testid="child-content">Child Content</div>
       </AppLayout>
-    </BrowserRouter>,
+    </MemoryRouter>,
   );
 };
 
@@ -27,6 +28,7 @@ describe('AppLayout', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    useEntityCacheStore.getState().clearAllEntities();
     (useAuth as unknown as import('vitest').Mock).mockReturnValue({
       user: {uid: 'user1', email: 'test@example.com', photoURL: null},
       logOut: mockLogOut,
@@ -94,5 +96,30 @@ describe('AppLayout', () => {
         writable: true,
       });
     }
+  });
+
+  it('renders contextual shelf wayfinding breadcrumb and opens Cmd+K command palette via keyboard shortcut', async () => {
+    useEntityCacheStore.getState().upsertLibrary({
+      id: 'lib-1',
+      name: 'Archival Study',
+      ownerId: 'user1',
+      ownerName: 'Test Reader',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      bookCount: 14,
+    });
+
+    renderAppLayout('/library/lib-1/timeline');
+
+    const switcher = screen.getByTestId('header-shelf-switcher');
+    expect(switcher).toHaveTextContent('Archival Study');
+    expect(screen.getByText('Timeline')).toBeInTheDocument();
+
+    fireEvent.click(switcher);
+    expect(screen.getByText('Personal Reading Room')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, {key: 'k', metaKey: true});
+    expect(
+      await screen.findByTestId('command-palette-dialog'),
+    ).toBeInTheDocument();
   });
 });

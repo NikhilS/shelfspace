@@ -1,10 +1,11 @@
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {useParams} from 'react-router-dom';
 import {AnimatePresence, m} from 'motion/react';
 import {ArrowLeft, BookmarkPlus, Check} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {BookLoader} from '@/components/ui/loader';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
-import {toTitleCase} from '../lib/utils';
+import {cn, toTitleCase} from '../lib/utils';
 import {
   DraggableSwipeCard,
   ReadSwipeEmptyState,
@@ -40,6 +41,33 @@ export function ReadSwipeView() {
     handleUndoLastSwipe,
     handleBrowseRecentlyCheckedAgain,
   } = useReadSwipeSession(libraryId);
+
+  const [pressedAction, setPressedAction] = useState<
+    'skip' | 'want_to_read' | 'read' | null
+  >(null);
+  const pressTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pressTimerRef.current !== null) {
+        window.clearTimeout(pressTimerRef.current);
+      }
+    };
+  }, []);
+
+  const triggerInkPressDecision = useCallback(
+    (action: 'skip' | 'want_to_read' | 'read') => {
+      setPressedAction(action);
+      if (pressTimerRef.current !== null) {
+        window.clearTimeout(pressTimerRef.current);
+      }
+      pressTimerRef.current = window.setTimeout(() => {
+        setPressedAction(null);
+      }, 200);
+      handleSwipeDecision(action);
+    },
+    [handleSwipeDecision],
+  );
 
   return (
     <div className="flex-1 min-h-0 bg-background text-on-surface flex flex-col">
@@ -165,8 +193,11 @@ export function ReadSwipeView() {
                   type="button"
                   variant="outline"
                   data-testid="swipe-action-skip"
-                  onClick={() => handleSwipeDecision('skip')}
-                  className="h-11 px-3 rounded-xl font-sans text-xs font-semibold gap-1.5"
+                  onClick={() => triggerInkPressDecision('skip')}
+                  className={cn(
+                    'h-11 px-3 rounded-xl font-sans text-xs font-semibold gap-1.5',
+                    pressedAction === 'skip' && 'animate-archival-ink-press',
+                  )}
                 >
                   <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
                   <span>Not Yet</span>
@@ -181,8 +212,12 @@ export function ReadSwipeView() {
                       ? 'Unavailable while offline'
                       : 'Add to Want to Read (W)'
                   }
-                  onClick={() => handleSwipeDecision('want_to_read')}
-                  className="h-11 px-3 rounded-xl font-sans text-xs font-semibold gap-1.5 border-primary/35 text-primary hover:bg-primary/5 hover:border-primary/60"
+                  onClick={() => triggerInkPressDecision('want_to_read')}
+                  className={cn(
+                    'h-11 px-3 rounded-xl font-sans text-xs font-semibold gap-1.5 border-primary/35 text-primary hover:bg-primary/5 hover:border-primary/60',
+                    pressedAction === 'want_to_read' &&
+                      'animate-archival-ink-press',
+                  )}
                 >
                   <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
                   <span>Want to Read</span>
@@ -194,8 +229,11 @@ export function ReadSwipeView() {
                   title={
                     !isOnline ? 'Unavailable while offline' : 'Mark as Read (→)'
                   }
-                  onClick={() => handleSwipeDecision('read')}
-                  className="h-11 px-3 rounded-xl font-sans text-xs font-semibold gap-1.5 bg-success text-on-success hover:bg-success/90"
+                  onClick={() => triggerInkPressDecision('read')}
+                  className={cn(
+                    'h-11 px-3 rounded-xl font-sans text-xs font-semibold gap-1.5 bg-success text-on-success hover:bg-success/90',
+                    pressedAction === 'read' && 'animate-archival-ink-press',
+                  )}
                 >
                   <Check className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
                   <span>I&apos;ve Read It</span>
