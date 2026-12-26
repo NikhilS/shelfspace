@@ -86,13 +86,17 @@ describe('Security Hygiene & Secret Leak Prevention', () => {
     }
   });
 
-  it('includes gitleaks config, pre-commit hook, and GitHub Actions secret scan workflow', () => {
+  it('includes gitleaks config, pre-commit and pre-push hooks, and GitHub Actions secret scan workflow', () => {
     const gitleaksConfig = fs.readFileSync(
       path.join(REPO_ROOT, '.gitleaks.toml'),
       'utf8',
     );
     const preCommitHook = fs.readFileSync(
       path.join(REPO_ROOT, '.githooks', 'pre-commit'),
+      'utf8',
+    );
+    const prePushHook = fs.readFileSync(
+      path.join(REPO_ROOT, '.githooks', 'pre-push'),
       'utf8',
     );
     const workflow = fs.readFileSync(
@@ -104,6 +108,10 @@ describe('Security Hygiene & Secret Leak Prevention', () => {
     expect(gitleaksConfig).toContain('bookish-oauth-access-token');
     expect(preCommitHook).toContain('scripts/secret-scan.mjs --staged');
     expect(preCommitHook).toContain('gitleaks protect --staged');
+    expect(prePushHook).toContain('npm run security:scan');
+    expect(prePushHook).toContain('npm run compile');
+    expect(prePushHook).toContain('npm run lint');
+    expect(prePushHook).toContain('npx vitest run');
     expect(workflow).toContain('gitleaks detect');
     expect(workflow).toContain('security:scan:dist');
   });

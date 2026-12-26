@@ -1,0 +1,28 @@
+#!/usr/bin/env sh
+set -eu
+
+# Ensure Homebrew & local Node bins are discoverable from GUI git clients as well as shells
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+# Skip local test gate when only deleting remote branches (all pushed OIDs are 40 zeros)
+ZERO_OID="0000000000000000000000000000000000000000"
+HAS_NON_DELETE_REF=0
+SAW_STDIN=0
+while read -r _local_ref local_oid _remote_ref _remote_oid; do
+  SAW_STDIN=1
+  if [ "$local_oid" != "$ZERO_OID" ]; then
+    HAS_NON_DELETE_REF=1
+    break
+  fi
+done
+if [ "$SAW_STDIN" -eq 1 ] && [ "$HAS_NON_DELETE_REF" -eq 0 ]; then
+  echo "[pre-push] Remote branch deletion only; skipping local test gate."
+  exit 0
+fi
+
+echo "[pre-push] Running secret scan, split TypeScript compile, lint, and Vitest suite..."
+npm run security:scan
+npm run compile
+npm run lint
+npx vitest run
+echo "[pre-push] All local checks passed."

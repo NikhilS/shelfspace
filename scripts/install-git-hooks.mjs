@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Configures Git to use the repository-tracked .githooks/ directory
- * (pre-commit secret scanning). Safe no-op in CI or non-git directories
- * when called with --silent-if-no-git.
+ * (pre-commit secret scanning and pre-push compile/lint/test gate). Safe
+ * no-op in CI or non-git directories when called with --silent-if-no-git.
  */
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -15,12 +15,14 @@ function main() {
   }
 
   const rootDir = process.cwd();
-  const hookFile = path.join(rootDir, '.githooks', 'pre-commit');
-  if (fs.existsSync(hookFile)) {
-    try {
-      fs.chmodSync(hookFile, 0o755);
-    } catch {
-      // Ignore chmod failures on non-POSIX filesystems
+  for (const hookName of ['pre-commit', 'pre-push']) {
+    const hookFile = path.join(rootDir, '.githooks', hookName);
+    if (fs.existsSync(hookFile)) {
+      try {
+        fs.chmodSync(hookFile, 0o755);
+      } catch {
+        // Ignore chmod failures on non-POSIX filesystems
+      }
     }
   }
 

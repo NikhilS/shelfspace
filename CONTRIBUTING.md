@@ -60,7 +60,10 @@ npm run security:scan && npm run security:scan:dist
 ### Secret & Credential Hygiene
 - **Never commit** `.env*` (other than `.env.example`), `.antigravity/`, `.aistudio/`, private keys (`*.pem`, `*.key`), or service-account JSON credentials.
 - **Server-only keys** (`GEMINI_API_KEY`, `BOOKS_API_KEY`, `HARDCOVER_API_KEY`, `PRH_API_KEY`, `GOOGLE_MAPS_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_KEY`) must never be prefixed with `VITE_` or referenced in browser code or `vite.config.ts` `define` (enforced by ESLint, unit tests, and `npm run security:scan:dist`).
-- **Pre-commit hook:** Run `npm run hooks:install` once in any git checkout (also runs automatically on `npm install`) to activate `.githooks/pre-commit`, which runs both `scripts/secret-scan.mjs --staged` and `gitleaks protect --staged --redact --config .gitleaks.toml`.
+- **Git hooks (`pre-commit` & `pre-push`):** Run `npm run hooks:install` once in any git checkout (also runs automatically on `npm install`) to activate `.githooks/`:
+  - `.githooks/pre-commit`: fast staged-file secret scan (`scripts/secret-scan.mjs --staged` + `gitleaks protect --staged`).
+  - `.githooks/pre-push`: runs `npm run security:scan`, `npm run compile`, `npm run lint`, and `npx vitest run` automatically before every `git push` (skips remote branch deletions).
+- **GitHub `main` ruleset:** Enforces all 5 GitHub Actions checks (`verify`, `firestore-emulator`, `docker-smoke`, `playwright-e2e`, and `Secret Scan (Gitleaks + Repo + Client Bundle)`) before PRs merge, with auto-merge enabled and Repository Admin bypass available when needed.
 - **Client-public keys** (e.g. Firebase Web `apiKey` in `firebase-applet-config.json`) must remain restricted in Google Cloud Console by HTTP referrer and API scope.
 
 ---
