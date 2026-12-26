@@ -22,13 +22,13 @@ export const MIN_DECISION_OPTIONS = 2;
 export const MAX_DECISION_OPTIONS = 255;
 
 export const logger = {
-  info: (msg: string) => {
+  info: (msg: string): void => {
     serverLogger.info(msg);
   },
-  warn: (msg: string) => {
+  warn: (msg: string): void => {
     serverLogger.warn(msg);
   },
-  error: (msg: string) => {
+  error: (msg: string): void => {
     serverLogger.error(msg);
   },
 };
@@ -175,7 +175,7 @@ export class GeminiStructuredProvider {
   async generateContent(
     options: Parameters<GoogleGenAI['models']['generateContent']>[0],
     scheduleOptions?: ScheduleTaskOptions,
-  ) {
+  ): ReturnType<GoogleGenAI['models']['generateContent']> {
     const ai = getGeminiClient();
     if (scheduleOptions && Object.keys(scheduleOptions).length > 0) {
       return this.scheduler.schedule(scheduleOptions, () =>
@@ -188,7 +188,7 @@ export class GeminiStructuredProvider {
   async generateContentStream(
     options: Parameters<GoogleGenAI['models']['generateContentStream']>[0],
     scheduleOptions?: ScheduleTaskOptions,
-  ) {
+  ): ReturnType<GoogleGenAI['models']['generateContentStream']> {
     const ai = getGeminiClient();
     if (scheduleOptions && Object.keys(scheduleOptions).length > 0) {
       return this.scheduler.schedule(scheduleOptions, () =>
@@ -301,7 +301,7 @@ export const geminiEmbeddingProvider = new GeminiEmbeddingProvider();
 export async function generateContentWithLimiter(
   options: Parameters<GoogleGenAI['models']['generateContent']>[0],
   scheduleOptions?: ScheduleTaskOptions,
-) {
+): ReturnType<GoogleGenAI['models']['generateContent']> {
   return geminiStructuredProvider.generateContent(options, scheduleOptions);
 }
 
@@ -311,7 +311,7 @@ export async function generateContentWithLimiter(
 export async function generateContentStreamWithLimiter(
   options: Parameters<GoogleGenAI['models']['generateContentStream']>[0],
   scheduleOptions?: ScheduleTaskOptions,
-) {
+): ReturnType<GoogleGenAI['models']['generateContentStream']> {
   return geminiStructuredProvider.generateContentStream(
     options,
     scheduleOptions,

@@ -1,25 +1,26 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {authRouter} from './auth';
-import {WaitlistService} from '../../auth/waitlistService';
+import {
+  getWaitlistStatus,
+  joinWaitlist,
+  listWaitlistEntries,
+  reviewWaitlistEntry,
+} from '../../auth/waitlistService';
 import {TRPCError} from '@trpc/server';
 import type {SecurityContext} from '../../auth/types';
 
 vi.mock('../../auth/waitlistService', () => ({
-  WaitlistService: {
-    getStatus: vi.fn(),
-    join: vi.fn(),
-    list: vi.fn(),
-    review: vi.fn(),
-  },
+  getWaitlistStatus: vi.fn(),
+  joinWaitlist: vi.fn(),
+  listWaitlistEntries: vi.fn(),
+  reviewWaitlistEntry: vi.fn(),
 }));
 
 vi.mock('../../auth/allowlistService', () => ({
-  AllowlistService: {
-    listUsers: vi.fn(),
-    addUser: vi.fn(),
-    updateUserAiPlan: vi.fn(),
-    removeUser: vi.fn(),
-  },
+  listAllowlistUsers: vi.fn(),
+  addAllowlistUser: vi.fn(),
+  updateAllowlistUserAiPlan: vi.fn(),
+  removeAllowlistUser: vi.fn(),
 }));
 
 describe('authRouter', () => {
@@ -74,7 +75,7 @@ describe('authRouter', () => {
     });
 
     it('resolves waitlist status for authenticated user not yet on allowlist', async () => {
-      vi.mocked(WaitlistService.getStatus).mockResolvedValueOnce({
+      vi.mocked(getWaitlistStatus).mockResolvedValueOnce({
         status: 'pending',
         entry: {
           email: 'waiter@example.com',
@@ -91,9 +92,7 @@ describe('authRouter', () => {
 
       const res = await api.getWaitlistStatus();
       expect(res.status).toBe('pending');
-      expect(WaitlistService.getStatus).toHaveBeenCalledWith(
-        'waiter@example.com',
-      );
+      expect(getWaitlistStatus).toHaveBeenCalledWith('waiter@example.com');
     });
   });
 
@@ -111,7 +110,7 @@ describe('authRouter', () => {
     });
 
     it('allows authenticated caller not on allowlist to join waitlist', async () => {
-      vi.mocked(WaitlistService.join).mockResolvedValueOnce({
+      vi.mocked(joinWaitlist).mockResolvedValueOnce({
         email: 'applicant@example.com',
         displayName: 'Applicant Name',
         photoURL: 'https://example.com/avatar.jpg',
@@ -134,7 +133,7 @@ describe('authRouter', () => {
 
       const res = await api.joinWaitlist();
       expect(res.success).toBe(true);
-      expect(WaitlistService.join).toHaveBeenCalledWith({
+      expect(joinWaitlist).toHaveBeenCalledWith({
         email: 'applicant@example.com',
         displayName: 'Applicant Name',
         photoURL: 'https://example.com/avatar.jpg',
@@ -157,7 +156,7 @@ describe('authRouter', () => {
     });
 
     it('returns waitlist entries for admin caller', async () => {
-      vi.mocked(WaitlistService.list).mockResolvedValueOnce([
+      vi.mocked(listWaitlistEntries).mockResolvedValueOnce([
         {
           email: 'applicant@example.com',
           status: 'pending',
@@ -175,7 +174,7 @@ describe('authRouter', () => {
 
       const res = await api.listWaitlist({status: 'pending'});
       expect(res.entries).toHaveLength(1);
-      expect(WaitlistService.list).toHaveBeenCalledWith('pending');
+      expect(listWaitlistEntries).toHaveBeenCalledWith('pending');
     });
   });
 
@@ -204,7 +203,7 @@ describe('authRouter', () => {
     });
 
     it('approves an applicant when called by an admin', async () => {
-      vi.mocked(WaitlistService.review).mockResolvedValueOnce({
+      vi.mocked(reviewWaitlistEntry).mockResolvedValueOnce({
         success: true,
         status: 'approved',
       });
@@ -222,7 +221,7 @@ describe('authRouter', () => {
 
       expect(res.success).toBe(true);
       expect(res.status).toBe('approved');
-      expect(WaitlistService.review).toHaveBeenCalledWith({
+      expect(reviewWaitlistEntry).toHaveBeenCalledWith({
         email: 'applicant@example.com',
         action: 'approve',
         adminEmail: 'admin@example.com',
@@ -230,7 +229,7 @@ describe('authRouter', () => {
     });
 
     it('rejects an applicant when called by an admin', async () => {
-      vi.mocked(WaitlistService.review).mockResolvedValueOnce({
+      vi.mocked(reviewWaitlistEntry).mockResolvedValueOnce({
         success: true,
         status: 'rejected',
       });
@@ -248,7 +247,7 @@ describe('authRouter', () => {
 
       expect(res.success).toBe(true);
       expect(res.status).toBe('rejected');
-      expect(WaitlistService.review).toHaveBeenCalledWith({
+      expect(reviewWaitlistEntry).toHaveBeenCalledWith({
         email: 'applicant@example.com',
         action: 'reject',
         adminEmail: 'admin@example.com',

@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {GENRE_CONFIDENCE_THRESHOLD} from '../../../../constants/enrichment';
 import {
+  type EnrichmentStageContext,
   type BookGenreData,
   type CoreBookData,
   type EnrichmentPipelineStage,
@@ -43,7 +44,12 @@ export class GenreMetadataProvider implements MetadataPlugin<BookGenreData> {
     {
       id: 'genre-decision',
       tier: 'decision',
-      execute: async ({books, options}) => {
+      execute: async ({
+        books,
+        options,
+      }: EnrichmentStageContext<BookGenreData>): Promise<
+        Map<string, StageBookOutcome<BookGenreData>>
+      > => {
         const outcomes = new Map<string, StageBookOutcome<BookGenreData>>();
         if (
           books.length === 0 ||
@@ -122,7 +128,13 @@ export class GenreMetadataProvider implements MetadataPlugin<BookGenreData> {
     {
       id: 'genre-catalog-repass',
       tier: 'catalog',
-      execute: async ({books, options, priorEscalations}) => {
+      execute: async ({
+        books,
+        options,
+        priorEscalations,
+      }: EnrichmentStageContext<BookGenreData>): Promise<
+        Map<string, StageBookOutcome<BookGenreData>>
+      > => {
         const outcomes = new Map<string, StageBookOutcome<BookGenreData>>();
         if (
           books.length === 0 ||

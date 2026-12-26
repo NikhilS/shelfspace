@@ -23,15 +23,17 @@ import {
   deleteOwnedCoverBlobs,
   uploadSpineDataUriToStorage,
   scheduleLibraryHeroEvolution,
-  LibraryMetadataCache,
+  libraryMetadataCache,
 } from '../library';
 import {batchUpsert} from './bookBatchUpsert';
 import {mergeDuplicates} from './bookDuplicateMerge';
 import {
-  BookPartitioner,
   bookDetailsDocConverter,
   bookDocConverter,
   HEAVY_FIELDS,
+  partitionCreatePayload,
+  mergeBookAndDetails,
+  partitionUpdatePayload,
 } from './bookPartitioner';
 import {
   bookTombstoneConverter,
@@ -118,7 +120,7 @@ export async function createBook(
         }
       : input;
 
-  const {cleanCore, cleanHeavy} = BookPartitioner.partitionCreatePayload(
+  const {cleanCore, cleanHeavy} = partitionCreatePayload(
     normalizedInput,
     bookId,
     userId,
@@ -182,7 +184,7 @@ export async function createBook(
 
   try {
     await batch.commit();
-    LibraryMetadataCache.adjustBookCount(libraryId, 1);
+    libraryMetadataCache.adjustBookCount(libraryId, 1);
     if (
       typeof cleanCore.coverUrl === 'string' ||
       typeof cleanCore.coverUrlRaw === 'string'
@@ -236,11 +238,7 @@ export async function createBook(
       : {}),
   };
 
-  const mergedBook = BookPartitioner.mergeBookAndDetails(
-    bookId,
-    coreForMerge,
-    heavyForMerge,
-  );
+  const mergedBook = mergeBookAndDetails(bookId, coreForMerge, heavyForMerge);
 
   return {
     success: true,
@@ -294,7 +292,7 @@ export async function updateBook(
         }
       : updates;
 
-  const {coreUpdates, heavyUpdates} = BookPartitioner.partitionUpdatePayload(
+  const {coreUpdates, heavyUpdates} = partitionUpdatePayload(
     normalizedUpdates,
     FieldValue.serverTimestamp(),
     {callerUserId: userId, existingBook: parsedExisting},
@@ -430,7 +428,7 @@ export async function updateBook(
 
   try {
     await batch.commit();
-    LibraryMetadataCache.invalidate(libraryId);
+    libraryMetadataCache.invalidate(libraryId);
     if (
       typeof updates.coverUrl === 'string' &&
       updates.coverUrl.trim().length > 0
@@ -798,8 +796,8 @@ export async function deleteBook(
     }
 
     if (existed) {
-      LibraryMetadataCache.adjustBookCount(libraryId, -1);
-      LibraryMetadataCache.recordDeletedBooks(libraryId, [bookId]);
+      libraryMetadataCache.adjustBookCount(libraryId, -1);
+      libraryMetadataCache.recordDeletedBooks(libraryId, [bookId]);
       await deleteOwnedCoverBlobs(libraryId, txResult.coverUrlsToDelete);
       scheduleLibraryHeroEvolution({
         kind: 'removed',

@@ -14,8 +14,14 @@ import {
 } from './recommendationCache';
 import {fetchBookEmbeddingsMap} from './embeddingScorer';
 import {catalogOrchestrator} from '../catalog';
-import {ReadingTrackerService} from '../readingTracker';
-import {UserService} from '../userService';
+import {
+  getPersonalReadingShelf,
+  getUnreadLibraryBooks,
+} from '../readingTracker';
+import {
+  getDismissedRecommendations,
+  addDismissedRecommendation,
+} from '../userService';
 import * as geminiRecommendations from '../gemini/recommendations';
 import type {
   ReadingShelfSummary,
@@ -36,17 +42,13 @@ vi.mock('../catalog', () => ({
 }));
 
 vi.mock('../readingTracker', () => ({
-  ReadingTrackerService: {
-    getPersonalReadingShelf: vi.fn(),
-    getUnreadLibraryBooks: vi.fn(),
-  },
+  getPersonalReadingShelf: vi.fn(),
+  getUnreadLibraryBooks: vi.fn(),
 }));
 
 vi.mock('../userService', () => ({
-  UserService: {
-    getDismissedRecommendations: vi.fn().mockResolvedValue([]),
-    addDismissedRecommendation: vi.fn().mockResolvedValue([]),
-  },
+  getDismissedRecommendations: vi.fn().mockResolvedValue([]),
+  addDismissedRecommendation: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock('./embeddingScorer', async () => {
@@ -160,8 +162,8 @@ describe('RecommendationService', () => {
     activeFake = createFakeFirestore();
     clearRecommendationCacheForTests();
     vi.clearAllMocks();
-    vi.mocked(UserService.getDismissedRecommendations).mockResolvedValue([]);
-    vi.mocked(UserService.addDismissedRecommendation).mockResolvedValue([]);
+    vi.mocked(getDismissedRecommendations).mockResolvedValue([]);
+    vi.mocked(addDismissedRecommendation).mockResolvedValue([]);
   });
 
   it('parses series names and volume numbers cleanly', () => {
@@ -383,7 +385,7 @@ describe('RecommendationService', () => {
       success: true,
       dismissedKey: 'hyperion::dan simmons',
     });
-    expect(UserService.addDismissedRecommendation).toHaveBeenCalledWith(
+    expect(addDismissedRecommendation).toHaveBeenCalledWith(
       'u1',
       expect.objectContaining({
         key: 'hyperion::dan simmons',
@@ -394,12 +396,10 @@ describe('RecommendationService', () => {
   });
 
   it('grounds AI candidates through catalogOrchestrator and passes mood, reviews, and larger unread limit', async () => {
-    vi.mocked(
-      ReadingTrackerService.getPersonalReadingShelf,
-    ).mockResolvedValueOnce(sampleShelfSummary);
-    vi.mocked(
-      ReadingTrackerService.getUnreadLibraryBooks,
-    ).mockResolvedValueOnce(sampleUnreadBooks);
+    vi.mocked(getPersonalReadingShelf).mockResolvedValueOnce(
+      sampleShelfSummary,
+    );
+    vi.mocked(getUnreadLibraryBooks).mockResolvedValueOnce(sampleUnreadBooks);
 
     vi.mocked(
       geminiRecommendations.generateStructuredTasteRecommendations,
@@ -468,12 +468,12 @@ describe('RecommendationService', () => {
       {filter: 'all', mood: 'recent_streak', limit: 10, includeAi: true},
     );
 
-    expect(ReadingTrackerService.getPersonalReadingShelf).toHaveBeenCalledWith(
+    expect(getPersonalReadingShelf).toHaveBeenCalledWith(
       'u1',
       'reader@example.com',
       expect.objectContaining({shelf: 'all', includeReviewText: true}),
     );
-    expect(ReadingTrackerService.getUnreadLibraryBooks).toHaveBeenCalledWith(
+    expect(getUnreadLibraryBooks).toHaveBeenCalledWith(
       'u1',
       'reader@example.com',
       expect.objectContaining({limit: 350}),
@@ -548,12 +548,8 @@ describe('RecommendationService', () => {
     setRecommendationCacheEnabledForTests(true);
     clearRecommendationCacheForTests();
     try {
-      vi.mocked(
-        ReadingTrackerService.getPersonalReadingShelf,
-      ).mockResolvedValue(sampleShelfSummary);
-      vi.mocked(ReadingTrackerService.getUnreadLibraryBooks).mockResolvedValue(
-        sampleUnreadBooks,
-      );
+      vi.mocked(getPersonalReadingShelf).mockResolvedValue(sampleShelfSummary);
+      vi.mocked(getUnreadLibraryBooks).mockResolvedValue(sampleUnreadBooks);
       vi.mocked(catalogOrchestrator.searchByQuery).mockResolvedValue({
         books: [],
         skippedProviders: [],

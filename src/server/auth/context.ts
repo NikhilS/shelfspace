@@ -1,8 +1,12 @@
 import type express from 'express';
 import {TRPCError} from '@trpc/server';
 import type {KeyedRateLimiter} from '../middleware/securityGateway';
-import {AuthServiceUnavailableError, TokenVerifier} from './tokenVerifier';
-import {AllowlistService} from './allowlistService';
+import {
+  AuthServiceUnavailableError,
+  extractTokenFromHeader,
+  verifyIdToken,
+} from './tokenVerifier';
+import {getAllowlistPermissions} from './allowlistService';
 import type {AuthUser, RequestScopedLoaders, SecurityContext} from './types';
 
 function createRequestScopedLoaders(
@@ -32,13 +36,8 @@ function createRequestScopedLoaders(
       if (existing) {
         return existing;
       }
-      const promise = import('../services/library').then(({LibraryService}) =>
-        LibraryService.getUserLibraries(
-          userId,
-          userEmail,
-          ['owned', 'shared'],
-          isAdmin,
-        ),
+      const promise = import('../services/library').then(({getUserLibraries}) =>
+        getUserLibraries(userId, userEmail, ['owned', 'shared'], isAdmin),
       );
       userLibrariesByKey.set(cacheKey, promise);
       return promise;
@@ -95,10 +94,10 @@ export async function createSecurityContext({
   let isAdmin = false;
   let hasAiPlan = false;
 
-  const jwtToken = TokenVerifier.extractTokenFromHeader(authHeader);
+  const jwtToken = extractTokenFromHeader(authHeader);
   if (jwtToken) {
     try {
-      user = await TokenVerifier.verify(jwtToken);
+      user = await verifyIdToken(jwtToken);
     } catch (err) {
       if (err instanceof AuthServiceUnavailableError) {
         throw new TRPCError({
@@ -128,7 +127,7 @@ export async function createSecurityContext({
   }
 
   if (user && user.email) {
-    const perms = await AllowlistService.getPermissions(user.email);
+    const perms = await getAllowlistPermissions(user.email);
     isAppAllowed = perms.isAppAllowed;
     isAdmin = perms.isAdmin;
     hasAiPlan = Boolean(perms.hasAiPlan || perms.isAdmin);

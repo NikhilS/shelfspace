@@ -37,7 +37,7 @@ import {
   verifyHighQualityCoverUrl,
 } from './heroCoverVerifier';
 import {parseAndSelfHealLibrarySnapshot} from './libraryCrudService';
-import {LibraryMetadataCache} from './libraryMetadataCache';
+import {libraryMetadataCache} from './libraryMetadataCache';
 import {uploadImage} from './librarySpruceService';
 import {serverLogger} from '../../logging/logger';
 
@@ -170,7 +170,7 @@ export async function generateAndSaveAiHero(
     },
   );
   await libRef.update(writePayload);
-  LibraryMetadataCache.invalidate(libraryId);
+  libraryMetadataCache.invalidate(libraryId);
 
   return {
     heroImageUrl: storageUrl,
@@ -263,7 +263,7 @@ export async function curateLibraryHero(
         },
       );
       await libRef.update(writePayload);
-      LibraryMetadataCache.invalidate(libraryId);
+      libraryMetadataCache.invalidate(libraryId);
 
       return {
         heroConfig,
@@ -326,7 +326,7 @@ export async function curateLibraryHero(
         },
       );
       await libRef.update(writePayload);
-      LibraryMetadataCache.invalidate(libraryId);
+      libraryMetadataCache.invalidate(libraryId);
       return {
         heroConfig,
         heroImageUrl: storedLib.heroImageUrl ?? null,
@@ -558,7 +558,7 @@ export async function curateLibraryHero(
       },
     );
     await libRef.update(writePayload);
-    LibraryMetadataCache.invalidate(libraryId);
+    libraryMetadataCache.invalidate(libraryId);
 
     return {
       heroConfig,
@@ -907,7 +907,7 @@ export async function evolveLibraryHeroOnBooksAdded(
     },
   );
   await libRef.update(writePayload);
-  LibraryMetadataCache.invalidate(libraryId);
+  libraryMetadataCache.invalidate(libraryId);
 
   return {updated: true, heroConfig: nextConfig};
 }

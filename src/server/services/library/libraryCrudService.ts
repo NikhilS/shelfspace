@@ -12,11 +12,14 @@ import {
   type LibraryHeroConfig,
   type StoredLibraryDoc,
 } from '../../../schemas/libraryApi';
-import {AllowlistService, WaitlistService} from '../../auth';
+import {
+  getAllowlistPermissionsBulk,
+  ensureInvitedWaitlistEntriesBulk,
+} from '../../auth';
 import type {Library} from '../../../types';
-import {LibraryService} from './index';
+import {verifyLibraryAccess} from './index';
 import {evaluateRoleFromLibraryData} from './libraryShareService';
-import {LibraryMetadataCache} from './libraryMetadataCache';
+import {libraryMetadataCache} from './libraryMetadataCache';
 import {normalizeFirestoreTimestamp} from '../book';
 import {hashStringToSeed} from './heroCoverVerifier';
 import {deleteAllLibraryStorageBlobs} from './coverStorageCleanup';
@@ -318,7 +321,7 @@ export async function getUserLibraries(
           rawData,
           userId,
         );
-        LibraryMetadataCache.set(docSnap.id, storedLib);
+        libraryMetadataCache.set(docSnap.id, storedLib);
         const ownerId = storedLib.ownerId;
         const accessMap: Record<string, 'owner' | 'editor' | 'viewer'> =
           storedLib.access || {};
@@ -419,15 +422,10 @@ export async function getLibrary(
     data = options.prefetchedData;
   } else {
     if (!options?.skipAccessCheck) {
-      await LibraryService.verifyLibraryAccess(
-        userId,
-        userEmail,
-        libraryId,
-        'viewer',
-      );
+      await verifyLibraryAccess(userId, userEmail, libraryId, 'viewer');
     }
 
-    const cachedLib = LibraryMetadataCache.get(libraryId);
+    const cachedLib = libraryMetadataCache.get(libraryId);
     if (cachedLib) {
       data = cachedLib;
     } else {
@@ -458,7 +456,7 @@ export async function getLibrary(
 
   const storedLib = parseAndSelfHealLibrarySnapshot(libraryId, data, userId);
   if (fetchedFromFirestore) {
-    LibraryMetadataCache.set(libraryId, storedLib);
+    libraryMetadataCache.set(libraryId, storedLib);
   }
   const ownerId = storedLib.ownerId || userId;
   const accessMap: Record<string, 'owner' | 'editor' | 'viewer'> =
@@ -555,7 +553,7 @@ export async function createLibrary(
       operation: 'create',
     });
     await libRef.set(firestorePayload);
-    LibraryMetadataCache.set(createdId, {
+    libraryMetadataCache.set(createdId, {
       id: createdId,
       ...payload,
     });
@@ -609,7 +607,7 @@ export async function updateLibrary(
   }
 
   if (!options?.skipAccessCheck || (requiresOwner && !options?.callerRole)) {
-    await LibraryService.verifyLibraryAccess(
+    await verifyLibraryAccess(
       userId,
       userEmail,
       libraryId,
@@ -707,12 +705,11 @@ export async function updateLibrary(
       await libRef.update(updatePayload);
     }
 
-    LibraryMetadataCache.invalidate(libraryId);
+    libraryMetadataCache.invalidate(libraryId);
 
     if (finalNonOwnerEmails.length > 0) {
       try {
-        const permsMap =
-          await AllowlistService.getPermissionsBulk(finalNonOwnerEmails);
+        const permsMap = await getAllowlistPermissionsBulk(finalNonOwnerEmails);
         const unapprovedInvitees = finalNonOwnerEmails
           .filter(email => !permsMap.get(email)?.isAppAllowed)
           .map(email => ({
@@ -721,7 +718,7 @@ export async function updateLibrary(
             libraryName: updates.name,
           }));
         if (unapprovedInvitees.length > 0) {
-          await WaitlistService.ensureInvitedEntriesBulk(unapprovedInvitees);
+          await ensureInvitedWaitlistEntriesBulk(unapprovedInvitees);
         }
       } catch (e) {
         serverLogger.warn(
@@ -758,12 +755,7 @@ export async function deleteLibrary(
   options?: {skipAccessCheck?: boolean},
 ): Promise<{success: true}> {
   if (!options?.skipAccessCheck) {
-    await LibraryService.verifyLibraryAccess(
-      userId,
-      userEmail,
-      libraryId,
-      'owner',
-    );
+    await verifyLibraryAccess(userId, userEmail, libraryId, 'owner');
   }
 
   try {
@@ -772,7 +764,7 @@ export async function deleteLibrary(
 
     if (typeof db.recursiveDelete === 'function') {
       await db.recursiveDelete(libRef);
-      LibraryMetadataCache.invalidate(libraryId);
+      libraryMetadataCache.invalidate(libraryId);
       await deleteAllLibraryStorageBlobs(libraryId);
       return {success: true};
     }
@@ -896,7 +888,7 @@ export async function deleteLibrary(
     count++;
 
     await batch.commit();
-    LibraryMetadataCache.invalidate(libraryId);
+    libraryMetadataCache.invalidate(libraryId);
     await deleteAllLibraryStorageBlobs(libraryId);
     return {success: true};
   } catch (err: unknown) {

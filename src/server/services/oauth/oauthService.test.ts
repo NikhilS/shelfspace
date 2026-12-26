@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {AllowlistService} from '../../auth/allowlistService';
+import * as allowlistServiceModule from '../../auth/allowlistService';
 import type {AuthUser} from '../../auth/types';
 import {createFakeFirestore} from '../../testing/fakeFirestore';
 import * as adminModule from '../firebaseAdmin';
@@ -33,7 +33,10 @@ describe('OauthService', () => {
     const created = createFakeFirestore();
     db = created.db;
     vi.spyOn(adminModule, 'getAdminDb').mockReturnValue(created.db);
-    vi.spyOn(AllowlistService, 'getPermissions').mockResolvedValue({
+    vi.spyOn(
+      allowlistServiceModule,
+      'getAllowlistPermissions',
+    ).mockResolvedValue({
       isAppAllowed: true,
       isAdmin: true,
       hasAiPlan: true,
@@ -346,7 +349,10 @@ describe('OauthService', () => {
     expect(stillValid.client.id).toBe(client.id);
 
     // If token owner loses admin status, live re-verification immediately blocks Bearer access
-    vi.spyOn(AllowlistService, 'getPermissions').mockResolvedValueOnce({
+    vi.spyOn(
+      allowlistServiceModule,
+      'getAllowlistPermissions',
+    ).mockResolvedValueOnce({
       isAppAllowed: true,
       isAdmin: false,
       hasAiPlan: false,

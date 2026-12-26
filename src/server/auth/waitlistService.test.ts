@@ -1,7 +1,13 @@
 import type * as allowlistServiceModule from './allowlistService';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {WaitlistService} from './waitlistService';
-import {AllowlistService} from './allowlistService';
+import {
+  getWaitlistStatus,
+  joinWaitlist,
+  listWaitlistEntries,
+  reviewWaitlistEntry,
+  ensureInvitedWaitlistEntriesBulk,
+} from './waitlistService';
+import {getAllowlistPermissions, setAllowlistCache} from './allowlistService';
 
 const mockDocGet = vi.fn();
 const mockDocSet = vi.fn();
@@ -58,11 +64,9 @@ vi.mock('./allowlistService', async importOriginal => {
   const actual = await importOriginal<typeof allowlistServiceModule>();
   return {
     ...actual,
-    AllowlistService: {
-      getPermissions: vi.fn(),
-      addUser: vi.fn(),
-      setCache: vi.fn(),
-    },
+    getAllowlistPermissions: vi.fn(),
+    addAllowlistUser: vi.fn(),
+    setAllowlistCache: vi.fn(),
   };
 });
 
@@ -79,33 +83,33 @@ describe('WaitlistService', () => {
 
   describe('getStatus', () => {
     it('returns not_requested for null or empty email', async () => {
-      expect(await WaitlistService.getStatus(null)).toEqual({
+      expect(await getWaitlistStatus(null)).toEqual({
         status: 'not_requested',
       });
-      expect(await WaitlistService.getStatus('')).toEqual({
+      expect(await getWaitlistStatus('')).toEqual({
         status: 'not_requested',
       });
     });
 
     it('returns approved immediately if caller is already on the allowlist', async () => {
-      vi.mocked(AllowlistService.getPermissions).mockResolvedValueOnce({
+      vi.mocked(getAllowlistPermissions).mockResolvedValueOnce({
         isAppAllowed: true,
         isAdmin: false,
       });
 
-      const res = await WaitlistService.getStatus('member@example.com');
+      const res = await getWaitlistStatus('member@example.com');
       expect(res).toEqual({status: 'approved'});
       expect(mockDoc).not.toHaveBeenCalled();
     });
 
     it('returns not_requested if waitlist document does not exist', async () => {
-      vi.mocked(AllowlistService.getPermissions).mockResolvedValueOnce({
+      vi.mocked(getAllowlistPermissions).mockResolvedValueOnce({
         isAppAllowed: false,
         isAdmin: false,
       });
       mockDocGet.mockResolvedValueOnce({exists: false});
 
-      const res = await WaitlistService.getStatus('newcomer@example.com');
+      const res = await getWaitlistStatus('newcomer@example.com');
       expect(res).toEqual({status: 'not_requested'});
       expect(mockDoc).toHaveBeenCalledWith(
         'appSettings/waitlist/entries/newcomer@example.com',
@@ -113,7 +117,7 @@ describe('WaitlistService', () => {
     });
 
     it('returns pending and entry details if waitlist doc exists with pending status', async () => {
-      vi.mocked(AllowlistService.getPermissions).mockResolvedValueOnce({
+      vi.mocked(getAllowlistPermissions).mockResolvedValueOnce({
         isAppAllowed: false,
         isAdmin: false,
       });
@@ -127,7 +131,7 @@ describe('WaitlistService', () => {
         }),
       });
 
-      const res = await WaitlistService.getStatus('jane@example.com');
+      const res = await getWaitlistStatus('jane@example.com');
       expect(res.status).toBe('pending');
       expect(res.entry).toMatchObject({
         email: 'jane@example.com',
@@ -144,7 +148,7 @@ describe('WaitlistService', () => {
       mockDocGet.mockResolvedValueOnce({exists: false});
       mockDocSet.mockResolvedValueOnce(undefined);
 
-      const entry = await WaitlistService.join({
+      const entry = await joinWaitlist({
         email: 'Applicant@Example.com',
         displayName: 'Applicant Name',
         photoURL: 'https://example.com/photo.png',
@@ -175,7 +179,7 @@ describe('WaitlistService', () => {
       });
       mockDocSet.mockResolvedValueOnce(undefined);
 
-      const entry = await WaitlistService.join({
+      const entry = await joinWaitlist({
         email: 'applicant@example.com',
         displayName: 'Updated Name',
       });
@@ -213,7 +217,7 @@ describe('WaitlistService', () => {
         ],
       });
 
-      const list = await WaitlistService.list('all');
+      const list = await listWaitlistEntries('all');
       expect(list).toHaveLength(2);
       expect(list[0].email).toBe('newer@example.com');
       expect(list[1].email).toBe('older@example.com');
@@ -239,7 +243,7 @@ describe('WaitlistService', () => {
         ],
       });
 
-      const pendingOnly = await WaitlistService.list('pending');
+      const pendingOnly = await listWaitlistEntries('pending');
       expect(pendingOnly).toHaveLength(1);
       expect(pendingOnly[0].email).toBe('pending@example.com');
     });
@@ -249,7 +253,7 @@ describe('WaitlistService', () => {
     it('approves applicant and writes both allowlist and waitlist entries in a single batch', async () => {
       mockDocSet.mockResolvedValue(undefined);
 
-      const res = await WaitlistService.review({
+      const res = await reviewWaitlistEntry({
         email: 'applicant@example.com',
         action: 'approve',
         adminEmail: 'admin@example.com',
@@ -258,14 +262,11 @@ describe('WaitlistService', () => {
       expect(res).toEqual({success: true, status: 'approved'});
       expect(mockBatchSet).toHaveBeenCalledTimes(2);
       expect(mockBatchCommit).toHaveBeenCalledTimes(1);
-      expect(AllowlistService.setCache).toHaveBeenCalledWith(
-        'applicant@example.com',
-        {
-          isAppAllowed: true,
-          isAdmin: false,
-          hasAiPlan: false,
-        },
-      );
+      expect(setAllowlistCache).toHaveBeenCalledWith('applicant@example.com', {
+        isAppAllowed: true,
+        isAdmin: false,
+        hasAiPlan: false,
+      });
       expect(mockDocSet).toHaveBeenCalledWith(
         expect.objectContaining({
           email: 'applicant@example.com',
@@ -287,7 +288,7 @@ describe('WaitlistService', () => {
     it('rejects applicant without adding them to allowlist', async () => {
       mockDocSet.mockResolvedValueOnce(undefined);
 
-      const res = await WaitlistService.review({
+      const res = await reviewWaitlistEntry({
         email: 'applicant@example.com',
         action: 'reject',
         adminEmail: 'admin@example.com',
@@ -296,7 +297,7 @@ describe('WaitlistService', () => {
       expect(res).toEqual({success: true, status: 'rejected'});
       expect(mockBatchSet).toHaveBeenCalledTimes(1);
       expect(mockBatchCommit).toHaveBeenCalledTimes(1);
-      expect(AllowlistService.setCache).not.toHaveBeenCalled();
+      expect(setAllowlistCache).not.toHaveBeenCalled();
       expect(mockDocSet).toHaveBeenCalledWith(
         expect.objectContaining({
           email: 'applicant@example.com',
@@ -322,7 +323,7 @@ describe('WaitlistService', () => {
         },
       ]);
 
-      const entries = await WaitlistService.ensureInvitedEntriesBulk([
+      const entries = await ensureInvitedWaitlistEntriesBulk([
         {
           email: 'new-invitee@example.com',
           invitedByEmail: 'owner@example.com',

@@ -12,9 +12,9 @@ import {
   type StoredStagedBookDoc,
 } from '../../../schemas/staging';
 import type {Book} from '../../../types';
-import {BookService, assertSafeDocId} from '../book';
+import {assertSafeDocId, batchUpsert, getBook} from '../book';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
-import {LibraryMetadataCache} from '../library';
+import {libraryMetadataCache} from '../library';
 import {stagedBookDocConverter} from './stagedBookConverter';
 import {
   buildDuplicateComparisonCandidateFromStagedBook,
@@ -192,7 +192,7 @@ export async function approveStagedBooks(
     // Phase 2: Promote claimed drafts into live `/books` outside the Firestore tx
     // (if promotion fails, restore the claimed drafts to `'pending'` in a compensating tx).
     try {
-      await BookService.batchUpsert(
+      await batchUpsert(
         userId,
         {
           libraryId,
@@ -239,7 +239,7 @@ export async function approveStagedBooks(
       throw promoteErr;
     }
 
-    LibraryMetadataCache.setPendingStagedCount(
+    libraryMetadataCache.setPendingStagedCount(
       libraryId,
       claimResult.nextPendingCount,
     );
@@ -249,7 +249,7 @@ export async function approveStagedBooks(
     );
     const promotedBooksResults = await Promise.all(
       allocatedBookIds.map(bookId =>
-        BookService.getBook(userId, libraryId, bookId).catch(() => null),
+        getBook(userId, libraryId, bookId).catch(() => null),
       ),
     );
     const promotedBooks = promotedBooksResults.filter(
@@ -364,7 +364,7 @@ export async function rejectStagedBooks(
     });
 
     if (txResult.rejectedIds.length > 0) {
-      LibraryMetadataCache.setPendingStagedCount(
+      libraryMetadataCache.setPendingStagedCount(
         libraryId,
         txResult.nextPendingCount,
       );
@@ -535,7 +535,7 @@ export async function restoreStagedBooks(
     });
 
     if (txResult.restoredIds.length > 0) {
-      LibraryMetadataCache.setPendingStagedCount(
+      libraryMetadataCache.setPendingStagedCount(
         libraryId,
         txResult.nextPendingCount,
       );

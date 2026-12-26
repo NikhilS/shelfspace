@@ -1,6 +1,7 @@
 import type {z} from 'zod';
 import type {EnrichmentTier} from '../constants/enrichment';
 
+/** Canonical enrichment provider registry keys corresponding to each metadata dimension. */
 export enum MetadataKey {
   GEO = 'geo',
   TEMPORAL = 'temporal',
@@ -12,6 +13,7 @@ export enum MetadataKey {
   COVER_IMAGE = 'coverImage',
 }
 
+/** Canonical enrichment dimension keys used in API inputs, job ledgers, and Firestore `enrichmentStatus`. */
 export type CanonicalEnrichmentType =
   | 'geo'
   | 'temporal'
@@ -22,12 +24,14 @@ export type CanonicalEnrichmentType =
   | 'series'
   | 'embedding';
 
+/** Structured genre classification output produced by the genre enrichment plugin. */
 export interface BookGenreData {
   primaryGenre: string;
   subgenres?: string[];
   isCustomPrimary?: boolean;
 }
 
+/** Minimum bibliographic book input shape required by server metadata enrichment plugins. */
 export interface CoreBookData {
   id: string;
   title: string;
@@ -39,6 +43,7 @@ export interface CoreBookData {
   [key: string]: unknown;
 }
 
+/** Per-request options controlling cancellation, AI fallback, and custom genre taxonomies during bulk enrichment. */
 export interface MetadataBulkFetchOptions {
   signal?: AbortSignal;
   allowAiFallback?: boolean;
@@ -58,12 +63,14 @@ export interface BonusCatalogFields {
   winningProvider?: string;
 }
 
+/** Per-book escalation state carried forward between horizontal multi-tier enrichment stages. */
 export interface StageEscalationState<Output = unknown> {
   enrichedBook?: Partial<CoreBookData>;
   fallbackValue?: Output;
   bonusCatalog?: BonusCatalogFields;
 }
 
+/** Discriminated per-book outcome emitted by an enrichment pipeline stage (`resolved`, `pruned`, or `escalate`). */
 export type StageBookOutcome<Output = unknown> =
   | {
       status: 'resolved';
@@ -83,12 +90,14 @@ export type StageBookOutcome<Output = unknown> =
       bonusCatalog?: BonusCatalogFields;
     };
 
+/** Execution context supplied to each `EnrichmentPipelineStage.execute` handler. */
 export interface EnrichmentStageContext<Output = unknown> {
   books: CoreBookData[];
   options?: MetadataBulkFetchOptions;
   priorEscalations?: ReadonlyMap<string, StageEscalationState<Output>>;
 }
 
+/** Single declarative tier stage inside a `MetadataPlugin` horizontal sieve pipeline. */
 export interface EnrichmentPipelineStage<Output = unknown> {
   readonly id: string;
   readonly tier: EnrichmentTier;
@@ -115,6 +124,7 @@ export interface MetadataProvider<Output = unknown> {
   isAvailable(): boolean;
 }
 
+/** Inputs provided to a plugin's `toPersistencePatch` hook when committing resolved enrichment data. */
 export interface MetadataPersistenceContext<Output = unknown> {
   book: CoreBookData;
   value: Output;
@@ -123,6 +133,7 @@ export interface MetadataPersistenceContext<Output = unknown> {
   nowIso: string;
 }
 
+/** Partitioned Firestore write patches (`books/` vs `bookDetails/`) and API preview produced by a metadata plugin. */
 export interface MetadataPersistencePatch {
   bookUpdate: Record<string, unknown>;
   detailsUpdate?: Record<string, unknown>;

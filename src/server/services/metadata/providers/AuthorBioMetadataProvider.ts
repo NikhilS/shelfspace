@@ -1,6 +1,7 @@
 import {FieldValue} from 'firebase-admin/firestore';
 import {z} from 'zod';
 import {
+  type EnrichmentStageContext,
   type CoreBookData,
   type EnrichmentPipelineStage,
   type MetadataBulkFetchOptions,
@@ -31,7 +32,12 @@ export class AuthorBioMetadataProvider implements MetadataPlugin<
     {
       id: 'author-bio-catalog',
       tier: 'catalog',
-      execute: async ({books, options}) => {
+      execute: async ({
+        books,
+        options,
+      }: EnrichmentStageContext<string | null>): Promise<
+        Map<string, StageBookOutcome<string | null>>
+      > => {
         const outcomes = new Map<string, StageBookOutcome<string | null>>();
         if (books.length === 0 || options?.signal?.aborted) {
           return outcomes;
@@ -75,7 +81,12 @@ export class AuthorBioMetadataProvider implements MetadataPlugin<
     {
       id: 'author-bio-generative-fallback',
       tier: 'generative',
-      execute: async ({books, options}) => {
+      execute: async ({
+        books,
+        options,
+      }: EnrichmentStageContext<string | null>): Promise<
+        Map<string, StageBookOutcome<string | null>>
+      > => {
         const outcomes = new Map<string, StageBookOutcome<string | null>>();
         if (
           books.length === 0 ||

@@ -1,6 +1,6 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import * as adminModule from '../firebaseAdmin';
-import {LibraryMetadataCache} from '../library/libraryMetadataCache';
+import {libraryMetadataCache} from '../library/libraryMetadataCache';
 import {
   createFakeFirestore,
   type FakeFirestore,
@@ -14,7 +14,7 @@ describe('Firestore timestamp normalization & mixed-format sorting', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    LibraryMetadataCache.invalidate('lib-1');
+    libraryMetadataCache.invalidate('lib-1');
     const created = createFakeFirestore();
     fake = created.fake;
     vi.spyOn(adminModule, 'getAdminDb').mockReturnValue(created.db);

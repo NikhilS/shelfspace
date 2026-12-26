@@ -6,15 +6,41 @@ export type {
   SecurityContext,
   SecurityPermissions,
 } from './types';
-export {allowlistDocConverter, AllowlistService} from './allowlistService';
-export {waitlistDocConverter, WaitlistService} from './waitlistService';
+export {
+  addAllowlistUser,
+  allowlistDocConverter,
+  clearAllowlistCache,
+  getAllowlistPermissions,
+  getAllowlistPermissionsBulk,
+  listAllowlistUsers,
+  removeAllowlistUser,
+  setAllowlistCache,
+  updateAllowlistUserAiPlan,
+} from './allowlistService';
+export {
+  ensureInvitedWaitlistEntriesBulk,
+  ensureInvitedWaitlistEntry,
+  getWaitlistStatus,
+  joinWaitlist,
+  listWaitlistEntries,
+  reviewWaitlistEntry,
+  waitlistDocConverter,
+} from './waitlistService';
 export {
   AuthServiceUnavailableError,
+  clearTokenRevocationCacheForTesting,
+  extractTokenFromHeader,
+  getTokenRevocationCacheSizeForTesting,
   REVOCATION_CACHE_TTL_MS,
-  TokenVerifier,
+  verifyIdToken,
 } from './tokenVerifier';
 export {createOauthSecurityContext, createSecurityContext} from './context';
-export {PermissionService} from './permissions';
+export {
+  assertLibraryAccess,
+  assertLibraryReadAccess,
+  assertLibraryWriteAccess,
+  hasSufficientRole,
+} from './permissions';
 export {
   adminProcedure,
   aiProtectedProcedure,

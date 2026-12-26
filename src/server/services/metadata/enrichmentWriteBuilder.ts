@@ -69,6 +69,10 @@ export function isNonEmptyMetadataValue(value: unknown): boolean {
   );
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function buildDotNotationEnrichmentUpdate(params: {
   bookUpdate: Record<string, unknown>;
   rawDoc: Record<string, unknown>;
@@ -76,19 +80,24 @@ function buildDotNotationEnrichmentUpdate(params: {
   existingDetailsMeta: Record<string, unknown>;
 }): Record<string, unknown> {
   const {bookUpdate, rawDoc, existingStatus, existingDetailsMeta} = params;
+  const incomingStatus = isPlainRecord(bookUpdate.enrichmentStatus)
+    ? bookUpdate.enrichmentStatus
+    : undefined;
+  const incomingDetailsMeta = isPlainRecord(bookUpdate.bookDetailsMetadata)
+    ? bookUpdate.bookDetailsMetadata
+    : undefined;
+
   const mergedBookState: Record<string, unknown> = {
     ...rawDoc,
     ...bookUpdate,
   };
   const nextStatusMap: Record<string, unknown> = {
     ...existingStatus,
-    ...((bookUpdate.enrichmentStatus as Record<string, unknown> | undefined) ||
-      {}),
+    ...(incomingStatus || {}),
   };
   const nextDetailsMetaMap: Record<string, unknown> = {
     ...existingDetailsMeta,
-    ...((bookUpdate.bookDetailsMetadata as
-      Record<string, unknown> | undefined) || {}),
+    ...(incomingDetailsMeta || {}),
   };
   mergedBookState.enrichmentStatus = nextStatusMap;
   mergedBookState.bookDetailsMetadata = nextDetailsMetaMap;
@@ -103,9 +112,7 @@ function buildDotNotationEnrichmentUpdate(params: {
 
   // Emit only changed or explicitly set map keys using dot-notation so
   // concurrent enrichment jobs never clobber sibling dimensions.
-  const incomingStatus = bookUpdate.enrichmentStatus as
-    Record<string, unknown> | undefined;
-  if (incomingStatus && typeof incomingStatus === 'object') {
+  if (incomingStatus) {
     for (const [k, v] of Object.entries(incomingStatus)) {
       if (v !== undefined && existingStatus[k] !== v) {
         out[`enrichmentStatus.${k}`] = v;
@@ -113,9 +120,7 @@ function buildDotNotationEnrichmentUpdate(params: {
     }
   }
 
-  const incomingDetailsMeta = bookUpdate.bookDetailsMetadata as
-    Record<string, unknown> | undefined;
-  if (incomingDetailsMeta && typeof incomingDetailsMeta === 'object') {
+  if (incomingDetailsMeta) {
     for (const [k, v] of Object.entries(incomingDetailsMeta)) {
       if (v !== undefined && existingDetailsMeta[k] !== v) {
         out[`bookDetailsMetadata.${k}`] = v;

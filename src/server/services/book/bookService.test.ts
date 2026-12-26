@@ -1,7 +1,20 @@
 import {Timestamp} from 'firebase-admin/firestore';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {TRPCError} from '@trpc/server';
-import {BookService, fetchUserExportReviewsProjection} from './index';
+import {
+  fetchUserExportReviewsProjection,
+  createBook,
+  updateBook,
+  deleteBook,
+  syncChanges,
+  batchUpsert,
+  getBook,
+  listBooks,
+  mergeDuplicates,
+  addReview,
+  updateBookStatus,
+  getBookDetailsChunk,
+} from './index';
 import * as adminModule from '../firebaseAdmin';
 import {
   createFakeFirestore,
@@ -27,7 +40,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
 
   describe('createBook', () => {
     it('creates book with primaryGenreLower/missingFlags, partitions heavy details to bookDetails, and writes slim readingStates stub to book:<libraryId>:<bookId>', async () => {
-      const res = await BookService.createBook('user-1', {
+      const res = await createBook('user-1', {
         libraryId: 'lib-1',
         bookId: 'book-1',
         title: 'Dune',
@@ -112,7 +125,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         deletedAtMs: Date.now() - 5000,
       });
 
-      const res = await BookService.createBook('user-1', {
+      const res = await createBook('user-1', {
         libraryId: 'lib-1',
         bookId: 'book-reborn',
         title: 'Reborn Book',
@@ -124,7 +137,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         fake.inspectDoc('libraries/lib-1/tombstones/book-reborn'),
       ).toBeUndefined();
 
-      const autoRes = await BookService.createBook('user-1', {
+      const autoRes = await createBook('user-1', {
         libraryId: 'lib-1',
         title: 'Auto ID Book',
       });
@@ -150,7 +163,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         ],
       });
 
-      const res = await BookService.updateBook('user-1', {
+      const res = await updateBook('user-1', {
         libraryId: 'lib-1',
         bookId: 'book-1',
         updates: {
@@ -199,7 +212,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         text: 'Good',
       });
 
-      const res = await BookService.deleteBook('user-1', {
+      const res = await deleteBook('user-1', {
         libraryId: 'lib-1',
         bookId: 'book-1',
       });
@@ -217,7 +230,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         fake.inspectDoc('libraries/lib-1/tombstones/book-1'),
       ).toBeDefined();
 
-      const delta = await BookService.syncChanges('user-1', 'lib-1', {
+      const delta = await syncChanges('user-1', 'lib-1', {
         sinceUpdatedAtMs: beforeDeleteMs,
       });
       expect(delta.deletedBookIds).toContain('book-1');
@@ -237,7 +250,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         author: 'Author 3',
       });
 
-      const res = await BookService.batchUpsert('user-1', {
+      const res = await batchUpsert('user-1', {
         libraryId: 'lib-1',
         operations: [
           {
@@ -277,7 +290,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         author: 'Author 12',
       });
 
-      const res = await BookService.batchUpsert('user-1', {
+      const res = await batchUpsert('user-1', {
         libraryId: 'lib-1',
         books: [
           {id: 'b-10', title: 'Book 10', action: 'create'},
@@ -308,7 +321,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         ownershipStatus: 'owned',
       });
 
-      const res = await BookService.batchUpsert('user-1', {
+      const res = await batchUpsert('user-1', {
         libraryId: 'lib-1',
         operations: [
           {
@@ -365,7 +378,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
       });
 
       const getAllSpy = vi.spyOn(fake, 'getAll');
-      const res = await BookService.getBook('user-1', 'lib-1', 'book-1');
+      const res = await getBook('user-1', 'lib-1', 'book-1');
       expect(getAllSpy).toHaveBeenCalledTimes(2);
       expect(getAllSpy).toHaveBeenCalledWith(
         expect.objectContaining({path: 'libraries/lib-1/bookDetails/book-1'}),
@@ -386,9 +399,9 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
     });
 
     it('throws NOT_FOUND when book document does not exist', async () => {
-      await expect(
-        BookService.getBook('user-1', 'lib-1', 'nonexistent'),
-      ).rejects.toThrow(TRPCError);
+      await expect(getBook('user-1', 'lib-1', 'nonexistent')).rejects.toThrow(
+        TRPCError,
+      );
     });
 
     it('does not re-read book:<lib>:<id> on unread books and omits embeddings from book.get payload', async () => {
@@ -405,7 +418,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
       const getAllSpy = vi.spyOn(fake, 'getAll');
       const readDocSpy = vi.spyOn(fake, 'readDocSnapshot');
 
-      const res = await BookService.getBook('user-1', 'lib-1', 'book-unread');
+      const res = await getBook('user-1', 'lib-1', 'book-unread');
       expect(getAllSpy).toHaveBeenCalledTimes(2);
       // Exactly 3 reads (book, masked detail, predicted readingState) with zero duplicate primaryKey fallback read
       expect(readDocSpy).toHaveBeenCalledTimes(3);
@@ -433,7 +446,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         addedAt: '2026-01-01T00:00:00.000Z',
       });
 
-      const res = await BookService.listBooks('user-1', 'lib-1');
+      const res = await listBooks('user-1', 'lib-1');
       expect(res.books).toHaveLength(2);
       expect(res.books[0].title).toBe('Neuromancer');
       expect(
@@ -466,13 +479,13 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         addedAt: '2026-01-01T00:00:00.000Z',
       });
 
-      const missingRes = await BookService.listBooks('user-1', 'lib-1', {
+      const missingRes = await listBooks('user-1', 'lib-1', {
         filters: {missingMetadata: 'geo'},
       });
       expect(missingRes.books).toHaveLength(1);
       expect(missingRes.books[0].title).toBe('Missing Geo');
 
-      const genreRes = await BookService.listBooks('user-1', 'lib-1', {
+      const genreRes = await listBooks('user-1', 'lib-1', {
         filters: {primaryGenre: 'SCI-FI'},
       });
       expect(genreRes.books).toHaveLength(1);
@@ -504,11 +517,11 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         addedAt: '2026-01-01T00:00:00.000Z',
       });
 
-      const paged = await BookService.listBooks('user-1', 'lib-1', {limit: 2});
+      const paged = await listBooks('user-1', 'lib-1', {limit: 2});
       expect(paged.books).toHaveLength(2);
       expect(paged.nextCursor).toBe('book-2');
 
-      const unpaged = await BookService.listBooks('user-1', 'lib-1', {
+      const unpaged = await listBooks('user-1', 'lib-1', {
         prefetchedLibraryData: {bookCount: 1000},
       });
       expect(unpaged.totalCount).toBe(3);
@@ -546,7 +559,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         status: 'finished',
       });
 
-      const resStatus = await BookService.listBooks('user-1', 'lib-1', {
+      const resStatus = await listBooks('user-1', 'lib-1', {
         filters: {status: 'reading'},
       });
       expect(resStatus.books).toHaveLength(1);
@@ -577,7 +590,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         rating: 5,
       });
 
-      const res = await BookService.mergeDuplicates('user-1', {
+      const res = await mergeDuplicates('user-1', {
         libraryId: 'lib-1',
         survivorBookId: 'book-1',
         duplicateBookIds: ['book-dup-1'],
@@ -613,7 +626,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         cleanIsbn: '9780441172719',
       });
 
-      const res = await BookService.addReview(
+      const res = await addReview(
         'user-1',
         'user1@example.com',
         'Reader One',
@@ -662,7 +675,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         },
       });
 
-      const res = await BookService.updateBookStatus(
+      const res = await updateBookStatus(
         'user-1',
         'lib-1',
         'book-farseer-1',
@@ -730,11 +743,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
       );
 
       await expect(
-        BookService.getBook(
-          'user-1',
-          'vMZu9i2bVwmkOVgrwSyi',
-          'XkYKCSHqOfisvfU01EDl',
-        ),
+        getBook('user-1', 'vMZu9i2bVwmkOVgrwSyi', 'XkYKCSHqOfisvfU01EDl'),
       ).rejects.toThrow(/SchemaValidation/);
     });
   });
@@ -819,7 +828,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         addedAt: '2026-02-01T00:00:00.000Z',
       });
 
-      const res = await BookService.listBooks('user-1', 'lib-1', {
+      const res = await listBooks('user-1', 'lib-1', {
         prefetchedLibraryData: {bookCount: 2},
       });
       expect(res.totalCount).toBe(2);
@@ -869,7 +878,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         updatedAt: Timestamp.fromMillis(Date.parse('2026-02-10T12:00:00.000Z')),
       });
 
-      const delta = await BookService.syncChanges('user-1', 'lib-1', {
+      const delta = await syncChanges('user-1', 'lib-1', {
         sinceUpdatedAtMs: Date.parse('2026-02-01T00:00:00.000Z'),
       });
       expect(delta.upsertedBooks).toHaveLength(1);
@@ -890,7 +899,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
       });
       const getAllSpy = vi.spyOn(adminModule.getAdminDb(), 'getAll');
 
-      const res = await BookService.getBookDetailsChunk(
+      const res = await getBookDetailsChunk(
         'user-1',
         'user1@example.com',
         'lib-1',

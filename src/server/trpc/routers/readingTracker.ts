@@ -1,6 +1,12 @@
 import {z} from 'zod';
 import {router, protectedProcedure} from '../trpc';
-import {ReadingTrackerService} from '../../services/readingTracker';
+import {
+  getPersonalReadingShelf,
+  getExportReviews,
+  getUnreadLibraryBooks,
+  searchUnifiedCatalog,
+  trackBook,
+} from '../../services/readingTracker';
 import {safeIdSchema, safeImageUrlSchema} from '../../../schemas/common';
 import {safeBookOrStateIdSchema} from '../../../schemas/readingState';
 import {
@@ -32,20 +38,16 @@ export const readingTrackerRouter = router({
         .optional(),
     )
     .query(async ({ctx, input}) => {
-      return await ReadingTrackerService.getPersonalReadingShelf(
-        ctx.user.uid,
-        ctx.user.email,
-        {
-          shelf: input?.shelf ?? 'all',
-          ...(ctx.requestLoaders ? {requestLoaders: ctx.requestLoaders} : {}),
-        },
-      );
+      return await getPersonalReadingShelf(ctx.user.uid, ctx.user.email, {
+        shelf: input?.shelf ?? 'all',
+        ...(ctx.requestLoaders ? {requestLoaders: ctx.requestLoaders} : {}),
+      });
     }),
 
   getExportReviews: protectedProcedure
     .input(z.object({}).strict().optional())
     .query(async ({ctx}) => {
-      return await ReadingTrackerService.getExportReviews(ctx.user.uid);
+      return await getExportReviews(ctx.user.uid);
     }),
 
   getUnreadLibraryBooks: protectedProcedure
@@ -60,19 +62,12 @@ export const readingTrackerRouter = router({
       const hasOptions =
         input?.limit !== undefined || ctx.requestLoaders !== undefined;
       if (hasOptions) {
-        return await ReadingTrackerService.getUnreadLibraryBooks(
-          ctx.user.uid,
-          ctx.user.email,
-          {
-            ...(input?.limit !== undefined ? {limit: input.limit} : {}),
-            ...(ctx.requestLoaders ? {requestLoaders: ctx.requestLoaders} : {}),
-          },
-        );
+        return await getUnreadLibraryBooks(ctx.user.uid, ctx.user.email, {
+          ...(input?.limit !== undefined ? {limit: input.limit} : {}),
+          ...(ctx.requestLoaders ? {requestLoaders: ctx.requestLoaders} : {}),
+        });
       }
-      return await ReadingTrackerService.getUnreadLibraryBooks(
-        ctx.user.uid,
-        ctx.user.email,
-      );
+      return await getUnreadLibraryBooks(ctx.user.uid, ctx.user.email);
     }),
 
   getRecommendations: protectedProcedure
@@ -111,7 +106,7 @@ export const readingTrackerRouter = router({
       }),
     )
     .query(async ({ctx, input}) => {
-      return await ReadingTrackerService.searchUnifiedCatalog(
+      return await searchUnifiedCatalog(
         ctx.user.uid,
         ctx.user.email,
         input.query,
@@ -163,7 +158,7 @@ export const readingTrackerRouter = router({
         ),
     )
     .mutation(async ({ctx, input}) => {
-      return await ReadingTrackerService.trackBook(
+      return await trackBook(
         ctx.user.uid,
         ctx.user.email,
         ctx.user.displayName || ctx.user.name,

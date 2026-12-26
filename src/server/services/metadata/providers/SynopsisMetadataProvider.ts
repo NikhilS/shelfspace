@@ -1,6 +1,7 @@
 import {FieldValue} from 'firebase-admin/firestore';
 import {z} from 'zod';
 import {
+  type EnrichmentStageContext,
   type CoreBookData,
   type EnrichmentPipelineStage,
   type MetadataBulkFetchOptions,
@@ -29,7 +30,12 @@ export class SynopsisMetadataProvider implements MetadataPlugin<string | null> {
     {
       id: 'synopsis-catalog',
       tier: 'catalog',
-      execute: async ({books, options}) => {
+      execute: async ({
+        books,
+        options,
+      }: EnrichmentStageContext<string | null>): Promise<
+        Map<string, StageBookOutcome<string | null>>
+      > => {
         const outcomes = new Map<string, StageBookOutcome<string | null>>();
         if (books.length === 0 || options?.signal?.aborted) {
           return outcomes;
@@ -69,7 +75,12 @@ export class SynopsisMetadataProvider implements MetadataPlugin<string | null> {
     {
       id: 'synopsis-generative-fallback',
       tier: 'generative',
-      execute: async ({books, options}) => {
+      execute: async ({
+        books,
+        options,
+      }: EnrichmentStageContext<string | null>): Promise<
+        Map<string, StageBookOutcome<string | null>>
+      > => {
         const outcomes = new Map<string, StageBookOutcome<string | null>>();
         if (
           books.length === 0 ||

@@ -29,7 +29,7 @@ const customTwMerge = extendTailwindMerge({
   },
 });
 
-export function cn(...inputs: ClassValue[]) {
+export function cn(...inputs: ClassValue[]): string {
   return customTwMerge(clsx(inputs));
 }
 
@@ -113,7 +113,7 @@ function isDottedAcronymOrInitials(word: string): boolean {
   return /^(?:[\p{L}]\.){2,}$/u.test(word);
 }
 
-export function toTitleCase(str: string) {
+export function toTitleCase(str: string): string {
   if (!str) {
     return '';
   }
@@ -191,7 +191,7 @@ export function toTitleCase(str: string) {
     .join('');
 }
 
-export function toSentenceCase(str: string) {
+export function toSentenceCase(str: string): string {
   if (!str) {
     return '';
   }
@@ -262,7 +262,7 @@ interface HapticsCapableGlobal {
 /**
  * Triggers haptic feedback on supported devices while respecting reduced-motion preferences.
  */
-export function triggerHaptics(pattern: number | number[]) {
+export function triggerHaptics(pattern: number | number[]): void {
   const host = globalThis as HapticsCapableGlobal;
   if (typeof host.matchMedia === 'function') {
     try {

@@ -8,8 +8,8 @@ import {getStorage} from 'firebase-admin/storage';
 import crypto from 'node:crypto';
 import {FieldValue} from 'firebase-admin/firestore';
 import {TRPCError} from '@trpc/server';
-import {LibraryService} from './index';
-import {LibraryMetadataCache} from './libraryMetadataCache';
+import {verifyLibraryAccess} from './index';
+import {libraryMetadataCache} from './libraryMetadataCache';
 import {scheduleLibraryHeroEvolution} from './libraryHeroCurator';
 import {
   isTrustedAuditableCoverHost,
@@ -237,12 +237,7 @@ export async function resetMetadata(
   options?: {skipAccessCheck?: boolean},
 ): Promise<{count: number}> {
   if (!options?.skipAccessCheck) {
-    await LibraryService.verifyLibraryAccess(
-      userId,
-      userEmail,
-      libraryId,
-      'editor',
-    );
+    await verifyLibraryAccess(userId, userEmail, libraryId, 'editor');
   }
 
   try {
@@ -418,7 +413,7 @@ export async function resetMetadata(
       if (typeof libRef.update === 'function') {
         await libRef.update({updatedAt: serverTs}).catch(() => {});
       }
-      LibraryMetadataCache.invalidate(libraryId);
+      libraryMetadataCache.invalidate(libraryId);
       if (metadataType === 'coverImage') {
         scheduleLibraryHeroEvolution({kind: 'curate', libraryId});
       }
@@ -464,12 +459,7 @@ export async function auditPlaceholderCovers(
   options?: {skipAccessCheck?: boolean; enableVisualAudit?: boolean},
 ): Promise<AuditPlaceholderCoversResult> {
   if (!options?.skipAccessCheck) {
-    await LibraryService.verifyLibraryAccess(
-      userId,
-      userEmail,
-      libraryId,
-      'editor',
-    );
+    await verifyLibraryAccess(userId, userEmail, libraryId, 'editor');
   }
 
   try {
@@ -849,12 +839,7 @@ export async function uploadImage(
   options?: {skipAccessCheck?: boolean},
 ): Promise<{url: string}> {
   if (!options?.skipAccessCheck) {
-    await LibraryService.verifyLibraryAccess(
-      userId,
-      userEmail,
-      libraryId,
-      'editor',
-    );
+    await verifyLibraryAccess(userId, userEmail, libraryId, 'editor');
   }
 
   const expectedPrefix = `libraries/${libraryId}/`;

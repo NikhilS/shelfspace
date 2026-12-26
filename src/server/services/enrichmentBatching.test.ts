@@ -1,6 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {EnrichmentService} from './enrichmentService';
-import {LibraryService} from './library';
+import {triggerBatchEnrichment} from './enrichmentService';
+import {verifyLibraryAccess} from './library';
 import {
   extractBookGeoMetadataBatch,
   extractBookTemporalMetadataBatch,
@@ -103,7 +103,7 @@ describe('Enrichment Public API Batching Behavior', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.GEMINI_API_KEY = 'mock-gemini-key';
-    vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValue(true);
+    vi.mocked(verifyLibraryAccess).mockResolvedValue(true);
   });
 
   describe('Batched Gemini Operations (geo, temporal, genre)', () => {
@@ -114,15 +114,11 @@ describe('Enrichment Public API Batching Behavior', () => {
         });
         const bookIds = createBookIds(5);
 
-        const res = await EnrichmentService.triggerBatchEnrichment(
-          'u1',
-          'u1@example.com',
-          {
-            libraryId: 'lib1',
-            enrichmentType: 'geo',
-            bookIds,
-          },
-        );
+        const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+          libraryId: 'lib1',
+          enrichmentType: 'geo',
+          bookIds,
+        });
 
         expect(res.status).toBe('success');
         expect(extractBookGeoMetadataBatch).toHaveBeenCalledTimes(1);
@@ -137,15 +133,11 @@ describe('Enrichment Public API Batching Behavior', () => {
         });
         const bookIds = createBookIds(10);
 
-        const res = await EnrichmentService.triggerBatchEnrichment(
-          'u1',
-          'u1@example.com',
-          {
-            libraryId: 'lib1',
-            enrichmentType: 'geo',
-            bookIds,
-          },
-        );
+        const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+          libraryId: 'lib1',
+          enrichmentType: 'geo',
+          bookIds,
+        });
 
         expect(res.status).toBe('success');
         expect(extractBookGeoMetadataBatch).toHaveBeenCalledTimes(1);
@@ -160,15 +152,11 @@ describe('Enrichment Public API Batching Behavior', () => {
         });
         const bookIds = createBookIds(33);
 
-        const res = await EnrichmentService.triggerBatchEnrichment(
-          'u1',
-          'u1@example.com',
-          {
-            libraryId: 'lib1',
-            enrichmentType: 'geo',
-            bookIds,
-          },
-        );
+        const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+          libraryId: 'lib1',
+          enrichmentType: 'geo',
+          bookIds,
+        });
 
         expect(res.status).toBe('success');
         expect(extractBookGeoMetadataBatch).toHaveBeenCalledTimes(4);
@@ -188,15 +176,11 @@ describe('Enrichment Public API Batching Behavior', () => {
         });
         const bookIds = createBookIds(5);
 
-        const res = await EnrichmentService.triggerBatchEnrichment(
-          'u1',
-          'u1@example.com',
-          {
-            libraryId: 'lib1',
-            enrichmentType: 'temporal',
-            bookIds,
-          },
-        );
+        const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+          libraryId: 'lib1',
+          enrichmentType: 'temporal',
+          bookIds,
+        });
 
         expect(res.status).toBe('success');
         expect(extractBookTemporalMetadataBatch).toHaveBeenCalledTimes(1);
@@ -211,15 +195,11 @@ describe('Enrichment Public API Batching Behavior', () => {
         });
         const bookIds = createBookIds(10);
 
-        const res = await EnrichmentService.triggerBatchEnrichment(
-          'u1',
-          'u1@example.com',
-          {
-            libraryId: 'lib1',
-            enrichmentType: 'temporal',
-            bookIds,
-          },
-        );
+        const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+          libraryId: 'lib1',
+          enrichmentType: 'temporal',
+          bookIds,
+        });
 
         expect(res.status).toBe('success');
         expect(extractBookTemporalMetadataBatch).toHaveBeenCalledTimes(1);
@@ -234,15 +214,11 @@ describe('Enrichment Public API Batching Behavior', () => {
         });
         const bookIds = createBookIds(33);
 
-        const res = await EnrichmentService.triggerBatchEnrichment(
-          'u1',
-          'u1@example.com',
-          {
-            libraryId: 'lib1',
-            enrichmentType: 'temporal',
-            bookIds,
-          },
-        );
+        const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+          libraryId: 'lib1',
+          enrichmentType: 'temporal',
+          bookIds,
+        });
 
         expect(res.status).toBe('success');
         expect(extractBookTemporalMetadataBatch).toHaveBeenCalledTimes(4);
@@ -260,15 +236,11 @@ describe('Enrichment Public API Batching Behavior', () => {
         vi.mocked(classifyBooks).mockResolvedValue([]);
         const bookIds = createBookIds(5);
 
-        const res = await EnrichmentService.triggerBatchEnrichment(
-          'u1',
-          'u1@example.com',
-          {
-            libraryId: 'lib1',
-            enrichmentType: 'genre',
-            bookIds,
-          },
-        );
+        const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+          libraryId: 'lib1',
+          enrichmentType: 'genre',
+          bookIds,
+        });
 
         expect(res.status).toBe('success');
         expect(classifyBooks).toHaveBeenCalledTimes(1);
@@ -279,15 +251,11 @@ describe('Enrichment Public API Batching Behavior', () => {
         vi.mocked(classifyBooks).mockResolvedValue([]);
         const bookIds = createBookIds(10);
 
-        const res = await EnrichmentService.triggerBatchEnrichment(
-          'u1',
-          'u1@example.com',
-          {
-            libraryId: 'lib1',
-            enrichmentType: 'genre',
-            bookIds,
-          },
-        );
+        const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+          libraryId: 'lib1',
+          enrichmentType: 'genre',
+          bookIds,
+        });
 
         expect(res.status).toBe('success');
         expect(classifyBooks).toHaveBeenCalledTimes(1);
@@ -298,15 +266,11 @@ describe('Enrichment Public API Batching Behavior', () => {
         vi.mocked(classifyBooks).mockResolvedValue([]);
         const bookIds = createBookIds(33);
 
-        const res = await EnrichmentService.triggerBatchEnrichment(
-          'u1',
-          'u1@example.com',
-          {
-            libraryId: 'lib1',
-            enrichmentType: 'genre',
-            bookIds,
-          },
-        );
+        const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+          libraryId: 'lib1',
+          enrichmentType: 'genre',
+          bookIds,
+        });
 
         expect(res.status).toBe('success');
         expect(classifyBooks).toHaveBeenCalledTimes(4);
@@ -325,15 +289,11 @@ describe('Enrichment Public API Batching Behavior', () => {
       it('makes requests equal to number of books (5 books -> 5 calls)', async () => {
         const bookIds = createBookIds(5);
 
-        const res = await EnrichmentService.triggerBatchEnrichment(
-          'u1',
-          'u1@example.com',
-          {
-            libraryId: 'lib1',
-            enrichmentType: 'coverImage',
-            bookIds,
-          },
-        );
+        const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+          libraryId: 'lib1',
+          enrichmentType: 'coverImage',
+          bookIds,
+        });
 
         expect(res.status).toBe('success');
         expect(catalogOrchestrator.searchByQuery).toHaveBeenCalledTimes(5);
@@ -342,15 +302,11 @@ describe('Enrichment Public API Batching Behavior', () => {
       it('makes requests equal to number of books (33 books -> 33 calls)', async () => {
         const bookIds = createBookIds(33);
 
-        const res = await EnrichmentService.triggerBatchEnrichment(
-          'u1',
-          'u1@example.com',
-          {
-            libraryId: 'lib1',
-            enrichmentType: 'coverImage',
-            bookIds,
-          },
-        );
+        const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+          libraryId: 'lib1',
+          enrichmentType: 'coverImage',
+          bookIds,
+        });
 
         expect(res.status).toBe('success');
         expect(catalogOrchestrator.searchByQuery).toHaveBeenCalledTimes(33);
@@ -361,15 +317,11 @@ describe('Enrichment Public API Batching Behavior', () => {
       it('makes requests equal to number of books (5 books -> 5 calls)', async () => {
         const bookIds = createBookIds(5);
 
-        const res = await EnrichmentService.triggerBatchEnrichment(
-          'u1',
-          'u1@example.com',
-          {
-            libraryId: 'lib1',
-            enrichmentType: 'synopsis',
-            bookIds,
-          },
-        );
+        const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+          libraryId: 'lib1',
+          enrichmentType: 'synopsis',
+          bookIds,
+        });
 
         expect(res.status).toBe('success');
         expect(catalogOrchestrator.searchByQuery).toHaveBeenCalledTimes(5);
@@ -378,15 +330,11 @@ describe('Enrichment Public API Batching Behavior', () => {
       it('makes requests equal to number of books (33 books -> 33 calls)', async () => {
         const bookIds = createBookIds(33);
 
-        const res = await EnrichmentService.triggerBatchEnrichment(
-          'u1',
-          'u1@example.com',
-          {
-            libraryId: 'lib1',
-            enrichmentType: 'synopsis',
-            bookIds,
-          },
-        );
+        const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+          libraryId: 'lib1',
+          enrichmentType: 'synopsis',
+          bookIds,
+        });
 
         expect(res.status).toBe('success');
         expect(catalogOrchestrator.searchByQuery).toHaveBeenCalledTimes(33);
@@ -397,15 +345,11 @@ describe('Enrichment Public API Batching Behavior', () => {
       it('makes requests equal to number of books (5 books -> 5 calls)', async () => {
         const bookIds = createBookIds(5);
 
-        const res = await EnrichmentService.triggerBatchEnrichment(
-          'u1',
-          'u1@example.com',
-          {
-            libraryId: 'lib1',
-            enrichmentType: 'authorBio',
-            bookIds,
-          },
-        );
+        const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+          libraryId: 'lib1',
+          enrichmentType: 'authorBio',
+          bookIds,
+        });
 
         expect(res.status).toBe('success');
         expect(wikipediaProvider.fetchAuthorBio).toHaveBeenCalledTimes(5);
@@ -414,15 +358,11 @@ describe('Enrichment Public API Batching Behavior', () => {
       it('makes requests equal to number of books (33 books -> 33 calls)', async () => {
         const bookIds = createBookIds(33);
 
-        const res = await EnrichmentService.triggerBatchEnrichment(
-          'u1',
-          'u1@example.com',
-          {
-            libraryId: 'lib1',
-            enrichmentType: 'authorBio',
-            bookIds,
-          },
-        );
+        const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+          libraryId: 'lib1',
+          enrichmentType: 'authorBio',
+          bookIds,
+        });
 
         expect(res.status).toBe('success');
         expect(wikipediaProvider.fetchAuthorBio).toHaveBeenCalledTimes(33);

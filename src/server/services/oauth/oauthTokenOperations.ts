@@ -8,7 +8,7 @@ import {
   type StoredOauthTokenDoc,
 } from '../../../schemas/oauth';
 import {safeIdSchema} from '../../../schemas/common';
-import {AllowlistService, type AuthUser} from '../../auth';
+import {type AuthUser, getAllowlistPermissions} from '../../auth';
 import {getAdminDb} from '../firebaseAdmin';
 import {
   oauthAuthCodeDocConverter,
@@ -53,7 +53,7 @@ async function assertActiveAdminPermissions(email: string): Promise<{
   isAdmin: true;
   hasAiPlan: boolean;
 }> {
-  const perms = await AllowlistService.getPermissions(email);
+  const perms = await getAllowlistPermissions(email);
   if (!perms.isAppAllowed || !perms.isAdmin) {
     throw new OauthProtocolError({
       error: 'invalid_grant',
@@ -809,7 +809,7 @@ export async function verifyBearerAccessToken(params: {
     });
   }
 
-  const perms = await AllowlistService.getPermissions(tokenDoc.userEmail);
+  const perms = await getAllowlistPermissions(tokenDoc.userEmail);
   if (!perms.isAppAllowed || !perms.isAdmin) {
     throw new OauthProtocolError({
       error: 'invalid_token',

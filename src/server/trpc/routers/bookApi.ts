@@ -1,7 +1,24 @@
 import {z} from 'zod';
 import {router, libraryProcedure, protectedProcedure} from '../trpc';
-import {BookService} from '../../services/book';
-import {LibraryService} from '../../services/library';
+import {
+  createBook,
+  updateBook,
+  updateBookStatus,
+  recordReadSwipeReview,
+  deleteBook,
+  batchUpsert,
+  mergeDuplicates,
+  getBook,
+  listBooks,
+  syncChanges,
+  getBookDetailsChunk,
+  getConstellationTopology,
+  saveConstellationTopology,
+  saveClusterCoordinates,
+  listReviews,
+  addReview,
+} from '../../services/book';
+import {verifyLibraryAccess} from '../../services/library';
 import {
   bookCreateSchema,
   bookUpdateSchema,
@@ -22,13 +39,13 @@ export const bookApiRouter = router({
   create: libraryProcedure('editor')
     .input(bookCreateSchema)
     .mutation(async ({ctx, input}) => {
-      return await BookService.createBook(ctx.user.uid, input);
+      return await createBook(ctx.user.uid, input);
     }),
 
   update: libraryProcedure('editor')
     .input(bookUpdateSchema)
     .mutation(async ({ctx, input}) => {
-      return await BookService.updateBook(ctx.user.uid, input);
+      return await updateBook(ctx.user.uid, input);
     }),
 
   updateStatus: libraryProcedure('viewer')
@@ -44,7 +61,7 @@ export const bookApiRouter = router({
       }),
     )
     .mutation(async ({ctx, input}) => {
-      return await BookService.updateBookStatus(
+      return await updateBookStatus(
         ctx.user.uid,
         input.libraryId,
         input.bookId,
@@ -74,7 +91,7 @@ export const bookApiRouter = router({
     )
     .mutation(async ({ctx, input}) => {
       if (input.bookSnapshot) {
-        return await BookService.recordReadSwipeReview(
+        return await recordReadSwipeReview(
           ctx.user.uid,
           input.libraryId,
           input.bookId,
@@ -82,7 +99,7 @@ export const bookApiRouter = router({
           {bookSnapshot: input.bookSnapshot},
         );
       }
-      return await BookService.recordReadSwipeReview(
+      return await recordReadSwipeReview(
         ctx.user.uid,
         input.libraryId,
         input.bookId,
@@ -93,14 +110,14 @@ export const bookApiRouter = router({
   delete: libraryProcedure('editor')
     .input(bookDeleteSchema)
     .mutation(async ({ctx, input}) => {
-      return await BookService.deleteBook(ctx.user.uid, input);
+      return await deleteBook(ctx.user.uid, input);
     }),
 
   batchUpsert: libraryProcedure('editor')
     .input(bookBatchUpsertSchema)
     .mutation(async ({ctx, input}) => {
       const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
-      return await BookService.batchUpsert(
+      return await batchUpsert(
         ctx.user.uid,
         input,
         input.enrichOnCreate ? {allowAiFallback} : undefined,
@@ -110,7 +127,7 @@ export const bookApiRouter = router({
   mergeDuplicates: libraryProcedure('editor')
     .input(bookMergeDuplicatesSchema)
     .mutation(async ({ctx, input}) => {
-      return await BookService.mergeDuplicates(ctx.user.uid, input);
+      return await mergeDuplicates(ctx.user.uid, input);
     }),
 
   get: libraryProcedure('viewer')
@@ -123,18 +140,11 @@ export const bookApiRouter = router({
     )
     .query(async ({ctx, input}) => {
       if (input.cleanIsbn !== undefined) {
-        return await BookService.getBook(
-          ctx.user.uid,
-          input.libraryId,
-          input.bookId,
-          {cleanIsbn: input.cleanIsbn},
-        );
+        return await getBook(ctx.user.uid, input.libraryId, input.bookId, {
+          cleanIsbn: input.cleanIsbn,
+        });
       }
-      return await BookService.getBook(
-        ctx.user.uid,
-        input.libraryId,
-        input.bookId,
-      );
+      return await getBook(ctx.user.uid, input.libraryId, input.bookId);
     }),
 
   list: libraryProcedure('viewer')
@@ -144,7 +154,7 @@ export const bookApiRouter = router({
       }),
     )
     .query(async ({ctx, input}) => {
-      return await BookService.listBooks(
+      return await listBooks(
         ctx.user.uid,
         input.libraryId,
         ctx.libraryData
@@ -171,7 +181,7 @@ export const bookApiRouter = router({
       }),
     )
     .query(async ({ctx, input}) => {
-      return await BookService.syncChanges(ctx.user.uid, input.libraryId, {
+      return await syncChanges(ctx.user.uid, input.libraryId, {
         sinceUpdatedAtMs: input.sinceUpdatedAtMs,
         ...(input.knownCount !== undefined
           ? {knownCount: input.knownCount}
@@ -212,7 +222,7 @@ export const bookApiRouter = router({
       }),
     )
     .mutation(async ({ctx, input}) => {
-      return await BookService.getBookDetailsChunk(
+      return await getBookDetailsChunk(
         ctx.user.uid,
         ctx.user.email,
         input.libraryId,
@@ -235,7 +245,7 @@ export const bookApiRouter = router({
     .query(async ({ctx, input}) => {
       const libraryId = input?.libraryId;
       if (libraryId) {
-        await LibraryService.verifyLibraryAccess(
+        await verifyLibraryAccess(
           ctx.user.uid,
           ctx.user.email,
           libraryId,
@@ -243,7 +253,7 @@ export const bookApiRouter = router({
           {allowAdminOverride: ctx.allowAdminOverride},
         );
       }
-      return await BookService.getConstellationTopology(
+      return await getConstellationTopology(
         ctx.user.uid,
         libraryId ? {libraryId} : undefined,
       );
@@ -253,7 +263,7 @@ export const bookApiRouter = router({
     .input(saveConstellationTopologyInputSchema)
     .mutation(async ({ctx, input}) => {
       if (input.libraryId) {
-        await LibraryService.verifyLibraryAccess(
+        await verifyLibraryAccess(
           ctx.user.uid,
           ctx.user.email,
           input.libraryId,
@@ -261,13 +271,13 @@ export const bookApiRouter = router({
           {allowAdminOverride: ctx.allowAdminOverride},
         );
       }
-      return await BookService.saveConstellationTopology(ctx.user.uid, input);
+      return await saveConstellationTopology(ctx.user.uid, input);
     }),
 
   saveClusterCoordinates: libraryProcedure('editor')
     .input(saveClusterCoordinatesInputSchema)
     .mutation(async ({ctx, input}) => {
-      return await BookService.saveClusterCoordinates(
+      return await saveClusterCoordinates(
         ctx.user.uid,
         input.libraryId,
         input.entries,
@@ -282,7 +292,7 @@ export const bookApiRouter = router({
       }),
     )
     .query(async ({ctx, input}) => {
-      return await BookService.listReviews(
+      return await listReviews(
         ctx.user.uid,
         ctx.user.email,
         input.libraryId,
@@ -306,7 +316,7 @@ export const bookApiRouter = router({
         }),
     )
     .mutation(async ({ctx, input}) => {
-      return await BookService.addReview(
+      return await addReview(
         ctx.user.uid,
         ctx.user.email,
         ctx.user.displayName || ctx.user.name,

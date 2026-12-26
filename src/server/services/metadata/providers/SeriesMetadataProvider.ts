@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {computeBookSearchTokens} from '../../../../lib/duplicateDetection';
 import {
+  type EnrichmentStageContext,
   type CoreBookData,
   type EnrichmentPipelineStage,
   type MetadataBulkFetchOptions,
@@ -42,7 +43,12 @@ export class SeriesMetadataProvider implements MetadataPlugin<string | null> {
     {
       id: 'series-decision-gate',
       tier: 'decision',
-      execute: async ({books, options}) => {
+      execute: async ({
+        books,
+        options,
+      }: EnrichmentStageContext<string | null>): Promise<
+        Map<string, StageBookOutcome<string | null>>
+      > => {
         const outcomes = new Map<string, StageBookOutcome<string | null>>();
         if (books.length === 0 || options?.signal?.aborted) {
           return outcomes;
@@ -102,7 +108,12 @@ export class SeriesMetadataProvider implements MetadataPlugin<string | null> {
     {
       id: 'series-catalog',
       tier: 'catalog',
-      execute: async ({books, options}) => {
+      execute: async ({
+        books,
+        options,
+      }: EnrichmentStageContext<string | null>): Promise<
+        Map<string, StageBookOutcome<string | null>>
+      > => {
         const outcomes = new Map<string, StageBookOutcome<string | null>>();
         if (books.length === 0 || options?.signal?.aborted) {
           return outcomes;
@@ -151,7 +162,12 @@ export class SeriesMetadataProvider implements MetadataPlugin<string | null> {
     {
       id: 'series-generative-fallback',
       tier: 'generative',
-      execute: async ({books, options}) => {
+      execute: async ({
+        books,
+        options,
+      }: EnrichmentStageContext<string | null>): Promise<
+        Map<string, StageBookOutcome<string | null>>
+      > => {
         const outcomes = new Map<string, StageBookOutcome<string | null>>();
         if (
           books.length === 0 ||

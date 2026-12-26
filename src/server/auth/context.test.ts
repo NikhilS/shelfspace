@@ -1,7 +1,7 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {createSecurityContext} from './context';
-import {TokenVerifier} from './tokenVerifier';
-import {AllowlistService} from './allowlistService';
+import {extractTokenFromHeader, verifyIdToken} from './tokenVerifier';
+import {getAllowlistPermissions} from './allowlistService';
 import type express from 'express';
 
 vi.mock('./tokenVerifier');
@@ -15,7 +15,7 @@ describe('createSecurityContext', () => {
   });
 
   it('builds unauthenticated context when no auth headers are provided', async () => {
-    vi.mocked(TokenVerifier.extractTokenFromHeader).mockReturnValue(null);
+    vi.mocked(extractTokenFromHeader).mockReturnValue(null);
 
     const ctx = await createSecurityContext({
       req: {headers: {}} as unknown as express.Request,
@@ -25,18 +25,16 @@ describe('createSecurityContext', () => {
     expect(ctx.user).toBeNull();
     expect(ctx.isAppAllowed).toBe(false);
     expect(ctx.isAdmin).toBe(false);
-    expect(AllowlistService.getPermissions).not.toHaveBeenCalled();
+    expect(getAllowlistPermissions).not.toHaveBeenCalled();
   });
 
   it('authenticates via Firebase JWT and resolves allowlist permissions', async () => {
-    vi.mocked(TokenVerifier.extractTokenFromHeader).mockReturnValue(
-      'jwt_token_123',
-    );
-    vi.mocked(TokenVerifier.verify).mockResolvedValueOnce({
+    vi.mocked(extractTokenFromHeader).mockReturnValue('jwt_token_123');
+    vi.mocked(verifyIdToken).mockResolvedValueOnce({
       uid: 'jwt_uid',
       email: 'reader@example.com',
     });
-    vi.mocked(AllowlistService.getPermissions).mockResolvedValueOnce({
+    vi.mocked(getAllowlistPermissions).mockResolvedValueOnce({
       isAppAllowed: true,
       isAdmin: false,
     });
@@ -54,20 +52,16 @@ describe('createSecurityContext', () => {
     });
     expect(ctx.isAppAllowed).toBe(true);
     expect(ctx.isAdmin).toBe(false);
-    expect(AllowlistService.getPermissions).toHaveBeenCalledWith(
-      'reader@example.com',
-    );
+    expect(getAllowlistPermissions).toHaveBeenCalledWith('reader@example.com');
   });
 
   it('authenticates via Firebase JWT and resolves admin permissions', async () => {
-    vi.mocked(TokenVerifier.extractTokenFromHeader).mockReturnValue(
-      'jwt_admin_token',
-    );
-    vi.mocked(TokenVerifier.verify).mockResolvedValueOnce({
+    vi.mocked(extractTokenFromHeader).mockReturnValue('jwt_admin_token');
+    vi.mocked(verifyIdToken).mockResolvedValueOnce({
       uid: 'jwt_admin_uid',
       email: 'admin@example.com',
     });
-    vi.mocked(AllowlistService.getPermissions).mockResolvedValueOnce({
+    vi.mocked(getAllowlistPermissions).mockResolvedValueOnce({
       isAppAllowed: true,
       isAdmin: true,
     });

@@ -1,8 +1,7 @@
 import {getAdminDb} from '../firebaseAdmin';
-import {LibraryService, getVirtualLibraryId} from '../library';
+import {getVirtualLibraryId, getUserLibraries} from '../library';
 import {
   BOOK_LIST_PROJECTION_FIELDS,
-  BookPartitioner,
   bookDocConverter,
   fetchUserReadingStatesMap,
   fetchUserReadingStatesProjection,
@@ -10,6 +9,7 @@ import {
   parseBookOrStateIdentifier,
   resolveReadingStateFromMap,
   stripInlineDataSpineFromBook,
+  mergeBookAndDetails,
 } from '../book';
 import {safeIdSchema} from '../../../schemas/common';
 import type {RequestScopedLoaders} from '../../auth';
@@ -88,12 +88,7 @@ export async function getPersonalReadingShelf(
   const [{libraries}, readingStatesMap] = await Promise.all([
     options?.requestLoaders
       ? options.requestLoaders.getUserLibraries(userId, userEmail)
-      : LibraryService.getUserLibraries(
-          userId,
-          userEmail,
-          ['owned', 'shared'],
-          false,
-        ),
+      : getUserLibraries(userId, userEmail, ['owned', 'shared'], false),
     options?.requestLoaders
       ? options.requestLoaders.getUserReadingStatesMap(userId)
       : fetchUserReadingStatesMap(db, userId),
@@ -222,10 +217,7 @@ export async function getPersonalReadingShelf(
           {isPartialProjection: true, allowFastReadPath: true},
         );
         const merged = stripInlineDataSpineFromBook(
-          BookPartitioner.mergeBookAndDetails(
-            docSnap.id || target.bookId,
-            parsed,
-          ),
+          mergeBookAndDetails(docSnap.id || target.bookId, parsed),
         );
         liveBooksMap.set(compositeKey, merged);
       }
@@ -388,12 +380,7 @@ export async function getUnreadLibraryBooks(
 
   const {libraries} = options?.requestLoaders
     ? await options.requestLoaders.getUserLibraries(userId, userEmail)
-    : await LibraryService.getUserLibraries(
-        userId,
-        userEmail,
-        ['owned', 'shared'],
-        false,
-      );
+    : await getUserLibraries(userId, userEmail, ['owned', 'shared'], false);
 
   const nonVirtualLibraries = libraries.filter(
     lib => !lib.id.startsWith('virtual_'),
@@ -498,7 +485,7 @@ export async function getUnreadLibraryBooks(
           continue;
         }
         const merged = stripInlineDataSpineFromBook(
-          BookPartitioner.mergeBookAndDetails(docSnap.id, rawData),
+          mergeBookAndDetails(docSnap.id, rawData),
         );
         const state = resolveReadingStateFromMap(readingStatesMap, {
           libraryId: pager.libId,

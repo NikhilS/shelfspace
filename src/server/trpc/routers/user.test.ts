@@ -1,12 +1,10 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {userRouter} from './user';
-import {UserService} from '../../services/userService';
+import {syncUserProfile} from '../../services/userService';
 import type {SecurityContext} from '../../auth/types';
 
 vi.mock('../../services/userService', () => ({
-  UserService: {
-    syncProfile: vi.fn(),
-  },
+  syncUserProfile: vi.fn(),
 }));
 
 const userCtx: SecurityContext = {
@@ -43,7 +41,7 @@ describe('userRouter tRPC procedures & security boundaries', () => {
   });
 
   it('syncs the authenticated user profile using ctx.user.uid even if a spoofed uid is passed', async () => {
-    vi.mocked(UserService.syncProfile).mockResolvedValue({success: true});
+    vi.mocked(syncUserProfile).mockResolvedValue({success: true});
     const caller = userRouter.createCaller(userCtx);
 
     const res = await caller.syncProfile({
@@ -51,7 +49,7 @@ describe('userRouter tRPC procedures & security boundaries', () => {
       displayName: 'Updated Name',
     });
     expect(res).toEqual({success: true});
-    expect(UserService.syncProfile).toHaveBeenCalledWith({
+    expect(syncUserProfile).toHaveBeenCalledWith({
       uid: 'user-123',
       email: 'reader@example.com',
       displayName: 'Updated Name',

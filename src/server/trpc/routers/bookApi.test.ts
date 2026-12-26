@@ -1,29 +1,35 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {bookApiRouter} from './bookApi';
-import {BookService} from '../../services/book';
-import {PermissionService} from '../../auth/permissions';
+import {
+  createBook,
+  updateBook,
+  deleteBook,
+  batchUpsert,
+  getBook,
+  listBooks,
+  addReview,
+  updateBookStatus,
+  getBookDetailsChunk,
+} from '../../services/book';
+import {assertLibraryAccess} from '../../auth/permissions';
 import type {SecurityContext} from '../../auth/types';
 import {TRPCError} from '@trpc/server';
 
 vi.mock('../../services/book', () => ({
-  BookService: {
-    createBook: vi.fn(),
-    updateBook: vi.fn(),
-    updateBookStatus: vi.fn(),
-    deleteBook: vi.fn(),
-    batchUpsert: vi.fn(),
-    getBook: vi.fn(),
-    listBooks: vi.fn(),
-    getBookDetailsChunk: vi.fn(),
-    listReviews: vi.fn(),
-    addReview: vi.fn(),
-  },
+  createBook: vi.fn(),
+  updateBook: vi.fn(),
+  updateBookStatus: vi.fn(),
+  deleteBook: vi.fn(),
+  batchUpsert: vi.fn(),
+  getBook: vi.fn(),
+  listBooks: vi.fn(),
+  getBookDetailsChunk: vi.fn(),
+  listReviews: vi.fn(),
+  addReview: vi.fn(),
 }));
 
 vi.mock('../../auth/permissions', () => ({
-  PermissionService: {
-    verifyLibraryAccess: vi.fn(),
-  },
+  assertLibraryAccess: vi.fn(),
 }));
 
 describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
@@ -44,11 +50,11 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
 
   describe('create mutation', () => {
     it('authorizes editor and calls BookService.createBook', async () => {
-      vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce({
+      vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
         role: 'editor',
         userId: 'user-456',
       });
-      vi.mocked(BookService.createBook).mockResolvedValueOnce({
+      vi.mocked(createBook).mockResolvedValueOnce({
         success: true,
         id: 'book-new-1',
         libraryBookCountDelta: 1,
@@ -61,13 +67,13 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
         author: 'William Gibson',
       });
 
-      expect(PermissionService.verifyLibraryAccess).toHaveBeenCalledWith(
+      expect(assertLibraryAccess).toHaveBeenCalledWith(
         mockUserCtx.user,
         'lib-1',
         'editor',
         {allowAdminOverride: false},
       );
-      expect(BookService.createBook).toHaveBeenCalledWith('user-456', {
+      expect(createBook).toHaveBeenCalledWith('user-456', {
         libraryId: 'lib-1',
         title: 'Neuromancer',
         author: 'William Gibson',
@@ -81,7 +87,7 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
     });
 
     it('denies user if PermissionService throws FORBIDDEN', async () => {
-      vi.mocked(PermissionService.verifyLibraryAccess).mockRejectedValueOnce(
+      vi.mocked(assertLibraryAccess).mockRejectedValueOnce(
         new TRPCError({
           code: 'FORBIDDEN',
           message: 'Insufficient library permissions',
@@ -104,11 +110,11 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
 
   describe('update mutation', () => {
     it('authorizes editor and calls BookService.updateBook', async () => {
-      vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce({
+      vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
         role: 'owner',
         userId: 'user-456',
       });
-      vi.mocked(BookService.updateBook).mockResolvedValueOnce({
+      vi.mocked(updateBook).mockResolvedValueOnce({
         success: true,
         updatedAt: '2026-11-15T00:00:00.000Z',
       });
@@ -120,7 +126,7 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
         updates: {title: 'Neuromancer (2nd Edition)'},
       });
 
-      expect(BookService.updateBook).toHaveBeenCalledWith('user-456', {
+      expect(updateBook).toHaveBeenCalledWith('user-456', {
         libraryId: 'lib-1',
         bookId: 'book-1',
         updates: {title: 'Neuromancer (2nd Edition)'},
@@ -134,11 +140,11 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
 
   describe('delete mutation', () => {
     it('authorizes editor and calls BookService.deleteBook', async () => {
-      vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce({
+      vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
         role: 'editor',
         userId: 'user-456',
       });
-      vi.mocked(BookService.deleteBook).mockResolvedValueOnce({
+      vi.mocked(deleteBook).mockResolvedValueOnce({
         success: true,
         libraryBookCountDelta: -1,
       });
@@ -149,7 +155,7 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
         bookId: 'book-1',
       });
 
-      expect(BookService.deleteBook).toHaveBeenCalledWith('user-456', {
+      expect(deleteBook).toHaveBeenCalledWith('user-456', {
         libraryId: 'lib-1',
         bookId: 'book-1',
       });
@@ -159,11 +165,11 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
 
   describe('batchUpsert mutation', () => {
     it('authorizes editor and passes batch operations to BookService.batchUpsert', async () => {
-      vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce({
+      vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
         role: 'editor',
         userId: 'user-456',
       });
-      vi.mocked(BookService.batchUpsert).mockResolvedValueOnce({
+      vi.mocked(batchUpsert).mockResolvedValueOnce({
         success: true,
         count: 2,
         added: 2,
@@ -180,7 +186,7 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
         ],
       });
 
-      expect(BookService.batchUpsert).toHaveBeenCalledWith(
+      expect(batchUpsert).toHaveBeenCalledWith(
         'user-456',
         {
           libraryId: 'lib-1',
@@ -197,15 +203,15 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
 
   describe('get query', () => {
     it('authorizes viewer and calls BookService.getBook', async () => {
-      vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce({
+      vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
         role: 'viewer',
         userId: 'user-456',
       });
-      vi.mocked(BookService.getBook).mockResolvedValueOnce({
+      vi.mocked(getBook).mockResolvedValueOnce({
         id: 'b-1',
         title: 'Snow Crash',
         author: 'Neal Stephenson',
-      } as unknown as Awaited<ReturnType<typeof BookService.getBook>>);
+      } as unknown as Awaited<ReturnType<typeof getBook>>);
 
       const caller = bookApiRouter.createCaller(mockUserCtx);
       const res = await caller.get({
@@ -213,7 +219,7 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
         bookId: 'b-1',
       });
 
-      expect(PermissionService.verifyLibraryAccess).toHaveBeenCalledWith(
+      expect(assertLibraryAccess).toHaveBeenCalledWith(
         mockUserCtx.user,
         'lib-1',
         'viewer',
@@ -225,11 +231,11 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
 
   describe('list query', () => {
     it('authorizes viewer and calls BookService.listBooks', async () => {
-      vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce({
+      vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
         role: 'viewer',
         userId: 'user-456',
       });
-      vi.mocked(BookService.listBooks).mockResolvedValueOnce({
+      vi.mocked(listBooks).mockResolvedValueOnce({
         books: [
           {
             id: 'b-1',
@@ -251,13 +257,13 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
         libraryId: 'lib-1',
       });
 
-      expect(PermissionService.verifyLibraryAccess).toHaveBeenCalledWith(
+      expect(assertLibraryAccess).toHaveBeenCalledWith(
         mockUserCtx.user,
         'lib-1',
         'viewer',
         {allowAdminOverride: false},
       );
-      expect(BookService.listBooks).toHaveBeenCalledWith('user-456', 'lib-1', {
+      expect(listBooks).toHaveBeenCalledWith('user-456', 'lib-1', {
         libraryId: 'lib-1',
         limit: 1000,
       });
@@ -267,11 +273,11 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
 
   describe('addReview mutation', () => {
     it('enforces editor role and forwards review payload to BookService.addReview', async () => {
-      vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce({
+      vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
         role: 'editor',
         userId: 'user-456',
       });
-      vi.mocked(BookService.addReview).mockResolvedValueOnce({
+      vi.mocked(addReview).mockResolvedValueOnce({
         success: true,
         id: 'rev-1',
         rating: 4,
@@ -288,13 +294,13 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
         text: 'Great cyberpunk classic!',
       });
 
-      expect(PermissionService.verifyLibraryAccess).toHaveBeenCalledWith(
+      expect(assertLibraryAccess).toHaveBeenCalledWith(
         mockUserCtx.user,
         'lib-1',
         'viewer',
         {allowAdminOverride: false},
       );
-      expect(BookService.addReview).toHaveBeenCalledWith(
+      expect(addReview).toHaveBeenCalledWith(
         'user-456',
         'editor@example.com',
         undefined,
@@ -317,7 +323,7 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
     });
 
     it('rejects unauthorized caller when attempting to add a review', async () => {
-      vi.mocked(PermissionService.verifyLibraryAccess).mockRejectedValueOnce(
+      vi.mocked(assertLibraryAccess).mockRejectedValueOnce(
         new TRPCError({
           code: 'FORBIDDEN',
           message: 'Forbidden: No access to library',
@@ -342,11 +348,11 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
 
   describe('updateStatus mutation', () => {
     it('authorizes viewer and updates caller reading status via BookService.updateBookStatus', async () => {
-      vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce({
+      vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
         role: 'viewer',
         userId: 'user-456',
       });
-      vi.mocked(BookService.updateBookStatus).mockResolvedValueOnce({
+      vi.mocked(updateBookStatus).mockResolvedValueOnce({
         success: true,
         id: 'b-1',
         status: 'want_to_read',
@@ -360,13 +366,13 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
         status: 'want_to_read',
       });
 
-      expect(PermissionService.verifyLibraryAccess).toHaveBeenCalledWith(
+      expect(assertLibraryAccess).toHaveBeenCalledWith(
         mockUserCtx.user,
         'lib-1',
         'viewer',
         {allowAdminOverride: false},
       );
-      expect(BookService.updateBookStatus).toHaveBeenCalledWith(
+      expect(updateBookStatus).toHaveBeenCalledWith(
         'user-456',
         'lib-1',
         'b-1',
@@ -384,11 +390,11 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
 
   describe('getBookDetailsChunk mutation', () => {
     it('passes userId, userEmail, libraryId, and bookIds to BookService.getBookDetailsChunk', async () => {
-      vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce({
+      vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
         role: 'viewer',
         userId: 'user-456',
       });
-      vi.mocked(BookService.getBookDetailsChunk).mockResolvedValueOnce({
+      vi.mocked(getBookDetailsChunk).mockResolvedValueOnce({
         details: {},
       });
 
@@ -398,7 +404,7 @@ describe('bookApiRouter - Phase 2 Unified Write Procedures', () => {
         bookIds: ['b-1', 'b-2'],
       });
 
-      expect(BookService.getBookDetailsChunk).toHaveBeenCalledWith(
+      expect(getBookDetailsChunk).toHaveBeenCalledWith(
         'user-456',
         'editor@example.com',
         'lib-1',

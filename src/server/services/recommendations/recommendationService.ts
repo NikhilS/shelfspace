@@ -9,8 +9,14 @@ import {
 } from '../../../schemas/recommendation';
 import type {RequestScopedLoaders} from '../../auth';
 import {rerankCandidatesWithDecisions} from '../gemini';
-import {ReadingTrackerService} from '../readingTracker';
-import {UserService} from '../userService';
+import {
+  getPersonalReadingShelf,
+  getUnreadLibraryBooks,
+} from '../readingTracker';
+import {
+  addDismissedRecommendation,
+  getDismissedRecommendations,
+} from '../userService';
 import {
   discoverAiCuratorCandidates,
   discoverCatalogGraphCandidates,
@@ -60,7 +66,7 @@ export async function dismissRecommendationForUser(
   );
   const cleanIsbn = normalizeRecommendationIsbn(input.isbn);
 
-  await UserService.addDismissedRecommendation(userId, {
+  await addDismissedRecommendation(userId, {
     key: dismissedKey,
     title: input.title.trim().slice(0, 300),
     ...(cleanIsbn.length >= 10 ? {isbn: cleanIsbn} : {}),
@@ -93,20 +99,20 @@ export async function getRecommendationsForUser(
   const refreshSeed = options?.refreshSeed ?? 0;
 
   const [shelfSummary, unreadBooks, dismissedEntries] = await Promise.all([
-    ReadingTrackerService.getPersonalReadingShelf(userId, userEmail, {
+    getPersonalReadingShelf(userId, userEmail, {
       shelf: 'all',
       includeReviewText: true,
       ...(options?.requestLoaders
         ? {requestLoaders: options.requestLoaders}
         : {}),
     }),
-    ReadingTrackerService.getUnreadLibraryBooks(userId, userEmail, {
+    getUnreadLibraryBooks(userId, userEmail, {
       limit: RECOMMENDATION_UNREAD_POOL_LIMIT,
       ...(options?.requestLoaders
         ? {requestLoaders: options.requestLoaders}
         : {}),
     }),
-    UserService.getDismissedRecommendations(userId).catch(() => []),
+    getDismissedRecommendations(userId).catch(() => []),
   ]);
 
   const profile = buildReaderTasteProfile(shelfSummary, unreadBooks, {

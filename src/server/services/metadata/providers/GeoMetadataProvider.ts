@@ -6,6 +6,7 @@ import {
   type BookGeoMetadata,
 } from '../../../../schemas/book';
 import {
+  type EnrichmentStageContext,
   type CoreBookData,
   type EnrichmentPipelineStage,
   type MetadataBulkFetchOptions,
@@ -56,7 +57,12 @@ export class GeoMetadataProvider implements MetadataPlugin<BookGeoMetadata | nul
     {
       id: 'geo-decision',
       tier: 'decision',
-      execute: async ({books, options}) => {
+      execute: async ({
+        books,
+        options,
+      }: EnrichmentStageContext<BookGeoMetadata | null>): Promise<
+        Map<string, StageBookOutcome<BookGeoMetadata | null>>
+      > => {
         const outcomes = new Map<
           string,
           StageBookOutcome<BookGeoMetadata | null>
@@ -110,7 +116,13 @@ export class GeoMetadataProvider implements MetadataPlugin<BookGeoMetadata | nul
     {
       id: 'geo-catalog-repass',
       tier: 'catalog',
-      execute: async ({books, options, priorEscalations}) => {
+      execute: async ({
+        books,
+        options,
+        priorEscalations,
+      }: EnrichmentStageContext<BookGeoMetadata | null>): Promise<
+        Map<string, StageBookOutcome<BookGeoMetadata | null>>
+      > => {
         const outcomes = new Map<
           string,
           StageBookOutcome<BookGeoMetadata | null>

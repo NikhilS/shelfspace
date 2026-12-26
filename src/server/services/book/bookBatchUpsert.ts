@@ -15,13 +15,15 @@ import {
   deleteOwnedCoverBlobs,
   uploadSpineDataUriToStorage,
   scheduleLibraryHeroEvolution,
-  LibraryMetadataCache,
+  libraryMetadataCache,
 } from '../library';
 import {mergeOnCreateUpdateMaps, metadataRegistry} from '../metadata';
 import {
-  BookPartitioner,
   bookDetailsDocConverter,
   bookDocConverter,
+  partitionCreatePayload,
+  partitionUpdatePayload,
+  mergeBookAndDetails,
 } from './bookPartitioner';
 import {
   bookTombstoneConverter,
@@ -374,7 +376,7 @@ export async function batchUpsert(
           ownershipStatus:
             rawData.ownershipStatus || (isVirtualLib ? 'unowned' : 'owned'),
         };
-        const {cleanCore, cleanHeavy} = BookPartitioner.partitionCreatePayload(
+        const {cleanCore, cleanHeavy} = partitionCreatePayload(
           combinedInput,
           bookId,
           userId,
@@ -399,12 +401,11 @@ export async function batchUpsert(
           typeof rawData.readingStatus === 'string'
             ? (rawData.readingStatus as ReadingStatusValue)
             : undefined;
-        const {coreUpdates, heavyUpdates} =
-          BookPartitioner.partitionUpdatePayload(
-            rawData,
-            FieldValue.serverTimestamp(),
-            {callerUserId: userId},
-          );
+        const {coreUpdates, heavyUpdates} = partitionUpdatePayload(
+          rawData,
+          FieldValue.serverTimestamp(),
+          {callerUserId: userId},
+        );
         ops.push({
           type: op.type,
           bookId,
@@ -475,12 +476,11 @@ export async function batchUpsert(
         delete raw.operation;
         delete raw.id;
         delete raw.bookId;
-        const {coreUpdates, heavyUpdates} =
-          BookPartitioner.partitionUpdatePayload(
-            raw,
-            FieldValue.serverTimestamp(),
-            {callerUserId: userId},
-          );
+        const {coreUpdates, heavyUpdates} = partitionUpdatePayload(
+          raw,
+          FieldValue.serverTimestamp(),
+          {callerUserId: userId},
+        );
         ops.push({
           type: 'update',
           bookId,
@@ -494,7 +494,7 @@ export async function batchUpsert(
         delete raw.action;
         delete raw.operation;
         delete raw.bookId;
-        const {cleanCore, cleanHeavy} = BookPartitioner.partitionCreatePayload(
+        const {cleanCore, cleanHeavy} = partitionCreatePayload(
           effectiveBook,
           bookId,
           userId,
@@ -814,7 +814,7 @@ export async function batchUpsert(
           });
         }
         const isVirtualLib = libraryId.startsWith('virtual_');
-        const {cleanCore, cleanHeavy} = BookPartitioner.partitionCreatePayload(
+        const {cleanCore, cleanHeavy} = partitionCreatePayload(
           {
             ...rawCandidate,
             ownershipStatus:
@@ -870,11 +870,10 @@ export async function batchUpsert(
             })()
           : op.coreData || {};
         const {coreUpdates, heavyUpdates} = op.rawData
-          ? BookPartitioner.partitionUpdatePayload(
-              updateSource,
-              FieldValue.serverTimestamp(),
-              {callerUserId: userId, existingBook: existingRaw},
-            )
+          ? partitionUpdatePayload(updateSource, FieldValue.serverTimestamp(), {
+              callerUserId: userId,
+              existingBook: existingRaw,
+            })
           : {
               coreUpdates: op.coreData || {},
               heavyUpdates: op.heavyData || {},
@@ -1036,9 +1035,9 @@ export async function batchUpsert(
   }
 
   if (netCountDelta !== 0) {
-    LibraryMetadataCache.adjustBookCount(libraryId, netCountDelta);
+    libraryMetadataCache.adjustBookCount(libraryId, netCountDelta);
   } else if (ops.length > 0) {
-    LibraryMetadataCache.invalidate(libraryId);
+    libraryMetadataCache.invalidate(libraryId);
   }
   if (actuallyDeletedBookIds.length > 0) {
     const deletedCoverUrls: string[] = [];
@@ -1057,7 +1056,7 @@ export async function batchUpsert(
         }
       }
     }
-    LibraryMetadataCache.recordDeletedBooks(libraryId, actuallyDeletedBookIds);
+    libraryMetadataCache.recordDeletedBooks(libraryId, actuallyDeletedBookIds);
     await deleteOwnedCoverBlobs(libraryId, deletedCoverUrls);
     scheduleLibraryHeroEvolution({
       kind: 'removed',
@@ -1084,7 +1083,7 @@ export async function batchUpsert(
 
   const nowIso = new Date().toISOString();
   const createdBooks: Book[] = createdBookOps.map(op => {
-    const merged = BookPartitioner.mergeBookAndDetails(
+    const merged = mergeBookAndDetails(
       op.bookId,
       {
         ...(op.coreData || {}),

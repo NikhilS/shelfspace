@@ -1,5 +1,5 @@
 import {getAdminDb} from '../firebaseAdmin';
-import {LibraryService, getVirtualLibraryId} from '../library';
+import {getVirtualLibraryId, getUserLibraries} from '../library';
 import {
   bookDocConverter,
   computeReadingStateKey,
@@ -98,7 +98,7 @@ export async function searchUnifiedCatalog(
   }
 
   const librariesPromise = (async (): Promise<UnifiedLibrarySearchMatch[]> => {
-    const {libraries} = await LibraryService.getUserLibraries(
+    const {libraries} = await getUserLibraries(
       userId,
       userEmail,
       ['owned', 'shared'],

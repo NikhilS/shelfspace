@@ -1,6 +1,6 @@
 import {initTRPC, TRPCError} from '@trpc/server';
 import type {SecurityContext, LibraryRole, CachedLibraryAccess} from './types';
-import {PermissionService} from './permissions';
+import {assertLibraryAccess, hasSufficientRole} from './permissions';
 import {captureLibraryAccess} from '../services/library';
 import {safeIdSchema} from '../../schemas/common';
 import {
@@ -173,17 +173,11 @@ export function libraryProcedure(requiredRole: LibraryRole = 'viewer') {
       ctx.allowAdminOverride ??
       Boolean(ctx.isAdmin && ctx.authSource !== 'oauth');
 
-    if (
-      !cached ||
-      !PermissionService.hasSufficientRole(cached.role, requiredRole)
-    ) {
+    if (!cached || !hasSufficientRole(cached.role, requiredRole)) {
       const {result: accessResult, captured} = await captureLibraryAccess(() =>
-        PermissionService.verifyLibraryAccess(
-          ctx.user,
-          libraryId,
-          requiredRole,
-          {allowAdminOverride},
-        ),
+        assertLibraryAccess(ctx.user, libraryId, requiredRole, {
+          allowAdminOverride,
+        }),
       );
       const candidateRole =
         typeof accessResult === 'object' && accessResult !== null

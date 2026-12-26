@@ -108,6 +108,9 @@ module.exports = [
       '@typescript-eslint/ban-ts-comment': 'error',
       '@typescript-eslint/no-inferrable-types': 'error',
       '@typescript-eslint/no-wrapper-object-types': 'error',
+      '@typescript-eslint/no-empty-object-type': 'error',
+      '@typescript-eslint/no-extraneous-class': 'error',
+      '@typescript-eslint/consistent-indexed-object-style': ['error', 'record'],
       '@typescript-eslint/no-array-constructor': 'error',
       '@typescript-eslint/prefer-readonly': 'error',
       '@typescript-eslint/consistent-type-imports': [
@@ -387,6 +390,23 @@ module.exports = [
     ],
     rules: {
       '@typescript-eslint/no-non-null-assertion': 'error',
+    },
+  },
+  {
+    // Explicit Return Types on exported non-UI boundary modules (Google TS Style Guide § 4.5.1)
+    files: [
+      'src/server/**/*.ts',
+      'src/lib/**/*.ts',
+      'src/schemas/**/*.ts',
+      'src/constants/**/*.ts',
+    ],
+    ignores: [
+      '**/*.test.ts',
+      'src/server/testing/**',
+      'src/server/auth/procedures.ts',
+    ],
+    rules: {
+      '@typescript-eslint/explicit-module-boundary-types': 'error',
     },
   },
   {

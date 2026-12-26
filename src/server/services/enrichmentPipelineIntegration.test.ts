@@ -5,14 +5,14 @@ import {
   createFakeFirestore,
   type FakeFirestore,
 } from '../testing/fakeFirestore';
-import {BookService} from './book';
+import {syncChanges} from './book';
 import {
   EnrichmentJobCoordinatorService,
   type EnrichmentSseEvent,
 } from './enrichmentJobCoordinator';
-import {EnrichmentService} from './enrichmentService';
+import {triggerBatchEnrichment} from './enrichmentService';
 import * as adminModule from './firebaseAdmin';
-import {LibraryMetadataCache} from './library/libraryMetadataCache';
+import {libraryMetadataCache} from './library/libraryMetadataCache';
 import {MetadataRegistry} from './metadata';
 
 function createStubProvider(
@@ -34,7 +34,7 @@ describe('Unmocked Enrichment Pipeline Integration (Coordinator -> EnrichmentSer
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    LibraryMetadataCache.clear();
+    libraryMetadataCache.clear();
     const created = createFakeFirestore();
     fake = created.fake;
     vi.spyOn(adminModule, 'getAdminDb').mockReturnValue(created.db);
@@ -182,7 +182,7 @@ describe('Unmocked Enrichment Pipeline Integration (Coordinator -> EnrichmentSer
     expect(storedDetails?.updatedAt).toBeDefined();
 
     // Real BookService.syncChanges surfaces the enriched book via its stamped Timestamp updatedAt
-    const delta = await BookService.syncChanges('uid-owner', 'lib-int', {
+    const delta = await syncChanges('uid-owner', 'lib-int', {
       sinceUpdatedAtMs: syncBeforeMs,
     });
     expect(delta.upsertedBooks.map(b => b.id)).toContain('b-1');
@@ -237,7 +237,7 @@ describe('Unmocked Enrichment Pipeline Integration (Coordinator -> EnrichmentSer
       synopsisProvider,
     );
 
-    const result = await EnrichmentService.triggerBatchEnrichment(
+    const result = await triggerBatchEnrichment(
       'uid-owner',
       'ada@example.com',
       {
@@ -320,7 +320,7 @@ describe('Unmocked Enrichment Pipeline Integration (Coordinator -> EnrichmentSer
       geoProvider,
     );
 
-    await EnrichmentService.triggerBatchEnrichment(
+    await triggerBatchEnrichment(
       'uid-owner',
       'ada@example.com',
       {
@@ -381,7 +381,7 @@ describe('Unmocked Enrichment Pipeline Integration (Coordinator -> EnrichmentSer
 
     while (pages < 5) {
       pages++;
-      const pageRes = await BookService.syncChanges('uid-owner', 'lib-int', {
+      const pageRes = await syncChanges('uid-owner', 'lib-int', {
         sinceUpdatedAtMs: cursorMs,
         exactCursor,
       });

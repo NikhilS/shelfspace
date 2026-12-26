@@ -11,8 +11,9 @@ import {createApiApp} from './createApiApp';
 import {appRouter, type AppRouter} from './trpc/routers/_app';
 import type * as metadataRegistryModule from './services/metadata/registry';
 import {createContext} from './trpc/trpc';
-import {TokenVerifier, AllowlistService} from './auth';
-import {LibraryService} from './services/library';
+import * as tokenVerifierModule from './auth/tokenVerifier';
+import * as allowlistServiceModule from './auth/allowlistService';
+import {verifyLibraryAccess} from './services/library';
 import {enrichmentJobCoordinator} from './services/enrichmentJobCoordinator';
 
 let fakeDb = new FakeFirestore();
@@ -58,7 +59,7 @@ describe('Full-stack HTTP + Express + tRPC + FakeFirestore smoke suite', () => {
     fakeDb = new FakeFirestore();
     vi.restoreAllMocks();
 
-    vi.spyOn(TokenVerifier, 'verify').mockImplementation(
+    vi.spyOn(tokenVerifierModule, 'verifyIdToken').mockImplementation(
       async (token: string) => {
         if (token === 'reader-jwt') {
           return {
@@ -70,7 +71,10 @@ describe('Full-stack HTTP + Express + tRPC + FakeFirestore smoke suite', () => {
         return null;
       },
     );
-    vi.spyOn(AllowlistService, 'getPermissions').mockResolvedValue({
+    vi.spyOn(
+      allowlistServiceModule,
+      'getAllowlistPermissions',
+    ).mockResolvedValue({
       isAppAllowed: true,
       isAdmin: false,
       hasAiPlan: true,
@@ -85,9 +89,10 @@ describe('Full-stack HTTP + Express + tRPC + FakeFirestore smoke suite', () => {
       isProd: false,
       loadBackendModules: async () => ({
         trpcMiddleware,
-        TokenVerifier,
-        AllowlistService,
-        LibraryService,
+        extractTokenFromHeader: tokenVerifierModule.extractTokenFromHeader,
+        verifyIdToken: tokenVerifierModule.verifyIdToken,
+        getAllowlistPermissions: allowlistServiceModule.getAllowlistPermissions,
+        verifyLibraryAccess,
         enrichmentJobCoordinator,
       }),
     });

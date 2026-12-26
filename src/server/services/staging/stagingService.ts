@@ -11,7 +11,7 @@ import {
 } from '../../../schemas/staging';
 import {assertSafeDocId} from '../book';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
-import {LibraryMetadataCache} from '../library';
+import {libraryMetadataCache} from '../library';
 import {stagedBookDocConverter} from './stagedBookConverter';
 import {
   buildDuplicateComparisonCandidateFromStagedBook,
@@ -323,7 +323,7 @@ export async function stageBooks(
       };
     });
 
-    LibraryMetadataCache.setPendingStagedCount(
+    libraryMetadataCache.setPendingStagedCount(
       libraryId,
       txOutcome.nextPendingCount,
     );

@@ -2,13 +2,13 @@
 import http from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {AllowlistService} from '../auth/allowlistService';
-import {TokenVerifier} from '../auth/tokenVerifier';
+import * as allowlistServiceModule from '../auth/allowlistService';
+import * as tokenVerifierModule from '../auth/tokenVerifier';
 import type {AuthUser} from '../auth/types';
 import {createApiApp} from '../createApiApp';
 import {catalogOrchestrator} from '../services/catalog';
 import * as adminModule from '../services/firebaseAdmin';
-import {LibraryMetadataCache} from '../services/library/libraryMetadataCache';
+import {libraryMetadataCache} from '../services/library/libraryMetadataCache';
 import {metadataRegistry} from '../services/metadata';
 import {OauthService} from '../services/oauth';
 import {
@@ -53,19 +53,20 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    LibraryMetadataCache.clear();
+    libraryMetadataCache.clear();
     const created = createFakeFirestore();
     fake = created.fake;
     vi.spyOn(adminModule, 'getAdminDb').mockReturnValue(created.db);
 
-    vi.spyOn(AllowlistService, 'getPermissions').mockImplementation(
-      async email => ({
-        isAppAllowed: true,
-        isAdmin: (email ?? '').toLowerCase() === ADMIN_USER.email,
-        hasAiPlan: true,
-      }),
-    );
-    vi.spyOn(TokenVerifier, 'verify').mockResolvedValue(null);
+    vi.spyOn(
+      allowlistServiceModule,
+      'getAllowlistPermissions',
+    ).mockImplementation(async email => ({
+      isAppAllowed: true,
+      isAdmin: (email ?? '').toLowerCase() === ADMIN_USER.email,
+      hasAiPlan: true,
+    }));
+    vi.spyOn(tokenVerifierModule, 'verifyIdToken').mockResolvedValue(null);
 
     fake.seedDoc('libraries/lib-owned', {
       name: 'Home Library',

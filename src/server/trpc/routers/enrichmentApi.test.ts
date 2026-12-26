@@ -1,9 +1,9 @@
 import type * as libraryServiceModule from '../../services/library';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {enrichmentApiRouter} from './enrichmentApi';
-import {EnrichmentService} from '../../services/enrichmentService';
+import {triggerBatchEnrichment} from '../../services/enrichmentService';
 import {enrichmentJobCoordinator} from '../../services/enrichmentJobCoordinator';
-import {PermissionService} from '../../auth/permissions';
+import {assertLibraryAccess} from '../../auth/permissions';
 import type {SecurityContext} from '../../auth/types';
 import {SUPERADMIN_EMAIL} from '../../auth/superAdmin';
 
@@ -11,12 +11,10 @@ import {
   adjudicateDuplicateGroups,
   geminiDecisionProvider,
 } from '../../services/gemini';
-import {LibraryService} from '../../services/library';
+import {auditPlaceholderCovers} from '../../services/library';
 
 vi.mock('../../services/enrichmentService', () => ({
-  EnrichmentService: {
-    triggerBatchEnrichment: vi.fn(),
-  },
+  triggerBatchEnrichment: vi.fn(),
 }));
 
 vi.mock('../../services/enrichmentJobCoordinator', () => ({
@@ -38,16 +36,12 @@ vi.mock('../../services/library', async importOriginal => {
   const actual = await importOriginal<typeof libraryServiceModule>();
   return {
     ...actual,
-    LibraryService: {
-      auditPlaceholderCovers: vi.fn(),
-    },
+    auditPlaceholderCovers: vi.fn(),
   };
 });
 
 vi.mock('../../auth/permissions', () => ({
-  PermissionService: {
-    verifyLibraryAccess: vi.fn(),
-  },
+  assertLibraryAccess: vi.fn(),
 }));
 
 describe('enrichmentApiRouter', () => {
@@ -67,17 +61,15 @@ describe('enrichmentApiRouter', () => {
   });
 
   it('triggers batch enrichment with normalized enrichmentType and editor access check', async () => {
-    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce({
+    vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
       role: 'editor',
       userId: 'user-123',
     });
-    vi.mocked(EnrichmentService.triggerBatchEnrichment).mockResolvedValueOnce({
+    vi.mocked(triggerBatchEnrichment).mockResolvedValueOnce({
       enrichedCount: 2,
       failedCount: 0,
       results: [],
-    } as unknown as Awaited<
-      ReturnType<typeof EnrichmentService.triggerBatchEnrichment>
-    >);
+    } as unknown as Awaited<ReturnType<typeof triggerBatchEnrichment>>);
 
     const caller = enrichmentApiRouter.createCaller(mockCtx);
     const res = await caller.trigger({
@@ -87,13 +79,13 @@ describe('enrichmentApiRouter', () => {
       overwrite: true,
     });
 
-    expect(PermissionService.verifyLibraryAccess).toHaveBeenCalledWith(
+    expect(assertLibraryAccess).toHaveBeenCalledWith(
       mockCtx.user,
       'lib-1',
       'editor',
       {allowAdminOverride: true},
     );
-    expect(EnrichmentService.triggerBatchEnrichment).toHaveBeenCalledWith(
+    expect(triggerBatchEnrichment).toHaveBeenCalledWith(
       'user-123',
       SUPERADMIN_EMAIL,
       {
@@ -114,7 +106,7 @@ describe('enrichmentApiRouter', () => {
   });
 
   it('starts and queries background enrichment jobs via enrichmentJobCoordinator', async () => {
-    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValue({
+    vi.mocked(assertLibraryAccess).mockResolvedValue({
       role: 'editor',
       userId: 'user-123',
     });
@@ -144,7 +136,7 @@ describe('enrichmentApiRouter', () => {
   });
 
   it('blocks pure-AI enrichment flows (geo, temporal, genre, embedding) for standard users without AI Plan', async () => {
-    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValue({
+    vi.mocked(assertLibraryAccess).mockResolvedValue({
       role: 'editor',
       userId: 'user-standard',
     });
@@ -169,21 +161,19 @@ describe('enrichmentApiRouter', () => {
         bookIds: ['b1'],
       }),
     ).rejects.toThrow(/AI Plan required/);
-    expect(EnrichmentService.triggerBatchEnrichment).not.toHaveBeenCalled();
+    expect(triggerBatchEnrichment).not.toHaveBeenCalled();
   });
 
   it('allows hybrid catalog enrichment (synopsis, authorBio, series, coverImage) with allowAiFallback: false when hasAiPlan is false', async () => {
-    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce({
+    vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
       role: 'editor',
       userId: 'user-standard',
     });
-    vi.mocked(EnrichmentService.triggerBatchEnrichment).mockResolvedValueOnce({
+    vi.mocked(triggerBatchEnrichment).mockResolvedValueOnce({
       enrichedCount: 1,
       failedCount: 0,
       results: [],
-    } as unknown as Awaited<
-      ReturnType<typeof EnrichmentService.triggerBatchEnrichment>
-    >);
+    } as unknown as Awaited<ReturnType<typeof triggerBatchEnrichment>>);
 
     const nonAiCtx: SecurityContext = {
       req: {} as SecurityContext['req'],
@@ -204,7 +194,7 @@ describe('enrichmentApiRouter', () => {
       bookIds: ['b1'],
     });
 
-    expect(EnrichmentService.triggerBatchEnrichment).toHaveBeenCalledWith(
+    expect(triggerBatchEnrichment).toHaveBeenCalledWith(
       'user-standard',
       'reader@example.com',
       expect.objectContaining({
@@ -217,7 +207,7 @@ describe('enrichmentApiRouter', () => {
   });
 
   it('adjudicates fuzzy duplicate groups via Gemini Decisions for AI-enabled users and falls back cleanly without AI plan', async () => {
-    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValue({
+    vi.mocked(assertLibraryAccess).mockResolvedValue({
       role: 'viewer',
       userId: 'user-123',
     });
@@ -293,11 +283,11 @@ describe('enrichmentApiRouter', () => {
       },
     ]);
 
-    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce({
+    vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
       role: 'editor',
       userId: 'user-123',
     });
-    vi.mocked(LibraryService.auditPlaceholderCovers).mockResolvedValueOnce({
+    vi.mocked(auditPlaceholderCovers).mockResolvedValueOnce({
       scannedCount: 4,
       clearedCount: 1,
       clearedBookIds: ['b1'],
@@ -306,7 +296,7 @@ describe('enrichmentApiRouter', () => {
       libraryId: 'lib-1',
       enableVisualAudit: true,
     });
-    expect(LibraryService.auditPlaceholderCovers).toHaveBeenCalledWith(
+    expect(auditPlaceholderCovers).toHaveBeenCalledWith(
       'user-123',
       SUPERADMIN_EMAIL,
       'lib-1',

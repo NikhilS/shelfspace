@@ -1,7 +1,20 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {TRPCError} from '@trpc/server';
-import {LibraryService, LibraryMetadataCache} from './index';
-import {AllowlistService} from '../../auth/allowlistService';
+import {
+  libraryMetadataCache,
+  verifyLibraryAccess,
+  getUserLibraries,
+  updateLibrary,
+  createLibrary,
+  upsertCollaborator,
+  removeCollaborator,
+  getLibrary,
+  resetMetadata,
+  uploadImage,
+  getCollaboratorStatuses,
+  deleteLibrary,
+} from './index';
+import {clearAllowlistCache} from '../../auth/allowlistService';
 import * as adminModule from '../firebaseAdmin';
 import {
   createFakeFirestore,
@@ -13,8 +26,8 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    LibraryMetadataCache.clear();
-    AllowlistService.clearCache();
+    libraryMetadataCache.clear();
+    clearAllowlistCache();
     const created = createFakeFirestore();
     fake = created.fake;
     vi.spyOn(adminModule, 'getAdminDb').mockReturnValue(created.db);
@@ -23,7 +36,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
   describe('verifyLibraryAccess', () => {
     it('always reads Firestore for admins (404 on missing ID) and resolves interactive admin override even when listed as viewer', async () => {
       await expect(
-        LibraryService.verifyLibraryAccess(
+        verifyLibraryAccess(
           'admin_uid',
           'nikhil.singhal@gmail.com',
           'missing_lib',
@@ -44,7 +57,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
 
       // Interactive admin override elevates even when listed as viewer
       await expect(
-        LibraryService.verifyLibraryAccess(
+        verifyLibraryAccess(
           'admin_uid',
           'nikhil.singhal@gmail.com',
           'private_lib',
@@ -55,7 +68,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
 
       // OAuth mode (allowAdminOverride: false) strictly respects explicit viewer role (403 on editor)
       await expect(
-        LibraryService.verifyLibraryAccess(
+        verifyLibraryAccess(
           'admin_uid',
           'nikhil.singhal@gmail.com',
           'private_lib',
@@ -65,7 +78,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
       ).rejects.toMatchObject({code: 'FORBIDDEN'});
 
       // Test with L1 LibraryMetadataCache explicitly enabled (parity with production)
-      LibraryMetadataCache.setEnabledForTests(true);
+      libraryMetadataCache.setEnabledForTests(true);
       try {
         fake.seedDoc('libraries/uninvited_lib', {
           name: 'Uninvited Private Shelf',
@@ -75,7 +88,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
           collaboratorEmails: ['bob@example.com'],
         });
         await expect(
-          LibraryService.verifyLibraryAccess(
+          verifyLibraryAccess(
             'admin_uid',
             'nikhil.singhal@gmail.com',
             'uninvited_lib',
@@ -85,7 +98,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         ).resolves.toBe(true);
         // Cached doc must still reject OAuth / non-override caller
         await expect(
-          LibraryService.verifyLibraryAccess(
+          verifyLibraryAccess(
             'admin_uid',
             'nikhil.singhal@gmail.com',
             'uninvited_lib',
@@ -94,8 +107,8 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
           ),
         ).rejects.toMatchObject({code: 'FORBIDDEN'});
       } finally {
-        LibraryMetadataCache.setEnabledForTests(false);
-        LibraryMetadataCache.clear();
+        libraryMetadataCache.setEnabledForTests(false);
+        libraryMetadataCache.clear();
       }
     });
 
@@ -111,7 +124,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         collaboratorEmails: ['alice@example.com', 'admin@example.com'],
       });
 
-      const listedInteractive = await LibraryService.getUserLibraries(
+      const listedInteractive = await getUserLibraries(
         'admin_uid',
         'admin@example.com',
         ['owned', 'shared'],
@@ -121,7 +134,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
       expect(listedInteractive.libraries[0]?.callerRole).toBe('owner');
       expect(listedInteractive.libraries[0]?.ownershipType).toBe('shared');
 
-      const listedOauth = await LibraryService.getUserLibraries(
+      const listedOauth = await getUserLibraries(
         'admin_uid',
         'admin@example.com',
         ['owned', 'shared'],
@@ -132,7 +145,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
       expect(listedOauth.libraries[0]?.ownershipType).toBe('shared');
 
       // Support admin updating access map on Alice's library must not inject themselves
-      await LibraryService.updateLibrary(
+      await updateLibrary(
         'admin_uid',
         'admin@example.com',
         'shared_lib',
@@ -159,34 +172,19 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
       });
 
       await expect(
-        LibraryService.verifyLibraryAccess(
-          'u1',
-          'regular@example.com',
-          'lib1',
-          'editor',
-        ),
+        verifyLibraryAccess('u1', 'regular@example.com', 'lib1', 'editor'),
       ).rejects.toThrow(TRPCError);
     });
 
     it('throws UNAUTHORIZED if userId is empty', async () => {
       await expect(
-        LibraryService.verifyLibraryAccess(
-          '',
-          'test@example.com',
-          'lib1',
-          'viewer',
-        ),
+        verifyLibraryAccess('', 'test@example.com', 'lib1', 'viewer'),
       ).rejects.toThrow(TRPCError);
     });
 
     it('throws NOT_FOUND if library document does not exist', async () => {
       await expect(
-        LibraryService.verifyLibraryAccess(
-          'u1',
-          'test@example.com',
-          'nonexistent',
-          'viewer',
-        ),
+        verifyLibraryAccess('u1', 'test@example.com', 'nonexistent', 'viewer'),
       ).rejects.toThrow("Library 'nonexistent' not found");
     });
 
@@ -202,35 +200,20 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
       });
 
       await expect(
-        LibraryService.verifyLibraryAccess(
-          'owner_123',
-          'owner@example.com',
-          'lib1',
-          'editor',
-        ),
+        verifyLibraryAccess('owner_123', 'owner@example.com', 'lib1', 'editor'),
       ).resolves.toBe(true);
 
       await expect(
-        LibraryService.verifyLibraryAccess(
-          'user_456',
-          'Editor@Example.com',
-          'lib1',
-          'editor',
-        ),
+        verifyLibraryAccess('user_456', 'Editor@Example.com', 'lib1', 'editor'),
       ).resolves.toBe(true);
 
-      LibraryMetadataCache.clear();
+      libraryMetadataCache.clear();
       await expect(
-        LibraryService.verifyLibraryAccess(
-          'user_789',
-          'viewer@example.com',
-          'lib1',
-          'editor',
-        ),
+        verifyLibraryAccess('user_789', 'viewer@example.com', 'lib1', 'editor'),
       ).rejects.toThrow("Required role 'editor', but caller has 'viewer'");
 
       await expect(
-        LibraryService.verifyLibraryAccess(
+        verifyLibraryAccess(
           'intruder_uid',
           'stranger@example.com',
           'lib1',
@@ -242,7 +225,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
     });
 
     it('auto-provisions virtual_<userId> personal reading shelf without mock guards', async () => {
-      const ok = await LibraryService.verifyLibraryAccess(
+      const ok = await verifyLibraryAccess(
         'u_virtual',
         'reader@example.com',
         'virtual_u_virtual',
@@ -258,7 +241,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
 
   describe('createLibrary, upsertCollaborator, removeCollaborator & getUserLibraries', () => {
     it('maintains collaboratorEmails array on create/upsert/remove and queries shared libraries via array-contains', async () => {
-      const created = await LibraryService.createLibrary(
+      const created = await createLibrary(
         'owner_1',
         'Owner@Example.com',
         'Owner One',
@@ -281,7 +264,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         role: 'user',
       });
 
-      const upserted = await LibraryService.upsertCollaborator(
+      const upserted = await upsertCollaborator(
         'owner_1',
         'owner@example.com',
         created.id,
@@ -295,7 +278,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         expect.arrayContaining(['owner@example.com', 'friend@example.com']),
       );
 
-      const friendLibs = await LibraryService.getUserLibraries(
+      const friendLibs = await getUserLibraries(
         'friend_uid',
         'Friend@Example.com',
       );
@@ -306,13 +289,13 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         ownershipType: 'shared',
       });
 
-      await LibraryService.removeCollaborator(
+      await removeCollaborator(
         'owner_1',
         'owner@example.com',
         created.id,
         'friend@example.com',
       );
-      const afterRemove = await LibraryService.getUserLibraries(
+      const afterRemove = await getUserLibraries(
         'friend_uid',
         'friend@example.com',
       );
@@ -331,7 +314,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         access: {},
       });
 
-      const result = await LibraryService.getUserLibraries(
+      const result = await getUserLibraries(
         'superadmin_id',
         'nikhil.singhal@gmail.com',
         ['all'],
@@ -354,7 +337,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
       });
 
       await expect(
-        LibraryService.getUserLibraries('owner_1', 'owner@example.com'),
+        getUserLibraries('owner_1', 'owner@example.com'),
       ).rejects.toThrow(/Unrecognized key/);
 
       fake.seedDoc('libraries/lib_shadow_drift', {
@@ -364,7 +347,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
       });
 
       await expect(
-        LibraryService.getUserLibraries('owner_1', 'owner@example.com'),
+        getUserLibraries('owner_1', 'owner@example.com'),
       ).rejects.toThrow(/Unrecognized key/);
     });
   });
@@ -372,22 +355,17 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
   describe('getLibrary with prefetched context data', () => {
     it('reuses prefetched library data and callerRole without extra Firestore reads', async () => {
       const readSpy = vi.spyOn(fake, 'readDocSnapshot');
-      const lib = await LibraryService.getLibrary(
-        'u1',
-        'u1@example.com',
-        'lib1',
-        {
-          skipAccessCheck: true,
-          prefetchedData: {
-            name: 'Prefetched Archive',
-            ownerId: 'u1',
-            ownerName: 'Archivist',
-            bookCount: 42,
-            createdAt: '2026-01-01T00:00:00.000Z',
-          },
-          callerRole: 'owner',
+      const lib = await getLibrary('u1', 'u1@example.com', 'lib1', {
+        skipAccessCheck: true,
+        prefetchedData: {
+          name: 'Prefetched Archive',
+          ownerId: 'u1',
+          ownerName: 'Archivist',
+          bookCount: 42,
+          createdAt: '2026-01-01T00:00:00.000Z',
         },
-      );
+        callerRole: 'owner',
+      });
 
       expect(readSpy).not.toHaveBeenCalled();
       expect(lib.name).toBe('Prefetched Archive');
@@ -419,7 +397,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         missingFlags: ['genre', 'geo'],
       });
 
-      const result = await LibraryService.resetMetadata(
+      const result = await resetMetadata(
         'u1',
         'u1@example.com',
         'lib1',
@@ -461,7 +439,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         addedAt: '2025-05-01T00:00:00.000Z',
       });
 
-      const hydratedLib = await LibraryService.getLibrary(
+      const hydratedLib = await getLibrary(
         'owner_99',
         'owner99@example.com',
         'lib_legacy_shared',
@@ -494,7 +472,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
       });
 
       await expect(
-        LibraryService.uploadImage(
+        uploadImage(
           'u1',
           'u1@example.com',
           'lib1',
@@ -503,7 +481,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         ),
       ).rejects.toThrow("Invalid storage path 'libraries/other_lib/hero.png'");
 
-      const res = await LibraryService.uploadImage(
+      const res = await uploadImage(
         'u1',
         'u1@example.com',
         'lib1',
@@ -521,7 +499,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         role: 'user',
       });
 
-      const collabRes = await LibraryService.getCollaboratorStatuses(
+      const collabRes = await getCollaboratorStatuses(
         'u1',
         'owner@example.com',
         'lib1',
@@ -589,12 +567,9 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         deletedAtMs: 100,
       });
 
-      const delRes = await LibraryService.deleteLibrary(
-        'u1',
-        'owner@example.com',
-        'lib1',
-        {skipAccessCheck: true},
-      );
+      const delRes = await deleteLibrary('u1', 'owner@example.com', 'lib1', {
+        skipAccessCheck: true,
+      });
       expect(delRes.success).toBe(true);
       expect(fake.inspectDoc('libraries/lib1')).toBeUndefined();
       expect(fake.inspectDoc('libraries/lib1/books/b1')).toBeUndefined();
@@ -613,17 +588,17 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
 
     it('uses db.recursiveDelete(libRef) when available on deleteLibrary and caches virtual_<uid> in LibraryMetadataCache', async () => {
       // 1. virtual_<uid> caches in LibraryMetadataCache so second verification performs 0 Firestore reads
-      LibraryMetadataCache.setEnabledForTests(true);
-      LibraryMetadataCache.clear();
+      libraryMetadataCache.setEnabledForTests(true);
+      libraryMetadataCache.clear();
       try {
-        await LibraryService.verifyLibraryAccess(
+        await verifyLibraryAccess(
           'u_cached',
           'cached@example.com',
           'virtual_u_cached',
           'owner',
         );
         const readSpy = vi.spyOn(fake, 'readDocSnapshot');
-        const secondCheck = await LibraryService.verifyLibraryAccess(
+        const secondCheck = await verifyLibraryAccess(
           'u_cached',
           'cached@example.com',
           'virtual_u_cached',
@@ -632,7 +607,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         expect(secondCheck).toBe(true);
         expect(readSpy).not.toHaveBeenCalled();
       } finally {
-        LibraryMetadataCache.setEnabledForTests(null);
+        libraryMetadataCache.setEnabledForTests(null);
       }
 
       // 2. deleteLibrary delegates directly to db.recursiveDelete(libRef) when present
@@ -647,7 +622,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         }
       ).recursiveDelete = recursiveDeleteSpy;
 
-      const delRes = await LibraryService.deleteLibrary(
+      const delRes = await deleteLibrary(
         'u1',
         'owner@example.com',
         'lib_recursive',

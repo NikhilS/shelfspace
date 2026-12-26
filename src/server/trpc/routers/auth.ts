@@ -4,8 +4,14 @@ import {
   authenticatedProcedure,
   adminProcedure,
   publicProcedure,
-  AllowlistService,
-  WaitlistService,
+  listAllowlistUsers,
+  addAllowlistUser,
+  updateAllowlistUserAiPlan,
+  removeAllowlistUser,
+  getWaitlistStatus,
+  joinWaitlist,
+  listWaitlistEntries,
+  reviewWaitlistEntry,
 } from '../../auth';
 import {
   joinWaitlistInputSchema,
@@ -32,7 +38,7 @@ export const authRouter = router({
   }),
 
   listAllowlist: adminProcedure.query(async () => {
-    const users = await AllowlistService.listUsers();
+    const users = await listAllowlistUsers();
     return {users};
   }),
 
@@ -45,7 +51,7 @@ export const authRouter = router({
       }),
     )
     .mutation(async ({input}) => {
-      await AllowlistService.addUser(input.email, input.role, input.hasAiPlan);
+      await addAllowlistUser(input.email, input.role, input.hasAiPlan);
       return {success: true};
     }),
 
@@ -57,7 +63,7 @@ export const authRouter = router({
       }),
     )
     .mutation(async ({input}) => {
-      const updated = await AllowlistService.updateUserAiPlan(
+      const updated = await updateAllowlistUserAiPlan(
         input.email,
         input.hasAiPlan,
       );
@@ -67,18 +73,18 @@ export const authRouter = router({
   removeAllowlistUser: adminProcedure
     .input(z.object({email: safeEmailSchema}))
     .mutation(async ({ctx, input}) => {
-      await AllowlistService.removeUser(input.email, ctx.user.email);
+      await removeAllowlistUser(input.email, ctx.user.email);
       return {success: true};
     }),
 
   getWaitlistStatus: authenticatedProcedure.query(async ({ctx}) => {
-    return WaitlistService.getStatus(ctx.user.email);
+    return getWaitlistStatus(ctx.user.email);
   }),
 
   joinWaitlist: authenticatedProcedure
     .input(joinWaitlistInputSchema)
     .mutation(async ({ctx, input}) => {
-      const entry = await WaitlistService.join({
+      const entry = await joinWaitlist({
         email: ctx.user.email,
         displayName: input?.displayName || ctx.user.displayName,
         photoURL:
@@ -90,14 +96,14 @@ export const authRouter = router({
   listWaitlist: adminProcedure
     .input(listWaitlistInputSchema)
     .query(async ({input}) => {
-      const entries = await WaitlistService.list(input?.status);
+      const entries = await listWaitlistEntries(input?.status);
       return {entries};
     }),
 
   reviewWaitlistEntry: adminProcedure
     .input(reviewWaitlistInputSchema)
     .mutation(async ({ctx, input}) => {
-      return WaitlistService.review({
+      return reviewWaitlistEntry({
         email: input.email,
         action: input.action,
         adminEmail: ctx.user.email,

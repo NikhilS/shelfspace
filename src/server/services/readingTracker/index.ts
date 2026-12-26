@@ -15,14 +15,6 @@ import {
   type TrackBookInput,
 } from './readingTrackerService';
 
-export class ReadingTrackerService {
-  static getExportReviews = getExportReviews;
-  static getPersonalReadingShelf = getPersonalReadingShelf;
-  static getUnreadLibraryBooks = getUnreadLibraryBooks;
-  static searchUnifiedCatalog = searchUnifiedCatalog;
-  static trackBook = trackBook;
-}
-
 export {
   getExportReviews,
   getPersonalReadingShelf,

@@ -1,43 +1,46 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {PermissionService} from './permissions';
-import {LibraryService} from '../services/library';
+import {
+  assertLibraryAccess,
+  assertLibraryReadAccess,
+  assertLibraryWriteAccess,
+  hasSufficientRole,
+} from './permissions';
+import {verifyLibraryAccess} from '../services/library';
 
 vi.mock('../services/library', () => ({
-  LibraryService: {
-    verifyLibraryAccess: vi.fn(),
-  },
+  verifyLibraryAccess: vi.fn(),
 }));
 
-describe('PermissionService server RBAC unit suite', () => {
+describe('permissions server RBAC unit suite', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it('throws UNAUTHORIZED when user or user.uid is missing', async () => {
-    await expect(
-      PermissionService.verifyLibraryAccess(null, 'lib-1'),
-    ).rejects.toMatchObject({code: 'UNAUTHORIZED'});
+    await expect(assertLibraryAccess(null, 'lib-1')).rejects.toMatchObject({
+      code: 'UNAUTHORIZED',
+    });
 
     await expect(
-      PermissionService.verifyLibraryAccess({uid: '', email: ''}, 'lib-1'),
+      assertLibraryAccess({uid: '', email: ''}, 'lib-1'),
     ).rejects.toMatchObject({code: 'UNAUTHORIZED'});
   });
 
-  it('delegates verifyLibraryAccess, verifyLibraryWriteAccess, and verifyLibraryReadAccess with required roles', async () => {
-    vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValue(true);
+  it('delegates assertLibraryAccess, assertLibraryWriteAccess, and assertLibraryReadAccess with required roles', async () => {
+    vi.mocked(verifyLibraryAccess).mockResolvedValue(true);
 
     const user = {uid: 'u-1', email: 'editor@example.com'};
 
-    await PermissionService.verifyLibraryReadAccess('lib-1', user);
-    expect(LibraryService.verifyLibraryAccess).toHaveBeenLastCalledWith(
+    await assertLibraryReadAccess('lib-1', user);
+    expect(verifyLibraryAccess).toHaveBeenLastCalledWith(
       'u-1',
       'editor@example.com',
       'lib-1',
       'viewer',
     );
 
-    await PermissionService.verifyLibraryWriteAccess('lib-1', user);
-    expect(LibraryService.verifyLibraryAccess).toHaveBeenLastCalledWith(
+    await assertLibraryWriteAccess('lib-1', user);
+    expect(verifyLibraryAccess).toHaveBeenLastCalledWith(
       'u-1',
       'editor@example.com',
       'lib-1',
@@ -46,16 +49,16 @@ describe('PermissionService server RBAC unit suite', () => {
   });
 
   it('evaluates role hierarchy accurately via hasSufficientRole', () => {
-    expect(PermissionService.hasSufficientRole('owner', 'owner')).toBe(true);
-    expect(PermissionService.hasSufficientRole('owner', 'editor')).toBe(true);
-    expect(PermissionService.hasSufficientRole('owner', 'viewer')).toBe(true);
+    expect(hasSufficientRole('owner', 'owner')).toBe(true);
+    expect(hasSufficientRole('owner', 'editor')).toBe(true);
+    expect(hasSufficientRole('owner', 'viewer')).toBe(true);
 
-    expect(PermissionService.hasSufficientRole('editor', 'owner')).toBe(false);
-    expect(PermissionService.hasSufficientRole('editor', 'editor')).toBe(true);
-    expect(PermissionService.hasSufficientRole('editor', 'viewer')).toBe(true);
+    expect(hasSufficientRole('editor', 'owner')).toBe(false);
+    expect(hasSufficientRole('editor', 'editor')).toBe(true);
+    expect(hasSufficientRole('editor', 'viewer')).toBe(true);
 
-    expect(PermissionService.hasSufficientRole('viewer', 'owner')).toBe(false);
-    expect(PermissionService.hasSufficientRole('viewer', 'editor')).toBe(false);
-    expect(PermissionService.hasSufficientRole('viewer', 'viewer')).toBe(true);
+    expect(hasSufficientRole('viewer', 'owner')).toBe(false);
+    expect(hasSufficientRole('viewer', 'editor')).toBe(false);
+    expect(hasSufficientRole('viewer', 'viewer')).toBe(true);
   });
 });

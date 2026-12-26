@@ -1,8 +1,9 @@
 import {ENRICHMENT_CONSTANTS} from '../../../constants/enrichment';
 import type {StageEscalationState} from '../../../types';
 import {
-  EnrichmentService,
   type PerBookProgressUpdate,
+  getPipelineStages,
+  triggerBatchEnrichment,
 } from '../enrichmentService';
 import {globalProviderGovernor} from '../scheduler/globalProviderGovernor';
 import {
@@ -122,9 +123,7 @@ export async function runEnrichmentJobWaveLoop(
   heartbeatTimer.unref?.();
 
   try {
-    const configuredStages = EnrichmentService.getPipelineStages(
-      job.enrichmentType,
-    );
+    const configuredStages = getPipelineStages(job.enrichmentType);
     const stages =
       Array.isArray(configuredStages) && configuredStages.length > 0
         ? configuredStages
@@ -242,7 +241,7 @@ export async function runEnrichmentJobWaveLoop(
             };
 
             try {
-              const result = await EnrichmentService.triggerBatchEnrichment(
+              const result = await triggerBatchEnrichment(
                 job.uid,
                 job.userEmail,
                 {

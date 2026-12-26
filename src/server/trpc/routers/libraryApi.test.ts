@@ -1,8 +1,16 @@
 import type * as libraryServiceModule from '../../services/library';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {libraryApiRouter} from './libraryApi';
-import {LibraryService} from '../../services/library';
-import {PermissionService} from '../../auth/permissions';
+import {
+  getUserLibraries,
+  upsertCollaborator,
+  listAllowedDuplicates,
+  allowDuplicateGroup,
+  resetMetadata,
+  curateLibraryHero,
+  updateLibrary,
+} from '../../services/library';
+import {assertLibraryAccess} from '../../auth/permissions';
 import type {SecurityContext} from '../../auth/types';
 import {SUPERADMIN_EMAIL} from '../../auth/superAdmin';
 
@@ -10,30 +18,24 @@ vi.mock('../../services/library', async importOriginal => {
   const actual = await importOriginal<typeof libraryServiceModule>();
   return {
     ...actual,
-    LibraryService: {
-      getUserLibraries: vi.fn(),
-      updateLibrary: vi.fn(),
-      curateLibraryHero: vi.fn(),
-      resetMetadata: vi.fn(),
-      upsertCollaborator: vi.fn(),
-      removeCollaborator: vi.fn(),
-      getCollaboratorStatuses: vi.fn(),
-      listAllowedDuplicates: vi.fn(),
-      allowDuplicateGroup: vi.fn(),
-    },
+    getUserLibraries: vi.fn(),
+    updateLibrary: vi.fn(),
+    curateLibraryHero: vi.fn(),
+    resetMetadata: vi.fn(),
+    upsertCollaborator: vi.fn(),
+    removeCollaborator: vi.fn(),
+    getCollaboratorStatuses: vi.fn(),
+    listAllowedDuplicates: vi.fn(),
+    allowDuplicateGroup: vi.fn(),
   };
 });
 
 vi.mock('../../auth/permissions', () => ({
-  PermissionService: {
-    verifyLibraryAccess: vi.fn(),
-  },
+  assertLibraryAccess: vi.fn(),
 }));
 
 vi.mock('../../services/enrichmentService', () => ({
-  EnrichmentService: {
-    triggerBatchEnrichment: vi.fn(),
-  },
+  triggerBatchEnrichment: vi.fn(),
 }));
 
 describe('libraryApiRouter', () => {
@@ -61,14 +63,14 @@ describe('libraryApiRouter', () => {
         callerRole: 'owner' as const,
       },
     ];
-    vi.mocked(LibraryService.getUserLibraries).mockResolvedValue({
+    vi.mocked(getUserLibraries).mockResolvedValue({
       libraries: mockLibraries,
     });
 
     const caller = libraryApiRouter.createCaller(mockCtx);
     const res = await caller.list({});
 
-    expect(LibraryService.getUserLibraries).toHaveBeenCalledWith(
+    expect(getUserLibraries).toHaveBeenCalledWith(
       'user-123',
       SUPERADMIN_EMAIL,
       ['owned', 'shared'],
@@ -78,14 +80,14 @@ describe('libraryApiRouter', () => {
   });
 
   it('passes specific scopes to LibraryService.getUserLibraries', async () => {
-    vi.mocked(LibraryService.getUserLibraries).mockResolvedValue({
+    vi.mocked(getUserLibraries).mockResolvedValue({
       libraries: [],
     });
 
     const caller = libraryApiRouter.createCaller(mockCtx);
     await caller.list({scopes: ['all']});
 
-    expect(LibraryService.getUserLibraries).toHaveBeenCalledWith(
+    expect(getUserLibraries).toHaveBeenCalledWith(
       'user-123',
       SUPERADMIN_EMAIL,
       ['all'],
@@ -94,11 +96,11 @@ describe('libraryApiRouter', () => {
   });
 
   it('calls LibraryService.upsertCollaborator with owner role check', async () => {
-    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce({
+    vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
       role: 'owner',
       userId: 'user-123',
     });
-    vi.mocked(LibraryService.upsertCollaborator).mockResolvedValueOnce({
+    vi.mocked(upsertCollaborator).mockResolvedValueOnce({
       success: true,
       email: 'friend@example.com',
       role: 'viewer',
@@ -112,13 +114,13 @@ describe('libraryApiRouter', () => {
       role: 'viewer',
     });
 
-    expect(PermissionService.verifyLibraryAccess).toHaveBeenCalledWith(
+    expect(assertLibraryAccess).toHaveBeenCalledWith(
       mockCtx.user,
       'lib-1',
       'owner',
       {allowAdminOverride: true},
     );
-    expect(LibraryService.upsertCollaborator).toHaveBeenCalledWith(
+    expect(upsertCollaborator).toHaveBeenCalledWith(
       'user-123',
       SUPERADMIN_EMAIL,
       'lib-1',
@@ -130,38 +132,35 @@ describe('libraryApiRouter', () => {
   });
 
   it('calls LibraryService.listAllowedDuplicates and allowDuplicateGroup with correct libraryId and bookIds', async () => {
-    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValue({
+    vi.mocked(assertLibraryAccess).mockResolvedValue({
       role: 'editor',
       userId: 'user-123',
     });
-    vi.mocked(LibraryService.listAllowedDuplicates).mockResolvedValueOnce({
+    vi.mocked(listAllowedDuplicates).mockResolvedValueOnce({
       allowedDuplicateGroups: [],
     });
-    vi.mocked(LibraryService.allowDuplicateGroup).mockResolvedValueOnce({
+    vi.mocked(allowDuplicateGroup).mockResolvedValueOnce({
       success: true,
       id: 'dup-1',
     });
 
     const caller = libraryApiRouter.createCaller(mockCtx);
     await caller.listAllowedDuplicates({libraryId: 'lib-1'});
-    expect(LibraryService.listAllowedDuplicates).toHaveBeenCalledWith('lib-1');
+    expect(listAllowedDuplicates).toHaveBeenCalledWith('lib-1');
 
     await caller.allowDuplicateGroup({
       libraryId: 'lib-1',
       bookIds: ['b1', 'b2'],
     });
-    expect(LibraryService.allowDuplicateGroup).toHaveBeenCalledWith('lib-1', [
-      'b1',
-      'b2',
-    ]);
+    expect(allowDuplicateGroup).toHaveBeenCalledWith('lib-1', ['b1', 'b2']);
   });
 
   it('calls LibraryService.resetMetadata with canonical metadataType and editor role check', async () => {
-    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce({
+    vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
       role: 'editor',
       userId: 'user-123',
     });
-    vi.mocked(LibraryService.resetMetadata).mockResolvedValueOnce({
+    vi.mocked(resetMetadata).mockResolvedValueOnce({
       count: 7,
     });
 
@@ -171,7 +170,7 @@ describe('libraryApiRouter', () => {
       metadataType: 'series',
     });
 
-    expect(LibraryService.resetMetadata).toHaveBeenCalledWith(
+    expect(resetMetadata).toHaveBeenCalledWith(
       'user-123',
       SUPERADMIN_EMAIL,
       'lib-1',
@@ -191,12 +190,12 @@ describe('libraryApiRouter', () => {
       hasAiPlan: false,
       libraryAccessCache: new Map(),
     };
-    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValue({
+    vi.mocked(assertLibraryAccess).mockResolvedValue({
       role: 'editor',
       userId: 'editor-1',
     });
-    vi.mocked(LibraryService.resetMetadata).mockResolvedValueOnce({count: 3});
-    vi.mocked(LibraryService.allowDuplicateGroup).mockResolvedValueOnce({
+    vi.mocked(resetMetadata).mockResolvedValueOnce({count: 3});
+    vi.mocked(allowDuplicateGroup).mockResolvedValueOnce({
       success: true,
       id: 'dup-1',
     });
@@ -220,7 +219,7 @@ describe('libraryApiRouter', () => {
   });
 
   it('calls LibraryService.curateLibraryHero and updateLibrary with heroConfig', async () => {
-    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValue({
+    vi.mocked(assertLibraryAccess).mockResolvedValue({
       role: 'editor',
       userId: 'user-123',
     });
@@ -238,12 +237,12 @@ describe('libraryApiRouter', () => {
       totalClusters: 2,
       seed: 19,
     };
-    vi.mocked(LibraryService.curateLibraryHero).mockResolvedValueOnce({
+    vi.mocked(curateLibraryHero).mockResolvedValueOnce({
       heroConfig: mockHeroConfig,
       heroImageUrl: null,
       sampledThemes: ['Art & Design'],
     });
-    vi.mocked(LibraryService.updateLibrary).mockResolvedValueOnce({
+    vi.mocked(updateLibrary).mockResolvedValueOnce({
       success: true,
     });
 
@@ -254,7 +253,7 @@ describe('libraryApiRouter', () => {
       reshuffle: true,
     });
 
-    expect(LibraryService.curateLibraryHero).toHaveBeenCalledWith('lib-1', {
+    expect(curateLibraryHero).toHaveBeenCalledWith('lib-1', {
       style: 'studio_knolling',
       reshuffle: true,
     });
@@ -264,7 +263,7 @@ describe('libraryApiRouter', () => {
       libraryId: 'lib-1',
       heroConfig: mockHeroConfig,
     });
-    expect(LibraryService.updateLibrary).toHaveBeenCalledWith(
+    expect(updateLibrary).toHaveBeenCalledWith(
       'user-123',
       SUPERADMIN_EMAIL,
       'lib-1',

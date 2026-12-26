@@ -1,6 +1,7 @@
 import {FieldValue} from 'firebase-admin/firestore';
 import {z} from 'zod';
 import {
+  type EnrichmentStageContext,
   type CoreBookData,
   type EnrichmentPipelineStage,
   type MetadataBulkFetchOptions,
@@ -25,7 +26,12 @@ export class EmbeddingMetadataProvider implements MetadataPlugin<number[]> {
     {
       id: 'embedding-vector',
       tier: 'embedding',
-      execute: async ({books, options}) => {
+      execute: async ({
+        books,
+        options,
+      }: EnrichmentStageContext<number[]>): Promise<
+        Map<string, StageBookOutcome<number[]>>
+      > => {
         const outcomes = new Map<string, StageBookOutcome<number[]>>();
         if (
           books.length === 0 ||

@@ -2,7 +2,10 @@ import {FieldValue} from 'firebase-admin/firestore';
 import type {BookBatchUpsertInput} from '../../../schemas/book';
 import type {ReadingStatusValue} from '../../../types';
 import {scheduleLibraryHeroEvolution} from '../library';
-import {BookPartitioner, bookDetailsDocConverter} from './bookPartitioner';
+import {
+  bookDetailsDocConverter,
+  partitionUpdatePayload,
+} from './bookPartitioner';
 import {
   buildReadingStateUpsertPayload,
   computeReadingStateKey,
@@ -131,7 +134,7 @@ export async function persistBackgroundOnCreateUpdates(params: {
     }
     const targetOp = opById.get(bookId);
     const baseData = (targetOp?.data || {}) as Record<string, unknown>;
-    const {coreUpdates, heavyUpdates} = BookPartitioner.partitionUpdatePayload(
+    const {coreUpdates, heavyUpdates} = partitionUpdatePayload(
       patch,
       FieldValue.serverTimestamp(),
       {

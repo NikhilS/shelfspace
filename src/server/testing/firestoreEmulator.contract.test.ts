@@ -18,7 +18,7 @@ import {
 import * as adminModule from '../services/firebaseAdmin';
 import {listBooks, syncChanges} from '../services/book/bookReadService';
 import {bookTombstoneConverter} from '../services/book/bookTombstoneLedger';
-import {LibraryMetadataCache} from '../services/library/libraryMetadataCache';
+import {libraryMetadataCache} from '../services/library/libraryMetadataCache';
 import {enrichmentJobConverter} from '../services/enrichmentJobCoordinator/jobStore';
 import {
   oauthAuthCodeDocConverter,
@@ -50,7 +50,7 @@ describe.runIf(HAS_EMULATOR)(
 
     beforeEach(() => {
       vi.restoreAllMocks();
-      LibraryMetadataCache.clear();
+      libraryMetadataCache.clear();
       vi.spyOn(adminModule, 'getAdminDb').mockReturnValue(db);
     });
 

@@ -147,6 +147,7 @@ export type {
   PublicStageBooksResponse,
 };
 
+/** Firestore-compatible timestamp shape accepted across client and Admin SDK boundaries. */
 export interface Timestamp {
   seconds?: number;
   nanoseconds?: number;
@@ -154,13 +155,17 @@ export interface Timestamp {
   toMillis?: () => number;
 }
 
+/** Normalized date representation accepted by date utilities across client and server. */
 export type FirestoreDate = Timestamp | Date | string | number;
 
+/** Canonical per-user reading progress status for a catalog or external book. */
 export type ReadingStatusValue =
   'unset' | 'want_to_read' | 'reading' | 'finished' | 'abandoned';
 
+/** Distinguishes physical/digital shelf copies (`owned`) from virtual reading-only entries (`unowned`). */
 export type OwnershipStatus = 'owned' | 'unowned';
 
+/** Client-facing library record hydrated with caller RBAC metadata and optional hero showcase config. */
 export interface Library {
   id: string;
   name: string;
@@ -182,6 +187,7 @@ export interface Library {
   canEdit?: boolean;
 }
 
+/** Unified client-facing book view combining slim `/books/{id}` core fields, optional heavy `/bookDetails/{id}` prose, and per-user `readingStates` overlay. */
 export interface Book extends Omit<
   BookDetails,
   'synopsis' | 'authorBio' | 'isbn' | 'coverUrl' | 'publishedDate'
@@ -220,6 +226,7 @@ export interface Book extends Omit<
   clusterCoordinates?: ClusterCoordinates;
 }
 
+/** Structured diagnostic telemetry payload emitted across client and server instrumentation choke points. */
 export interface TelemetryLogPayload {
   fromCache?: boolean;
   durationMs?: number;

@@ -13,7 +13,7 @@ export type CatalogProviderId =
   | 'inventaire-wikidata'
   | 'longitood-cover'
   | 'library-of-congress'
-  | (string & {});
+  | (string & Record<never, never>);
 
 export interface ProviderCapabilities {
   isbnSearch: boolean;

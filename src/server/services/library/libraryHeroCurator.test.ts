@@ -15,7 +15,7 @@ import {
   generateAndSaveAiHero,
   healLibraryHeroOnBooksRemoved,
 } from './libraryHeroCurator';
-import {LibraryMetadataCache} from './libraryMetadataCache';
+import {libraryMetadataCache} from './libraryMetadataCache';
 
 const mockGenerateLibraryHeroImage = vi.hoisted(() =>
   vi.fn<(...args: unknown[]) => Promise<string | null>>(),
@@ -89,7 +89,7 @@ describe('libraryHeroCurator', () => {
   beforeEach(() => {
     activeFakeDb = createFakeFirestore().db;
     clearCoverQualityCacheForTests();
-    LibraryMetadataCache.invalidate('lib-1');
+    libraryMetadataCache.invalidate('lib-1');
   });
 
   afterEach(() => {

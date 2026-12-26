@@ -5,8 +5,23 @@ import {
   aiProtectedProcedure,
   libraryProcedure,
 } from '../trpc';
-import {PermissionService} from '../../auth';
-import {LibraryService} from '../../services/library';
+import {assertLibraryAccess} from '../../auth';
+import {
+  getUserLibraries,
+  getLibrary,
+  createLibrary,
+  updateLibrary,
+  curateLibraryHero,
+  generateAndSaveAiHero,
+  upsertCollaborator,
+  removeCollaborator,
+  getCollaboratorStatuses,
+  deleteLibrary,
+  listAllowedDuplicates,
+  allowDuplicateGroup,
+  resetMetadata,
+  uploadImage,
+} from '../../services/library';
 import {
   libraryCurateHeroSchema,
   libraryHeroConfigSchema,
@@ -41,7 +56,7 @@ export const libraryApiRouter = router({
           allowAdminOverride,
         );
       }
-      return await LibraryService.getUserLibraries(
+      return await getUserLibraries(
         ctx.user.uid,
         ctx.user.email,
         scopes,
@@ -52,16 +67,11 @@ export const libraryApiRouter = router({
   get: libraryProcedure('viewer')
     .input(z.object({libraryId: safeIdSchema}))
     .query(async ({ctx, input}) => {
-      return await LibraryService.getLibrary(
-        ctx.user.uid,
-        ctx.user.email,
-        input.libraryId,
-        {
-          skipAccessCheck: true,
-          prefetchedData: ctx.libraryData,
-          callerRole: ctx.callerRole,
-        },
-      );
+      return await getLibrary(ctx.user.uid, ctx.user.email, input.libraryId, {
+        skipAccessCheck: true,
+        prefetchedData: ctx.libraryData,
+        callerRole: ctx.callerRole,
+      });
     }),
 
   create: protectedProcedure
@@ -72,7 +82,7 @@ export const libraryApiRouter = router({
       }),
     )
     .mutation(async ({ctx, input}) => {
-      return await LibraryService.createLibrary(
+      return await createLibrary(
         ctx.user.uid,
         ctx.user.email,
         ctx.user.displayName || ctx.user.name,
@@ -94,7 +104,7 @@ export const libraryApiRouter = router({
     )
     .mutation(async ({ctx, input}) => {
       const {libraryId, ...updates} = input;
-      return await LibraryService.updateLibrary(
+      return await updateLibrary(
         ctx.user.uid,
         ctx.user.email,
         libraryId,
@@ -106,7 +116,7 @@ export const libraryApiRouter = router({
   curateHero: libraryProcedure('editor')
     .input(libraryCurateHeroSchema)
     .mutation(async ({input}) => {
-      return await LibraryService.curateLibraryHero(input.libraryId, {
+      return await curateLibraryHero(input.libraryId, {
         style: input.style,
         reshuffle: input.reshuffle,
       });
@@ -121,13 +131,10 @@ export const libraryApiRouter = router({
       }),
     )
     .mutation(async ({ctx, input}) => {
-      await PermissionService.verifyLibraryAccess(
-        ctx.user,
-        input.libraryId,
-        'editor',
-        {allowAdminOverride: ctx.allowAdminOverride},
-      );
-      return await LibraryService.generateAndSaveAiHero(
+      await assertLibraryAccess(ctx.user, input.libraryId, 'editor', {
+        allowAdminOverride: ctx.allowAdminOverride,
+      });
+      return await generateAndSaveAiHero(
         ctx.user.uid,
         ctx.user.email,
         input.libraryId,
@@ -147,7 +154,7 @@ export const libraryApiRouter = router({
       }),
     )
     .mutation(async ({ctx, input}) => {
-      return await LibraryService.upsertCollaborator(
+      return await upsertCollaborator(
         ctx.user.uid,
         ctx.user.email,
         input.libraryId,
@@ -165,7 +172,7 @@ export const libraryApiRouter = router({
       }),
     )
     .mutation(async ({ctx, input}) => {
-      return await LibraryService.removeCollaborator(
+      return await removeCollaborator(
         ctx.user.uid,
         ctx.user.email,
         input.libraryId,
@@ -177,7 +184,7 @@ export const libraryApiRouter = router({
   getCollaborators: libraryProcedure('owner')
     .input(z.object({libraryId: safeIdSchema}))
     .query(async ({ctx, input}) => {
-      return await LibraryService.getCollaboratorStatuses(
+      return await getCollaboratorStatuses(
         ctx.user.uid,
         ctx.user.email,
         input.libraryId,
@@ -188,7 +195,7 @@ export const libraryApiRouter = router({
   delete: libraryProcedure('owner')
     .input(z.object({libraryId: safeIdSchema}))
     .mutation(async ({ctx, input}) => {
-      return await LibraryService.deleteLibrary(
+      return await deleteLibrary(
         ctx.user.uid,
         ctx.user.email,
         input.libraryId,
@@ -199,7 +206,7 @@ export const libraryApiRouter = router({
   listAllowedDuplicates: libraryProcedure('viewer')
     .input(z.object({libraryId: safeIdSchema}))
     .query(async ({input}) => {
-      return await LibraryService.listAllowedDuplicates(input.libraryId);
+      return await listAllowedDuplicates(input.libraryId);
     }),
 
   allowDuplicateGroup: libraryProcedure('editor')
@@ -210,16 +217,13 @@ export const libraryApiRouter = router({
       }),
     )
     .mutation(async ({input}) => {
-      return await LibraryService.allowDuplicateGroup(
-        input.libraryId,
-        input.bookIds,
-      );
+      return await allowDuplicateGroup(input.libraryId, input.bookIds);
     }),
 
   resetMetadata: libraryProcedure('editor')
     .input(libraryResetMetadataSchema)
     .mutation(async ({ctx, input}) => {
-      return await LibraryService.resetMetadata(
+      return await resetMetadata(
         ctx.user.uid,
         ctx.user.email,
         input.libraryId,
@@ -231,7 +235,7 @@ export const libraryApiRouter = router({
   uploadImage: libraryProcedure('editor')
     .input(libraryUploadImageSchema)
     .mutation(async ({ctx, input}) => {
-      return await LibraryService.uploadImage(
+      return await uploadImage(
         ctx.user.uid,
         ctx.user.email,
         input.libraryId,

@@ -564,475 +564,471 @@ export const bookDocConverter = {
   },
 };
 
-export class BookPartitioner {
-  static partitionCreatePayload(
-    input: Record<string, unknown>,
-    bookId: string,
-    userId?: string,
-    serverTimestamp?: unknown,
-  ): {
-    cleanCore: StoredBookWritePayload;
-    cleanHeavy: StoredBookDetailsDoc;
-    bookDetailsMetadata: BookDetailsMetadata;
-  } {
-    const rawInput: Record<string, unknown> = {};
-    for (const [key, val] of Object.entries(input)) {
-      if (isUnsafeFieldKey(key)) {
-        continue;
-      }
-      if (ALLOWED_CORE_BOOK_FIELDS.has(key)) {
-        rawInput[key] = val;
-      }
+export function partitionCreatePayload(
+  input: Record<string, unknown>,
+  bookId: string,
+  userId?: string,
+  serverTimestamp?: unknown,
+): {
+  cleanCore: StoredBookWritePayload;
+  cleanHeavy: StoredBookDetailsDoc;
+  bookDetailsMetadata: BookDetailsMetadata;
+} {
+  const rawInput: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(input)) {
+    if (isUnsafeFieldKey(key)) {
+      continue;
     }
-
-    const heavyData: Record<string, unknown> = {};
-    if (input.synopsis !== undefined && input.synopsis !== null) {
-      heavyData.synopsis = input.synopsis;
+    if (ALLOWED_CORE_BOOK_FIELDS.has(key)) {
+      rawInput[key] = val;
     }
-    if (input.authorBio !== undefined && input.authorBio !== null) {
-      heavyData.authorBio = input.authorBio;
-    }
-    if (input.embedding !== undefined && input.embedding !== null) {
-      heavyData.embedding = input.embedding;
-    }
-    if (
-      input.clusterCoordinates !== undefined &&
-      input.clusterCoordinates !== null
-    ) {
-      heavyData.clusterCoordinates = input.clusterCoordinates;
-    }
+  }
 
-    const cleanHeavy = Object.fromEntries(
-      Object.entries(heavyData).filter(
-        ([, v]) => v !== undefined && v !== null && v !== '',
-      ),
-    ) as BookDetailsPayload;
+  const heavyData: Record<string, unknown> = {};
+  if (input.synopsis !== undefined && input.synopsis !== null) {
+    heavyData.synopsis = input.synopsis;
+  }
+  if (input.authorBio !== undefined && input.authorBio !== null) {
+    heavyData.authorBio = input.authorBio;
+  }
+  if (input.embedding !== undefined && input.embedding !== null) {
+    heavyData.embedding = input.embedding;
+  }
+  if (
+    input.clusterCoordinates !== undefined &&
+    input.clusterCoordinates !== null
+  ) {
+    heavyData.clusterCoordinates = input.clusterCoordinates;
+  }
 
-    const existingMeta =
-      input.bookDetailsMetadata &&
-      typeof input.bookDetailsMetadata === 'object' &&
-      !Array.isArray(input.bookDetailsMetadata)
-        ? (input.bookDetailsMetadata as BookDetailsMetadata)
-        : {};
-    const bookDetailsMetadata: BookDetailsMetadata = {
-      hasSynopsis:
-        Boolean(cleanHeavy.synopsis) || Boolean(existingMeta.hasSynopsis),
-      hasAuthorBio:
-        Boolean(cleanHeavy.authorBio) || Boolean(existingMeta.hasAuthorBio),
-      hasEmbedding:
-        Boolean(
-          Array.isArray(cleanHeavy.embedding) &&
-          cleanHeavy.embedding.length > 0,
-        ) || Boolean(existingMeta.hasEmbedding),
-      hasClusterCoordinates:
-        Boolean(cleanHeavy.clusterCoordinates) ||
-        Boolean(existingMeta.hasClusterCoordinates),
-    };
+  const cleanHeavy = Object.fromEntries(
+    Object.entries(heavyData).filter(
+      ([, v]) => v !== undefined && v !== null && v !== '',
+    ),
+  ) as BookDetailsPayload;
 
-    delete rawInput.readingStatus;
+  const existingMeta =
+    input.bookDetailsMetadata &&
+    typeof input.bookDetailsMetadata === 'object' &&
+    !Array.isArray(input.bookDetailsMetadata)
+      ? (input.bookDetailsMetadata as BookDetailsMetadata)
+      : {};
+  const bookDetailsMetadata: BookDetailsMetadata = {
+    hasSynopsis:
+      Boolean(cleanHeavy.synopsis) || Boolean(existingMeta.hasSynopsis),
+    hasAuthorBio:
+      Boolean(cleanHeavy.authorBio) || Boolean(existingMeta.hasAuthorBio),
+    hasEmbedding:
+      Boolean(
+        Array.isArray(cleanHeavy.embedding) && cleanHeavy.embedding.length > 0,
+      ) || Boolean(existingMeta.hasEmbedding),
+    hasClusterCoordinates:
+      Boolean(cleanHeavy.clusterCoordinates) ||
+      Boolean(existingMeta.hasClusterCoordinates),
+  };
 
-    const titleStr = (input.title as string) || '';
-    const authorStr = (input.author as string) || 'Unknown Author';
-    const isbnStr = input.isbn as string | undefined;
-    const seriesStr = input.series as string | undefined;
+  delete rawInput.readingStatus;
 
-    const computedCleanIsbn = normalizeIsbnForDedupe(isbnStr);
-    const computedDedupeKey = computeBookDedupeKey(titleStr, authorStr);
-    const computedSearchTokens = computeBookSearchTokens({
-      title: titleStr,
-      author: authorStr,
-      isbn: isbnStr,
-      series: seriesStr,
-    });
-    const computedPrimaryGenreLower = computePrimaryGenreLower(
-      rawInput.primaryGenre,
-    );
-    const computedMissingFlags = computeBookMissingFlags(
-      {
-        geoMetadata: rawInput.geoMetadata,
-        temporalMetadata: rawInput.temporalMetadata,
-        primaryGenre: rawInput.primaryGenre,
-        coverUrl: rawInput.coverUrl,
-        series: rawInput.series,
-      },
-      bookDetailsMetadata,
-    );
+  const titleStr = (input.title as string) || '';
+  const authorStr = (input.author as string) || 'Unknown Author';
+  const isbnStr = input.isbn as string | undefined;
+  const seriesStr = input.series as string | undefined;
 
-    const coreData: Record<string, unknown> = {
-      ...rawInput,
-      id: bookId,
-      title: input.title,
-      author: authorStr,
-      format: input.format || 'physical',
-      ...(computedCleanIsbn ? {cleanIsbn: computedCleanIsbn} : {}),
-      ...(computedDedupeKey ? {dedupeKey: computedDedupeKey} : {}),
-      ...(computedSearchTokens.length > 0
-        ? {searchTokens: computedSearchTokens}
-        : {}),
-      ...(computedPrimaryGenreLower
-        ? {primaryGenreLower: computedPrimaryGenreLower}
-        : {}),
-      missingFlags: computedMissingFlags,
-      addedBy: userId || null,
-      addedAt: serverTimestamp,
-      updatedAt: serverTimestamp,
-      bookDetailsMetadata,
-    };
+  const computedCleanIsbn = normalizeIsbnForDedupe(isbnStr);
+  const computedDedupeKey = computeBookDedupeKey(titleStr, authorStr);
+  const computedSearchTokens = computeBookSearchTokens({
+    title: titleStr,
+    author: authorStr,
+    isbn: isbnStr,
+    series: seriesStr,
+  });
+  const computedPrimaryGenreLower = computePrimaryGenreLower(
+    rawInput.primaryGenre,
+  );
+  const computedMissingFlags = computeBookMissingFlags(
+    {
+      geoMetadata: rawInput.geoMetadata,
+      temporalMetadata: rawInput.temporalMetadata,
+      primaryGenre: rawInput.primaryGenre,
+      coverUrl: rawInput.coverUrl,
+      series: rawInput.series,
+    },
+    bookDetailsMetadata,
+  );
 
-    if (!computedPrimaryGenreLower) {
-      delete coreData.primaryGenreLower;
-    }
+  const coreData: Record<string, unknown> = {
+    ...rawInput,
+    id: bookId,
+    title: input.title,
+    author: authorStr,
+    format: input.format || 'physical',
+    ...(computedCleanIsbn ? {cleanIsbn: computedCleanIsbn} : {}),
+    ...(computedDedupeKey ? {dedupeKey: computedDedupeKey} : {}),
+    ...(computedSearchTokens.length > 0
+      ? {searchTokens: computedSearchTokens}
+      : {}),
+    ...(computedPrimaryGenreLower
+      ? {primaryGenreLower: computedPrimaryGenreLower}
+      : {}),
+    missingFlags: computedMissingFlags,
+    addedBy: userId || null,
+    addedAt: serverTimestamp,
+    updatedAt: serverTimestamp,
+    bookDetailsMetadata,
+  };
 
-    HEAVY_FIELDS.forEach(f => {
-      delete coreData[f];
-    });
+  if (!computedPrimaryGenreLower) {
+    delete coreData.primaryGenreLower;
+  }
 
-    const cleanCore = Object.fromEntries(
-      Object.entries(coreData).filter(([, v]) => v !== undefined),
-    ) as StoredBookWritePayload;
+  HEAVY_FIELDS.forEach(f => {
+    delete coreData[f];
+  });
 
-    validateFirestoreWritePayload(storedBookDocSchema, cleanCore, {
-      entity: 'StoredBookDoc',
-      documentPath: `books/${bookId}`,
+  const cleanCore = Object.fromEntries(
+    Object.entries(coreData).filter(([, v]) => v !== undefined),
+  ) as StoredBookWritePayload;
+
+  validateFirestoreWritePayload(storedBookDocSchema, cleanCore, {
+    entity: 'StoredBookDoc',
+    documentPath: `books/${bookId}`,
+    operation: 'create',
+  });
+  if (Object.keys(cleanHeavy).length > 0) {
+    validateFirestoreWritePayload(storedBookDetailsDocSchema, cleanHeavy, {
+      entity: 'StoredBookDetailsDoc',
+      documentPath: `bookDetails/${bookId}`,
       operation: 'create',
     });
-    if (Object.keys(cleanHeavy).length > 0) {
-      validateFirestoreWritePayload(storedBookDetailsDocSchema, cleanHeavy, {
-        entity: 'StoredBookDetailsDoc',
-        documentPath: `bookDetails/${bookId}`,
-        operation: 'create',
-      });
-    }
-
-    return {cleanCore, cleanHeavy, bookDetailsMetadata};
   }
 
-  static partitionUpdatePayload(
-    updates: Record<string, unknown>,
-    serverTimestamp?: unknown,
-    options?: PartitionUpdateOptions,
-  ): {
-    coreUpdates: StoredBookWritePayload;
-    heavyUpdates: Partial<StoredBookDetailsDoc> & Record<string, unknown>;
-  } {
-    const coreUpdates: StoredBookWritePayload = {};
-    const heavyUpdates: Record<string, unknown> = {};
+  return {cleanCore, cleanHeavy, bookDetailsMetadata};
+}
 
-    for (const [key, value] of Object.entries(updates)) {
-      if (value === undefined) {
-        continue;
-      }
-      if (isUnsafeFieldKey(key)) {
-        continue;
-      }
+export function partitionUpdatePayload(
+  updates: Record<string, unknown>,
+  serverTimestamp?: unknown,
+  options?: PartitionUpdateOptions,
+): {
+  coreUpdates: StoredBookWritePayload;
+  heavyUpdates: Partial<StoredBookDetailsDoc> & Record<string, unknown>;
+} {
+  const coreUpdates: StoredBookWritePayload = {};
+  const heavyUpdates: Record<string, unknown> = {};
 
-      if (HEAVY_FIELDS.has(key)) {
-        heavyUpdates[key] = value;
-      } else if (ALLOWED_CORE_BOOK_FIELDS.has(key)) {
-        coreUpdates[key] = value;
-      }
+  for (const [key, value] of Object.entries(updates)) {
+    if (value === undefined) {
+      continue;
+    }
+    if (isUnsafeFieldKey(key)) {
+      continue;
     }
 
-    if (typeof coreUpdates.isbn === 'string') {
-      const cleanIsbn = normalizeIsbnForDedupe(coreUpdates.isbn);
-      if (cleanIsbn) {
-        coreUpdates.cleanIsbn = cleanIsbn;
-      }
+    if (HEAVY_FIELDS.has(key)) {
+      heavyUpdates[key] = value;
+    } else if (ALLOWED_CORE_BOOK_FIELDS.has(key)) {
+      coreUpdates[key] = value;
     }
+  }
 
-    if ('primaryGenre' in coreUpdates) {
-      const lowerGenre = computePrimaryGenreLower(coreUpdates.primaryGenre);
-      coreUpdates.primaryGenreLower = lowerGenre ?? FieldValue.delete();
-    } else if (
-      options?.existingBook?.primaryGenre &&
-      options.existingBook.primaryGenreLower === undefined
-    ) {
-      const backfilledLower = computePrimaryGenreLower(
-        options.existingBook.primaryGenre,
-      );
-      if (backfilledLower) {
-        coreUpdates.primaryGenreLower = backfilledLower;
-      }
+  if (typeof coreUpdates.isbn === 'string') {
+    const cleanIsbn = normalizeIsbnForDedupe(coreUpdates.isbn);
+    if (cleanIsbn) {
+      coreUpdates.cleanIsbn = cleanIsbn;
     }
+  }
 
-    const hasTitleUpdate = typeof coreUpdates.title === 'string';
-    const hasAuthorUpdate = typeof coreUpdates.author === 'string';
-    const hasSeriesUpdate = typeof coreUpdates.series === 'string';
-    const hasIsbnUpdate = typeof coreUpdates.isbn === 'string';
-
-    const effectiveTitle = hasTitleUpdate
-      ? (coreUpdates.title as string)
-      : options?.existingBook?.title;
-    const effectiveAuthor = hasAuthorUpdate
-      ? (coreUpdates.author as string)
-      : options?.existingBook?.author;
-    const effectiveIsbn = hasIsbnUpdate
-      ? (coreUpdates.isbn as string)
-      : options?.existingBook?.isbn;
-    const effectiveSeries = hasSeriesUpdate
-      ? (coreUpdates.series as string)
-      : (options?.existingBook?.series ?? undefined);
-
-    if (
-      (hasTitleUpdate || hasAuthorUpdate) &&
-      effectiveTitle &&
-      effectiveAuthor
-    ) {
-      const dedupeKey = computeBookDedupeKey(effectiveTitle, effectiveAuthor);
-      if (dedupeKey) {
-        coreUpdates.dedupeKey = dedupeKey;
-      }
-    }
-
-    if (hasTitleUpdate || hasAuthorUpdate || hasSeriesUpdate || hasIsbnUpdate) {
-      if (effectiveTitle && effectiveAuthor) {
-        const searchTokens = computeBookSearchTokens({
-          title: effectiveTitle,
-          author: effectiveAuthor,
-          isbn: effectiveIsbn,
-          series: effectiveSeries,
-        });
-        if (searchTokens.length > 0) {
-          coreUpdates.searchTokens = searchTokens;
-        }
-      } else if (
-        !hasTitleUpdate &&
-        !hasAuthorUpdate &&
-        (hasSeriesUpdate || hasIsbnUpdate)
-      ) {
-        const deltaTokens = computeBookSearchTokens({
-          isbn: hasIsbnUpdate ? coreUpdates.isbn : undefined,
-          series: hasSeriesUpdate ? (coreUpdates.series as string) : undefined,
-        });
-        if (deltaTokens.length > 0) {
-          coreUpdates.searchTokens = FieldValue.arrayUnion(...deltaTokens);
-        }
-      } else {
-        const searchTokens = computeBookSearchTokens({
-          title: effectiveTitle,
-          author: effectiveAuthor,
-          isbn: effectiveIsbn,
-          series: effectiveSeries,
-        });
-        if (searchTokens.length > 0) {
-          coreUpdates.searchTokens = searchTokens;
-        }
-      }
-    }
-
-    delete coreUpdates.readingStatus;
-
-    const explicitMetaPatch: Partial<BookDetailsMetadata> = {};
-    if (
-      coreUpdates.bookDetailsMetadata &&
-      typeof coreUpdates.bookDetailsMetadata === 'object'
-    ) {
-      const explicitMeta = coreUpdates.bookDetailsMetadata as Record<
-        string,
-        unknown
-      >;
-      for (const [metaKey, metaVal] of Object.entries(explicitMeta)) {
-        if (typeof metaVal === 'boolean') {
-          coreUpdates[`bookDetailsMetadata.${metaKey}`] = metaVal;
-          explicitMetaPatch[metaKey as keyof BookDetailsMetadata] = metaVal;
-        }
-      }
-      delete coreUpdates.bookDetailsMetadata;
-    }
-
-    if (Object.keys(heavyUpdates).length > 0) {
-      if (heavyUpdates.synopsis !== undefined) {
-        const hasSyn = Boolean(heavyUpdates.synopsis);
-        coreUpdates['bookDetailsMetadata.hasSynopsis'] = hasSyn;
-        explicitMetaPatch.hasSynopsis = hasSyn;
-      }
-      if (heavyUpdates.authorBio !== undefined) {
-        const hasBio = Boolean(heavyUpdates.authorBio);
-        coreUpdates['bookDetailsMetadata.hasAuthorBio'] = hasBio;
-        explicitMetaPatch.hasAuthorBio = hasBio;
-      }
-      if (heavyUpdates.embedding !== undefined) {
-        const hasEmb = Boolean(
-          Array.isArray(heavyUpdates.embedding) &&
-          heavyUpdates.embedding.length > 0,
-        );
-        coreUpdates['bookDetailsMetadata.hasEmbedding'] = hasEmb;
-        explicitMetaPatch.hasEmbedding = hasEmb;
-      }
-      if (heavyUpdates.clusterCoordinates !== undefined) {
-        const hasCoords = Boolean(heavyUpdates.clusterCoordinates);
-        coreUpdates['bookDetailsMetadata.hasClusterCoordinates'] = hasCoords;
-        explicitMetaPatch.hasClusterCoordinates = hasCoords;
-      }
-    }
-
-    const existingFull = options?.existingBook;
-    const hasFullExistingContext = Boolean(
-      existingFull &&
-      ('id' in existingFull ||
-        'bookDetailsMetadata' in existingFull ||
-        'missingFlags' in existingFull),
+  if ('primaryGenre' in coreUpdates) {
+    const lowerGenre = computePrimaryGenreLower(coreUpdates.primaryGenre);
+    coreUpdates.primaryGenreLower = lowerGenre ?? FieldValue.delete();
+  } else if (
+    options?.existingBook?.primaryGenre &&
+    options.existingBook.primaryGenreLower === undefined
+  ) {
+    const backfilledLower = computePrimaryGenreLower(
+      options.existingBook.primaryGenre,
     );
-    if (hasFullExistingContext && existingFull) {
-      const effectiveGeo =
-        'geoMetadata' in coreUpdates
-          ? isClearedFieldValue(coreUpdates.geoMetadata)
-            ? undefined
-            : coreUpdates.geoMetadata
-          : existingFull.geoMetadata;
-      const effectiveTemporal =
-        'temporalMetadata' in coreUpdates
-          ? isClearedFieldValue(coreUpdates.temporalMetadata)
-            ? undefined
-            : coreUpdates.temporalMetadata
-          : existingFull.temporalMetadata;
-      const effectiveGenre =
-        'primaryGenre' in coreUpdates
-          ? isClearedFieldValue(coreUpdates.primaryGenre)
-            ? undefined
-            : coreUpdates.primaryGenre
-          : existingFull.primaryGenre;
-      const effectiveCover =
-        'coverUrl' in coreUpdates
-          ? isClearedFieldValue(coreUpdates.coverUrl)
-            ? undefined
-            : coreUpdates.coverUrl
-          : existingFull.coverUrl;
-      const effectiveSeriesVal =
-        'series' in coreUpdates
-          ? isClearedFieldValue(coreUpdates.series)
-            ? undefined
-            : coreUpdates.series
-          : existingFull.series;
-      const effectiveDetailsMeta: BookDetailsMetadata = {
-        ...(existingFull.bookDetailsMetadata || {}),
-        ...explicitMetaPatch,
-      };
-      coreUpdates.missingFlags = computeBookMissingFlags(
-        {
-          geoMetadata: effectiveGeo,
-          temporalMetadata: effectiveTemporal,
-          primaryGenre: effectiveGenre,
-          coverUrl: effectiveCover,
-          series: effectiveSeriesVal,
-        },
-        effectiveDetailsMeta,
-      );
-    } else if (coreUpdates.missingFlags === undefined) {
-      const satisfiedFlags: string[] = [];
-      if (
-        'geoMetadata' in coreUpdates &&
-        !isClearedFieldValue(coreUpdates.geoMetadata)
-      ) {
-        satisfiedFlags.push('geo');
-      }
-      if (
-        'temporalMetadata' in coreUpdates &&
-        !isClearedFieldValue(coreUpdates.temporalMetadata)
-      ) {
-        satisfiedFlags.push('temporal');
-      }
-      if (
-        'primaryGenre' in coreUpdates &&
-        typeof coreUpdates.primaryGenre === 'string' &&
-        coreUpdates.primaryGenre.trim().length > 0
-      ) {
-        satisfiedFlags.push('genre');
-      }
-      if (
-        'coverUrl' in coreUpdates &&
-        typeof coreUpdates.coverUrl === 'string' &&
-        coreUpdates.coverUrl.trim().length > 0
-      ) {
-        satisfiedFlags.push('coverImage');
-      }
-      if (
-        'series' in coreUpdates &&
-        typeof coreUpdates.series === 'string' &&
-        coreUpdates.series.trim().length > 0
-      ) {
-        satisfiedFlags.push('series');
-      }
-      if (explicitMetaPatch.hasSynopsis === true) {
-        satisfiedFlags.push('synopsis');
-      }
-      if (explicitMetaPatch.hasAuthorBio === true) {
-        satisfiedFlags.push('authorBio');
-      }
-      if (explicitMetaPatch.hasEmbedding === true) {
-        satisfiedFlags.push('embedding');
-      }
-      if (satisfiedFlags.length > 0) {
-        coreUpdates.missingFlags = FieldValue.arrayRemove(...satisfiedFlags);
-      }
+    if (backfilledLower) {
+      coreUpdates.primaryGenreLower = backfilledLower;
     }
-
-    if (serverTimestamp !== undefined) {
-      coreUpdates.updatedAt = serverTimestamp;
-    }
-
-    validateFirestoreWritePayload(storedBookDocSchema.partial(), coreUpdates, {
-      entity: 'StoredBookDoc',
-      operation: 'update',
-    });
-    if (Object.keys(heavyUpdates).length > 0) {
-      validateFirestoreWritePayload(
-        storedBookDetailsDocSchema.partial(),
-        heavyUpdates,
-        {
-          entity: 'StoredBookDetailsDoc',
-          operation: 'update',
-        },
-      );
-    }
-
-    return {coreUpdates, heavyUpdates};
   }
 
-  static mergeBookAndDetails(
-    bookId: string,
-    bookData: Partial<StoredBookDoc> | Partial<Book>,
-    heavyData?: StoredBookDetailsDoc,
-  ): Book {
-    const normalizedAddedAt =
-      normalizeFirestoreTimestamp(bookData.addedAt) || new Date().toISOString();
-    const normalizedUpdatedAt = normalizeFirestoreTimestamp(bookData.updatedAt);
-    const hasSearchTokens =
-      ('hasSearchTokens' in bookData && Boolean(bookData.hasSearchTokens)) ||
-      (Array.isArray(bookData.searchTokens) &&
-        bookData.searchTokens.length > 0);
-    const baseFields = bookData as Partial<Book>;
+  const hasTitleUpdate = typeof coreUpdates.title === 'string';
+  const hasAuthorUpdate = typeof coreUpdates.author === 'string';
+  const hasSeriesUpdate = typeof coreUpdates.series === 'string';
+  const hasIsbnUpdate = typeof coreUpdates.isbn === 'string';
 
-    const merged: Book = {
-      ...baseFields,
-      title: bookData.title || 'Untitled Book',
-      author: bookData.author || 'Unknown Author',
-      addedBy: bookData.addedBy ?? null,
-      addedAt: normalizedAddedAt,
-      ...(normalizedUpdatedAt ? {updatedAt: normalizedUpdatedAt} : {}),
-      id: bookId,
-      primaryGenre: bookData.primaryGenre || undefined,
-      subgenres: Array.isArray(bookData.subgenres) ? bookData.subgenres : [],
-      isCustomPrimary: Boolean(bookData.isCustomPrimary),
-      ...(hasSearchTokens ? {hasSearchTokens: true} : {}),
-      ...(heavyData?.synopsis ? {synopsis: heavyData.synopsis} : {}),
-      ...(heavyData?.authorBio ? {authorBio: heavyData.authorBio} : {}),
-      ...(heavyData?.embedding ? {embedding: heavyData.embedding} : {}),
-      ...(heavyData?.clusterCoordinates
-        ? {clusterCoordinates: heavyData.clusterCoordinates}
-        : {}),
+  const effectiveTitle = hasTitleUpdate
+    ? (coreUpdates.title as string)
+    : options?.existingBook?.title;
+  const effectiveAuthor = hasAuthorUpdate
+    ? (coreUpdates.author as string)
+    : options?.existingBook?.author;
+  const effectiveIsbn = hasIsbnUpdate
+    ? (coreUpdates.isbn as string)
+    : options?.existingBook?.isbn;
+  const effectiveSeries = hasSeriesUpdate
+    ? (coreUpdates.series as string)
+    : (options?.existingBook?.series ?? undefined);
+
+  if (
+    (hasTitleUpdate || hasAuthorUpdate) &&
+    effectiveTitle &&
+    effectiveAuthor
+  ) {
+    const dedupeKey = computeBookDedupeKey(effectiveTitle, effectiveAuthor);
+    if (dedupeKey) {
+      coreUpdates.dedupeKey = dedupeKey;
+    }
+  }
+
+  if (hasTitleUpdate || hasAuthorUpdate || hasSeriesUpdate || hasIsbnUpdate) {
+    if (effectiveTitle && effectiveAuthor) {
+      const searchTokens = computeBookSearchTokens({
+        title: effectiveTitle,
+        author: effectiveAuthor,
+        isbn: effectiveIsbn,
+        series: effectiveSeries,
+      });
+      if (searchTokens.length > 0) {
+        coreUpdates.searchTokens = searchTokens;
+      }
+    } else if (
+      !hasTitleUpdate &&
+      !hasAuthorUpdate &&
+      (hasSeriesUpdate || hasIsbnUpdate)
+    ) {
+      const deltaTokens = computeBookSearchTokens({
+        isbn: hasIsbnUpdate ? coreUpdates.isbn : undefined,
+        series: hasSeriesUpdate ? (coreUpdates.series as string) : undefined,
+      });
+      if (deltaTokens.length > 0) {
+        coreUpdates.searchTokens = FieldValue.arrayUnion(...deltaTokens);
+      }
+    } else {
+      const searchTokens = computeBookSearchTokens({
+        title: effectiveTitle,
+        author: effectiveAuthor,
+        isbn: effectiveIsbn,
+        series: effectiveSeries,
+      });
+      if (searchTokens.length > 0) {
+        coreUpdates.searchTokens = searchTokens;
+      }
+    }
+  }
+
+  delete coreUpdates.readingStatus;
+
+  const explicitMetaPatch: Partial<BookDetailsMetadata> = {};
+  if (
+    coreUpdates.bookDetailsMetadata &&
+    typeof coreUpdates.bookDetailsMetadata === 'object'
+  ) {
+    const explicitMeta = coreUpdates.bookDetailsMetadata as Record<
+      string,
+      unknown
+    >;
+    for (const [metaKey, metaVal] of Object.entries(explicitMeta)) {
+      if (typeof metaVal === 'boolean') {
+        coreUpdates[`bookDetailsMetadata.${metaKey}`] = metaVal;
+        explicitMetaPatch[metaKey as keyof BookDetailsMetadata] = metaVal;
+      }
+    }
+    delete coreUpdates.bookDetailsMetadata;
+  }
+
+  if (Object.keys(heavyUpdates).length > 0) {
+    if (heavyUpdates.synopsis !== undefined) {
+      const hasSyn = Boolean(heavyUpdates.synopsis);
+      coreUpdates['bookDetailsMetadata.hasSynopsis'] = hasSyn;
+      explicitMetaPatch.hasSynopsis = hasSyn;
+    }
+    if (heavyUpdates.authorBio !== undefined) {
+      const hasBio = Boolean(heavyUpdates.authorBio);
+      coreUpdates['bookDetailsMetadata.hasAuthorBio'] = hasBio;
+      explicitMetaPatch.hasAuthorBio = hasBio;
+    }
+    if (heavyUpdates.embedding !== undefined) {
+      const hasEmb = Boolean(
+        Array.isArray(heavyUpdates.embedding) &&
+        heavyUpdates.embedding.length > 0,
+      );
+      coreUpdates['bookDetailsMetadata.hasEmbedding'] = hasEmb;
+      explicitMetaPatch.hasEmbedding = hasEmb;
+    }
+    if (heavyUpdates.clusterCoordinates !== undefined) {
+      const hasCoords = Boolean(heavyUpdates.clusterCoordinates);
+      coreUpdates['bookDetailsMetadata.hasClusterCoordinates'] = hasCoords;
+      explicitMetaPatch.hasClusterCoordinates = hasCoords;
+    }
+  }
+
+  const existingFull = options?.existingBook;
+  const hasFullExistingContext = Boolean(
+    existingFull &&
+    ('id' in existingFull ||
+      'bookDetailsMetadata' in existingFull ||
+      'missingFlags' in existingFull),
+  );
+  if (hasFullExistingContext && existingFull) {
+    const effectiveGeo =
+      'geoMetadata' in coreUpdates
+        ? isClearedFieldValue(coreUpdates.geoMetadata)
+          ? undefined
+          : coreUpdates.geoMetadata
+        : existingFull.geoMetadata;
+    const effectiveTemporal =
+      'temporalMetadata' in coreUpdates
+        ? isClearedFieldValue(coreUpdates.temporalMetadata)
+          ? undefined
+          : coreUpdates.temporalMetadata
+        : existingFull.temporalMetadata;
+    const effectiveGenre =
+      'primaryGenre' in coreUpdates
+        ? isClearedFieldValue(coreUpdates.primaryGenre)
+          ? undefined
+          : coreUpdates.primaryGenre
+        : existingFull.primaryGenre;
+    const effectiveCover =
+      'coverUrl' in coreUpdates
+        ? isClearedFieldValue(coreUpdates.coverUrl)
+          ? undefined
+          : coreUpdates.coverUrl
+        : existingFull.coverUrl;
+    const effectiveSeriesVal =
+      'series' in coreUpdates
+        ? isClearedFieldValue(coreUpdates.series)
+          ? undefined
+          : coreUpdates.series
+        : existingFull.series;
+    const effectiveDetailsMeta: BookDetailsMetadata = {
+      ...(existingFull.bookDetailsMetadata || {}),
+      ...explicitMetaPatch,
     };
-
-    delete merged.searchTokens;
-
-    if (merged.temporalMetadata) {
-      const cleanTemporal = sanitizeTemporalMetadata(merged.temporalMetadata);
-      if (cleanTemporal) {
-        merged.temporalMetadata = cleanTemporal;
-      } else {
-        delete merged.temporalMetadata;
-      }
+    coreUpdates.missingFlags = computeBookMissingFlags(
+      {
+        geoMetadata: effectiveGeo,
+        temporalMetadata: effectiveTemporal,
+        primaryGenre: effectiveGenre,
+        coverUrl: effectiveCover,
+        series: effectiveSeriesVal,
+      },
+      effectiveDetailsMeta,
+    );
+  } else if (coreUpdates.missingFlags === undefined) {
+    const satisfiedFlags: string[] = [];
+    if (
+      'geoMetadata' in coreUpdates &&
+      !isClearedFieldValue(coreUpdates.geoMetadata)
+    ) {
+      satisfiedFlags.push('geo');
     }
-    return merged;
+    if (
+      'temporalMetadata' in coreUpdates &&
+      !isClearedFieldValue(coreUpdates.temporalMetadata)
+    ) {
+      satisfiedFlags.push('temporal');
+    }
+    if (
+      'primaryGenre' in coreUpdates &&
+      typeof coreUpdates.primaryGenre === 'string' &&
+      coreUpdates.primaryGenre.trim().length > 0
+    ) {
+      satisfiedFlags.push('genre');
+    }
+    if (
+      'coverUrl' in coreUpdates &&
+      typeof coreUpdates.coverUrl === 'string' &&
+      coreUpdates.coverUrl.trim().length > 0
+    ) {
+      satisfiedFlags.push('coverImage');
+    }
+    if (
+      'series' in coreUpdates &&
+      typeof coreUpdates.series === 'string' &&
+      coreUpdates.series.trim().length > 0
+    ) {
+      satisfiedFlags.push('series');
+    }
+    if (explicitMetaPatch.hasSynopsis === true) {
+      satisfiedFlags.push('synopsis');
+    }
+    if (explicitMetaPatch.hasAuthorBio === true) {
+      satisfiedFlags.push('authorBio');
+    }
+    if (explicitMetaPatch.hasEmbedding === true) {
+      satisfiedFlags.push('embedding');
+    }
+    if (satisfiedFlags.length > 0) {
+      coreUpdates.missingFlags = FieldValue.arrayRemove(...satisfiedFlags);
+    }
   }
+
+  if (serverTimestamp !== undefined) {
+    coreUpdates.updatedAt = serverTimestamp;
+  }
+
+  validateFirestoreWritePayload(storedBookDocSchema.partial(), coreUpdates, {
+    entity: 'StoredBookDoc',
+    operation: 'update',
+  });
+  if (Object.keys(heavyUpdates).length > 0) {
+    validateFirestoreWritePayload(
+      storedBookDetailsDocSchema.partial(),
+      heavyUpdates,
+      {
+        entity: 'StoredBookDetailsDoc',
+        operation: 'update',
+      },
+    );
+  }
+
+  return {coreUpdates, heavyUpdates};
+}
+
+export function mergeBookAndDetails(
+  bookId: string,
+  bookData: Partial<StoredBookDoc> | Partial<Book>,
+  heavyData?: StoredBookDetailsDoc,
+): Book {
+  const normalizedAddedAt =
+    normalizeFirestoreTimestamp(bookData.addedAt) || new Date().toISOString();
+  const normalizedUpdatedAt = normalizeFirestoreTimestamp(bookData.updatedAt);
+  const hasSearchTokens =
+    ('hasSearchTokens' in bookData && Boolean(bookData.hasSearchTokens)) ||
+    (Array.isArray(bookData.searchTokens) && bookData.searchTokens.length > 0);
+  const baseFields = bookData as Partial<Book>;
+
+  const merged: Book = {
+    ...baseFields,
+    title: bookData.title || 'Untitled Book',
+    author: bookData.author || 'Unknown Author',
+    addedBy: bookData.addedBy ?? null,
+    addedAt: normalizedAddedAt,
+    ...(normalizedUpdatedAt ? {updatedAt: normalizedUpdatedAt} : {}),
+    id: bookId,
+    primaryGenre: bookData.primaryGenre || undefined,
+    subgenres: Array.isArray(bookData.subgenres) ? bookData.subgenres : [],
+    isCustomPrimary: Boolean(bookData.isCustomPrimary),
+    ...(hasSearchTokens ? {hasSearchTokens: true} : {}),
+    ...(heavyData?.synopsis ? {synopsis: heavyData.synopsis} : {}),
+    ...(heavyData?.authorBio ? {authorBio: heavyData.authorBio} : {}),
+    ...(heavyData?.embedding ? {embedding: heavyData.embedding} : {}),
+    ...(heavyData?.clusterCoordinates
+      ? {clusterCoordinates: heavyData.clusterCoordinates}
+      : {}),
+  };
+
+  delete merged.searchTokens;
+
+  if (merged.temporalMetadata) {
+    const cleanTemporal = sanitizeTemporalMetadata(merged.temporalMetadata);
+    if (cleanTemporal) {
+      merged.temporalMetadata = cleanTemporal;
+    } else {
+      delete merged.temporalMetadata;
+    }
+  }
+  return merged;
 }

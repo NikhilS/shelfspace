@@ -6,10 +6,10 @@ import {
   type FakeFirestore,
 } from '../../testing/fakeFirestore';
 import * as adminModule from '../firebaseAdmin';
-import {LibraryMetadataCache} from '../library/libraryMetadataCache';
+import {libraryMetadataCache} from '../library/libraryMetadataCache';
 import {metadataRegistry} from '../metadata';
-import {StagingService} from '../staging';
-import {UserService} from '../userService';
+import {stageBooks, listStagedBooks, approveStagedBooks} from '../staging';
+import {addDismissedRecommendation} from '../userService';
 import {batchUpsert} from './bookBatchUpsert';
 import {mergeDuplicates} from './bookDuplicateMerge';
 import {createBook, deleteBook} from './bookWriteService';
@@ -19,7 +19,7 @@ describe('Phase 0 Firestore Concurrency & Transactional Integrity', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    LibraryMetadataCache.clear();
+    libraryMetadataCache.clear();
     const created = createFakeFirestore();
     fake = created.fake;
     vi.spyOn(adminModule, 'getAdminDb').mockReturnValue(created.db);
@@ -249,7 +249,7 @@ describe('Phase 0 Firestore Concurrency & Transactional Integrity', () => {
 
   it('StagingService deduplicates concurrent stageBooks, prevents double-promotion on concurrent approveStagedBooks, and keeps listStagedBooks strictly read-only', async () => {
     const [stageA, stageB] = await Promise.all([
-      StagingService.stageBooks('uid-owner', 'Ada', {
+      stageBooks('uid-owner', 'Ada', {
         libraryId: 'lib-1',
         source: 'api',
         autoEnrich: false,
@@ -261,7 +261,7 @@ describe('Phase 0 Firestore Concurrency & Transactional Integrity', () => {
           },
         ],
       }),
-      StagingService.stageBooks('uid-owner', 'Ada', {
+      stageBooks('uid-owner', 'Ada', {
         libraryId: 'lib-1',
         source: 'api',
         autoEnrich: false,
@@ -286,7 +286,7 @@ describe('Phase 0 Firestore Concurrency & Transactional Integrity', () => {
       .collection('libraries')
       .doc('lib-1')
       .update({pendingStagedCount: 99});
-    const listed = await StagingService.listStagedBooks('uid-owner', {
+    const listed = await listStagedBooks('uid-owner', {
       libraryId: 'lib-1',
       status: 'pending',
     });
@@ -297,11 +297,11 @@ describe('Phase 0 Firestore Concurrency & Transactional Integrity', () => {
 
     // Concurrent approveStagedBooks on the same staged draft promotes strictly ONCE
     const [appA, appB] = await Promise.all([
-      StagingService.approveStagedBooks('uid-owner', {
+      approveStagedBooks('uid-owner', {
         libraryId: 'lib-1',
         stagedBookIds: [stagedId],
       }),
-      StagingService.approveStagedBooks('uid-collab', {
+      approveStagedBooks('uid-collab', {
         libraryId: 'lib-1',
         stagedBookIds: [stagedId],
       }),
@@ -328,12 +328,12 @@ describe('Phase 0 Firestore Concurrency & Transactional Integrity', () => {
     });
 
     await Promise.all([
-      UserService.addDismissedRecommendation('uid-owner', {
+      addDismissedRecommendation('uid-owner', {
         key: 'rec-1',
         title: 'Book One',
         dismissedAt: '2026-03-01T00:00:00.000Z',
       }),
-      UserService.addDismissedRecommendation('uid-owner', {
+      addDismissedRecommendation('uid-owner', {
         key: 'rec-2',
         title: 'Book Two',
         dismissedAt: '2026-03-01T00:00:01.000Z',

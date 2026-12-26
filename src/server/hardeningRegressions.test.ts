@@ -10,11 +10,14 @@ import {
   createMemoryRateLimitStore,
   type RateLimitStore,
 } from './middleware/securityGateway';
-import {AllowlistService} from './auth/allowlistService';
-import {LibraryMetadataCache} from './services/library/libraryMetadataCache';
+import {
+  clearAllowlistCache,
+  getAllowlistPermissions,
+} from './auth/allowlistService';
+import {libraryMetadataCache} from './services/library/libraryMetadataCache';
 import type {enrichmentJobCoordinator as EnrichmentJobCoordinatorType} from './services/enrichmentJobCoordinator';
-import {LibraryService} from './services/library';
-import {BookService} from './services/book';
+import * as libraryService from './services/library';
+import * as bookService from './services/book';
 import {deleteOwnedCoverBlobs} from './services/library/coverStorageCleanup';
 import {EmbeddingMetadataProvider} from './services/metadata/providers/EmbeddingMetadataProvider';
 import {SynopsisMetadataProvider} from './services/metadata/providers/SynopsisMetadataProvider';
@@ -64,8 +67,8 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
     const created = createFakeFirestore();
     fake = created.fake;
     vi.spyOn(firebaseAdmin, 'getAdminDb').mockReturnValue(created.db);
-    LibraryMetadataCache.clear();
-    AllowlistService.clearCache();
+    libraryMetadataCache.clear();
+    clearAllowlistCache();
   });
 
   afterEach(() => {
@@ -126,7 +129,7 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
       access: {'realowner@example.com': 'owner'},
     });
     await expect(
-      LibraryService.verifyLibraryAccess(
+      libraryService.verifyLibraryAccess(
         'u-intruder',
         'intruder@example.com',
         'lib-corrupt',
@@ -143,7 +146,7 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
     expect(res.deletedPaths).toEqual([]);
   });
 
-  it('P1-3: BookService.syncChanges drains 550 books sharing the exact same nanosecond Timestamp with zero drops or loops', async () => {
+  it('P1-3: bookService.syncChanges drains 550 books sharing the exact same nanosecond Timestamp with zero drops or loops', async () => {
     fake.seedDoc('libraries/lib-ties', {
       name: 'Tie Boundary Shelf',
       ownerId: 'u1',
@@ -161,7 +164,7 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
       });
     }
 
-    const page1 = await BookService.syncChanges('u1', 'lib-ties', {
+    const page1 = await bookService.syncChanges('u1', 'lib-ties', {
       sinceUpdatedAtMs: tiedTs.toMillis() - 10_000,
     });
     expect(page1.upsertedBooks).toHaveLength(500);
@@ -170,7 +173,7 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
     expect(page1.nextCursorSeconds).toBe(1_750_000_000);
     expect(page1.nextCursorNanos).toBe(123_456_789);
 
-    const page2 = await BookService.syncChanges('u1', 'lib-ties', {
+    const page2 = await bookService.syncChanges('u1', 'lib-ties', {
       sinceUpdatedAtMs: page1.nextCursorMs!,
       exactCursor: true,
       cursorDocId: page1.nextCursorDocId,
@@ -203,7 +206,7 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
       skippedProviders: ['Wikipedia', 'Hardcover'],
     });
 
-    await LibraryService.resetMetadata(
+    await libraryService.resetMetadata(
       'u1',
       'owner@example.com',
       'lib-reset',
@@ -265,14 +268,14 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
 
     // Duplicate delete ops within a single request + concurrent delete call must decrement bookCount only once per book
     const [res1, res2] = await Promise.all([
-      BookService.batchUpsert('u1', {
+      bookService.batchUpsert('u1', {
         libraryId: 'lib-del',
         operations: [
           {type: 'delete', bookId: 'b1'},
           {type: 'delete', bookId: 'b1'},
         ],
       }),
-      BookService.batchUpsert('u1', {
+      bookService.batchUpsert('u1', {
         libraryId: 'lib-del',
         operations: [{type: 'delete', bookId: 'b1'}],
       }),
@@ -315,7 +318,7 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
       }
     }
 
-    const mergeRes = await BookService.mergeDuplicates('u1', {
+    const mergeRes = await bookService.mergeDuplicates('u1', {
       libraryId: 'lib-merge',
       survivorBookId: 'surv',
       duplicateBookIds: dupIds,
@@ -562,9 +565,10 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
         trpcMiddleware: (_req, res) => {
           res.status(200).json({ok: true});
         },
-        TokenVerifier: {} as never,
-        AllowlistService,
-        LibraryService,
+        extractTokenFromHeader: () => null,
+        verifyIdToken: async () => null,
+        getAllowlistPermissions,
+        verifyLibraryAccess: libraryService.verifyLibraryAccess,
         enrichmentJobCoordinator: {
           executeDispatchedWorkerTask: async () => ({
             outcome: 'already_leased',

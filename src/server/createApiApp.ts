@@ -35,10 +35,11 @@ import type * as geminiModule from './services/gemini';
 
 export interface LoadedBackendModules {
   trpcMiddleware: express.RequestHandler;
-  TokenVerifier: typeof authModule.TokenVerifier;
-  AllowlistService: typeof authModule.AllowlistService;
+  extractTokenFromHeader: typeof authModule.extractTokenFromHeader;
+  verifyIdToken: typeof authModule.verifyIdToken;
+  getAllowlistPermissions: typeof authModule.getAllowlistPermissions;
   AuthServiceUnavailableError?: typeof authModule.AuthServiceUnavailableError;
-  LibraryService: typeof libraryServiceModule.LibraryService;
+  verifyLibraryAccess: typeof libraryServiceModule.verifyLibraryAccess;
   enrichmentJobCoordinator?: typeof enrichmentCoordinatorModule.enrichmentJobCoordinator;
   generateBookInsightsStream?: typeof geminiModule.generateBookInsightsStream;
 }
@@ -129,8 +130,13 @@ export function getDefaultBackendModules(): Promise<LoadedBackendModules> {
         {appRouter},
         {createContext},
         firebaseAdminMod,
-        {TokenVerifier, AllowlistService, AuthServiceUnavailableError},
-        {LibraryService},
+        {
+          extractTokenFromHeader,
+          verifyIdToken,
+          getAllowlistPermissions,
+          AuthServiceUnavailableError,
+        },
+        {verifyLibraryAccess},
         {enrichmentJobCoordinator},
       ] = await Promise.all([
         import('@trpc/server/adapters/express'),
@@ -192,10 +198,11 @@ export function getDefaultBackendModules(): Promise<LoadedBackendModules> {
 
       return {
         trpcMiddleware,
-        TokenVerifier,
-        AllowlistService,
+        extractTokenFromHeader,
+        verifyIdToken,
+        getAllowlistPermissions,
         AuthServiceUnavailableError,
-        LibraryService,
+        verifyLibraryAccess,
         enrichmentJobCoordinator,
       };
     })();
@@ -497,7 +504,12 @@ export function createApiApp(
     }
     void (async () => {
       const loadedModules = await getBackendModules();
-      const {TokenVerifier, AllowlistService, LibraryService} = loadedModules;
+      const {
+        extractTokenFromHeader,
+        verifyIdToken,
+        getAllowlistPermissions,
+        verifyLibraryAccess,
+      } = loadedModules;
       const enrichmentJobCoordinator =
         loadedModules.enrichmentJobCoordinator ??
         (await import('./services/enrichmentJobCoordinator'))
@@ -517,8 +529,7 @@ export function createApiApp(
         });
         return;
       }
-      const token =
-        TokenVerifier.extractTokenFromHeader(req.headers.authorization) || '';
+      const token = extractTokenFromHeader(req.headers.authorization) || '';
 
       const parsedLibId = safeIdSchema.safeParse(rawLibraryId);
       if (!parsedLibId.success) {
@@ -527,9 +538,9 @@ export function createApiApp(
       }
       const libraryId = parsedLibId.data;
 
-      let user: Awaited<ReturnType<typeof TokenVerifier.verify>>;
+      let user: Awaited<ReturnType<typeof verifyIdToken>>;
       try {
-        user = await TokenVerifier.verify(token);
+        user = await verifyIdToken(token);
       } catch (verifyErr) {
         if (
           (loadedModules.AuthServiceUnavailableError &&
@@ -561,7 +572,7 @@ export function createApiApp(
 
       let perms: {isAppAllowed: boolean; isAdmin: boolean; hasAiPlan?: boolean};
       try {
-        perms = await AllowlistService.getPermissions(user.email);
+        perms = await getAllowlistPermissions(user.email);
       } catch (permErr) {
         serverLogger.error(
           {err: permErr},
@@ -578,13 +589,9 @@ export function createApiApp(
       }
 
       try {
-        await LibraryService.verifyLibraryAccess(
-          user.uid,
-          user.email,
-          libraryId,
-          'viewer',
-          {allowAdminOverride: Boolean(perms.isAdmin)},
-        );
+        await verifyLibraryAccess(user.uid, user.email, libraryId, 'viewer', {
+          allowAdminOverride: Boolean(perms.isAdmin),
+        });
       } catch {
         res.status(403).json({error: 'Forbidden'});
         return;
@@ -745,13 +752,13 @@ export function createApiApp(
       }
 
       const loadedModules = await getBackendModules();
-      const {TokenVerifier, AllowlistService} = loadedModules;
-      const token =
-        TokenVerifier.extractTokenFromHeader(req.headers.authorization) || '';
+      const {extractTokenFromHeader, verifyIdToken, getAllowlistPermissions} =
+        loadedModules;
+      const token = extractTokenFromHeader(req.headers.authorization) || '';
 
-      let user: Awaited<ReturnType<typeof TokenVerifier.verify>>;
+      let user: Awaited<ReturnType<typeof verifyIdToken>>;
       try {
-        user = await TokenVerifier.verify(token);
+        user = await verifyIdToken(token);
       } catch (verifyErr) {
         if (
           (loadedModules.AuthServiceUnavailableError &&
@@ -787,7 +794,7 @@ export function createApiApp(
         hasAiPlan?: boolean;
       };
       try {
-        perms = await AllowlistService.getPermissions(user.email);
+        perms = await getAllowlistPermissions(user.email);
       } catch (permErr) {
         serverLogger.error(
           {err: permErr},

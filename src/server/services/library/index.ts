@@ -19,7 +19,10 @@ import {
   libraryDocConverter,
   type LibraryApiRecord,
 } from './libraryCrudService';
-import {LibraryMetadataCache} from './libraryMetadataCache';
+import {
+  LibraryMetadataCache,
+  libraryMetadataCache,
+} from './libraryMetadataCache';
 import {
   resetMetadata,
   auditPlaceholderCovers,
@@ -51,28 +54,6 @@ export type {
   GenerateAndSaveAiHeroResult,
 } from './libraryHeroCurator';
 
-export class LibraryService {
-  static verifyLibraryAccess = verifyLibraryAccess;
-  static getUserLibraries = getUserLibraries;
-  static resetMetadata = resetMetadata;
-  static auditPlaceholderCovers = auditPlaceholderCovers;
-  static getLibrary = getLibrary;
-  static createLibrary = createLibrary;
-  static updateLibrary = updateLibrary;
-  static deleteLibrary = deleteLibrary;
-  static upsertCollaborator = upsertCollaborator;
-  static removeCollaborator = removeCollaborator;
-  static getCollaboratorStatuses = getCollaboratorStatuses;
-  static listAllowedDuplicates = listAllowedDuplicates;
-  static allowDuplicateGroup = allowDuplicateGroup;
-  static uploadImage = uploadImage;
-  static curateLibraryHero = curateLibraryHero;
-  static generateAndSaveAiHero = generateAndSaveAiHero;
-  static evolveLibraryHeroOnBooksAdded = evolveLibraryHeroOnBooksAdded;
-  static healLibraryHeroOnBooksRemoved = healLibraryHeroOnBooksRemoved;
-  static scheduleLibraryHeroEvolution = scheduleLibraryHeroEvolution;
-}
-
 export {
   captureLibraryAccess,
   deleteOwnedCoverBlobs,
@@ -88,6 +69,7 @@ export {
   deleteLibrary,
   libraryDocConverter,
   LibraryMetadataCache,
+  libraryMetadataCache,
   upsertCollaborator,
   removeCollaborator,
   getCollaboratorStatuses,

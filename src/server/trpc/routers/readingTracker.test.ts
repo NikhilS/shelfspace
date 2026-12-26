@@ -1,15 +1,19 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {appRouter} from './_app';
-import {ReadingTrackerService} from '../../services/readingTracker';
+import {
+  getPersonalReadingShelf,
+  getExportReviews,
+  getUnreadLibraryBooks,
+  searchUnifiedCatalog,
+  trackBook,
+} from '../../services/readingTracker';
 
 vi.mock('../../services/readingTracker', () => ({
-  ReadingTrackerService: {
-    getExportReviews: vi.fn(),
-    getPersonalReadingShelf: vi.fn(),
-    getUnreadLibraryBooks: vi.fn(),
-    searchUnifiedCatalog: vi.fn(),
-    trackBook: vi.fn(),
-  },
+  getExportReviews: vi.fn(),
+  getPersonalReadingShelf: vi.fn(),
+  getUnreadLibraryBooks: vi.fn(),
+  searchUnifiedCatalog: vi.fn(),
+  trackBook: vi.fn(),
 }));
 
 describe('readingTrackerRouter', () => {
@@ -31,7 +35,7 @@ describe('readingTrackerRouter', () => {
   });
 
   it('getShelf delegates to ReadingTrackerService.getPersonalReadingShelf', async () => {
-    vi.mocked(ReadingTrackerService.getPersonalReadingShelf).mockResolvedValue({
+    vi.mocked(getPersonalReadingShelf).mockResolvedValue({
       items: [],
       counts: {
         all: 0,
@@ -46,7 +50,7 @@ describe('readingTrackerRouter', () => {
     const res = await caller.readingTracker.getShelf({shelf: 'want_to_read'});
 
     expect(res.counts.all).toBe(0);
-    expect(ReadingTrackerService.getPersonalReadingShelf).toHaveBeenCalledWith(
+    expect(getPersonalReadingShelf).toHaveBeenCalledWith(
       'user-1',
       'reader@example.com',
       {shelf: 'want_to_read'},
@@ -54,7 +58,7 @@ describe('readingTrackerRouter', () => {
   });
 
   it('getExportReviews delegates strictly with authenticated caller uid', async () => {
-    vi.mocked(ReadingTrackerService.getExportReviews).mockResolvedValue({
+    vi.mocked(getExportReviews).mockResolvedValue({
       reviewsByKey: {
         'ext:9780441478125': {
           stateKey: 'ext:9780441478125',
@@ -72,13 +76,11 @@ describe('readingTrackerRouter', () => {
     expect(res.reviewsByKey['ext:9780441478125']?.reviewText).toBe(
       'Luminous prose.',
     );
-    expect(ReadingTrackerService.getExportReviews).toHaveBeenCalledWith(
-      'user-1',
-    );
+    expect(getExportReviews).toHaveBeenCalledWith('user-1');
   });
 
   it('getUnreadLibraryBooks delegates to ReadingTrackerService.getUnreadLibraryBooks', async () => {
-    vi.mocked(ReadingTrackerService.getUnreadLibraryBooks).mockResolvedValue([
+    vi.mocked(getUnreadLibraryBooks).mockResolvedValue([
       {
         id: 'book-unread-1',
         libraryId: 'lib-1',
@@ -95,14 +97,14 @@ describe('readingTrackerRouter', () => {
 
     expect(res).toHaveLength(1);
     expect(res[0].title).toBe('Hyperion');
-    expect(ReadingTrackerService.getUnreadLibraryBooks).toHaveBeenCalledWith(
+    expect(getUnreadLibraryBooks).toHaveBeenCalledWith(
       'user-1',
       'reader@example.com',
     );
   });
 
   it('searchUnified delegates to ReadingTrackerService.searchUnifiedCatalog', async () => {
-    vi.mocked(ReadingTrackerService.searchUnifiedCatalog).mockResolvedValue({
+    vi.mocked(searchUnifiedCatalog).mockResolvedValue({
       libraryMatches: [],
       externalMatches: [],
     });
@@ -111,7 +113,7 @@ describe('readingTrackerRouter', () => {
     const res = await caller.readingTracker.searchUnified({query: 'Le Guin'});
 
     expect(res).toEqual({libraryMatches: [], externalMatches: []});
-    expect(ReadingTrackerService.searchUnifiedCatalog).toHaveBeenCalledWith(
+    expect(searchUnifiedCatalog).toHaveBeenCalledWith(
       'user-1',
       'reader@example.com',
       'Le Guin',
@@ -119,7 +121,7 @@ describe('readingTrackerRouter', () => {
   });
 
   it('trackBook delegates to ReadingTrackerService.trackBook for external unowned books', async () => {
-    vi.mocked(ReadingTrackerService.trackBook).mockResolvedValue({
+    vi.mocked(trackBook).mockResolvedValue({
       success: true,
       libraryId: 'virtual_user-1',
       bookId: 'vbook-1',
@@ -139,7 +141,7 @@ describe('readingTrackerRouter', () => {
     });
 
     expect(res.ownershipStatus).toBe('unowned');
-    expect(ReadingTrackerService.trackBook).toHaveBeenCalledWith(
+    expect(trackBook).toHaveBeenCalledWith(
       'user-1',
       'reader@example.com',
       'Reader One',

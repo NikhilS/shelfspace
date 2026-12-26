@@ -1,10 +1,20 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {BookPartitioner, bookDocConverter} from './bookPartitioner';
+import {
+  bookDocConverter,
+  partitionCreatePayload,
+  partitionUpdatePayload,
+  mergeBookAndDetails,
+} from './bookPartitioner';
 import {
   captureLibraryAccess,
   verifyLibraryAccess,
 } from '../library/libraryShareService';
-import {AllowlistService} from '../../auth/allowlistService';
+import {
+  clearAllowlistCache,
+  getAllowlistPermissions,
+  addAllowlistUser,
+  removeAllowlistUser,
+} from '../../auth/allowlistService';
 import {metadataRouter} from '../../trpc/routers/metadata';
 import {authRouter} from '../../trpc/routers/auth';
 import {SUPERADMIN_EMAIL} from '../../auth/superAdmin';
@@ -58,12 +68,12 @@ vi.mock('../firebaseAdmin', () => ({
 describe('BookPartitioner & Multi-User Privilege Boundaries (SEC-01, SEC-04, SEC-05, SEC-08, SEC-12)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    AllowlistService.clearCache();
+    clearAllowlistCache();
   });
 
   describe('Caller-Scoped Reading Status & Attribution Protection (SEC-01)', () => {
     it('prevents an Editor from spoofing addedBy/addedAt or writing readingStatus onto core book documents on create', () => {
-      const {cleanCore} = BookPartitioner.partitionCreatePayload(
+      const {cleanCore} = partitionCreatePayload(
         {
           title: 'The Left Hand of Darkness',
           author: 'Ursula K. Le Guin',
@@ -84,7 +94,7 @@ describe('BookPartitioner & Multi-User Privilege Boundaries (SEC-01, SEC-04, SEC
     });
 
     it('prevents an Editor from overwriting immutable attribution fields or injecting readingStatus onto core book documents on update', () => {
-      const {coreUpdates} = BookPartitioner.partitionUpdatePayload(
+      const {coreUpdates} = partitionUpdatePayload(
         {
           title: 'Updated Title',
           addedBy: 'hijacked_uid',
@@ -190,9 +200,7 @@ describe('BookPartitioner & Multi-User Privilege Boundaries (SEC-01, SEC-04, SEC
 
   describe('Allowlist Role Escalation & Superadmin Lockout Prevention (SEC-03, SEC-12)', () => {
     it('returns false without querying Firestore when email contains path traversal', async () => {
-      const perms = await AllowlistService.getPermissions(
-        '../../admin@example.com',
-      );
+      const perms = await getAllowlistPermissions('../../admin@example.com');
       expect(perms).toEqual({
         isAppAllowed: false,
         isAdmin: false,
@@ -203,7 +211,7 @@ describe('BookPartitioner & Multi-User Privilege Boundaries (SEC-01, SEC-04, SEC
 
     it('rejects invalid roles in AllowlistService.addUser and authRouter.addAllowlistUser', async () => {
       await expect(
-        AllowlistService.addUser('user@example.com', 'superadmin'),
+        addAllowlistUser('user@example.com', 'superadmin'),
       ).rejects.toMatchObject({
         code: 'BAD_REQUEST',
       });
@@ -224,16 +232,13 @@ describe('BookPartitioner & Multi-User Privilege Boundaries (SEC-01, SEC-04, SEC
 
     it('prevents removing SUPERADMIN_EMAIL or self-removal by acting admin', async () => {
       await expect(
-        AllowlistService.removeUser(
-          SUPERADMIN_EMAIL,
-          'other_admin@example.com',
-        ),
+        removeAllowlistUser(SUPERADMIN_EMAIL, 'other_admin@example.com'),
       ).rejects.toMatchObject({
         code: 'FORBIDDEN',
       });
 
       await expect(
-        AllowlistService.removeUser('admin2@example.com', 'admin2@example.com'),
+        removeAllowlistUser('admin2@example.com', 'admin2@example.com'),
       ).rejects.toMatchObject({
         code: 'BAD_REQUEST',
       });
@@ -242,7 +247,7 @@ describe('BookPartitioner & Multi-User Privilege Boundaries (SEC-01, SEC-04, SEC
 
   describe('Read-Time Legacy Book Index Synthesis', () => {
     it('synthesizes cleanIsbn, dedupeKey, searchTokens, primaryGenreLower, and missingFlags on full legacy book reads while sparing partial projections', () => {
-      const fullParsed = BookPartitioner.mergeBookAndDetails(
+      const fullParsed = mergeBookAndDetails(
         'legacy_1',
         bookDocConverter.fromFirestore(
           'legacy_1',

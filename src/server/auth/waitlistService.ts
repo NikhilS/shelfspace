@@ -1,6 +1,10 @@
 import {TRPCError} from '@trpc/server';
 import {getAdminDb} from '../services/firebaseAdmin';
-import {AllowlistService, allowlistDocConverter} from './allowlistService';
+import {
+  allowlistDocConverter,
+  getAllowlistPermissions,
+  setAllowlistCache,
+} from './allowlistService';
 import {SUPERADMIN_EMAIL} from './superAdmin';
 import {
   SchemaValidationError,
@@ -115,383 +119,379 @@ export const waitlistDocConverter = {
   },
 };
 
-export class WaitlistService {
-  /**
-   * Retrieves current waitlist status for a given email.
-   * If the user is already on the allowlist, returns status 'approved'.
-   */
-  static async getStatus(email?: string | null): Promise<{
-    status: WaitlistStatus;
-    entry?: WaitlistEntry;
-  }> {
-    if (!email) {
-      return {status: 'not_requested'};
-    }
-
-    let normalized: string;
-    try {
-      normalized = validateAndNormalizeEmail(email);
-    } catch {
-      return {status: 'not_requested'};
-    }
-
-    // If the user is already allowlisted, report as approved
-    const perms = await AllowlistService.getPermissions(normalized);
-    if (perms.isAppAllowed) {
-      return {status: 'approved'};
-    }
-
-    try {
-      const db = getAdminDb();
-      const docSnap = await db
-        .doc(`appSettings/waitlist/entries/${normalized}`)
-        .get();
-
-      if (!docSnap || !docSnap.exists) {
-        return {status: 'not_requested'};
-      }
-
-      const data = waitlistDocConverter.fromFirestore(
-        normalized,
-        docSnap.data() || {},
-      );
-      const entry: WaitlistEntry = {
-        email: normalized,
-        displayName: data.displayName || undefined,
-        photoURL: data.photoURL || null,
-        status: data.status,
-        requestedAt: data.requestedAt || new Date().toISOString(),
-        reviewedAt: data.reviewedAt || null,
-        reviewedBy: data.reviewedBy || null,
-        ...(data.invitedBy ? {invitedBy: data.invitedBy} : {}),
-        ...(data.invitedLibraryName
-          ? {invitedLibraryName: data.invitedLibraryName}
-          : {}),
-      };
-
-      return {
-        status: entry.status,
-        entry,
-      };
-    } catch (err) {
-      if (err instanceof SchemaValidationError) {
-        throw err;
-      }
-      serverLogger.error(
-        {email: normalized, err},
-        '[WaitlistService] Error querying waitlist for email:',
-      );
-      return {status: 'not_requested'};
-    }
+/**
+ * Retrieves current waitlist status for a given email.
+ * If the user is already on the allowlist, returns status 'approved'.
+ */
+export async function getWaitlistStatus(email?: string | null): Promise<{
+  status: WaitlistStatus;
+  entry?: WaitlistEntry;
+}> {
+  if (!email) {
+    return {status: 'not_requested'};
   }
 
-  /**
-   * Adds or updates a user in the waitlist with pending status.
-   */
-  static async join(params: {
+  let normalized: string;
+  try {
+    normalized = validateAndNormalizeEmail(email);
+  } catch {
+    return {status: 'not_requested'};
+  }
+
+  // If the user is already allowlisted, report as approved
+  const perms = await getAllowlistPermissions(normalized);
+  if (perms.isAppAllowed) {
+    return {status: 'approved'};
+  }
+
+  try {
+    const db = getAdminDb();
+    const docSnap = await db
+      .doc(`appSettings/waitlist/entries/${normalized}`)
+      .get();
+
+    if (!docSnap || !docSnap.exists) {
+      return {status: 'not_requested'};
+    }
+
+    const data = waitlistDocConverter.fromFirestore(
+      normalized,
+      docSnap.data() || {},
+    );
+    const entry: WaitlistEntry = {
+      email: normalized,
+      displayName: data.displayName || undefined,
+      photoURL: data.photoURL || null,
+      status: data.status,
+      requestedAt: data.requestedAt || new Date().toISOString(),
+      reviewedAt: data.reviewedAt || null,
+      reviewedBy: data.reviewedBy || null,
+      ...(data.invitedBy ? {invitedBy: data.invitedBy} : {}),
+      ...(data.invitedLibraryName
+        ? {invitedLibraryName: data.invitedLibraryName}
+        : {}),
+    };
+
+    return {
+      status: entry.status,
+      entry,
+    };
+  } catch (err) {
+    if (err instanceof SchemaValidationError) {
+      throw err;
+    }
+    serverLogger.error(
+      {email: normalized, err},
+      '[WaitlistService] Error querying waitlist for email:',
+    );
+    return {status: 'not_requested'};
+  }
+}
+
+/**
+ * Adds or updates a user in the waitlist with pending status.
+ */
+export async function joinWaitlist(params: {
+  email: string;
+  displayName?: string;
+  photoURL?: string | null;
+}): Promise<WaitlistEntry> {
+  let normalized: string;
+  try {
+    normalized = validateAndNormalizeEmail(params.email);
+  } catch (err) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: err instanceof Error ? err.message : 'Invalid email address',
+    });
+  }
+
+  if (params.photoURL && !isSafeImageOrHttpUrl(params.photoURL)) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: 'Invalid photoURL protocol',
+    });
+  }
+
+  const db = getAdminDb();
+  const docRef = db.collection('appSettings/waitlist/entries').doc(normalized);
+
+  const existingSnap = await docRef.get();
+
+  const now = new Date().toISOString();
+  let entry: WaitlistEntry;
+
+  if (existingSnap && existingSnap.exists) {
+    const existing = waitlistDocConverter.fromFirestore(
+      normalized,
+      existingSnap.data() || {},
+    );
+    entry = {
+      email: normalized,
+      displayName: params.displayName || existing.displayName || undefined,
+      photoURL:
+        params.photoURL !== undefined
+          ? params.photoURL
+          : existing.photoURL || null,
+      status: existing.status || 'pending',
+      requestedAt: existing.requestedAt || now,
+      reviewedAt: existing.reviewedAt || null,
+      reviewedBy: existing.reviewedBy || null,
+      ...(existing.invitedBy ? {invitedBy: existing.invitedBy} : {}),
+      ...(existing.invitedLibraryName
+        ? {invitedLibraryName: existing.invitedLibraryName}
+        : {}),
+    };
+    await docRef.set(
+      waitlistDocConverter.toFirestoreWrite(normalized, entry, 'upsert'),
+      {merge: true},
+    );
+  } else {
+    entry = {
+      email: normalized,
+      displayName: params.displayName || undefined,
+      photoURL: params.photoURL || null,
+      status: 'pending',
+      requestedAt: now,
+      reviewedAt: null,
+      reviewedBy: null,
+    };
+    await docRef.set(
+      waitlistDocConverter.toFirestoreWrite(normalized, entry, 'create'),
+    );
+  }
+
+  return entry;
+}
+
+/**
+ * Ensures an invited collaborator who is not yet on the global allowlist
+ * has a pending waitlist entry with invitation context for admin review.
+ */
+export async function ensureInvitedWaitlistEntry(params: {
+  email: string;
+  invitedByEmail?: string;
+  libraryName?: string;
+}): Promise<WaitlistEntry> {
+  const entries = await ensureInvitedWaitlistEntriesBulk([params]);
+  return entries[0];
+}
+
+/**
+ * Bulk-ensures multiple invited collaborators have pending waitlist entries
+ * using a single db.getAll() read and a single db.batch() commit.
+ */
+export async function ensureInvitedWaitlistEntriesBulk(
+  items: Array<{
     email: string;
-    displayName?: string;
-    photoURL?: string | null;
-  }): Promise<WaitlistEntry> {
+    invitedByEmail?: string;
+    libraryName?: string;
+  }>,
+): Promise<WaitlistEntry[]> {
+  if (!items || items.length === 0) {
+    return [];
+  }
+
+  const normalizedItems: Array<{
+    email: string;
+    invitedBy: string | null;
+    invitedLibraryName: string | null;
+  }> = [];
+  const seen = new Set<string>();
+
+  for (const item of items) {
     let normalized: string;
     try {
-      normalized = validateAndNormalizeEmail(params.email);
+      normalized = validateAndNormalizeEmail(item.email);
     } catch (err) {
       throw new TRPCError({
         code: 'BAD_REQUEST',
         message: err instanceof Error ? err.message : 'Invalid email address',
       });
     }
-
-    if (params.photoURL && !isSafeImageOrHttpUrl(params.photoURL)) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'Invalid photoURL protocol',
-      });
+    if (seen.has(normalized)) {
+      continue;
     }
+    seen.add(normalized);
+    normalizedItems.push({
+      email: normalized,
+      invitedBy: item.invitedByEmail?.toLowerCase().trim() || null,
+      invitedLibraryName: item.libraryName?.trim() || null,
+    });
+  }
 
-    const db = getAdminDb();
-    const docRef = db
-      .collection('appSettings/waitlist/entries')
-      .doc(normalized);
+  if (normalizedItems.length === 0) {
+    return [];
+  }
 
-    const existingSnap = await docRef.get();
+  const db = getAdminDb();
+  const entriesCol = db.collection('appSettings/waitlist/entries');
+  const docRefs = normalizedItems.map(item => entriesCol.doc(item.email));
+  const existingSnaps = await db.getAll(...docRefs);
 
-    const now = new Date().toISOString();
-    let entry: WaitlistEntry;
+  const now = new Date().toISOString();
+  const batch = db.batch();
+  const results: WaitlistEntry[] = [];
+
+  for (let i = 0; i < normalizedItems.length; i++) {
+    const {email, invitedBy, invitedLibraryName} = normalizedItems[i];
+    const docRef = docRefs[i];
+    const existingSnap = existingSnaps[i];
 
     if (existingSnap && existingSnap.exists) {
       const existing = waitlistDocConverter.fromFirestore(
-        normalized,
+        email,
         existingSnap.data() || {},
       );
-      entry = {
-        email: normalized,
-        displayName: params.displayName || existing.displayName || undefined,
-        photoURL:
-          params.photoURL !== undefined
-            ? params.photoURL
-            : existing.photoURL || null,
-        status: existing.status || 'pending',
+      const entry: WaitlistEntry = {
+        email,
+        displayName: existing.displayName || undefined,
+        photoURL: existing.photoURL || null,
+        status: existing.status === 'approved' ? 'approved' : 'pending',
         requestedAt: existing.requestedAt || now,
         reviewedAt: existing.reviewedAt || null,
         reviewedBy: existing.reviewedBy || null,
-        ...(existing.invitedBy ? {invitedBy: existing.invitedBy} : {}),
-        ...(existing.invitedLibraryName
-          ? {invitedLibraryName: existing.invitedLibraryName}
-          : {}),
+        invitedBy: invitedBy || existing.invitedBy || null,
+        invitedLibraryName:
+          invitedLibraryName || existing.invitedLibraryName || null,
       };
-      await docRef.set(
-        waitlistDocConverter.toFirestoreWrite(normalized, entry, 'upsert'),
+      batch.set(
+        docRef,
+        waitlistDocConverter.toFirestoreWrite(email, entry, 'upsert'),
         {merge: true},
       );
+      results.push(entry);
     } else {
-      entry = {
-        email: normalized,
-        displayName: params.displayName || undefined,
-        photoURL: params.photoURL || null,
+      const entry: WaitlistEntry = {
+        email,
         status: 'pending',
         requestedAt: now,
         reviewedAt: null,
         reviewedBy: null,
+        invitedBy,
+        invitedLibraryName,
       };
-      await docRef.set(
-        waitlistDocConverter.toFirestoreWrite(normalized, entry, 'create'),
+      batch.set(
+        docRef,
+        waitlistDocConverter.toFirestoreWrite(email, entry, 'create'),
       );
+      results.push(entry);
     }
-
-    return entry;
   }
 
-  /**
-   * Ensures an invited collaborator who is not yet on the global allowlist
-   * has a pending waitlist entry with invitation context for admin review.
-   */
-  static async ensureInvitedEntry(params: {
-    email: string;
-    invitedByEmail?: string;
-    libraryName?: string;
-  }): Promise<WaitlistEntry> {
-    const entries = await this.ensureInvitedEntriesBulk([params]);
-    return entries[0];
+  await batch.commit();
+  return results;
+}
+
+/**
+ * Lists waitlist entries for administrator review.
+ */
+export async function listWaitlistEntries(
+  filter?: 'pending' | 'approved' | 'rejected' | 'all',
+): Promise<WaitlistEntry[]> {
+  const db = getAdminDb();
+  const snap = await db.collection('appSettings/waitlist/entries').get();
+
+  const entries: WaitlistEntry[] = snap.docs.map(doc => {
+    const data = waitlistDocConverter.fromFirestore(doc.id, doc.data() || {});
+    return {
+      email: doc.id,
+      displayName: data.displayName || undefined,
+      photoURL: data.photoURL || null,
+      status: data.status,
+      requestedAt: data.requestedAt || '',
+      reviewedAt: data.reviewedAt || null,
+      reviewedBy: data.reviewedBy || null,
+      ...(data.invitedBy ? {invitedBy: data.invitedBy} : {}),
+      ...(data.invitedLibraryName
+        ? {invitedLibraryName: data.invitedLibraryName}
+        : {}),
+    };
+  });
+
+  // Sort newest requests first
+  entries.sort((a, b) =>
+    (b.requestedAt || '').localeCompare(a.requestedAt || ''),
+  );
+
+  if (!filter || filter === 'all') {
+    return entries;
   }
 
-  /**
-   * Bulk-ensures multiple invited collaborators have pending waitlist entries
-   * using a single db.getAll() read and a single db.batch() commit.
-   */
-  static async ensureInvitedEntriesBulk(
-    items: Array<{
-      email: string;
-      invitedByEmail?: string;
-      libraryName?: string;
-    }>,
-  ): Promise<WaitlistEntry[]> {
-    if (!items || items.length === 0) {
-      return [];
-    }
+  return entries.filter(e => e.status === filter);
+}
 
-    const normalizedItems: Array<{
-      email: string;
-      invitedBy: string | null;
-      invitedLibraryName: string | null;
-    }> = [];
-    const seen = new Set<string>();
-
-    for (const item of items) {
-      let normalized: string;
-      try {
-        normalized = validateAndNormalizeEmail(item.email);
-      } catch (err) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: err instanceof Error ? err.message : 'Invalid email address',
-        });
-      }
-      if (seen.has(normalized)) {
-        continue;
-      }
-      seen.add(normalized);
-      normalizedItems.push({
-        email: normalized,
-        invitedBy: item.invitedByEmail?.toLowerCase().trim() || null,
-        invitedLibraryName: item.libraryName?.trim() || null,
-      });
-    }
-
-    if (normalizedItems.length === 0) {
-      return [];
-    }
-
-    const db = getAdminDb();
-    const entriesCol = db.collection('appSettings/waitlist/entries');
-    const docRefs = normalizedItems.map(item => entriesCol.doc(item.email));
-    const existingSnaps = await db.getAll(...docRefs);
-
-    const now = new Date().toISOString();
-    const batch = db.batch();
-    const results: WaitlistEntry[] = [];
-
-    for (let i = 0; i < normalizedItems.length; i++) {
-      const {email, invitedBy, invitedLibraryName} = normalizedItems[i];
-      const docRef = docRefs[i];
-      const existingSnap = existingSnaps[i];
-
-      if (existingSnap && existingSnap.exists) {
-        const existing = waitlistDocConverter.fromFirestore(
-          email,
-          existingSnap.data() || {},
-        );
-        const entry: WaitlistEntry = {
-          email,
-          displayName: existing.displayName || undefined,
-          photoURL: existing.photoURL || null,
-          status: existing.status === 'approved' ? 'approved' : 'pending',
-          requestedAt: existing.requestedAt || now,
-          reviewedAt: existing.reviewedAt || null,
-          reviewedBy: existing.reviewedBy || null,
-          invitedBy: invitedBy || existing.invitedBy || null,
-          invitedLibraryName:
-            invitedLibraryName || existing.invitedLibraryName || null,
-        };
-        batch.set(
-          docRef,
-          waitlistDocConverter.toFirestoreWrite(email, entry, 'upsert'),
-          {merge: true},
-        );
-        results.push(entry);
-      } else {
-        const entry: WaitlistEntry = {
-          email,
-          status: 'pending',
-          requestedAt: now,
-          reviewedAt: null,
-          reviewedBy: null,
-          invitedBy,
-          invitedLibraryName,
-        };
-        batch.set(
-          docRef,
-          waitlistDocConverter.toFirestoreWrite(email, entry, 'create'),
-        );
-        results.push(entry);
-      }
-    }
-
-    await batch.commit();
-    return results;
-  }
-
-  /**
-   * Lists waitlist entries for administrator review.
-   */
-  static async list(
-    filter?: 'pending' | 'approved' | 'rejected' | 'all',
-  ): Promise<WaitlistEntry[]> {
-    const db = getAdminDb();
-    const snap = await db.collection('appSettings/waitlist/entries').get();
-
-    const entries: WaitlistEntry[] = snap.docs.map(doc => {
-      const data = waitlistDocConverter.fromFirestore(doc.id, doc.data() || {});
-      return {
-        email: doc.id,
-        displayName: data.displayName || undefined,
-        photoURL: data.photoURL || null,
-        status: data.status,
-        requestedAt: data.requestedAt || '',
-        reviewedAt: data.reviewedAt || null,
-        reviewedBy: data.reviewedBy || null,
-        ...(data.invitedBy ? {invitedBy: data.invitedBy} : {}),
-        ...(data.invitedLibraryName
-          ? {invitedLibraryName: data.invitedLibraryName}
-          : {}),
-      };
+/**
+ * Reviews a waitlist entry (approve or reject).
+ * Approving also adds the user to the global access allowlist in a single atomic batch.
+ */
+export async function reviewWaitlistEntry(params: {
+  email: string;
+  action: 'approve' | 'reject';
+  adminEmail: string;
+  hasAiPlan?: boolean;
+}): Promise<{success: boolean; status: 'approved' | 'rejected'}> {
+  let normalized: string;
+  try {
+    normalized = validateAndNormalizeEmail(params.email);
+  } catch (err) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: err instanceof Error ? err.message : 'Invalid email address',
     });
-
-    // Sort newest requests first
-    entries.sort((a, b) =>
-      (b.requestedAt || '').localeCompare(a.requestedAt || ''),
-    );
-
-    if (!filter || filter === 'all') {
-      return entries;
-    }
-
-    return entries.filter(e => e.status === filter);
   }
 
-  /**
-   * Reviews a waitlist entry (approve or reject).
-   * Approving also adds the user to the global access allowlist in a single atomic batch.
-   */
-  static async review(params: {
-    email: string;
-    action: 'approve' | 'reject';
-    adminEmail: string;
-    hasAiPlan?: boolean;
-  }): Promise<{success: boolean; status: 'approved' | 'rejected'}> {
-    let normalized: string;
-    try {
-      normalized = validateAndNormalizeEmail(params.email);
-    } catch (err) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: err instanceof Error ? err.message : 'Invalid email address',
-      });
-    }
+  const db = getAdminDb();
+  const reviewedAt = new Date().toISOString();
+  const reviewedBy = validateAndNormalizeEmail(params.adminEmail);
+  const newStatus: 'approved' | 'rejected' =
+    params.action === 'approve' ? 'approved' : 'rejected';
 
-    const db = getAdminDb();
-    const reviewedAt = new Date().toISOString();
-    const reviewedBy = validateAndNormalizeEmail(params.adminEmail);
-    const newStatus: 'approved' | 'rejected' =
-      params.action === 'approve' ? 'approved' : 'rejected';
+  const batch = db.batch();
+  const waitlistRef = db
+    .collection('appSettings/waitlist/entries')
+    .doc(normalized);
 
-    const batch = db.batch();
-    const waitlistRef = db
-      .collection('appSettings/waitlist/entries')
+  if (params.action === 'approve') {
+    const isAdmin = normalized === SUPERADMIN_EMAIL.toLowerCase().trim();
+    const effectiveAiPlan = isAdmin ? true : Boolean(params.hasAiPlan);
+    const allowlistRef = db
+      .collection('appSettings/allowlist/users')
       .doc(normalized);
 
-    if (params.action === 'approve') {
-      const isAdmin = normalized === SUPERADMIN_EMAIL.toLowerCase().trim();
-      const effectiveAiPlan = isAdmin ? true : Boolean(params.hasAiPlan);
-      const allowlistRef = db
-        .collection('appSettings/allowlist/users')
-        .doc(normalized);
-
-      batch.set(
-        allowlistRef,
-        allowlistDocConverter.toFirestoreWrite(normalized, {
-          role: 'user',
-          hasAiPlan: effectiveAiPlan,
-          isCreate: true,
-        }),
-        {merge: true},
-      );
-
-      AllowlistService.setCache(normalized, {
-        isAppAllowed: true,
-        isAdmin,
-        hasAiPlan: effectiveAiPlan,
-      });
-    }
-
     batch.set(
-      waitlistRef,
-      waitlistDocConverter.toFirestoreWrite(
-        normalized,
-        {
-          email: normalized,
-          status: newStatus,
-          reviewedAt,
-          reviewedBy,
-        },
-        'update',
-      ),
+      allowlistRef,
+      allowlistDocConverter.toFirestoreWrite(normalized, {
+        role: 'user',
+        hasAiPlan: effectiveAiPlan,
+        isCreate: true,
+      }),
       {merge: true},
     );
 
-    await batch.commit();
-
-    return {success: true, status: newStatus};
+    setAllowlistCache(normalized, {
+      isAppAllowed: true,
+      isAdmin,
+      hasAiPlan: effectiveAiPlan,
+    });
   }
+
+  batch.set(
+    waitlistRef,
+    waitlistDocConverter.toFirestoreWrite(
+      normalized,
+      {
+        email: normalized,
+        status: newStatus,
+        reviewedAt,
+        reviewedBy,
+      },
+      'update',
+    ),
+    {merge: true},
+  );
+
+  await batch.commit();
+
+  return {success: true, status: newStatus};
 }

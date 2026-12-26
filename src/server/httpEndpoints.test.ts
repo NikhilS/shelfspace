@@ -169,40 +169,34 @@ describe('Express HTTP & SSE API endpoints', () => {
       trpcMiddleware: (_req, res) => {
         res.status(200).json({});
       },
-      TokenVerifier: {
-        extractTokenFromHeader: (header?: string) => {
-          if (!header || !header.startsWith('Bearer ')) {
-            return null;
-          }
-          return header.slice('Bearer '.length);
-        },
-        verify: vi.fn(async (token: string) => {
-          if (token === 'valid-token') {
-            return {uid: 'u1', email: 'reader@example.com', name: 'Reader'};
-          }
-          if (token === 'blocked-token') {
-            return {uid: 'u2', email: 'blocked@example.com', name: 'Blocked'};
-          }
+      extractTokenFromHeader: (header?: string) => {
+        if (!header || !header.startsWith('Bearer ')) {
           return null;
-        }),
-      } as unknown as LoadedBackendModules['TokenVerifier'],
-      AllowlistService: {
-        getPermissions: vi.fn(async (email: string) => ({
-          isAppAllowed: email === 'reader@example.com',
-          isAdmin: false,
-          hasAiPlan: true,
-        })),
-      } as unknown as LoadedBackendModules['AllowlistService'],
-      LibraryService: {
-        verifyLibraryAccess: vi.fn(
-          async (_uid: string, _email: string, libraryId: string) => {
-            if (libraryId !== 'lib_1') {
-              throw new Error('Forbidden');
-            }
-            return true;
-          },
-        ),
-      } as unknown as LoadedBackendModules['LibraryService'],
+        }
+        return header.slice('Bearer '.length);
+      },
+      verifyIdToken: vi.fn(async (token: string) => {
+        if (token === 'valid-token') {
+          return {uid: 'u1', email: 'reader@example.com', name: 'Reader'};
+        }
+        if (token === 'blocked-token') {
+          return {uid: 'u2', email: 'blocked@example.com', name: 'Blocked'};
+        }
+        return null;
+      }),
+      getAllowlistPermissions: vi.fn(async (email?: string | null) => ({
+        isAppAllowed: email === 'reader@example.com',
+        isAdmin: false,
+        hasAiPlan: true,
+      })),
+      verifyLibraryAccess: vi.fn(
+        async (_uid: string, _email: string | undefined, libraryId: string) => {
+          if (libraryId !== 'lib_1') {
+            throw new Error('Forbidden');
+          }
+          return true;
+        },
+      ),
       enrichmentJobCoordinator: {
         getJobStatus: vi.fn(async () => ({
           jobId: 'job-1',
@@ -337,9 +331,14 @@ describe('Express HTTP & SSE API endpoints', () => {
         trpcMiddleware: (_req, res) => {
           res.status(200).json([{result: {data: largeItems}}]);
         },
-        TokenVerifier: {} as LoadedBackendModules['TokenVerifier'],
-        AllowlistService: {} as LoadedBackendModules['AllowlistService'],
-        LibraryService: {} as LoadedBackendModules['LibraryService'],
+        extractTokenFromHeader: () => null,
+        verifyIdToken: async () => null,
+        getAllowlistPermissions: async () => ({
+          isAppAllowed: false,
+          isAdmin: false,
+          hasAiPlan: false,
+        }),
+        verifyLibraryAccess: async () => false,
       }),
     });
     running = await startTestServer(app);
@@ -520,31 +519,27 @@ describe('Express HTTP & SSE API endpoints', () => {
       trpcMiddleware: (_req, res) => {
         res.status(200).json({});
       },
-      TokenVerifier: {
-        extractTokenFromHeader: (header?: string) =>
-          header?.startsWith('Bearer ') ? header.slice(7) : null,
-        verify: vi.fn(async (token: string) => {
-          if (token === 'ai-user-token') {
-            return {uid: 'u-ai', email: 'ai@example.com', name: 'AI Reader'};
-          }
-          if (token === 'basic-user-token') {
-            return {
-              uid: 'u-basic',
-              email: 'basic@example.com',
-              name: 'Basic Reader',
-            };
-          }
-          return null;
-        }),
-      } as unknown as LoadedBackendModules['TokenVerifier'],
-      AllowlistService: {
-        getPermissions: vi.fn(async (email: string) => ({
-          isAppAllowed: true,
-          isAdmin: false,
-          hasAiPlan: email === 'ai@example.com',
-        })),
-      } as unknown as LoadedBackendModules['AllowlistService'],
-      LibraryService: {} as LoadedBackendModules['LibraryService'],
+      extractTokenFromHeader: (header?: string) =>
+        header?.startsWith('Bearer ') ? header.slice(7) : null,
+      verifyIdToken: vi.fn(async (token: string) => {
+        if (token === 'ai-user-token') {
+          return {uid: 'u-ai', email: 'ai@example.com', name: 'AI Reader'};
+        }
+        if (token === 'basic-user-token') {
+          return {
+            uid: 'u-basic',
+            email: 'basic@example.com',
+            name: 'Basic Reader',
+          };
+        }
+        return null;
+      }),
+      getAllowlistPermissions: vi.fn(async (email?: string | null) => ({
+        isAppAllowed: true,
+        isAdmin: false,
+        hasAiPlan: email === 'ai@example.com',
+      })),
+      verifyLibraryAccess: async () => true,
       generateBookInsightsStream: streamFn,
     };
 

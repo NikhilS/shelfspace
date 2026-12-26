@@ -16,7 +16,7 @@ import {
   bookDocConverter,
   assertSafeDocId,
 } from '../book';
-import {LibraryMetadataCache} from '../library';
+import {libraryMetadataCache} from '../library';
 import {
   computeStagedEnrichmentStatus,
   stagedBookDocConverter,
@@ -488,7 +488,7 @@ export async function syncLibraryPendingStagedCount(
     exactPendingCount,
   );
   await db.collection('libraries').doc(libraryId).update(updatePayload);
-  LibraryMetadataCache.setPendingStagedCount(
+  libraryMetadataCache.setPendingStagedCount(
     libraryId,
     updatePayload.pendingStagedCount,
   );

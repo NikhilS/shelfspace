@@ -27,16 +27,6 @@ import {
   type StagedQueueCounts,
 } from './stagingService';
 
-export class StagingService {
-  static stageBooks = stageBooks;
-  static listStagedBooks = listStagedBooks;
-  static updateStagedBook = updateStagedBook;
-  static approveStagedBooks = approveStagedBooks;
-  static rejectStagedBooks = rejectStagedBooks;
-  static restoreStagedBooks = restoreStagedBooks;
-  static clearResolvedStagedBooks = clearResolvedStagedBooks;
-}
-
 export {
   approveStagedBooks,
   buildDuplicateComparisonCandidateFromLiveBook,

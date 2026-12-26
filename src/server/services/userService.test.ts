@@ -1,5 +1,5 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {UserService} from './userService';
+import {syncUserProfile, getUserProfile} from './userService';
 import {getAdminDb} from './firebaseAdmin';
 
 vi.mock('./firebaseAdmin', () => ({
@@ -27,12 +27,12 @@ describe('UserService unit suite', () => {
 
   it('creates a new user document when none exists and updates when it already exists', async () => {
     // 1. Missing uid returns early
-    expect(await UserService.syncProfile({uid: ''})).toEqual({success: true});
+    expect(await syncUserProfile({uid: ''})).toEqual({success: true});
     expect(getMock).not.toHaveBeenCalled();
 
     // 2. New user -> set()
     getMock.mockResolvedValueOnce({exists: false});
-    await UserService.syncProfile({
+    await syncUserProfile({
       uid: 'u-1',
       email: 'u1@example.com',
       displayName: 'User 1',
@@ -46,7 +46,7 @@ describe('UserService unit suite', () => {
 
     // 3. Existing user -> update()
     getMock.mockResolvedValueOnce({exists: true});
-    await UserService.syncProfile({
+    await syncUserProfile({
       uid: 'u-1',
       email: 'u1@example.com',
       displayName: 'User 1 Updated',
@@ -60,24 +60,24 @@ describe('UserService unit suite', () => {
 
   it('handles Firestore errors gracefully in syncProfile and getProfile', async () => {
     getMock.mockRejectedValueOnce(new Error('Firestore offline'));
-    expect(await UserService.syncProfile({uid: 'u-1'})).toEqual({
+    expect(await syncUserProfile({uid: 'u-1'})).toEqual({
       success: true,
     });
 
     getMock.mockResolvedValueOnce({exists: false});
-    expect(await UserService.getProfile('u-missing')).toBeNull();
+    expect(await getUserProfile('u-missing')).toBeNull();
 
     getMock.mockResolvedValueOnce({
       exists: true,
       id: 'u-1',
       data: () => ({email: 'u1@example.com'}),
     });
-    expect(await UserService.getProfile('u-1')).toEqual({
+    expect(await getUserProfile('u-1')).toEqual({
       uid: 'u-1',
       email: 'u1@example.com',
     });
 
     getMock.mockRejectedValueOnce(new Error('Read error'));
-    expect(await UserService.getProfile('u-1')).toBeNull();
+    expect(await getUserProfile('u-1')).toBeNull();
   });
 });

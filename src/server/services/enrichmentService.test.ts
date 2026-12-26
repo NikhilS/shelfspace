@@ -1,7 +1,7 @@
 import type * as metadataModule from './metadata';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {EnrichmentService} from './enrichmentService';
-import {LibraryService} from './library';
+import {triggerBatchEnrichment} from './enrichmentService';
+import {verifyLibraryAccess} from './library';
 import {MetadataRegistry} from './metadata';
 
 vi.mock('./library');
@@ -69,7 +69,7 @@ describe('EnrichmentService', () => {
 
   it('successfully executes batch enrichment for valid books', async () => {
     // 1. Mock library access check
-    vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValueOnce(true);
+    vi.mocked(verifyLibraryAccess).mockResolvedValueOnce(true);
 
     // 2. Mock provider
     const mockProvider = {
@@ -98,15 +98,11 @@ describe('EnrichmentService', () => {
 
     mockBookUpdate.mockResolvedValue(undefined);
 
-    const res = await EnrichmentService.triggerBatchEnrichment(
-      'u1',
-      'u1@example.com',
-      {
-        libraryId: 'lib1',
-        enrichmentType: 'geo',
-        bookIds: ['b1'],
-      },
-    );
+    const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+      libraryId: 'lib1',
+      enrichmentType: 'geo',
+      bookIds: ['b1'],
+    });
 
     expect(res.status).toBe('success');
     expect(res.processedCount).toBe(1);
@@ -122,7 +118,7 @@ describe('EnrichmentService', () => {
   });
 
   it('handles non-existent books by returning empty results array', async () => {
-    vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValueOnce(true);
+    vi.mocked(verifyLibraryAccess).mockResolvedValueOnce(true);
 
     const mockProvider = {
       isAvailable: () => true,
@@ -137,15 +133,11 @@ describe('EnrichmentService', () => {
       exists: false,
     });
 
-    const res = await EnrichmentService.triggerBatchEnrichment(
-      'u1',
-      'u1@example.com',
-      {
-        libraryId: 'lib1',
-        enrichmentType: 'synopsis',
-        bookIds: ['nonexistent_book'],
-      },
-    );
+    const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+      libraryId: 'lib1',
+      enrichmentType: 'synopsis',
+      bookIds: ['nonexistent_book'],
+    });
 
     expect(res.status).toBe('success');
     expect(res.processedCount).toBe(0);
@@ -153,7 +145,7 @@ describe('EnrichmentService', () => {
   });
 
   it('ignores books lacking a title and enriches valid ones', async () => {
-    vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValueOnce(true);
+    vi.mocked(verifyLibraryAccess).mockResolvedValueOnce(true);
 
     const mockProvider = {
       isAvailable: () => true,
@@ -171,15 +163,11 @@ describe('EnrichmentService', () => {
       }),
     });
 
-    const res = await EnrichmentService.triggerBatchEnrichment(
-      'u1',
-      'u1@example.com',
-      {
-        libraryId: 'lib1',
-        enrichmentType: 'genre',
-        bookIds: ['b_notitle'],
-      },
-    );
+    const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+      libraryId: 'lib1',
+      enrichmentType: 'genre',
+      bookIds: ['b_notitle'],
+    });
 
     expect(res.status).toBe('success');
     expect(res.processedCount).toBe(0);
@@ -187,7 +175,7 @@ describe('EnrichmentService', () => {
   });
 
   it('persists tombstone status "unsupported" when provider yields no metadata', async () => {
-    vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValueOnce(true);
+    vi.mocked(verifyLibraryAccess).mockResolvedValueOnce(true);
 
     const mockProvider = {
       isAvailable: () => true,
@@ -212,15 +200,11 @@ describe('EnrichmentService', () => {
 
     mockBookUpdate.mockResolvedValue(undefined);
 
-    const res = await EnrichmentService.triggerBatchEnrichment(
-      'u1',
-      'u1@example.com',
-      {
-        libraryId: 'lib1',
-        enrichmentType: 'geo',
-        bookIds: ['b_abstract'],
-      },
-    );
+    const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+      libraryId: 'lib1',
+      enrichmentType: 'geo',
+      bookIds: ['b_abstract'],
+    });
 
     expect(res.status).toBe('success');
     expect(res.processedCount).toBe(0);
@@ -232,7 +216,7 @@ describe('EnrichmentService', () => {
   });
 
   it('does not poison enrichmentStatus with "unsupported" for hybrid fields when allowAiFallback is false', async () => {
-    vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValueOnce(true);
+    vi.mocked(verifyLibraryAccess).mockResolvedValueOnce(true);
 
     const mockProvider = {
       isAvailable: () => true,
@@ -257,16 +241,12 @@ describe('EnrichmentService', () => {
 
     mockBookUpdate.mockResolvedValue(undefined);
 
-    const res = await EnrichmentService.triggerBatchEnrichment(
-      'u1',
-      'u1@example.com',
-      {
-        libraryId: 'lib1',
-        enrichmentType: 'synopsis',
-        bookIds: ['b_rare'],
-        allowAiFallback: false,
-      },
-    );
+    const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+      libraryId: 'lib1',
+      enrichmentType: 'synopsis',
+      bookIds: ['b_rare'],
+      allowAiFallback: false,
+    });
 
     expect(res.status).toBe('success');
     expect(res.processedCount).toBe(0);
@@ -278,7 +258,7 @@ describe('EnrichmentService', () => {
   });
 
   it('resolves canonical temporal key, updates status to completed, and rejects legacy temporalMetadata alias', async () => {
-    vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValue(true);
+    vi.mocked(verifyLibraryAccess).mockResolvedValue(true);
 
     const mockProvider = {
       isAvailable: () => true,
@@ -306,22 +286,18 @@ describe('EnrichmentService', () => {
     mockBookUpdate.mockResolvedValue(undefined);
 
     await expect(
-      EnrichmentService.triggerBatchEnrichment('u1', 'u1@example.com', {
+      triggerBatchEnrichment('u1', 'u1@example.com', {
         libraryId: 'lib1',
         enrichmentType: 'temporalMetadata',
         bookIds: ['b2'],
       }),
     ).rejects.toThrow(/Unsupported enrichment type/);
 
-    const res = await EnrichmentService.triggerBatchEnrichment(
-      'u1',
-      'u1@example.com',
-      {
-        libraryId: 'lib1',
-        enrichmentType: 'temporal',
-        bookIds: ['b2'],
-      },
-    );
+    const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+      libraryId: 'lib1',
+      enrichmentType: 'temporal',
+      bookIds: ['b2'],
+    });
 
     expect(res.status).toBe('success');
     expect(res.processedCount).toBe(1);
@@ -334,7 +310,7 @@ describe('EnrichmentService', () => {
   });
 
   it('updates primaryGenre and subgenres on genre enrichment', async () => {
-    vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValueOnce(true);
+    vi.mocked(verifyLibraryAccess).mockResolvedValueOnce(true);
 
     const mockProvider = {
       isAvailable: () => true,
@@ -365,15 +341,11 @@ describe('EnrichmentService', () => {
 
     mockBookUpdate.mockResolvedValue(undefined);
 
-    const res = await EnrichmentService.triggerBatchEnrichment(
-      'u1',
-      'u1@example.com',
-      {
-        libraryId: 'lib1',
-        enrichmentType: 'genre',
-        bookIds: ['b_genre'],
-      },
-    );
+    const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+      libraryId: 'lib1',
+      enrichmentType: 'genre',
+      bookIds: ['b_genre'],
+    });
 
     expect(res.status).toBe('success');
     expect(res.processedCount).toBe(1);
@@ -387,7 +359,7 @@ describe('EnrichmentService', () => {
   });
 
   it('hard-fences synopsis enrichment by writing bookDetailsMetadata to books and full synopsis to bookDetails', async () => {
-    vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValueOnce(true);
+    vi.mocked(verifyLibraryAccess).mockResolvedValueOnce(true);
 
     const mockProvider = {
       isAvailable: () => true,
@@ -415,15 +387,11 @@ describe('EnrichmentService', () => {
     mockBookUpdate.mockResolvedValue(undefined);
     mockBookDetailsSet.mockResolvedValue(undefined);
 
-    const res = await EnrichmentService.triggerBatchEnrichment(
-      'u1',
-      'u1@example.com',
-      {
-        libraryId: 'lib1',
-        enrichmentType: 'synopsis',
-        bookIds: ['b_synopsis'],
-      },
-    );
+    const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+      libraryId: 'lib1',
+      enrichmentType: 'synopsis',
+      bookIds: ['b_synopsis'],
+    });
 
     expect(res.status).toBe('success');
     expect(res.processedCount).toBe(1);
@@ -448,7 +416,7 @@ describe('EnrichmentService', () => {
   });
 
   it('hard-fences embedding enrichment by writing bookDetailsMetadata to books and vectors to bookDetails', async () => {
-    vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValueOnce(true);
+    vi.mocked(verifyLibraryAccess).mockResolvedValueOnce(true);
 
     const mockProvider = {
       isAvailable: () => true,
@@ -479,15 +447,11 @@ describe('EnrichmentService', () => {
     mockBookUpdate.mockResolvedValue(undefined);
     mockBookDetailsSet.mockResolvedValue(undefined);
 
-    const res = await EnrichmentService.triggerBatchEnrichment(
-      'u1',
-      'u1@example.com',
-      {
-        libraryId: 'lib1',
-        enrichmentType: 'embedding',
-        bookIds: ['b_embed'],
-      },
-    );
+    const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+      libraryId: 'lib1',
+      enrichmentType: 'embedding',
+      bookIds: ['b_embed'],
+    });
 
     expect(res.status).toBe('success');
     expect(res.processedCount).toBe(1);
@@ -513,7 +477,7 @@ describe('EnrichmentService', () => {
   });
 
   it('uses db.getAll() and db.batch() to eliminate N+1 Firestore RPCs when available', async () => {
-    vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValueOnce(true);
+    vi.mocked(verifyLibraryAccess).mockResolvedValueOnce(true);
 
     const mockProvider = {
       isAvailable: () => true,
@@ -574,15 +538,11 @@ describe('EnrichmentService', () => {
       }),
     } as unknown as ReturnType<typeof firebaseAdminModule.getAdminDb>);
 
-    const res = await EnrichmentService.triggerBatchEnrichment(
-      'u1',
-      'u1@example.com',
-      {
-        libraryId: 'lib1',
-        enrichmentType: 'genre',
-        bookIds: ['b1', 'b2'],
-      },
-    );
+    const res = await triggerBatchEnrichment('u1', 'u1@example.com', {
+      libraryId: 'lib1',
+      enrichmentType: 'genre',
+      bookIds: ['b1', 'b2'],
+    });
 
     expect(res.status).toBe('success');
     expect(res.processedCount).toBe(2);
@@ -607,7 +567,7 @@ describe('EnrichmentService', () => {
   });
 
   it('executes single-wave stageIndex mode by committing resolved/pruned books and escalating residuals without premature tombstones', async () => {
-    vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValueOnce(true);
+    vi.mocked(verifyLibraryAccess).mockResolvedValueOnce(true);
 
     const stage0Execute = vi.fn().mockResolvedValue(
       new Map([
@@ -675,7 +635,7 @@ describe('EnrichmentService', () => {
       });
 
     const wave0Progress: Array<{bookId: string; stage: string}> = [];
-    const wave0Res = await EnrichmentService.triggerBatchEnrichment(
+    const wave0Res = await triggerBatchEnrichment(
       'u1',
       'u1@example.com',
       {
@@ -732,7 +692,7 @@ describe('EnrichmentService', () => {
     const priorEscalations = new Map(
       (wave0Res.escalatedBooks ?? []).map(item => [item.bookId, item.state]),
     );
-    const wave1Res = await EnrichmentService.triggerBatchEnrichment(
+    const wave1Res = await triggerBatchEnrichment(
       'u1',
       'u1@example.com',
       {

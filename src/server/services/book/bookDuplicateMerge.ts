@@ -14,12 +14,12 @@ import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
 import {
   deleteOwnedCoverBlobs,
   scheduleLibraryHeroEvolution,
-  LibraryMetadataCache,
+  libraryMetadataCache,
 } from '../library';
 import {
-  BookPartitioner,
   bookDetailsDocConverter,
   bookDocConverter,
+  partitionUpdatePayload,
 } from './bookPartitioner';
 import {reviewDocConverter} from './bookReviewService';
 import {bookTombstoneConverter} from './bookTombstoneLedger';
@@ -109,12 +109,11 @@ export async function mergeDuplicates(
         `/libraries/${libraryId}/books/${survivorBookId}`,
       );
 
-      const {coreUpdates, heavyUpdates} =
-        BookPartitioner.partitionUpdatePayload(
-          {...mergedFields},
-          FieldValue.serverTimestamp(),
-          {existingBook: survivorData},
-        );
+      const {coreUpdates, heavyUpdates} = partitionUpdatePayload(
+        {...mergedFields},
+        FieldValue.serverTimestamp(),
+        {existingBook: survivorData},
+      );
 
       const cleanCoreUpdates = Object.fromEntries(
         Object.entries(coreUpdates).filter(([, v]) => v !== undefined),
@@ -329,8 +328,8 @@ export async function mergeDuplicates(
           survivorDataForStates?.spineImageUrl,
         ].filter((u): u is string => typeof u === 'string' && u.length > 0),
       );
-      LibraryMetadataCache.adjustBookCount(libraryId, -deletedDupIds.length);
-      LibraryMetadataCache.recordDeletedBooks(libraryId, deletedDupIds);
+      libraryMetadataCache.adjustBookCount(libraryId, -deletedDupIds.length);
+      libraryMetadataCache.recordDeletedBooks(libraryId, deletedDupIds);
       await deleteOwnedCoverBlobs(libraryId, deletedDupCoverUrls, {
         excludeUrls: survivorKeptUrls,
       });
@@ -340,7 +339,7 @@ export async function mergeDuplicates(
         bookIds: deletedDupIds,
       });
     } else {
-      LibraryMetadataCache.invalidate(libraryId);
+      libraryMetadataCache.invalidate(libraryId);
     }
   } catch (err: unknown) {
     if (err instanceof TRPCError) {

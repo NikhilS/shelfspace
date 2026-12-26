@@ -1,9 +1,11 @@
 import {getAdminDb} from '../firebaseAdmin';
-import {LibraryService, getVirtualLibraryId} from '../library';
+import {getVirtualLibraryId, verifyLibraryAccess} from '../library';
 import {
-  BookService,
   bookDocConverter,
   fetchUserExportReviewsProjection,
+  addReview,
+  updateBookStatus,
+  createBook,
 } from '../book';
 import {
   normalizeIsbnForDedupe,
@@ -82,15 +84,10 @@ export async function trackBook(
   const hasReview = hasValidRating && trimmedReviewText.length > 0;
 
   if (input.source === 'library' && input.libraryId && input.bookId) {
-    await LibraryService.verifyLibraryAccess(
-      userId,
-      userEmail,
-      input.libraryId,
-      'viewer',
-    );
+    await verifyLibraryAccess(userId, userEmail, input.libraryId, 'viewer');
 
     if (hasReview && input.rating !== undefined) {
-      await BookService.addReview(
+      await addReview(
         userId,
         userEmail,
         userName,
@@ -103,7 +100,7 @@ export async function trackBook(
         {skipAccessCheck: true, status: input.status},
       );
     } else {
-      await BookService.updateBookStatus(
+      await updateBookStatus(
         userId,
         input.libraryId,
         input.bookId,
@@ -131,7 +128,7 @@ export async function trackBook(
   const isVirtual = destinationLibraryId === virtualLibraryId;
   const ownershipStatus: 'owned' | 'unowned' = isVirtual ? 'unowned' : 'owned';
 
-  await LibraryService.verifyLibraryAccess(
+  await verifyLibraryAccess(
     userId,
     userEmail,
     destinationLibraryId,
@@ -189,7 +186,7 @@ export async function trackBook(
   if (existingBookId) {
     resolvedBookId = existingBookId;
     if (hasReview && input.rating !== undefined) {
-      await BookService.addReview(
+      await addReview(
         userId,
         userEmail,
         userName,
@@ -202,7 +199,7 @@ export async function trackBook(
         {skipAccessCheck: true, status: input.status},
       );
     } else {
-      await BookService.updateBookStatus(
+      await updateBookStatus(
         userId,
         destinationLibraryId,
         resolvedBookId,
@@ -211,7 +208,7 @@ export async function trackBook(
       );
     }
   } else {
-    const created = await BookService.createBook(userId, {
+    const created = await createBook(userId, {
       libraryId: destinationLibraryId,
       title: bookData.title.trim() || 'Untitled Book',
       author: (bookData.author || 'Unknown Author').trim(),
@@ -238,7 +235,7 @@ export async function trackBook(
       : undefined;
 
     if (hasReview && input.rating !== undefined) {
-      await BookService.addReview(
+      await addReview(
         userId,
         userEmail,
         userName,
@@ -251,7 +248,7 @@ export async function trackBook(
         {skipAccessCheck: true, status: input.status},
       );
     } else if (hasValidRating && input.rating !== undefined) {
-      await BookService.updateBookStatus(
+      await updateBookStatus(
         userId,
         destinationLibraryId,
         resolvedBookId,

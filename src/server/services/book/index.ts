@@ -28,7 +28,9 @@ import {
   BOOK_DUPLICATE_PROJECTION_FIELDS,
   BOOK_HERO_PROJECTION_FIELDS,
   BOOK_LIST_PROJECTION_FIELDS,
-  BookPartitioner,
+  partitionCreatePayload,
+  partitionUpdatePayload,
+  mergeBookAndDetails,
   bookDocConverter,
   bookDetailsDocConverter,
   computeBookMissingFlags,
@@ -65,25 +67,6 @@ import {
   overlayReadingStateOnBook,
 } from './readingStateLedger';
 
-export class BookService {
-  static createBook = createBook;
-  static updateBook = updateBook;
-  static updateBookStatus = updateBookStatus;
-  static recordReadSwipeReview = recordReadSwipeReview;
-  static deleteBook = deleteBook;
-  static batchUpsert = batchUpsert;
-  static mergeDuplicates = mergeDuplicates;
-  static getBook = getBook;
-  static listBooks = listBooks;
-  static syncChanges = syncChanges;
-  static listReviews = listReviews;
-  static addReview = addReview;
-  static getBookDetailsChunk = getBookDetailsChunk;
-  static getConstellationTopology = getConstellationTopology;
-  static saveConstellationTopology = saveConstellationTopology;
-  static saveClusterCoordinates = saveClusterCoordinates;
-}
-
 export {
   createBook,
   updateBook,
@@ -110,7 +93,9 @@ export {
   BOOK_DUPLICATE_PROJECTION_FIELDS,
   BOOK_HERO_PROJECTION_FIELDS,
   BOOK_LIST_PROJECTION_FIELDS,
-  BookPartitioner,
+  partitionCreatePayload,
+  partitionUpdatePayload,
+  mergeBookAndDetails,
   bookDocConverter,
   bookDetailsDocConverter,
   computeBookMissingFlags,

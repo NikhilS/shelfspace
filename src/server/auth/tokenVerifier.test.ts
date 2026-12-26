@@ -6,7 +6,8 @@ import {createSecurityContext} from './context';
 import {
   AuthServiceUnavailableError,
   REVOCATION_CACHE_TTL_MS,
-  TokenVerifier,
+  clearTokenRevocationCacheForTesting,
+  verifyIdToken,
 } from './tokenVerifier';
 
 const mockVerifyIdToken =
@@ -30,7 +31,7 @@ describe('TokenVerifier — 60s per-UID revocation/disabled LRU cache & 503 outa
     vi.clearAllMocks();
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-06-01T12:00:00.000Z'));
-    TokenVerifier.clearRevocationCacheForTesting();
+    clearTokenRevocationCacheForTesting();
   });
 
   afterEach(() => {
@@ -52,7 +53,7 @@ describe('TokenVerifier — 60s per-UID revocation/disabled LRU cache & 503 outa
       tokensValidAfterTime: new Date((nowSec - 120) * 1000).toUTCString(),
     });
 
-    const first = await TokenVerifier.verify('valid-jwt-1');
+    const first = await verifyIdToken('valid-jwt-1');
     expect(first).toEqual({
       uid: 'u-active',
       email: 'reader@example.com',
@@ -64,13 +65,13 @@ describe('TokenVerifier — 60s per-UID revocation/disabled LRU cache & 503 outa
 
     // Second call within 60s hits LRU cache without calling getUser again
     vi.advanceTimersByTime(30_000);
-    const second = await TokenVerifier.verify('valid-jwt-1');
+    const second = await verifyIdToken('valid-jwt-1');
     expect(second?.uid).toBe('u-active');
     expect(mockGetUser).toHaveBeenCalledTimes(1);
 
     // After 60s TTL expires, re-fetches user revocation status
     vi.advanceTimersByTime(REVOCATION_CACHE_TTL_MS);
-    const third = await TokenVerifier.verify('valid-jwt-1');
+    const third = await verifyIdToken('valid-jwt-1');
     expect(third?.uid).toBe('u-active');
     expect(mockGetUser).toHaveBeenCalledTimes(2);
   });
@@ -89,7 +90,7 @@ describe('TokenVerifier — 60s per-UID revocation/disabled LRU cache & 503 outa
       displayName: 'Nikhil Archivist',
     });
 
-    const verified = await TokenVerifier.verify('jwt-without-name');
+    const verified = await verifyIdToken('jwt-without-name');
     expect(verified?.displayName).toBe('Nikhil Archivist');
   });
 
@@ -107,7 +108,7 @@ describe('TokenVerifier — 60s per-UID revocation/disabled LRU cache & 503 outa
       uid: 'u-disabled',
       disabled: true,
     });
-    expect(await TokenVerifier.verify('disabled-jwt')).toBeNull();
+    expect(await verifyIdToken('disabled-jwt')).toBeNull();
 
     // 2. Revoked session (iat strictly older than tokensValidAfterTime)
     mockVerifyIdToken.mockResolvedValueOnce({
@@ -121,14 +122,14 @@ describe('TokenVerifier — 60s per-UID revocation/disabled LRU cache & 503 outa
       disabled: false,
       tokensValidAfterTime: new Date((nowSec - 60) * 1000).toUTCString(),
     });
-    expect(await TokenVerifier.verify('revoked-jwt')).toBeNull();
+    expect(await verifyIdToken('revoked-jwt')).toBeNull();
 
     // 3. Genuine expired/invalid token error returns null (401), not 503
     const expiredErr = Object.assign(new Error('Firebase ID token expired'), {
       code: 'auth/id-token-expired',
     });
     mockVerifyIdToken.mockRejectedValueOnce(expiredErr);
-    expect(await TokenVerifier.verify('expired-jwt')).toBeNull();
+    expect(await verifyIdToken('expired-jwt')).toBeNull();
 
     // 4. Refreshed token whose auth_time predates tokensValidAfterTime is rejected even if iat is newer
     mockVerifyIdToken.mockResolvedValueOnce({
@@ -143,7 +144,7 @@ describe('TokenVerifier — 60s per-UID revocation/disabled LRU cache & 503 outa
       disabled: false,
       tokensValidAfterTime: new Date((nowSec - 60) * 1000).toUTCString(),
     });
-    expect(await TokenVerifier.verify('refreshed-revoked-jwt')).toBeNull();
+    expect(await verifyIdToken('refreshed-revoked-jwt')).toBeNull();
 
     // 5. Missing auth_time and iat fails closed when tokensValidAfterTime is set
     mockVerifyIdToken.mockResolvedValueOnce({
@@ -156,7 +157,7 @@ describe('TokenVerifier — 60s per-UID revocation/disabled LRU cache & 503 outa
       disabled: false,
       tokensValidAfterTime: new Date((nowSec - 60) * 1000).toUTCString(),
     });
-    expect(await TokenVerifier.verify('missing-ts-jwt')).toBeNull();
+    expect(await verifyIdToken('missing-ts-jwt')).toBeNull();
   });
 
   it('throws AuthServiceUnavailableError (mapped to tRPC 503 SERVICE_UNAVAILABLE) on transient IAM/Auth upstream outages', async () => {
@@ -168,7 +169,7 @@ describe('TokenVerifier — 60s per-UID revocation/disabled LRU cache & 503 outa
     );
     mockVerifyIdToken.mockRejectedValueOnce(outageErr);
 
-    await expect(TokenVerifier.verify('any-jwt')).rejects.toBeInstanceOf(
+    await expect(verifyIdToken('any-jwt')).rejects.toBeInstanceOf(
       AuthServiceUnavailableError,
     );
 
@@ -213,7 +214,7 @@ describe('TokenVerifier — 60s per-UID revocation/disabled LRU cache & 503 outa
       mockGetUser.mockRejectedValueOnce(iamErr);
 
       await expect(
-        TokenVerifier.verify('secret-bearer-jwt-value'),
+        verifyIdToken('secret-bearer-jwt-value'),
       ).rejects.toBeInstanceOf(AuthServiceUnavailableError);
 
       expect(loggerErrorSpy).toHaveBeenCalledTimes(1);

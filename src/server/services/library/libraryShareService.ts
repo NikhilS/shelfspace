@@ -5,7 +5,12 @@ import {
   FieldValue,
 } from '../firebaseAdmin';
 import {TRPCError} from '@trpc/server';
-import {type LibraryRole, AllowlistService, WaitlistService} from '../../auth';
+import {
+  type LibraryRole,
+  getAllowlistPermissions,
+  ensureInvitedWaitlistEntry,
+  getAllowlistPermissionsBulk,
+} from '../../auth';
 import {
   SchemaValidationError,
   safeIdSchema,
@@ -17,7 +22,7 @@ import {
   computeCollaboratorEmails,
   parseAndSelfHealLibrarySnapshot,
 } from './libraryCrudService';
-import {LibraryMetadataCache} from './libraryMetadataCache';
+import {libraryMetadataCache} from './libraryMetadataCache';
 import {serverLogger} from '../../logging/logger';
 
 export interface ResolvedLibraryAccess {
@@ -100,7 +105,7 @@ async function resolveAdminOverridePermission(
     return false;
   }
   try {
-    const perms = await AllowlistService.getPermissions(normalizedEmail);
+    const perms = await getAllowlistPermissions(normalizedEmail);
     return Boolean(perms?.isAdmin);
   } catch {
     return false;
@@ -151,7 +156,7 @@ export async function resolveLibraryAccess(
 
     const virtualOwnerId = cleanLibraryId.slice('virtual_'.length);
     let virtualData: Record<string, unknown> | undefined =
-      LibraryMetadataCache.get(cleanLibraryId);
+      libraryMetadataCache.get(cleanLibraryId);
 
     if (!virtualData) {
       const defaultVirtualData: Record<string, unknown> = {
@@ -171,7 +176,7 @@ export async function resolveLibraryAccess(
             libSnap.data() || defaultVirtualData,
             virtualOwnerId,
           );
-          LibraryMetadataCache.set(cleanLibraryId, parsedVirtual);
+          libraryMetadataCache.set(cleanLibraryId, parsedVirtual);
           virtualData = parsedVirtual;
         } else if (!isSelfVirtual) {
           throw new TRPCError({
@@ -204,7 +209,7 @@ export async function resolveLibraryAccess(
             },
             virtualOwnerId,
           );
-          LibraryMetadataCache.set(cleanLibraryId, parsedVirtual);
+          libraryMetadataCache.set(cleanLibraryId, parsedVirtual);
           virtualData = parsedVirtual;
         }
       } catch (err: unknown) {
@@ -235,7 +240,7 @@ export async function resolveLibraryAccess(
   }
 
   let libData: Record<string, unknown> | undefined =
-    LibraryMetadataCache.get(cleanLibraryId);
+    libraryMetadataCache.get(cleanLibraryId);
   if (!libData) {
     try {
       const db = getAdminDb();
@@ -254,7 +259,7 @@ export async function resolveLibraryAccess(
         libSnap.data() || {},
         'unknown_owner',
       );
-      LibraryMetadataCache.set(cleanLibraryId, parsedLib);
+      libraryMetadataCache.set(cleanLibraryId, parsedLib);
       libData = parsedLib;
     } catch (err: unknown) {
       if (err instanceof TRPCError || err instanceof SchemaValidationError) {
@@ -417,7 +422,7 @@ export async function upsertCollaborator(
       );
       tx.update(libRef, updatePayload);
     });
-    LibraryMetadataCache.invalidate(cleanLibraryId);
+    libraryMetadataCache.invalidate(cleanLibraryId);
   } catch (err: unknown) {
     if (err instanceof TRPCError || err instanceof SchemaValidationError) {
       throw err;
@@ -435,10 +440,10 @@ export async function upsertCollaborator(
 
   let isAppAllowed = false;
   try {
-    const perms = await AllowlistService.getPermissions(normalizedTarget);
+    const perms = await getAllowlistPermissions(normalizedTarget);
     isAppAllowed = Boolean(perms?.isAppAllowed);
     if (!isAppAllowed) {
-      await WaitlistService.ensureInvitedEntry({
+      await ensureInvitedWaitlistEntry({
         email: normalizedTarget,
         invitedByEmail: callerEmail,
         libraryName,
@@ -541,7 +546,7 @@ export async function removeCollaborator(
       );
       tx.update(libRef, updatePayload);
     });
-    LibraryMetadataCache.invalidate(cleanLibraryId);
+    libraryMetadataCache.invalidate(cleanLibraryId);
 
     return {
       success: true,
@@ -616,7 +621,7 @@ export async function getCollaboratorStatuses(
   let permsMap = new Map<string, {isAppAllowed: boolean}>();
   if (nonOwnerEmails.length > 0) {
     try {
-      permsMap = await AllowlistService.getPermissionsBulk(nonOwnerEmails);
+      permsMap = await getAllowlistPermissionsBulk(nonOwnerEmails);
     } catch {
       permsMap = new Map();
     }

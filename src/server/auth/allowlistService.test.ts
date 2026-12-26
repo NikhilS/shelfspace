@@ -1,5 +1,11 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {AllowlistService} from './allowlistService';
+import {
+  clearAllowlistCache,
+  getAllowlistPermissions,
+  setAllowlistCache,
+  getAllowlistPermissionsBulk,
+  updateAllowlistUserAiPlan,
+} from './allowlistService';
 import {SUPERADMIN_EMAIL} from './superAdmin';
 
 const mockDocGet = vi.fn();
@@ -40,11 +46,11 @@ describe('AllowlistService', () => {
     vi.clearAllMocks();
     mockDocGet.mockReset();
     mockGetAll.mockClear();
-    AllowlistService.clearCache();
+    clearAllowlistCache();
   });
 
   it('returns isAppAllowed: true, isAdmin: true, hasAiPlan: true for superadmin email without querying DB', async () => {
-    const res = await AllowlistService.getPermissions(SUPERADMIN_EMAIL);
+    const res = await getAllowlistPermissions(SUPERADMIN_EMAIL);
     expect(res).toEqual({
       isAppAllowed: true,
       isAdmin: true,
@@ -54,14 +60,14 @@ describe('AllowlistService', () => {
   });
 
   it('returns isAppAllowed: false, isAdmin: false, hasAiPlan: false for empty or null email', async () => {
-    const res1 = await AllowlistService.getPermissions(null);
+    const res1 = await getAllowlistPermissions(null);
     expect(res1).toEqual({
       isAppAllowed: false,
       isAdmin: false,
       hasAiPlan: false,
     });
 
-    const res2 = await AllowlistService.getPermissions('');
+    const res2 = await getAllowlistPermissions('');
     expect(res2).toEqual({
       isAppAllowed: false,
       isAdmin: false,
@@ -76,7 +82,7 @@ describe('AllowlistService', () => {
       data: () => ({role: 'user'}),
     });
 
-    const res = await AllowlistService.getPermissions('reader@example.com');
+    const res = await getAllowlistPermissions('reader@example.com');
     expect(res).toEqual({
       isAppAllowed: true,
       isAdmin: false,
@@ -93,7 +99,7 @@ describe('AllowlistService', () => {
       data: () => ({role: 'user', hasAiPlan: true}),
     });
 
-    const res = await AllowlistService.getPermissions('ai-reader@example.com');
+    const res = await getAllowlistPermissions('ai-reader@example.com');
     expect(res).toEqual({
       isAppAllowed: true,
       isAdmin: false,
@@ -107,7 +113,7 @@ describe('AllowlistService', () => {
       data: () => ({role: 'admin'}),
     });
 
-    const res = await AllowlistService.getPermissions('admin@example.com');
+    const res = await getAllowlistPermissions('admin@example.com');
     expect(res).toEqual({
       isAppAllowed: true,
       isAdmin: true,
@@ -120,7 +126,7 @@ describe('AllowlistService', () => {
       exists: false,
     });
 
-    const res = await AllowlistService.getPermissions('stranger@example.com');
+    const res = await getAllowlistPermissions('stranger@example.com');
     expect(res).toEqual({
       isAppAllowed: false,
       isAdmin: false,
@@ -134,7 +140,7 @@ describe('AllowlistService', () => {
       data: () => ({role: 'user'}),
     });
 
-    const res1 = await AllowlistService.getPermissions('cached@example.com');
+    const res1 = await getAllowlistPermissions('cached@example.com');
     expect(res1).toEqual({
       isAppAllowed: true,
       isAdmin: false,
@@ -143,7 +149,7 @@ describe('AllowlistService', () => {
     expect(mockDocGet).toHaveBeenCalledTimes(1);
 
     // Second call should hit in-memory cache
-    const res2 = await AllowlistService.getPermissions('cached@example.com');
+    const res2 = await getAllowlistPermissions('cached@example.com');
     expect(res2).toEqual({
       isAppAllowed: true,
       isAdmin: false,
@@ -153,13 +159,13 @@ describe('AllowlistService', () => {
   });
 
   it('allows manual cache setting via setCache and clearing via clearCache', async () => {
-    AllowlistService.setCache('manual@example.com', {
+    setAllowlistCache('manual@example.com', {
       isAppAllowed: true,
       isAdmin: true,
       hasAiPlan: true,
     });
 
-    const res1 = await AllowlistService.getPermissions('manual@example.com');
+    const res1 = await getAllowlistPermissions('manual@example.com');
     expect(res1).toEqual({
       isAppAllowed: true,
       isAdmin: true,
@@ -167,12 +173,12 @@ describe('AllowlistService', () => {
     });
     expect(mockDocGet).not.toHaveBeenCalled();
 
-    AllowlistService.clearCache();
+    clearAllowlistCache();
     mockDocGet.mockResolvedValueOnce({
       exists: false,
     });
 
-    const res2 = await AllowlistService.getPermissions('manual@example.com');
+    const res2 = await getAllowlistPermissions('manual@example.com');
     expect(res2).toEqual({
       isAppAllowed: false,
       isAdmin: false,
@@ -182,7 +188,7 @@ describe('AllowlistService', () => {
   });
 
   it('resolves permissions in bulk via getPermissionsBulk using L1 cache and a single db.getAll call for misses', async () => {
-    AllowlistService.setCache('cached@example.com', {
+    setAllowlistCache('cached@example.com', {
       isAppAllowed: true,
       isAdmin: false,
       hasAiPlan: true,
@@ -198,7 +204,7 @@ describe('AllowlistService', () => {
       },
     ]);
 
-    const resultMap = await AllowlistService.getPermissionsBulk([
+    const resultMap = await getAllowlistPermissionsBulk([
       SUPERADMIN_EMAIL,
       'cached@example.com',
       'admin-miss@example.com',
@@ -233,7 +239,7 @@ describe('AllowlistService', () => {
     mockDocGet.mockRejectedValueOnce(new Error('14 UNAVAILABLE: transient'));
 
     await expect(
-      AllowlistService.getPermissions('outage@example.com'),
+      getAllowlistPermissions('outage@example.com'),
     ).rejects.toMatchObject({code: 'SERVICE_UNAVAILABLE'});
   });
 
@@ -241,7 +247,7 @@ describe('AllowlistService', () => {
     mockDocGet.mockResolvedValueOnce({exists: false});
 
     await expect(
-      AllowlistService.updateUserAiPlan('stranger@example.com', true),
+      updateAllowlistUserAiPlan('stranger@example.com', true),
     ).rejects.toMatchObject({code: 'NOT_FOUND'});
     expect(mockDocSet).not.toHaveBeenCalled();
     expect(mockDocUpdate).not.toHaveBeenCalled();

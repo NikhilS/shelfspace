@@ -32,14 +32,11 @@ function cloneStoredLibraryDoc(doc: StoredLibraryDoc): StoredLibraryDoc {
  * library IDs across isolated mocks remain deterministic unless explicitly enabled.
  */
 export class LibraryMetadataCache {
-  private static readonly entries = new Map<string, CachedLibraryEntry>();
-  private static readonly tombstones = new Map<
-    string,
-    DeletedBookTombstone[]
-  >();
-  private static enabledForTests: boolean | null = null;
+  private readonly entries = new Map<string, CachedLibraryEntry>();
+  private readonly tombstones = new Map<string, DeletedBookTombstone[]>();
+  private enabledForTests: boolean | null = null;
 
-  static isCacheEnabled(): boolean {
+  isCacheEnabled(): boolean {
     if (this.enabledForTests !== null) {
       return this.enabledForTests;
     }
@@ -48,14 +45,14 @@ export class LibraryMetadataCache {
     return !isTestRuntime;
   }
 
-  static setEnabledForTests(enabled: boolean | null): void {
+  setEnabledForTests(enabled: boolean | null): void {
     this.enabledForTests = enabled;
     if (!enabled) {
       this.entries.clear();
     }
   }
 
-  static get(libraryId: string): StoredLibraryDoc | undefined {
+  get(libraryId: string): StoredLibraryDoc | undefined {
     if (!this.isCacheEnabled() || !libraryId) {
       return undefined;
     }
@@ -74,7 +71,7 @@ export class LibraryMetadataCache {
     return cloneStoredLibraryDoc(entry.doc);
   }
 
-  static set(
+  set(
     libraryId: string,
     doc: StoredLibraryDoc,
     ttlMs: number = DEFAULT_TTL_MS,
@@ -96,14 +93,14 @@ export class LibraryMetadataCache {
     });
   }
 
-  static invalidate(libraryId: string): void {
+  invalidate(libraryId: string): void {
     if (!libraryId) {
       return;
     }
     this.entries.delete(libraryId);
   }
 
-  static adjustBookCount(libraryId: string, delta: number): void {
+  adjustBookCount(libraryId: string, delta: number): void {
     if (!this.isCacheEnabled() || !libraryId || delta === 0) {
       return;
     }
@@ -123,7 +120,7 @@ export class LibraryMetadataCache {
     }
   }
 
-  static adjustPendingStagedCount(libraryId: string, delta: number): void {
+  adjustPendingStagedCount(libraryId: string, delta: number): void {
     if (!this.isCacheEnabled() || !libraryId || delta === 0) {
       return;
     }
@@ -143,7 +140,7 @@ export class LibraryMetadataCache {
     };
   }
 
-  static setPendingStagedCount(libraryId: string, count: number): void {
+  setPendingStagedCount(libraryId: string, count: number): void {
     if (!this.isCacheEnabled() || !libraryId) {
       return;
     }
@@ -159,7 +156,7 @@ export class LibraryMetadataCache {
     };
   }
 
-  static recordDeletedBooks(
+  recordDeletedBooks(
     libraryId: string,
     bookIds: string[],
     deletedAtMs: number = Date.now(),
@@ -201,7 +198,7 @@ export class LibraryMetadataCache {
     this.tombstones.set(libraryId, bounded);
   }
 
-  static getDeletedBookIdsSince(libraryId: string, sinceMs: number): string[] {
+  getDeletedBookIdsSince(libraryId: string, sinceMs: number): string[] {
     if (!libraryId) {
       return [];
     }
@@ -219,8 +216,10 @@ export class LibraryMetadataCache {
     return result;
   }
 
-  static clear(): void {
+  clear(): void {
     this.entries.clear();
     this.tombstones.clear();
   }
 }
+
+export const libraryMetadataCache = new LibraryMetadataCache();

@@ -1,27 +1,27 @@
 import {TRPCError} from '@trpc/server';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {buildValidStoredStagedBookFixture} from '../../../schemas/schemaCompliance';
-import {PermissionService} from '../../auth/permissions';
+import {assertLibraryAccess} from '../../auth/permissions';
 import type {SecurityContext} from '../../auth/types';
-import {StagingService} from '../../services/staging';
+import {
+  stageBooks,
+  listStagedBooks,
+  approveStagedBooks,
+} from '../../services/staging';
 import {stagingApiRouter} from './stagingApi';
 
 vi.mock('../../services/staging', () => ({
-  StagingService: {
-    stageBooks: vi.fn(),
-    listStagedBooks: vi.fn(),
-    updateStagedBook: vi.fn(),
-    approveStagedBooks: vi.fn(),
-    rejectStagedBooks: vi.fn(),
-    restoreStagedBooks: vi.fn(),
-    clearResolvedStagedBooks: vi.fn(),
-  },
+  stageBooks: vi.fn(),
+  listStagedBooks: vi.fn(),
+  updateStagedBook: vi.fn(),
+  approveStagedBooks: vi.fn(),
+  rejectStagedBooks: vi.fn(),
+  restoreStagedBooks: vi.fn(),
+  clearResolvedStagedBooks: vi.fn(),
 }));
 
 vi.mock('../../auth/permissions', () => ({
-  PermissionService: {
-    verifyLibraryAccess: vi.fn(),
-  },
+  assertLibraryAccess: vi.fn(),
 }));
 
 describe('stagingApiRouter', () => {
@@ -43,7 +43,7 @@ describe('stagingApiRouter', () => {
   });
 
   it('authorizes owners and editors for stageBooks, list, update, approve, reject, restore, and clearResolved', async () => {
-    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValue({
+    vi.mocked(assertLibraryAccess).mockResolvedValue({
       role: 'editor',
       userId: 'editor-uid',
     });
@@ -54,7 +54,7 @@ describe('stagingApiRouter', () => {
       author: 'Susanna Clarke',
     });
 
-    vi.mocked(StagingService.stageBooks).mockResolvedValueOnce({
+    vi.mocked(stageBooks).mockResolvedValueOnce({
       staged: [stagedDoc],
       deduplicatedCount: 0,
       pendingStagedCount: 1,
@@ -66,13 +66,13 @@ describe('stagingApiRouter', () => {
       books: [{title: 'Piranesi', author: 'Susanna Clarke'}],
     });
 
-    expect(PermissionService.verifyLibraryAccess).toHaveBeenCalledWith(
+    expect(assertLibraryAccess).toHaveBeenCalledWith(
       editorCtx.user,
       'lib-1',
       'editor',
       {allowAdminOverride: false},
     );
-    expect(StagingService.stageBooks).toHaveBeenCalledWith(
+    expect(stageBooks).toHaveBeenCalledWith(
       'editor-uid',
       'Grace Hopper',
       expect.objectContaining({
@@ -84,7 +84,7 @@ describe('stagingApiRouter', () => {
     );
     expect(stageRes.pendingStagedCount).toBe(1);
 
-    vi.mocked(StagingService.listStagedBooks).mockResolvedValueOnce({
+    vi.mocked(listStagedBooks).mockResolvedValueOnce({
       items: [stagedDoc],
       counts: {pending: 1, duplicates: 0, approved: 0, rejected: 0},
       pendingStagedCount: 1,
@@ -92,7 +92,7 @@ describe('stagingApiRouter', () => {
     const listRes = await caller.list({libraryId: 'lib-1'});
     expect(listRes.items).toHaveLength(1);
 
-    vi.mocked(StagingService.approveStagedBooks).mockResolvedValueOnce({
+    vi.mocked(approveStagedBooks).mockResolvedValueOnce({
       approvedIds: ['staged-1'],
       promotedBooks: [],
       pendingStagedCount: 0,
@@ -116,7 +116,7 @@ describe('stagingApiRouter', () => {
       },
     );
 
-    vi.mocked(PermissionService.verifyLibraryAccess).mockRejectedValueOnce(
+    vi.mocked(assertLibraryAccess).mockRejectedValueOnce(
       new TRPCError({
         code: 'FORBIDDEN',
         message: 'Editor access required',
@@ -132,6 +132,6 @@ describe('stagingApiRouter', () => {
     ).rejects.toMatchObject({
       code: 'FORBIDDEN',
     });
-    expect(StagingService.stageBooks).not.toHaveBeenCalled();
+    expect(stageBooks).not.toHaveBeenCalled();
   });
 });

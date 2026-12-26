@@ -5,6 +5,7 @@ import {
   type BookTemporalMetadata,
 } from '../../../../schemas/book';
 import {
+  type EnrichmentStageContext,
   type CoreBookData,
   type EnrichmentPipelineStage,
   type MetadataBulkFetchOptions,
@@ -62,7 +63,12 @@ export class TemporalMetadataProvider implements MetadataPlugin<BookTemporalMeta
     {
       id: 'temporal-decision',
       tier: 'decision',
-      execute: async ({books, options}) => {
+      execute: async ({
+        books,
+        options,
+      }: EnrichmentStageContext<BookTemporalMetadata | null>): Promise<
+        Map<string, StageBookOutcome<BookTemporalMetadata | null>>
+      > => {
         const outcomes = new Map<
           string,
           StageBookOutcome<BookTemporalMetadata | null>
@@ -142,7 +148,13 @@ export class TemporalMetadataProvider implements MetadataPlugin<BookTemporalMeta
     {
       id: 'temporal-catalog-repass',
       tier: 'catalog',
-      execute: async ({books, options, priorEscalations}) => {
+      execute: async ({
+        books,
+        options,
+        priorEscalations,
+      }: EnrichmentStageContext<BookTemporalMetadata | null>): Promise<
+        Map<string, StageBookOutcome<BookTemporalMetadata | null>>
+      > => {
         const outcomes = new Map<
           string,
           StageBookOutcome<BookTemporalMetadata | null>

@@ -7,7 +7,7 @@ import {
   adminProcedure,
   libraryProcedure,
 } from './procedures';
-import {PermissionService} from './permissions';
+import {assertLibraryAccess, hasSufficientRole} from './permissions';
 import {TRPCError} from '@trpc/server';
 import {z} from 'zod';
 import type {SecurityContext} from './types';
@@ -105,12 +105,10 @@ describe('tRPC Security Procedures', () => {
       isAdmin: false,
     });
 
-    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce(
-      true,
-    );
+    vi.mocked(assertLibraryAccess).mockResolvedValueOnce(true);
     const res = await caller.libViewer({libraryId: 'lib_abc'});
     expect(res).toBe('lib_viewer_lib_abc');
-    expect(PermissionService.verifyLibraryAccess).toHaveBeenCalledWith(
+    expect(assertLibraryAccess).toHaveBeenCalledWith(
       {uid: 'u1', email: 'user@example.com'},
       'lib_abc',
       'viewer',
@@ -127,11 +125,11 @@ describe('tRPC Security Procedures', () => {
       libraryAccessCache,
     });
 
-    vi.mocked(PermissionService.verifyLibraryAccess).mockResolvedValueOnce({
+    vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
       role: 'owner',
       userId: 'u1',
     });
-    vi.mocked(PermissionService.hasSufficientRole).mockReturnValue(true);
+    vi.mocked(hasSufficientRole).mockReturnValue(true);
 
     expect(await caller.libOwner({libraryId: 'lib_cached'})).toBe(
       'lib_owner_lib_cached',
@@ -139,10 +137,7 @@ describe('tRPC Security Procedures', () => {
     expect(await caller.libViewer({libraryId: 'lib_cached'})).toBe(
       'lib_viewer_lib_cached',
     );
-    expect(PermissionService.verifyLibraryAccess).toHaveBeenCalledTimes(1);
-    expect(PermissionService.hasSufficientRole).toHaveBeenCalledWith(
-      'owner',
-      'viewer',
-    );
+    expect(assertLibraryAccess).toHaveBeenCalledTimes(1);
+    expect(hasSufficientRole).toHaveBeenCalledWith('owner', 'viewer');
   });
 });

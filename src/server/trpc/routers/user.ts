@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {router, protectedProcedure} from '../trpc';
-import {UserService} from '../../services/userService';
+import {syncUserProfile} from '../../services/userService';
 import {
   safeIdSchema,
   safeEmailSchema,
@@ -21,7 +21,7 @@ export const userRouter = router({
         .optional(),
     )
     .mutation(async ({ctx, input}) => {
-      return await UserService.syncProfile({
+      return await syncUserProfile({
         uid: ctx.user.uid,
         email: ctx.user.email,
         displayName: input?.displayName || ctx.user.displayName,

@@ -30,9 +30,9 @@ export const enrichmentApiRouter = router({
       const enrichmentType = input.enrichmentType;
       const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
       assertEnrichmentAiPlanAccess(enrichmentType, allowAiFallback);
-      const {EnrichmentService} =
+      const {triggerBatchEnrichment} =
         await import('../../services/enrichmentService');
-      return await EnrichmentService.triggerBatchEnrichment(
+      return await triggerBatchEnrichment(
         ctx.user.uid,
         ctx.user.email,
         {
@@ -98,8 +98,8 @@ export const enrichmentApiRouter = router({
       const allowVisualAudit =
         Boolean(input.enableVisualAudit) &&
         Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
-      const {LibraryService} = await import('../../services/library');
-      return await LibraryService.auditPlaceholderCovers(
+      const {auditPlaceholderCovers} = await import('../../services/library');
+      return await auditPlaceholderCovers(
         ctx.user.uid,
         ctx.user.email,
         input.libraryId,

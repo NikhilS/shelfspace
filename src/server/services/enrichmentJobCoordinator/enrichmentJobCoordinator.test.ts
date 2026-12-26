@@ -1,6 +1,6 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {createFakeFirestore} from '../../testing/fakeFirestore';
-import {EnrichmentService} from '../enrichmentService';
+import * as enrichmentServiceModule from '../enrichmentService';
 import * as adminModule from '../firebaseAdmin';
 import {
   enrichmentJobCoordinator,
@@ -9,9 +9,7 @@ import {
 } from './index';
 
 vi.mock('../library', () => ({
-  LibraryService: {
-    verifyLibraryAccess: vi.fn().mockResolvedValue(true),
-  },
+  verifyLibraryAccess: vi.fn().mockResolvedValue(true),
 }));
 
 describe('EnrichmentJobCoordinatorService', () => {
@@ -24,7 +22,7 @@ describe('EnrichmentJobCoordinatorService', () => {
 
   it('processes queued books in micro-batches, persists job ledger in Firestore, and transitions states from queued to completed/skipped', async () => {
     const triggerSpy = vi
-      .spyOn(EnrichmentService, 'triggerBatchEnrichment')
+      .spyOn(enrichmentServiceModule, 'triggerBatchEnrichment')
       .mockImplementation(async (_uid, _email, input, options) => {
         for (const id of input.bookIds) {
           options?.callbacks?.onBookProgress?.({
@@ -107,37 +105,38 @@ describe('EnrichmentJobCoordinatorService', () => {
   });
 
   it('supports cross-replica cooperative cancellation via Firestore cancelRequested flag', async () => {
-    vi.spyOn(EnrichmentService, 'triggerBatchEnrichment').mockImplementation(
-      async (_uid, _email, input, options) => {
-        for (const id of input.bookIds) {
-          options?.callbacks?.onBookProgress?.({
-            bookId: id,
-            stage: 'completed',
-            winningProviders: {coverImage: 'open_library'},
-            updatedFields: ['coverUrl'],
-          });
-        }
-        const db = adminModule.getAdminDb();
-        const snap = await db
-          .collection('libraries')
-          .doc(input.libraryId)
-          .collection('jobs')
-          .limit(1)
-          .get();
-        if (!snap.empty) {
-          await snap.docs[0].ref.update({
-            cancelRequested: true,
-            status: 'cancelled',
-          });
-        }
-        return {
-          status: 'success',
-          enrichmentType: 'coverImage',
-          processedCount: input.bookIds.length,
-          results: input.bookIds.map(id => ({id})),
-        };
-      },
-    );
+    vi.spyOn(
+      enrichmentServiceModule,
+      'triggerBatchEnrichment',
+    ).mockImplementation(async (_uid, _email, input, options) => {
+      for (const id of input.bookIds) {
+        options?.callbacks?.onBookProgress?.({
+          bookId: id,
+          stage: 'completed',
+          winningProviders: {coverImage: 'open_library'},
+          updatedFields: ['coverUrl'],
+        });
+      }
+      const db = adminModule.getAdminDb();
+      const snap = await db
+        .collection('libraries')
+        .doc(input.libraryId)
+        .collection('jobs')
+        .limit(1)
+        .get();
+      if (!snap.empty) {
+        await snap.docs[0].ref.update({
+          cancelRequested: true,
+          status: 'cancelled',
+        });
+      }
+      return {
+        status: 'success',
+        enrichmentType: 'coverImage',
+        processedCount: input.bookIds.length,
+        results: input.bookIds.map(id => ({id})),
+      };
+    });
 
     const completedPromise = new Promise<void>(resolve => {
       const unsub = enrichmentJobCoordinator.subscribeToLibrary(
@@ -174,7 +173,7 @@ describe('EnrichmentJobCoordinatorService', () => {
 
   it('uses larger AI_MICRO_BATCH_COMMIT_SIZE (30) for structured AI enrichment flows', async () => {
     const triggerSpy = vi
-      .spyOn(EnrichmentService, 'triggerBatchEnrichment')
+      .spyOn(enrichmentServiceModule, 'triggerBatchEnrichment')
       .mockImplementation(async (_uid, _email, input, options) => {
         for (const id of input.bookIds) {
           options?.callbacks?.onBookProgress?.({
@@ -227,44 +226,45 @@ describe('EnrichmentJobCoordinatorService', () => {
   it('queues a different enrichmentType sequentially behind a running job and drains both without cancelling the first', async () => {
     let firstJobSignal: AbortSignal | undefined;
 
-    vi.spyOn(EnrichmentService, 'triggerBatchEnrichment').mockImplementation(
-      async (_uid, _email, input, options) => {
-        if (input.enrichmentType === 'coverImage') {
-          firstJobSignal = options?.callbacks?.signal;
-          await new Promise<void>(resolve => {
-            setTimeout(resolve, 30);
-          });
-          for (const id of input.bookIds) {
-            options?.callbacks?.onBookProgress?.({
-              bookId: id,
-              stage: 'completed',
-              winningProviders: {coverImage: 'open_library'},
-              updatedFields: ['coverUrl'],
-            });
-          }
-          return {
-            status: 'success',
-            enrichmentType: 'coverImage',
-            processedCount: input.bookIds.length,
-            results: input.bookIds.map(id => ({id})),
-          };
-        }
+    vi.spyOn(
+      enrichmentServiceModule,
+      'triggerBatchEnrichment',
+    ).mockImplementation(async (_uid, _email, input, options) => {
+      if (input.enrichmentType === 'coverImage') {
+        firstJobSignal = options?.callbacks?.signal;
+        await new Promise<void>(resolve => {
+          setTimeout(resolve, 30);
+        });
         for (const id of input.bookIds) {
           options?.callbacks?.onBookProgress?.({
             bookId: id,
             stage: 'completed',
-            winningProviders: {genre: 'gemini_structured'},
-            updatedFields: ['genre'],
+            winningProviders: {coverImage: 'open_library'},
+            updatedFields: ['coverUrl'],
           });
         }
         return {
           status: 'success',
-          enrichmentType: 'genre',
+          enrichmentType: 'coverImage',
           processedCount: input.bookIds.length,
-          results: input.bookIds.map(id => ({id, primaryGenre: 'Fiction'})),
+          results: input.bookIds.map(id => ({id})),
         };
-      },
-    );
+      }
+      for (const id of input.bookIds) {
+        options?.callbacks?.onBookProgress?.({
+          bookId: id,
+          stage: 'completed',
+          winningProviders: {genre: 'gemini_structured'},
+          updatedFields: ['genre'],
+        });
+      }
+      return {
+        status: 'success',
+        enrichmentType: 'genre',
+        processedCount: input.bookIds.length,
+        results: input.bookIds.map(id => ({id, primaryGenre: 'Fiction'})),
+      };
+    });
 
     const firstSnap = await enrichmentJobCoordinator.startJob(
       'uid_1',
@@ -329,7 +329,7 @@ describe('EnrichmentJobCoordinatorService', () => {
     const escalatedFromWave1 = new Set(['s_book_1', 's_book_2', 's_book_3']);
 
     const triggerSpy = vi
-      .spyOn(EnrichmentService, 'triggerBatchEnrichment')
+      .spyOn(enrichmentServiceModule, 'triggerBatchEnrichment')
       .mockImplementation(async (_uid, _email, input, options) => {
         const stageIdx = options?.stageIndex ?? 0;
 
@@ -485,50 +485,51 @@ describe('EnrichmentJobCoordinatorService', () => {
     let stallReplicaAOnSecondBatch: (() => void) | null = null;
     const processedByBook = new Map<string, number>();
 
-    vi.spyOn(EnrichmentService, 'triggerBatchEnrichment').mockImplementation(
-      async (uid, _email, input, options) => {
-        // Stall Replica A once when it attempts the second micro-batch (b11..b15)
-        if (
-          uid === 'uid_replica_a' &&
-          input.bookIds.includes('b11') &&
-          !stallReplicaAOnSecondBatch
-        ) {
-          await new Promise<void>(resolve => {
-            stallReplicaAOnSecondBatch = resolve;
-            options?.callbacks?.signal?.addEventListener(
-              'abort',
-              () => resolve(),
-              {once: true},
-            );
-          });
-          if (options?.callbacks?.signal?.aborted) {
-            return {
-              status: 'success',
-              enrichmentType: 'coverImage',
-              processedCount: 0,
-              results: [],
-            };
-          }
+    vi.spyOn(
+      enrichmentServiceModule,
+      'triggerBatchEnrichment',
+    ).mockImplementation(async (uid, _email, input, options) => {
+      // Stall Replica A once when it attempts the second micro-batch (b11..b15)
+      if (
+        uid === 'uid_replica_a' &&
+        input.bookIds.includes('b11') &&
+        !stallReplicaAOnSecondBatch
+      ) {
+        await new Promise<void>(resolve => {
+          stallReplicaAOnSecondBatch = resolve;
+          options?.callbacks?.signal?.addEventListener(
+            'abort',
+            () => resolve(),
+            {once: true},
+          );
+        });
+        if (options?.callbacks?.signal?.aborted) {
+          return {
+            status: 'success',
+            enrichmentType: 'coverImage',
+            processedCount: 0,
+            results: [],
+          };
         }
+      }
 
-        for (const id of input.bookIds) {
-          processedByBook.set(id, (processedByBook.get(id) ?? 0) + 1);
-          options?.callbacks?.onBookProgress?.({
-            bookId: id,
-            stage: 'completed',
-            winningProviders: {coverImage: 'open_library'},
-            updatedFields: ['coverUrl'],
-          });
-        }
+      for (const id of input.bookIds) {
+        processedByBook.set(id, (processedByBook.get(id) ?? 0) + 1);
+        options?.callbacks?.onBookProgress?.({
+          bookId: id,
+          stage: 'completed',
+          winningProviders: {coverImage: 'open_library'},
+          updatedFields: ['coverUrl'],
+        });
+      }
 
-        return {
-          status: 'success',
-          enrichmentType: 'coverImage',
-          processedCount: input.bookIds.length,
-          results: input.bookIds.map(id => ({id})),
-        };
-      },
-    );
+      return {
+        status: 'success',
+        enrichmentType: 'coverImage',
+        processedCount: input.bookIds.length,
+        results: input.bookIds.map(id => ({id})),
+      };
+    });
 
     const replicaAEvents: EnrichmentSseEvent[] = [];
     const unsubA = replicaA.subscribeToLibrary('lib_lease_takeover', evt => {
@@ -625,31 +626,32 @@ describe('EnrichmentJobCoordinatorService', () => {
     const executedWorkers = new Set<string>();
     const processedBookIds: string[] = [];
 
-    vi.spyOn(EnrichmentService, 'triggerBatchEnrichment').mockImplementation(
-      async (uid, _email, input, options) => {
-        executedWorkers.add(uid);
-        if (input.bookIds.includes('b1') && !unblockReplicaA) {
-          await new Promise<void>(resolve => {
-            unblockReplicaA = resolve;
-          });
-        }
-        for (const id of input.bookIds) {
-          processedBookIds.push(id);
-          options?.callbacks?.onBookProgress?.({
-            bookId: id,
-            stage: 'completed',
-            winningProviders: {coverImage: 'open_library'},
-            updatedFields: ['coverUrl'],
-          });
-        }
-        return {
-          status: 'success',
-          enrichmentType: 'coverImage',
-          processedCount: input.bookIds.length,
-          results: input.bookIds.map(id => ({id})),
-        };
-      },
-    );
+    vi.spyOn(
+      enrichmentServiceModule,
+      'triggerBatchEnrichment',
+    ).mockImplementation(async (uid, _email, input, options) => {
+      executedWorkers.add(uid);
+      if (input.bookIds.includes('b1') && !unblockReplicaA) {
+        await new Promise<void>(resolve => {
+          unblockReplicaA = resolve;
+        });
+      }
+      for (const id of input.bookIds) {
+        processedBookIds.push(id);
+        options?.callbacks?.onBookProgress?.({
+          bookId: id,
+          stage: 'completed',
+          winningProviders: {coverImage: 'open_library'},
+          updatedFields: ['coverUrl'],
+        });
+      }
+      return {
+        status: 'success',
+        enrichmentType: 'coverImage',
+        processedCount: input.bookIds.length,
+        results: input.bookIds.map(id => ({id})),
+      };
+    });
 
     const donePromise = new Promise<void>(resolve => {
       const unsub = replicaA.subscribeToLibrary('lib_healthy_join', evt => {
@@ -762,24 +764,25 @@ describe('EnrichmentJobCoordinatorService', () => {
         updatedAt: new Date(now - 5_000).toISOString(),
       });
 
-    vi.spyOn(EnrichmentService, 'triggerBatchEnrichment').mockImplementation(
-      async (_uid, _email, input, options) => {
-        for (const id of input.bookIds) {
-          options?.callbacks?.onBookProgress?.({
-            bookId: id,
-            stage: 'completed',
-            winningProviders: {coverImage: 'open_library'},
-            updatedFields: ['coverUrl'],
-          });
-        }
-        return {
-          status: 'success',
-          enrichmentType: 'coverImage',
-          processedCount: input.bookIds.length,
-          results: input.bookIds.map(id => ({id})),
-        };
-      },
-    );
+    vi.spyOn(
+      enrichmentServiceModule,
+      'triggerBatchEnrichment',
+    ).mockImplementation(async (_uid, _email, input, options) => {
+      for (const id of input.bookIds) {
+        options?.callbacks?.onBookProgress?.({
+          bookId: id,
+          stage: 'completed',
+          winningProviders: {coverImage: 'open_library'},
+          updatedFields: ['coverUrl'],
+        });
+      }
+      return {
+        status: 'success',
+        enrichmentType: 'coverImage',
+        processedCount: input.bookIds.length,
+        results: input.bookIds.map(id => ({id})),
+      };
+    });
 
     const donePromise = new Promise<void>(resolve => {
       const unsub = replicaB.subscribeToLibrary('lib_large_610', evt => {
@@ -811,30 +814,31 @@ describe('EnrichmentJobCoordinatorService', () => {
     let releaseFirstBatch: (() => void) | null = null;
     const processed: string[] = [];
 
-    vi.spyOn(EnrichmentService, 'triggerBatchEnrichment').mockImplementation(
-      async (_uid, _email, input, options) => {
-        if (input.bookIds.includes('b1') && !releaseFirstBatch) {
-          await new Promise<void>(resolve => {
-            releaseFirstBatch = resolve;
-          });
-        }
-        for (const id of input.bookIds) {
-          processed.push(id);
-          options?.callbacks?.onBookProgress?.({
-            bookId: id,
-            stage: 'completed',
-            winningProviders: {coverImage: 'open_library'},
-            updatedFields: ['coverUrl'],
-          });
-        }
-        return {
-          status: 'success',
-          enrichmentType: 'coverImage',
-          processedCount: input.bookIds.length,
-          results: input.bookIds.map(id => ({id})),
-        };
-      },
-    );
+    vi.spyOn(
+      enrichmentServiceModule,
+      'triggerBatchEnrichment',
+    ).mockImplementation(async (_uid, _email, input, options) => {
+      if (input.bookIds.includes('b1') && !releaseFirstBatch) {
+        await new Promise<void>(resolve => {
+          releaseFirstBatch = resolve;
+        });
+      }
+      for (const id of input.bookIds) {
+        processed.push(id);
+        options?.callbacks?.onBookProgress?.({
+          bookId: id,
+          stage: 'completed',
+          winningProviders: {coverImage: 'open_library'},
+          updatedFields: ['coverUrl'],
+        });
+      }
+      return {
+        status: 'success',
+        enrichmentType: 'coverImage',
+        processedCount: input.bookIds.length,
+        results: input.bookIds.map(id => ({id})),
+      };
+    });
 
     const completedEvents: EnrichmentSseEvent[] = [];
     const donePromise = new Promise<void>(resolve => {
@@ -889,9 +893,10 @@ describe('EnrichmentJobCoordinatorService', () => {
   });
 
   it('persists failed status and lastError when a micro-batch throws', async () => {
-    vi.spyOn(EnrichmentService, 'triggerBatchEnrichment').mockRejectedValue(
-      new Error('Upstream Gemini quota exhausted'),
-    );
+    vi.spyOn(
+      enrichmentServiceModule,
+      'triggerBatchEnrichment',
+    ).mockRejectedValue(new Error('Upstream Gemini quota exhausted'));
 
     const donePromise = new Promise<EnrichmentSseEvent>(resolve => {
       const unsub = enrichmentJobCoordinator.subscribeToLibrary(
@@ -939,30 +944,31 @@ describe('EnrichmentJobCoordinatorService', () => {
     let releaseCover: (() => void) | null = null;
     const ranTypes: string[] = [];
 
-    vi.spyOn(EnrichmentService, 'triggerBatchEnrichment').mockImplementation(
-      async (_uid, _email, input, options) => {
-        const enrichmentType = input.enrichmentType ?? 'coverImage';
-        ranTypes.push(enrichmentType);
-        if (enrichmentType === 'coverImage' && !releaseCover) {
-          await new Promise<void>(resolve => {
-            releaseCover = resolve;
-          });
-        }
-        for (const id of input.bookIds) {
-          options?.callbacks?.onBookProgress?.({
-            bookId: id,
-            stage: 'completed',
-            updatedFields: [enrichmentType],
-          });
-        }
-        return {
-          status: 'success',
-          enrichmentType,
-          processedCount: input.bookIds.length,
-          results: input.bookIds.map(id => ({id})),
-        };
-      },
-    );
+    vi.spyOn(
+      enrichmentServiceModule,
+      'triggerBatchEnrichment',
+    ).mockImplementation(async (_uid, _email, input, options) => {
+      const enrichmentType = input.enrichmentType ?? 'coverImage';
+      ranTypes.push(enrichmentType);
+      if (enrichmentType === 'coverImage' && !releaseCover) {
+        await new Promise<void>(resolve => {
+          releaseCover = resolve;
+        });
+      }
+      for (const id of input.bookIds) {
+        options?.callbacks?.onBookProgress?.({
+          bookId: id,
+          stage: 'completed',
+          updatedFields: [enrichmentType],
+        });
+      }
+      return {
+        status: 'success',
+        enrichmentType,
+        processedCount: input.bookIds.length,
+        results: input.bookIds.map(id => ({id})),
+      };
+    });
 
     const completedTypes: string[] = [];
     const allDone = new Promise<void>(resolve => {

@@ -4,7 +4,7 @@ import type {
   StoredEnrichmentJobDoc,
 } from '../../../schemas/libraryApi';
 import {getAdminDb} from '../firebaseAdmin';
-import {LibraryService} from '../library';
+import {verifyLibraryAccess} from '../library';
 import {
   type CloudTasksConfig,
   type CloudTasksDispatcher,
@@ -475,12 +475,7 @@ export class EnrichmentJobCoordinatorService {
     } = input;
 
     if (!options?.skipAccessCheck) {
-      await LibraryService.verifyLibraryAccess(
-        uid,
-        userEmail,
-        libraryId,
-        'editor',
-      );
+      await verifyLibraryAccess(uid, userEmail, libraryId, 'editor');
     }
 
     const cleanBookIds = Array.from(
@@ -783,12 +778,7 @@ export class EnrichmentJobCoordinatorService {
         : maybeOptions;
 
     if (!options?.skipAccessCheck) {
-      await LibraryService.verifyLibraryAccess(
-        uid,
-        userEmail,
-        libraryId,
-        'editor',
-      );
+      await verifyLibraryAccess(uid, userEmail, libraryId, 'editor');
     }
 
     const job = this.jobsByLibrary.get(libraryId);

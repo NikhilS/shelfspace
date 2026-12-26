@@ -1,6 +1,6 @@
 import {getAdminDb} from '../firebaseAdmin';
 import {FieldValue} from 'firebase-admin/firestore';
-import {LibraryService} from '../library';
+import {verifyLibraryAccess} from '../library';
 import {storedReviewDocSchema} from '../../../schemas/book';
 import {
   safeIdSchema,
@@ -101,12 +101,7 @@ export async function listReviews(
   options?: {skipAccessCheck?: boolean},
 ): Promise<{reviews: BookReviewRecord[]}> {
   if (!options?.skipAccessCheck) {
-    await LibraryService.verifyLibraryAccess(
-      userId,
-      userEmail,
-      libraryId,
-      'viewer',
-    );
+    await verifyLibraryAccess(userId, userEmail, libraryId, 'viewer');
   }
 
   const db = getAdminDb();
@@ -164,12 +159,7 @@ export async function addReview(
   userName: string;
 }> {
   if (!options?.skipAccessCheck) {
-    await LibraryService.verifyLibraryAccess(
-      userId,
-      userEmail,
-      libraryId,
-      'viewer',
-    );
+    await verifyLibraryAccess(userId, userEmail, libraryId, 'viewer');
   }
 
   const db = getAdminDb();

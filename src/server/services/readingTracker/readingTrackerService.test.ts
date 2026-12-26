@@ -2,9 +2,15 @@ import type * as bookServiceModule from '../book';
 import type * as firebaseAdminModule from '../firebaseAdmin';
 import type * as libraryServiceModule from '../library';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {ReadingTrackerService} from './index';
-import {LibraryService} from '../library';
-import {BookService} from '../book';
+import {
+  getPersonalReadingShelf,
+  getExportReviews,
+  getUnreadLibraryBooks,
+  searchUnifiedCatalog,
+  trackBook,
+} from './index';
+import {getUserLibraries, verifyLibraryAccess} from '../library';
+import {addReview, updateBookStatus, createBook} from '../book';
 import {catalogOrchestrator} from '../catalog';
 import {getAdminDb} from '../firebaseAdmin';
 
@@ -12,11 +18,9 @@ vi.mock('../library', async importOriginal => {
   const actual = await importOriginal<typeof libraryServiceModule>();
   return {
     ...actual,
-    LibraryService: {
-      getUserLibraries: vi.fn(),
-      resolveLibraryAccess: vi.fn(),
-      verifyLibraryAccess: vi.fn(),
-    },
+    getUserLibraries: vi.fn(),
+    resolveLibraryAccess: vi.fn(),
+    verifyLibraryAccess: vi.fn(),
   };
 });
 
@@ -24,20 +28,14 @@ vi.mock('../book', async importOriginal => {
   const actual = await importOriginal<typeof bookServiceModule>();
   return {
     ...actual,
-    BookService: {
-      updateBookStatus: vi.fn(),
-      addReview: vi.fn(),
-      createBook: vi.fn(),
-    },
-    BookPartitioner: {
-      partitionBookPayload: vi.fn(),
-      mergeBookAndDetails: vi.fn(
-        (id: string, data: Record<string, unknown>) => ({
-          id,
-          ...data,
-        }),
-      ),
-    },
+    updateBookStatus: vi.fn(),
+    addReview: vi.fn(),
+    createBook: vi.fn(),
+    partitionBookPayload: vi.fn(),
+    mergeBookAndDetails: vi.fn((id: string, data: Record<string, unknown>) => ({
+      id,
+      ...data,
+    })),
     fetchUserReadingStatesMap: vi.fn(),
     fetchUserReadingStatesProjection: vi.fn(),
     fetchUserExportReviewsProjection: vi.fn(),
@@ -111,7 +109,7 @@ describe('ReadingTrackerService', () => {
   describe('getPersonalReadingShelf', () => {
     it('hydrates live catalog fields via db.getAll over slim readingStates stubs and falls back cleanly for unowned/deleted stubs', async () => {
       const {fetchUserReadingStatesMap} = await import('../book');
-      vi.mocked(LibraryService.getUserLibraries).mockResolvedValue({
+      vi.mocked(getUserLibraries).mockResolvedValue({
         libraries: [
           {
             id: 'lib-1',
@@ -187,11 +185,9 @@ describe('ReadingTrackerService', () => {
         },
       ]);
 
-      const summary = await ReadingTrackerService.getPersonalReadingShelf(
-        'u1',
-        'u1@example.com',
-        {shelf: 'all'},
-      );
+      const summary = await getPersonalReadingShelf('u1', 'u1@example.com', {
+        shelf: 'all',
+      });
 
       expect(mockGetAll).toHaveBeenCalledTimes(1);
       expect(summary.counts.all).toBe(2);
@@ -221,7 +217,7 @@ describe('ReadingTrackerService', () => {
         },
       });
 
-      const res = await ReadingTrackerService.getExportReviews('u1');
+      const res = await getExportReviews('u1');
 
       expect(fetchUserExportReviewsProjection).toHaveBeenCalledWith(
         expect.anything(),
@@ -236,7 +232,7 @@ describe('ReadingTrackerService', () => {
   describe('getUnreadLibraryBooks', () => {
     it('returns unset and want_to_read books across non-virtual libraries using canonical book: and ext: lookup keys', async () => {
       const {fetchUserReadingStatesProjection} = await import('../book');
-      vi.mocked(LibraryService.getUserLibraries).mockResolvedValue({
+      vi.mocked(getUserLibraries).mockResolvedValue({
         libraries: [
           {
             id: 'lib-1',
@@ -326,10 +322,7 @@ describe('ReadingTrackerService', () => {
         ]),
       );
 
-      const unread = await ReadingTrackerService.getUnreadLibraryBooks(
-        'u1',
-        'u1@example.com',
-      );
+      const unread = await getUnreadLibraryBooks('u1', 'u1@example.com');
 
       expect(unread).toHaveLength(2);
       expect(unread.map(b => b.title)).toEqual([
@@ -346,7 +339,7 @@ describe('ReadingTrackerService', () => {
   describe('searchUnifiedCatalog', () => {
     it('queries searchTokens via array-contains, overlays readingStates, and cross-references external catalog matches', async () => {
       const {fetchUserReadingStatesMap} = await import('../book');
-      vi.mocked(LibraryService.getUserLibraries).mockResolvedValue({
+      vi.mocked(getUserLibraries).mockResolvedValue({
         libraries: [
           {
             id: 'lib-1',
@@ -407,11 +400,7 @@ describe('ReadingTrackerService', () => {
         respondedProviders: ['google-books'],
       });
 
-      const result = await ReadingTrackerService.searchUnifiedCatalog(
-        'u1',
-        'u1@example.com',
-        'Dune',
-      );
+      const result = await searchUnifiedCatalog('u1', 'u1@example.com', 'Dune');
 
       expect(mockWhere).toHaveBeenCalledWith(
         'searchTokens',
@@ -433,7 +422,7 @@ describe('ReadingTrackerService', () => {
 
     it('matches multi-word title+author queries and series names via indexed searchTokens while filtering prefix false positives without fallback scans', async () => {
       const {fetchUserReadingStatesMap} = await import('../book');
-      vi.mocked(LibraryService.getUserLibraries).mockResolvedValue({
+      vi.mocked(getUserLibraries).mockResolvedValue({
         libraries: [
           {
             id: 'lib-mixed',
@@ -480,7 +469,7 @@ describe('ReadingTrackerService', () => {
         respondedProviders: [],
       });
 
-      const result = await ReadingTrackerService.searchUnifiedCatalog(
+      const result = await searchUnifiedCatalog(
         'u1',
         'u1@example.com',
         'Dune Herbert',
@@ -494,7 +483,7 @@ describe('ReadingTrackerService', () => {
 
     it('merges searchByIsbn and searchByQuery results for ISBN queries', async () => {
       const {fetchUserReadingStatesMap} = await import('../book');
-      vi.mocked(LibraryService.getUserLibraries).mockResolvedValue({
+      vi.mocked(getUserLibraries).mockResolvedValue({
         libraries: [],
       });
       mockCollectionGet.mockResolvedValue({docs: []});
@@ -521,7 +510,7 @@ describe('ReadingTrackerService', () => {
         respondedProviders: ['apple-books'],
       });
 
-      const result = await ReadingTrackerService.searchUnifiedCatalog(
+      const result = await searchUnifiedCatalog(
         'u1',
         'u1@example.com',
         '978-0399588174',
@@ -538,8 +527,8 @@ describe('ReadingTrackerService', () => {
 
   describe('trackBook', () => {
     it('commits status, rating, and review in a single addReview call when tracking an existing library book with review text', async () => {
-      vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValue(true);
-      vi.mocked(BookService.addReview).mockResolvedValue({
+      vi.mocked(verifyLibraryAccess).mockResolvedValue(true);
+      vi.mocked(addReview).mockResolvedValue({
         success: true,
         id: 'u1',
         rating: 4,
@@ -548,24 +537,19 @@ describe('ReadingTrackerService', () => {
         userName: 'Reader',
       });
 
-      const res = await ReadingTrackerService.trackBook(
-        'u1',
-        'u1@example.com',
-        'Reader',
-        {
-          source: 'library',
-          libraryId: 'lib-shared',
-          bookId: 'book-1',
-          status: 'want_to_read',
-          rating: 4,
-          reviewText: 'Excited to read',
-        },
-      );
+      const res = await trackBook('u1', 'u1@example.com', 'Reader', {
+        source: 'library',
+        libraryId: 'lib-shared',
+        bookId: 'book-1',
+        status: 'want_to_read',
+        rating: 4,
+        reviewText: 'Excited to read',
+      });
 
       expect(res.libraryId).toBe('lib-shared');
       expect(res.bookId).toBe('book-1');
-      expect(BookService.updateBookStatus).not.toHaveBeenCalled();
-      expect(BookService.addReview).toHaveBeenCalledWith(
+      expect(updateBookStatus).not.toHaveBeenCalled();
+      expect(addReview).toHaveBeenCalledWith(
         'u1',
         'u1@example.com',
         'Reader',
@@ -580,61 +564,51 @@ describe('ReadingTrackerService', () => {
     });
 
     it('updates status and rating in a single updateBookStatus call when rating is provided without review text', async () => {
-      vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValue(true);
-      vi.mocked(BookService.updateBookStatus).mockResolvedValue({
+      vi.mocked(verifyLibraryAccess).mockResolvedValue(true);
+      vi.mocked(updateBookStatus).mockResolvedValue({
         success: true,
         id: 'book-1',
         status: 'finished',
         stateKey: 'book:lib-shared:book-1',
       });
 
-      const res = await ReadingTrackerService.trackBook(
-        'u1',
-        'u1@example.com',
-        'Reader',
-        {
-          source: 'library',
-          libraryId: 'lib-shared',
-          bookId: 'book-1',
-          status: 'finished',
-          rating: 5,
-        },
-      );
+      const res = await trackBook('u1', 'u1@example.com', 'Reader', {
+        source: 'library',
+        libraryId: 'lib-shared',
+        bookId: 'book-1',
+        status: 'finished',
+        rating: 5,
+      });
 
       expect(res.status).toBe('finished');
-      expect(BookService.updateBookStatus).toHaveBeenCalledWith(
+      expect(updateBookStatus).toHaveBeenCalledWith(
         'u1',
         'lib-shared',
         'book-1',
         'finished',
         {rating: 5},
       );
-      expect(BookService.addReview).not.toHaveBeenCalled();
+      expect(addReview).not.toHaveBeenCalled();
     });
 
     it('queries cleanIsbn and dedupeKey indexes and creates an unowned book in virtual_<userId> when no match exists', async () => {
-      vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValue(true);
+      vi.mocked(verifyLibraryAccess).mockResolvedValue(true);
       mockCollectionGet.mockResolvedValue({docs: []});
-      vi.mocked(BookService.createBook).mockResolvedValue({
+      vi.mocked(createBook).mockResolvedValue({
         success: true,
         id: 'vbook-99',
         libraryBookCountDelta: 1,
       });
 
-      const res = await ReadingTrackerService.trackBook(
-        'u1',
-        'u1@example.com',
-        'Reader',
-        {
-          source: 'external',
-          status: 'reading',
-          bookData: {
-            title: ' Piranesi ',
-            author: 'Susanna Clarke',
-            isbn: '978-1635575637',
-          },
+      const res = await trackBook('u1', 'u1@example.com', 'Reader', {
+        source: 'external',
+        status: 'reading',
+        bookData: {
+          title: ' Piranesi ',
+          author: 'Susanna Clarke',
+          isbn: '978-1635575637',
         },
-      );
+      });
 
       expect(mockWhere).toHaveBeenCalledWith(
         'cleanIsbn',
@@ -649,7 +623,7 @@ describe('ReadingTrackerService', () => {
       expect(res.libraryId).toBe('virtual_u1');
       expect(res.bookId).toBe('vbook-99');
       expect(res.ownershipStatus).toBe('unowned');
-      expect(BookService.createBook).toHaveBeenCalledWith(
+      expect(createBook).toHaveBeenCalledWith(
         'u1',
         expect.objectContaining({
           libraryId: 'virtual_u1',
@@ -661,38 +635,33 @@ describe('ReadingTrackerService', () => {
     });
 
     it('reuses existing book in destination library when cleanIsbn index query matches', async () => {
-      vi.mocked(LibraryService.verifyLibraryAccess).mockResolvedValue(true);
+      vi.mocked(verifyLibraryAccess).mockResolvedValue(true);
       mockCollectionGet
         .mockResolvedValueOnce({
           docs: [{id: 'existing-book-42', data: () => ({title: 'Piranesi'})}],
         })
         .mockResolvedValueOnce({docs: []});
-      vi.mocked(BookService.updateBookStatus).mockResolvedValue({
+      vi.mocked(updateBookStatus).mockResolvedValue({
         success: true,
         id: 'existing-book-42',
         status: 'finished',
         stateKey: 'book:lib-home:existing-book-42',
       });
 
-      const res = await ReadingTrackerService.trackBook(
-        'u1',
-        'u1@example.com',
-        'Reader',
-        {
-          source: 'external',
-          targetLibraryId: 'lib-home',
-          status: 'finished',
-          bookData: {
-            title: 'Piranesi',
-            author: 'Susanna Clarke',
-            isbn: '9781635575637',
-          },
+      const res = await trackBook('u1', 'u1@example.com', 'Reader', {
+        source: 'external',
+        targetLibraryId: 'lib-home',
+        status: 'finished',
+        bookData: {
+          title: 'Piranesi',
+          author: 'Susanna Clarke',
+          isbn: '9781635575637',
         },
-      );
+      });
 
       expect(res.bookId).toBe('existing-book-42');
-      expect(BookService.createBook).not.toHaveBeenCalled();
-      expect(BookService.updateBookStatus).toHaveBeenCalledWith(
+      expect(createBook).not.toHaveBeenCalled();
+      expect(updateBookStatus).toHaveBeenCalledWith(
         'u1',
         'lib-home',
         'existing-book-42',

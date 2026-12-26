@@ -1,7 +1,7 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {TRPCError} from '@trpc/server';
 import * as adminModule from '../firebaseAdmin';
-import {LibraryMetadataCache} from '../library/libraryMetadataCache';
+import {libraryMetadataCache} from '../library/libraryMetadataCache';
 import {
   createFakeFirestore,
   type FakeFirestore,
@@ -13,7 +13,7 @@ describe('mergeDuplicates', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    LibraryMetadataCache.invalidate('lib-1');
+    libraryMetadataCache.invalidate('lib-1');
     const created = createFakeFirestore();
     fake = created.fake;
     vi.spyOn(adminModule, 'getAdminDb').mockReturnValue(created.db);

@@ -1,6 +1,6 @@
 import {Timestamp} from 'firebase-admin/firestore';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {BookService} from './index';
+import {getBook, syncChanges, listBooks} from './index';
 import * as adminModule from '../firebaseAdmin';
 import {
   createFakeFirestore,
@@ -76,11 +76,7 @@ describe('Firestore Read-Count & Projection CI Budgets', () => {
     const querySpy = vi.spyOn(fake, 'executeQuery');
     const docReadSpy = vi.spyOn(fake, 'readDocSnapshot');
 
-    const book = await BookService.getBook(
-      'user-budget',
-      'lib-budget',
-      'book-no-isbn',
-    );
+    const book = await getBook('user-budget', 'lib-budget', 'book-no-isbn');
 
     expect(book.id).toBe('book-no-isbn');
     expect(book.title).toBe('Invisible Cities');
@@ -96,15 +92,11 @@ describe('Firestore Read-Count & Projection CI Budgets', () => {
     const docReadSpy = vi.spyOn(fake, 'readDocSnapshot');
 
     // 1. Steady-state delta sync (nothing modified after cutoff)
-    const steadyResult = await BookService.syncChanges(
-      'user-budget',
-      'lib-budget',
-      {
-        sinceUpdatedAtMs: Date.parse('2026-02-01T00:00:00.000Z'),
-        exactCursor: true,
-        prefetchedLibraryData: {bookCount: 2},
-      },
-    );
+    const steadyResult = await syncChanges('user-budget', 'lib-budget', {
+      sinceUpdatedAtMs: Date.parse('2026-02-01T00:00:00.000Z'),
+      exactCursor: true,
+      prefetchedLibraryData: {bookCount: 2},
+    });
 
     expect(steadyResult.upsertedBooks).toHaveLength(0);
     expect(steadyResult.deletedBookIds).toHaveLength(0);
@@ -115,15 +107,11 @@ describe('Firestore Read-Count & Projection CI Budgets', () => {
     // 2. Single-book edit delta sync (1 book modified after 2026-01-15)
     querySpy.mockClear();
     docReadSpy.mockClear();
-    const editResult = await BookService.syncChanges(
-      'user-budget',
-      'lib-budget',
-      {
-        sinceUpdatedAtMs: Date.parse('2026-01-15T00:00:00.000Z'),
-        exactCursor: true,
-        prefetchedLibraryData: {bookCount: 2},
-      },
-    );
+    const editResult = await syncChanges('user-budget', 'lib-budget', {
+      sinceUpdatedAtMs: Date.parse('2026-01-15T00:00:00.000Z'),
+      exactCursor: true,
+      prefetchedLibraryData: {bookCount: 2},
+    });
 
     expect(editResult.upsertedBooks.map(b => b.id)).toEqual(['book-2']);
     expect(editResult.activeBookIds).toBeUndefined();
@@ -134,7 +122,7 @@ describe('Firestore Read-Count & Projection CI Budgets', () => {
   it('projects book.list to exclude heavy fields (embedding, synopsis, authorBio, clusterCoordinates) and skips count().get() when prefetched bookCount matches', async () => {
     const querySpy = vi.spyOn(fake, 'executeQuery');
 
-    const result = await BookService.listBooks('user-budget', 'lib-budget', {
+    const result = await listBooks('user-budget', 'lib-budget', {
       prefetchedLibraryData: {bookCount: 2},
     });
 

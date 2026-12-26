@@ -28,7 +28,7 @@ import {
   type CloudTasksConfig,
   type EnrichmentWorkerTaskPayload,
 } from './services/enrichmentJobCoordinator';
-import {EnrichmentService} from './services/enrichmentService';
+import * as enrichmentServiceModule from './services/enrichmentService';
 import * as adminModule from './services/firebaseAdmin';
 import {createFakeFirestore, type FakeFirestore} from './testing/fakeFirestore';
 
@@ -200,7 +200,7 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
     const coordinator = new EnrichmentJobCoordinatorService('worker-drain-1');
 
     // Keep enrichment wave pending until AbortSignal fires on SIGTERM drain
-    vi.spyOn(EnrichmentService, 'getPipelineStages').mockReturnValue([
+    vi.spyOn(enrichmentServiceModule, 'getPipelineStages').mockReturnValue([
       {
         stageIndex: 0,
         id: 'geo-stage',
@@ -209,7 +209,10 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
         progressStage: 'fetching_ai',
       },
     ]);
-    vi.spyOn(EnrichmentService, 'triggerBatchEnrichment').mockImplementation(
+    vi.spyOn(
+      enrichmentServiceModule,
+      'triggerBatchEnrichment',
+    ).mockImplementation(
       async (_uid, _email, _input, opts) =>
         new Promise(resolve => {
           const onAbort = () => {
@@ -234,24 +237,18 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
       trpcMiddleware: (_req, res) => {
         res.status(200).json({});
       },
-      TokenVerifier: {
-        extractTokenFromHeader: (h?: string) =>
-          h?.startsWith('Bearer ') ? h.slice(7) : null,
-        verify: vi.fn(async () => ({
-          uid: 'u1',
-          email: 'editor@example.com',
-        })),
-      } as unknown as LoadedBackendModules['TokenVerifier'],
-      AllowlistService: {
-        getPermissions: vi.fn(async () => ({
-          isAppAllowed: true,
-          isAdmin: false,
-          hasAiPlan: true,
-        })),
-      } as unknown as LoadedBackendModules['AllowlistService'],
-      LibraryService: {
-        verifyLibraryAccess: vi.fn(async () => true),
-      } as unknown as LoadedBackendModules['LibraryService'],
+      extractTokenFromHeader: (h?: string) =>
+        h?.startsWith('Bearer ') ? h.slice(7) : null,
+      verifyIdToken: vi.fn(async () => ({
+        uid: 'u1',
+        email: 'editor@example.com',
+      })),
+      getAllowlistPermissions: vi.fn(async () => ({
+        isAppAllowed: true,
+        isAdmin: false,
+        hasAiPlan: true,
+      })),
+      verifyLibraryAccess: vi.fn(async () => true),
       enrichmentJobCoordinator: coordinator,
     };
 
@@ -364,7 +361,7 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
       },
     });
 
-    vi.spyOn(EnrichmentService, 'getPipelineStages').mockReturnValue([
+    vi.spyOn(enrichmentServiceModule, 'getPipelineStages').mockReturnValue([
       {
         stageIndex: 0,
         id: 'genre-stage',
@@ -374,36 +371,42 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
       },
     ]);
     let processedBatches = 0;
-    vi.spyOn(EnrichmentService, 'triggerBatchEnrichment').mockImplementation(
-      async (_uid, _email, input, opts) => {
-        processedBatches++;
-        // Small delay so a 15ms maxRunMs budget triggers continuation after batch 1
-        await new Promise<void>(resolve => {
-          setTimeout(resolve, 25);
+    vi.spyOn(
+      enrichmentServiceModule,
+      'triggerBatchEnrichment',
+    ).mockImplementation(async (_uid, _email, input, opts) => {
+      processedBatches++;
+      // Small delay so a 15ms maxRunMs budget triggers continuation after batch 1
+      await new Promise<void>(resolve => {
+        setTimeout(resolve, 25);
+      });
+      for (const id of input.bookIds) {
+        opts?.callbacks?.onBookProgress?.({
+          bookId: id,
+          stage: 'completed',
         });
-        for (const id of input.bookIds) {
-          opts?.callbacks?.onBookProgress?.({
-            bookId: id,
-            stage: 'completed',
-          });
-        }
-        return {
-          status: 'success',
-          enrichmentType: input.enrichmentType || 'genre',
-          processedCount: input.bookIds.length,
-          results: input.bookIds.map(id => ({id})),
-        };
-      },
-    );
+      }
+      return {
+        status: 'success',
+        enrichmentType: input.enrichmentType || 'genre',
+        processedCount: input.bookIds.length,
+        results: input.bookIds.map(id => ({id})),
+      };
+    });
 
     const lifecycle = createRuntimeLifecycle({initialState: 'ready'});
     const mockModules: LoadedBackendModules = {
       trpcMiddleware: (_req, res) => {
         res.status(200).json({});
       },
-      TokenVerifier: {} as LoadedBackendModules['TokenVerifier'],
-      AllowlistService: {} as LoadedBackendModules['AllowlistService'],
-      LibraryService: {} as LoadedBackendModules['LibraryService'],
+      extractTokenFromHeader: () => null,
+      verifyIdToken: async () => null,
+      getAllowlistPermissions: async () => ({
+        isAppAllowed: false,
+        isAdmin: false,
+        hasAiPlan: false,
+      }),
+      verifyLibraryAccess: async () => false,
       enrichmentJobCoordinator: coordinator,
     };
 

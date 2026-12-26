@@ -7,16 +7,24 @@ import {
 import {catalogOrchestrator} from '../catalog';
 import * as adminModule from '../firebaseAdmin';
 import {deleteLibrary} from '../library/libraryCrudService';
-import {LibraryMetadataCache} from '../library/libraryMetadataCache';
+import {libraryMetadataCache} from '../library/libraryMetadataCache';
 import {metadataRegistry} from '../metadata';
-import {StagingService} from './index';
+import {
+  stageBooks,
+  updateStagedBook,
+  approveStagedBooks,
+  rejectStagedBooks,
+  listStagedBooks,
+  restoreStagedBooks,
+  clearResolvedStagedBooks,
+} from './index';
 
 describe('StagingService', () => {
   let fake: FakeFirestore;
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    LibraryMetadataCache.clear();
+    libraryMetadataCache.clear();
     const created = createFakeFirestore();
     fake = created.fake;
     vi.spyOn(adminModule, 'getAdminDb').mockReturnValue(created.db);
@@ -84,31 +92,27 @@ describe('StagingService', () => {
       },
     );
 
-    const stagedRes = await StagingService.stageBooks(
-      'user-1',
-      'Ada Lovelace',
-      {
-        libraryId: 'lib-1',
-        source: 'ui',
-        sourceLabel: 'Bookshop order',
-        autoEnrich: true,
-        books: [
-          {
-            isbn: '978-1-63557-563-7',
-            sourceExternalId: 'email-item-1',
-          },
-          {
-            title: 'Notes on the Analytical Engine',
-            author: 'Ada Lovelace',
-            isbn: '9780140449136',
-          },
-          {
-            title: 'Piranesi: Special Edition',
-            author: 'Susanna Clarke',
-          },
-        ],
-      },
-    );
+    const stagedRes = await stageBooks('user-1', 'Ada Lovelace', {
+      libraryId: 'lib-1',
+      source: 'ui',
+      sourceLabel: 'Bookshop order',
+      autoEnrich: true,
+      books: [
+        {
+          isbn: '978-1-63557-563-7',
+          sourceExternalId: 'email-item-1',
+        },
+        {
+          title: 'Notes on the Analytical Engine',
+          author: 'Ada Lovelace',
+          isbn: '9780140449136',
+        },
+        {
+          title: 'Piranesi: Special Edition',
+          author: 'Susanna Clarke',
+        },
+      ],
+    });
 
     expect(stagedRes.staged).toHaveLength(3);
     expect(stagedRes.deduplicatedCount).toBe(0);
@@ -136,7 +140,7 @@ describe('StagingService', () => {
     });
 
     // Re-submitting the same sourceExternalId returns the existing draft without double-staging
-    const retryRes = await StagingService.stageBooks('user-1', 'Ada Lovelace', {
+    const retryRes = await stageBooks('user-1', 'Ada Lovelace', {
       libraryId: 'lib-1',
       source: 'api',
       autoEnrich: false,
@@ -154,7 +158,7 @@ describe('StagingService', () => {
   });
 
   it('edits, approves (promoting to books + bookDetails + readingStates), rejects, restores, and clears resolved staged books', async () => {
-    const stageRes = await StagingService.stageBooks('user-1', 'Ada Lovelace', {
+    const stageRes = await stageBooks('user-1', 'Ada Lovelace', {
       libraryId: 'lib-1',
       autoEnrich: false,
       books: [
@@ -174,7 +178,7 @@ describe('StagingService', () => {
 
     const [toApprove, toReject] = stageRes.staged;
 
-    const updated = await StagingService.updateStagedBook('user-1', {
+    const updated = await updateStagedBook('user-1', {
       libraryId: 'lib-1',
       stagedBookId: toApprove.id,
       updates: {
@@ -187,7 +191,7 @@ describe('StagingService', () => {
     expect(updated.stagedBook.primaryGenre).toBe('Science Fiction');
     expect(updated.stagedBook.sourceLabel).toBe('Curated edition');
 
-    const approveRes = await StagingService.approveStagedBooks('user-1', {
+    const approveRes = await approveStagedBooks('user-1', {
       libraryId: 'lib-1',
       stagedBookIds: [toApprove.id],
     });
@@ -200,14 +204,14 @@ describe('StagingService', () => {
     );
     expect(approveRes.promotedBooks[0].readingStatus).toBe('want_to_read');
 
-    const rejectRes = await StagingService.rejectStagedBooks('user-1', {
+    const rejectRes = await rejectStagedBooks('user-1', {
       libraryId: 'lib-1',
       stagedBookIds: [toReject.id],
     });
     expect(rejectRes.rejectedIds).toEqual([toReject.id]);
     expect(rejectRes.pendingStagedCount).toBe(0);
 
-    const listedAll = await StagingService.listStagedBooks('user-1', {
+    const listedAll = await listStagedBooks('user-1', {
       libraryId: 'lib-1',
       status: 'all',
     });
@@ -219,7 +223,7 @@ describe('StagingService', () => {
     });
 
     // Restore rejected item back to pending
-    const restoreRes = await StagingService.restoreStagedBooks('user-1', {
+    const restoreRes = await restoreStagedBooks('user-1', {
       libraryId: 'lib-1',
       stagedBookIds: [toReject.id],
     });
@@ -227,16 +231,16 @@ describe('StagingService', () => {
     expect(restoreRes.pendingStagedCount).toBe(1);
 
     // Reject again, then clear resolved history
-    await StagingService.rejectStagedBooks('user-1', {
+    await rejectStagedBooks('user-1', {
       libraryId: 'lib-1',
       stagedBookIds: [toReject.id],
     });
-    const cleared = await StagingService.clearResolvedStagedBooks('user-1', {
+    const cleared = await clearResolvedStagedBooks('user-1', {
       libraryId: 'lib-1',
     });
     expect(cleared.deletedCount).toBe(2);
 
-    const afterClear = await StagingService.listStagedBooks('user-1', {
+    const afterClear = await listStagedBooks('user-1', {
       libraryId: 'lib-1',
       status: 'all',
     });
@@ -244,7 +248,7 @@ describe('StagingService', () => {
   });
 
   it('cleans up stagedBooks subcollection when deleteLibrary is called', async () => {
-    await StagingService.stageBooks('user-1', 'Ada Lovelace', {
+    await stageBooks('user-1', 'Ada Lovelace', {
       libraryId: 'lib-1',
       autoEnrich: false,
       books: [{title: 'Ephemeral Draft', author: 'Test Author'}],

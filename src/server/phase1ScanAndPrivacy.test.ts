@@ -3,20 +3,20 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {buildValidStoredBookFixture} from '../schemas/schemaCompliance';
-import {AllowlistService} from './auth/allowlistService';
+import * as allowlistServiceModule from './auth/allowlistService';
 import {SUPERADMIN_EMAIL} from './auth/superAdmin';
-import {BookService} from './services/book';
+import * as bookService from './services/book';
 import {CatalogOrchestrator} from './services/catalog/catalogOrchestrator';
 import * as adminModule from './services/firebaseAdmin';
 import {
   deleteOwnedCoverBlobs,
   extractOwnedLibraryStorageObjectPath,
 } from './services/library/coverStorageCleanup';
-import {LibraryService} from './services/library';
-import {LibraryMetadataCache} from './services/library/libraryMetadataCache';
+import * as libraryService from './services/library';
+import {libraryMetadataCache} from './services/library/libraryMetadataCache';
 import {OauthService} from './services/oauth';
 import {getUnreadLibraryBooks} from './services/readingTracker/readingShelfHydrator';
-import {StagingService} from './services/staging';
+import * as stagingService from './services/staging';
 import {createFakeFirestore, type FakeFirestore} from './testing/fakeFirestore';
 
 const mockDeleteFile = vi.fn<
@@ -45,7 +45,7 @@ describe('Phase 1 Scan Elimination, LRU Cache Caps, Viewer PII Redaction & Stora
     vi.restoreAllMocks();
     mockDeleteFile.mockClear();
     mockDeleteFiles.mockClear();
-    LibraryMetadataCache.clear();
+    libraryMetadataCache.clear();
     const created = createFakeFirestore();
     fake = created.fake;
     db = created.db;
@@ -86,7 +86,7 @@ describe('Phase 1 Scan Elimination, LRU Cache Caps, Viewer PII Redaction & Stora
     );
 
     const executeQuerySpy = vi.spyOn(fake, 'executeQuery');
-    const res = await StagingService.stageBooks('u1', 'Owner', {
+    const res = await stagingService.stageBooks('u1', 'Owner', {
       libraryId: 'lib-scan',
       autoEnrich: false,
       books: [
@@ -122,7 +122,10 @@ describe('Phase 1 Scan Elimination, LRU Cache Caps, Viewer PII Redaction & Stora
   });
 
   it('OAuth client listing uses indexed .count() aggregation instead of full oauthTokens scans', async () => {
-    vi.spyOn(AllowlistService, 'getPermissions').mockResolvedValue({
+    vi.spyOn(
+      allowlistServiceModule,
+      'getAllowlistPermissions',
+    ).mockResolvedValue({
       isAppAllowed: true,
       isAdmin: true,
       hasAiPlan: true,
@@ -255,7 +258,7 @@ describe('Phase 1 Scan Elimination, LRU Cache Caps, Viewer PII Redaction & Stora
       bookCount: 0,
     });
 
-    const viewerList = await LibraryService.getUserLibraries(
+    const viewerList = await libraryService.getUserLibraries(
       'u-viewer',
       'viewer@example.com',
       ['shared'],
@@ -267,7 +270,7 @@ describe('Phase 1 Scan Elimination, LRU Cache Caps, Viewer PII Redaction & Stora
       'viewer@example.com': 'viewer',
     });
 
-    const viewerGet = await LibraryService.getLibrary(
+    const viewerGet = await libraryService.getLibrary(
       'u-viewer',
       'viewer@example.com',
       'lib-shared',
@@ -277,7 +280,7 @@ describe('Phase 1 Scan Elimination, LRU Cache Caps, Viewer PII Redaction & Stora
       (viewerGet as unknown as Record<string, unknown>).collaboratorEmails,
     ).toBeUndefined();
 
-    const editorGet = await LibraryService.getLibrary(
+    const editorGet = await libraryService.getLibrary(
       'u-editor',
       'editor@example.com',
       'lib-shared',
@@ -341,7 +344,7 @@ describe('Phase 1 Scan Elimination, LRU Cache Caps, Viewer PII Redaction & Stora
     expect(mockDeleteFile).toHaveBeenCalledTimes(1);
     mockDeleteFile.mockClear();
 
-    // Verify BookService.deleteBook cleans up app-owned cover blob and ignores external coverUrlRaw
+    // Verify bookService.deleteBook cleans up app-owned cover blob and ignores external coverUrlRaw
     fake.seedDoc('libraries/lib-store', {
       name: 'Cover Cleanup Shelf',
       ownerId: 'u1',
@@ -360,7 +363,7 @@ describe('Phase 1 Scan Elimination, LRU Cache Caps, Viewer PII Redaction & Stora
       }),
     );
 
-    await BookService.deleteBook('u1', {libraryId: 'lib-store', bookId: 'b1'});
+    await bookService.deleteBook('u1', {libraryId: 'lib-store', bookId: 'b1'});
     expect(mockDeleteFile).toHaveBeenCalledTimes(1);
     expect(mockDeleteFile).toHaveBeenCalledWith(
       'libraries/lib-store/covers/b1.jpg',
@@ -368,7 +371,7 @@ describe('Phase 1 Scan Elimination, LRU Cache Caps, Viewer PII Redaction & Stora
     );
 
     // Verify deleteLibrary invokes prefix cleanup `libraries/lib-store/`
-    await LibraryService.deleteLibrary('u1', 'owner@example.com', 'lib-store', {
+    await libraryService.deleteLibrary('u1', 'owner@example.com', 'lib-store', {
       skipAccessCheck: true,
     });
     expect(mockDeleteFiles).toHaveBeenCalledWith({

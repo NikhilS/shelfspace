@@ -364,7 +364,9 @@ export function createKeyedRateLimiter(
  * X-RateLimit-Remaining, and Retry-After headers. Supports both synchronous
  * in-memory stores and async distributed stores (e.g. Firestore on Cloud Run).
  */
-export function createRateLimiter(options: RateLimitOptions) {
+export function createRateLimiter(
+  options: RateLimitOptions,
+): express.RequestHandler {
   const {
     windowMs,
     maxRequests,

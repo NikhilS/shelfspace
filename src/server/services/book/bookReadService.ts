@@ -1,7 +1,7 @@
 import * as firestoreAdmin from 'firebase-admin/firestore';
 import {getAdminDb} from '../firebaseAdmin';
 import {TRPCError} from '@trpc/server';
-import {LibraryService, LibraryMetadataCache} from '../library';
+import {libraryMetadataCache, verifyLibraryAccess} from '../library';
 import type {
   Book,
   BookDetailsPayload,
@@ -10,11 +10,11 @@ import type {
 } from '../../../types';
 import {
   BOOK_LIST_PROJECTION_FIELDS,
-  BookPartitioner,
   bookDocConverter,
   bookDetailsDocConverter,
   computePrimaryGenreLower,
   stripInlineDataSpineFromBook,
+  mergeBookAndDetails,
 } from './bookPartitioner';
 import {
   computeReadingStateKey,
@@ -203,11 +203,7 @@ export async function getBook(
   // Never ship 3072-float embeddings on book.get / PrefetchAdjacentBooks responses
   delete heavyData.embedding;
 
-  const merged = BookPartitioner.mergeBookAndDetails(
-    bookSnap.id,
-    bookData,
-    heavyData,
-  );
+  const merged = mergeBookAndDetails(bookSnap.id, bookData, heavyData);
   const actualStateKey = computeReadingStateKey({
     libraryId,
     isbn: merged.isbn,
@@ -444,7 +440,7 @@ export async function syncChanges(
       {isPartialProjection: true, allowFastReadPath: true},
     );
     const merged = stripInlineDataSpineFromBook(
-      BookPartitioner.mergeBookAndDetails(doc.id, data),
+      mergeBookAndDetails(doc.id, data),
     );
     const state = resolveReadingStateFromMap(readingStatesMap, {
       libraryId,
@@ -471,7 +467,7 @@ export async function syncChanges(
     };
   }
 
-  const l1Tombstones = LibraryMetadataCache.getDeletedBookIdsSince(
+  const l1Tombstones = libraryMetadataCache.getDeletedBookIdsSince(
     libraryId,
     effectiveSinceMs,
   );
@@ -691,7 +687,7 @@ export async function listBooks(
       {isPartialProjection: true, allowFastReadPath: true},
     );
     const merged = stripInlineDataSpineFromBook(
-      BookPartitioner.mergeBookAndDetails(doc.id, data),
+      mergeBookAndDetails(doc.id, data),
     );
     const state = resolveReadingStateFromMap(readingStatesMap, {
       libraryId,
@@ -777,12 +773,7 @@ export async function getBookDetailsChunk(
   },
 ): Promise<{details: Record<string, BookDetailsPayload>}> {
   if (!options?.skipAccessCheck) {
-    await LibraryService.verifyLibraryAccess(
-      userId,
-      userEmail,
-      libraryId,
-      'viewer',
-    );
+    await verifyLibraryAccess(userId, userEmail, libraryId, 'viewer');
   }
 
   if (bookIds.length === 0) {

@@ -45,9 +45,9 @@ import {
 import {allowlistDocConverter} from '../server/auth/allowlistService';
 import {waitlistDocConverter} from '../server/auth/waitlistService';
 import {
-  BookPartitioner,
   bookDetailsDocConverter,
   bookDocConverter,
+  partitionCreatePayload,
 } from '../server/services/book/bookPartitioner';
 import {reviewDocConverter} from '../server/services/book/bookReviewService';
 import {bookTombstoneConverter} from '../server/services/book/bookTombstoneLedger';
@@ -206,7 +206,7 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
       parseWithConverter: snap =>
         bookDocConverter.fromFirestore(snap.id, snap.data(), snap.documentPath),
       createWritePayload: () => {
-        const {cleanCore} = BookPartitioner.partitionCreatePayload(
+        const {cleanCore} = partitionCreatePayload(
           {
             title: 'Notes on the Analytical Engine',
             author: 'Ada Lovelace',

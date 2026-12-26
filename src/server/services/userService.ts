@@ -148,122 +148,118 @@ export const userProfileConverter = {
   },
 };
 
-export class UserService {
-  /**
-   * Ensures a user profile document exists in `/users/{uid}`.
-   */
-  static async syncProfile(user: {
-    uid: string;
-    email?: string;
-    displayName?: string;
-    photoURL?: string;
-  }): Promise<{success: true}> {
-    if (!user?.uid) {
-      return {success: true};
-    }
-
-    try {
-      const db = getAdminDb();
-      const userRef = db.collection('users').doc(user.uid);
-      const snap = await userRef.get();
-
-      if (!snap.exists) {
-        await userRef.set(userProfileConverter.toCreatePayload(user));
-      } else {
-        await userRef.update(userProfileConverter.toUpdatePayload(user));
-      }
-    } catch (err: unknown) {
-      if (err instanceof SchemaValidationError) {
-        throw err;
-      }
-      serverLogger.warn(
-        {err: formatFirestoreAdminError(err)},
-        '[UserService] syncProfile error:',
-      );
-    }
-
+/**
+ * Ensures a user profile document exists in `/users/{uid}`.
+ */
+export async function syncUserProfile(user: {
+  uid: string;
+  email?: string;
+  displayName?: string;
+  photoURL?: string;
+}): Promise<{success: true}> {
+  if (!user?.uid) {
     return {success: true};
   }
 
-  /**
-   * Retrieves user profile from `/users/{uid}`.
-   */
-  static async getProfile(uid: string): Promise<UserProfile | null> {
-    try {
-      const db = getAdminDb();
-      const snap = await db.collection('users').doc(uid).get();
-      if (!snap.exists) {
-        return null;
-      }
-      const raw = (snap.data() || {}) as Record<string, unknown>;
-      return userProfileConverter.fromFirestore(snap.id || uid, raw);
-    } catch (err: unknown) {
-      if (err instanceof SchemaValidationError) {
-        throw err;
-      }
-      serverLogger.warn(
-        {err: formatFirestoreAdminError(err)},
-        '[UserService] getProfile error:',
-      );
+  try {
+    const db = getAdminDb();
+    const userRef = db.collection('users').doc(user.uid);
+    const snap = await userRef.get();
+
+    if (!snap.exists) {
+      await userRef.set(userProfileConverter.toCreatePayload(user));
+    } else {
+      await userRef.update(userProfileConverter.toUpdatePayload(user));
+    }
+  } catch (err: unknown) {
+    if (err instanceof SchemaValidationError) {
+      throw err;
+    }
+    serverLogger.warn(
+      {err: formatFirestoreAdminError(err)},
+      '[UserService] syncProfile error:',
+    );
+  }
+
+  return {success: true};
+}
+
+/**
+ * Retrieves user profile from `/users/{uid}`.
+ */
+export async function getUserProfile(uid: string): Promise<UserProfile | null> {
+  try {
+    const db = getAdminDb();
+    const snap = await db.collection('users').doc(uid).get();
+    if (!snap.exists) {
       return null;
     }
+    const raw = (snap.data() || {}) as Record<string, unknown>;
+    return userProfileConverter.fromFirestore(snap.id || uid, raw);
+  } catch (err: unknown) {
+    if (err instanceof SchemaValidationError) {
+      throw err;
+    }
+    serverLogger.warn(
+      {err: formatFirestoreAdminError(err)},
+      '[UserService] getProfile error:',
+    );
+    return null;
   }
+}
 
-  /**
-   * Reads persisted dismissed recommendation entries for `/users/{uid}`.
-   */
-  static async getDismissedRecommendations(
-    uid: string,
-  ): Promise<DismissedRecommendationEntry[]> {
-    const profile = await UserService.getProfile(uid);
-    return profile?.dismissedRecommendations ?? [];
-  }
+/**
+ * Reads persisted dismissed recommendation entries for `/users/{uid}`.
+ */
+export async function getDismissedRecommendations(
+  uid: string,
+): Promise<DismissedRecommendationEntry[]> {
+  const profile = await getUserProfile(uid);
+  return profile?.dismissedRecommendations ?? [];
+}
 
-  /**
-   * Atomically persists a dismissed recommendation entry on `/users/{uid}` in a
-   * bounded FIFO list (max 120 items) inside a Firestore transaction.
-   */
-  static async addDismissedRecommendation(
-    uid: string,
-    entry: DismissedRecommendationEntry,
-  ): Promise<DismissedRecommendationEntry[]> {
-    const db = getAdminDb();
-    const userRef = db.collection('users').doc(uid);
+/**
+ * Atomically persists a dismissed recommendation entry on `/users/{uid}` in a
+ * bounded FIFO list (max 120 items) inside a Firestore transaction.
+ */
+export async function addDismissedRecommendation(
+  uid: string,
+  entry: DismissedRecommendationEntry,
+): Promise<DismissedRecommendationEntry[]> {
+  const db = getAdminDb();
+  const userRef = db.collection('users').doc(uid);
 
-    return await db.runTransaction(async tx => {
-      const snap = await tx.get(userRef);
+  return await db.runTransaction(async tx => {
+    const snap = await tx.get(userRef);
 
-      if (!snap.exists) {
-        const initialList = [entry];
-        tx.create(
-          userRef,
-          userProfileConverter.toCreatePayload({
-            uid,
-            dismissedRecommendations: initialList,
-          }),
-        );
-        return initialList;
-      }
-
-      const raw = (snap.data() || {}) as Record<string, unknown>;
-      const existingProfile = userProfileConverter.fromFirestore(
-        snap.id || uid,
-        raw,
-      );
-      const existingList = existingProfile.dismissedRecommendations ?? [];
-      const deduped = existingList.filter(item => item.key !== entry.key);
-      const nextList = [...deduped, entry].slice(
-        -MAX_DISMISSED_RECOMMENDATIONS,
-      );
-
-      tx.update(
+    if (!snap.exists) {
+      const initialList = [entry];
+      tx.create(
         userRef,
-        userProfileConverter.toDismissedRecommendationsUpdatePayload(
+        userProfileConverter.toCreatePayload({
           uid,
-          nextList,
-        ),
+          dismissedRecommendations: initialList,
+        }),
       );
-      return nextList;
-    });
-  }
+      return initialList;
+    }
+
+    const raw = (snap.data() || {}) as Record<string, unknown>;
+    const existingProfile = userProfileConverter.fromFirestore(
+      snap.id || uid,
+      raw,
+    );
+    const existingList = existingProfile.dismissedRecommendations ?? [];
+    const deduped = existingList.filter(item => item.key !== entry.key);
+    const nextList = [...deduped, entry].slice(-MAX_DISMISSED_RECOMMENDATIONS);
+
+    tx.update(
+      userRef,
+      userProfileConverter.toDismissedRecommendationsUpdatePayload(
+        uid,
+        nextList,
+      ),
+    );
+    return nextList;
+  });
 }
