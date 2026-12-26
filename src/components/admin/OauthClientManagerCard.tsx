@@ -286,7 +286,7 @@ export function OauthClientManagerCard() {
             <div className="w-11 h-11 rounded-xl bg-surface-container border border-outline-variant/40 flex items-center justify-center text-tertiary mb-3">
               <KeyRound className="w-5 h-5" />
             </div>
-            <h3 className="font-serif text-base font-semibold text-on-surface">
+            <h3 className="font-display text-base font-semibold text-on-surface">
               No OAuth applications registered yet
             </h3>
             <p className="font-sans text-xs text-on-surface-variant max-w-md mt-1.5 leading-relaxed">
@@ -319,7 +319,7 @@ export function OauthClientManagerCard() {
                 >
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex items-baseline gap-2.5 flex-wrap">
-                      <h3 className="font-serif text-base font-semibold text-on-surface tracking-tight">
+                      <h3 className="font-display text-base font-semibold text-on-surface tracking-tight">
                         {client.name}
                       </h3>
                       {client.description && (

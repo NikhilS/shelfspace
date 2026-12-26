@@ -137,7 +137,7 @@ export function CuratorPickCard({
             </span>
             <h3
               onClick={onOpenBook ? () => onOpenBook(pickOfTheDay) : undefined}
-              className={`font-serif text-lg sm:text-xl font-semibold tracking-tight text-primary line-clamp-1 ${
+              className={`font-display text-lg sm:text-xl font-semibold tracking-tight text-primary line-clamp-1 ${
                 onOpenBook ? 'hover:underline cursor-pointer' : ''
               }`}
             >
@@ -189,7 +189,7 @@ export function CuratorPickCard({
       ) : !hasAiPlan ? (
         <div className="w-full flex flex-col items-center justify-center gap-2 py-5 text-center z-10 relative px-4">
           <ExLibrisStampIllustration className="w-14 h-12 mb-0.5" />
-          <p className="font-serif text-lg font-semibold text-primary">
+          <p className="font-display text-lg font-semibold text-primary">
             {emptyTitle}
           </p>
           <p className="font-sans text-xs text-on-surface-variant max-w-sm">
@@ -206,7 +206,7 @@ export function CuratorPickCard({
       ) : pickError ? (
         <div className="w-full flex flex-col items-center justify-center gap-2.5 py-5 text-center z-10 relative px-4">
           <ExLibrisStampIllustration className="w-14 h-12" />
-          <p className="font-serif text-sm font-semibold text-primary">
+          <p className="font-display text-sm font-semibold text-primary">
             AI Curator Unavailable
           </p>
           <p className="font-sans text-xs text-on-surface-variant max-w-sm">
@@ -231,7 +231,7 @@ export function CuratorPickCard({
       ) : (
         <div className="w-full flex flex-col items-center justify-center gap-2 py-5 text-center z-10 relative px-4">
           <ExLibrisStampIllustration className="w-14 h-12 mb-0.5" />
-          <p className="font-serif text-lg font-semibold text-primary">
+          <p className="font-display text-lg font-semibold text-primary">
             {emptyTitle}
           </p>
           <p className="font-sans text-xs text-on-surface-variant max-w-sm">

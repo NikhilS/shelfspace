@@ -8,7 +8,7 @@ import {
   validateFirestoreWritePayload,
 } from '../../../schemas/common';
 import {getAdminDb} from '../firebaseAdmin';
-import {normalizeFirestoreTimestamp} from '../book/bookPartitioner';
+import {normalizeFirestoreTimestamp} from '../book';
 
 const RECOMMENDATION_CACHE_TTL_MS = 15 * 60 * 1000;
 const MAX_L1_RECOMMENDATION_ENTRIES = 250;

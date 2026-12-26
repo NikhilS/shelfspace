@@ -15,7 +15,8 @@ import {
   type WaitlistEntry,
   type WaitlistStatus,
 } from '../../schemas/waitlist';
-import {normalizeFirestoreTimestamp} from '../services/book/bookPartitioner';
+import {normalizeFirestoreTimestamp} from '../services/book';
+import {serverLogger} from '../logging/logger';
 
 export const waitlistDocConverter = {
   toFirestoreWrite<T extends object>(
@@ -176,10 +177,9 @@ export class WaitlistService {
       if (err instanceof SchemaValidationError) {
         throw err;
       }
-      console.error(
+      serverLogger.error(
+        {email: normalized, err},
         '[WaitlistService] Error querying waitlist for email:',
-        normalized,
-        err,
       );
       return {status: 'not_requested'};
     }

@@ -103,7 +103,7 @@ export function ReadingListsDialog({
         <DialogHeader>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pr-6">
             <div>
-              <DialogTitle className="font-serif text-2xl text-on-surface">
+              <DialogTitle className="font-display text-2xl text-on-surface">
                 Your Reading Lists
               </DialogTitle>
               <DialogDescription className="font-sans text-sm text-on-surface-variant">
@@ -192,7 +192,7 @@ export function ReadingListsDialog({
           {filteredItems.length === 0 ? (
             <div className="py-16 text-center bg-surface-container-low rounded-xl border border-outline-variant/40">
               <MagnifyingBookmarkIllustration className="mx-auto mb-2.5" />
-              <p className="font-serif text-base font-semibold text-on-surface">
+              <p className="font-display text-base font-semibold text-on-surface">
                 No Matching Books
               </p>
               <p className="font-sans text-xs text-on-surface-variant mt-1">

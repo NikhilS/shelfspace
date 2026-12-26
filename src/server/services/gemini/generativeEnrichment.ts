@@ -8,6 +8,7 @@ import {
   isApiKeyError,
 } from './client';
 import {gateSeriesCandidatesWithDecisions} from './decisionsEnrichment';
+import {serverLogger} from '../../logging/logger';
 
 export type BookInsightType =
   'summary' | 'catchup' | 'similar' | 'authorBio' | 'synopsis';
@@ -250,7 +251,10 @@ CRITICAL RULES:
       if (isApiKeyError(e)) {
         throw e;
       }
-      console.warn('Retrying Pick of the Day with Gemini 3.8 Flash:', e);
+      serverLogger.warn(
+        {err: e},
+        'Retrying Pick of the Day with Gemini 3.8 Flash:',
+      );
       response = await generateContentWithLimiter({
         model: 'gemini-3.8-flash',
         contents: prompt,
@@ -299,11 +303,11 @@ CRITICAL RULES:
     }
   } catch (err) {
     if (isApiKeyError(err)) {
-      console.info(
+      serverLogger.info(
         'Pick of the day is pending valid GEMINI_API_KEY configuration.',
       );
     } else {
-      console.error('Pick of the day error:', err);
+      serverLogger.error({err}, 'Pick of the day error:');
     }
     return null;
   }
@@ -449,7 +453,7 @@ export async function extractBookSeriesBatch(
       seriesCandidates = books.filter(b => candidateIds.has(b.id));
     } catch (err) {
       if (isApiKeyError(err)) {
-        console.info(
+        serverLogger.info(
           'Series standalone gate is pending valid GEMINI_API_KEY configuration.',
         );
         return {};

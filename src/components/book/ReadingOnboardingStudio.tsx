@@ -103,7 +103,7 @@ export function ReadingOnboardingStudio({
                 0 Books Tracked
               </Badge>
             </div>
-            <h2 className="font-serif text-xl sm:text-2xl font-semibold tracking-tight text-on-surface">
+            <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-on-surface">
               Welcome to Your Reading Room
             </h2>
             <p className="font-sans text-xs sm:text-sm text-on-surface-variant max-w-2xl leading-relaxed">
@@ -130,7 +130,7 @@ export function ReadingOnboardingStudio({
               </span>
               <NightstandBookIllustration className="w-11 h-9 shrink-0" />
             </div>
-            <h3 className="font-serif text-base sm:text-lg font-semibold text-on-surface">
+            <h3 className="font-display text-base sm:text-lg font-semibold text-on-surface">
               Track a Current or Favorite Read
             </h3>
             <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
@@ -188,7 +188,7 @@ export function ReadingOnboardingStudio({
                   </Badge>
                 )}
               </div>
-              <h3 className="font-serif text-base sm:text-lg font-semibold text-on-surface">
+              <h3 className="font-display text-base sm:text-lg font-semibold text-on-surface">
                 Swipe Through Library Shelves
               </h3>
               <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
@@ -224,7 +224,7 @@ export function ReadingOnboardingStudio({
                           {state: {from: '/'}},
                         )
                       }
-                      className="font-serif text-xs font-semibold text-on-surface truncate hover:text-primary cursor-pointer"
+                      className="font-display text-xs font-semibold text-on-surface truncate hover:text-primary cursor-pointer"
                     >
                       {toTitleCase(featuredUnreadBook.title)}
                     </p>
@@ -317,7 +317,7 @@ export function ReadingOnboardingStudio({
                 </span>
                 <ShelfViewfinderIllustration className="w-11 h-9 shrink-0" />
               </div>
-              <h3 className="font-serif text-base sm:text-lg font-semibold text-on-surface">
+              <h3 className="font-display text-base sm:text-lg font-semibold text-on-surface">
                 Create a Home Library via Photo or Search
               </h3>
               <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
@@ -371,7 +371,7 @@ export function ReadingOnboardingStudio({
               </span>
               <BedsideStackIllustration className="w-11 h-9 shrink-0" />
             </div>
-            <h3 className="font-serif text-base sm:text-lg font-semibold text-on-surface">
+            <h3 className="font-display text-base sm:text-lg font-semibold text-on-surface">
               Build Your Want-to-Read List
             </h3>
             <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
@@ -416,7 +416,7 @@ export function ReadingOnboardingStudio({
               1 Book
             </span>
             <div className="min-w-0">
-              <h4 className="font-serif text-xs sm:text-sm font-semibold text-on-surface">
+              <h4 className="font-display text-xs sm:text-sm font-semibold text-on-surface">
                 Suggested Reads, Timeline &amp; World Map
               </h4>
               <p className="font-sans text-[11px] text-on-surface-variant leading-snug mt-0.5">
@@ -431,7 +431,7 @@ export function ReadingOnboardingStudio({
               1 Read
             </span>
             <div className="min-w-0">
-              <h4 className="font-serif text-xs sm:text-sm font-semibold text-on-surface">
+              <h4 className="font-display text-xs sm:text-sm font-semibold text-on-surface">
                 3D Read Stack &amp; Genre Breakdown
               </h4>
               <p className="font-sans text-[11px] text-on-surface-variant leading-snug mt-0.5">
@@ -446,7 +446,7 @@ export function ReadingOnboardingStudio({
               {CONSTELLATION_MIN_BOOKS}+ Books
             </span>
             <div className="min-w-0">
-              <h4 className="font-serif text-xs sm:text-sm font-semibold text-on-surface">
+              <h4 className="font-display text-xs sm:text-sm font-semibold text-on-surface">
                 3D Thematic Constellations
               </h4>
               <p className="font-sans text-[11px] text-on-surface-variant leading-snug mt-0.5">

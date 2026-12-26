@@ -165,7 +165,7 @@ export function BookContent({
     return (
       <div className="layout-page-content h-full flex flex-col items-center justify-center text-center py-16">
         <MagnifyingBookmarkIllustration className="mb-3" />
-        <p className="font-serif text-lg font-semibold text-primary mb-1">
+        <p className="font-display text-lg font-semibold text-primary mb-1">
           {!isOnline
             ? 'Not Available Offline Yet'
             : "We Couldn't Find That Book"}
@@ -449,7 +449,7 @@ export function BookContent({
           {/* Editorial Synopsis Spread */}
           <section className="bento-card p-5 sm:p-6">
             <div className="flex items-center justify-between gap-4 mb-3.5">
-              <h3 className="font-serif text-xl font-semibold text-primary">
+              <h3 className="font-display text-xl font-semibold text-primary">
                 Synopsis
               </h3>
               {!book.synopsis && canEdit && (
@@ -547,7 +547,7 @@ export function BookContent({
                 <section className="bento-card p-5 flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-outline-variant/50">
-                      <h3 className="font-serif font-semibold text-base sm:text-lg text-primary truncate">
+                      <h3 className="font-display font-semibold text-base sm:text-lg text-primary truncate">
                         Literary Setting
                       </h3>
                       {book.geoMetadata.isNonEarth && (
@@ -623,7 +623,7 @@ export function BookContent({
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-outline-variant/50">
-                      <h3 className="font-serif font-semibold text-base sm:text-lg text-primary truncate">
+                      <h3 className="font-display font-semibold text-base sm:text-lg text-primary truncate">
                         Temporal Setting
                       </h3>
                       {book.temporalMetadata.isNonHistorical && (
@@ -707,7 +707,7 @@ export function BookContent({
             <div className="flex items-start gap-3.5 sm:gap-4">
               <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden shrink-0 border border-tertiary/25 bg-tertiary/10 flex items-center justify-center">
                 {book.author && book.author !== 'Unknown Author' ? (
-                  <span className="font-serif font-semibold text-base text-tertiary select-none">
+                  <span className="font-display font-semibold text-base text-tertiary select-none">
                     {toTitleCase(book.author).charAt(0)}
                   </span>
                 ) : (
@@ -716,7 +716,7 @@ export function BookContent({
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <h3 className="font-serif text-base sm:text-lg font-semibold text-primary">
+                  <h3 className="font-display text-base sm:text-lg font-semibold text-primary">
                     About {toTitleCase(book.author)}
                   </h3>
                   {!book.authorBio &&

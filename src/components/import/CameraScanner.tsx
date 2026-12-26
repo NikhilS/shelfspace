@@ -313,7 +313,7 @@ export function CameraScanner({
     return (
       <div className="py-24 flex flex-col items-center justify-center w-full bg-surface-container-low/30 rounded-2xl border border-outline-variant/40">
         <ShelfViewfinderIllustration scanning className="w-24 h-20 mb-5" />
-        <h3 className="font-serif font-semibold text-2xl text-on-surface tracking-tight mb-2">
+        <h3 className="font-display font-semibold text-2xl text-on-surface tracking-tight mb-2">
           Analyzing Bookshelf...
         </h3>
         <p className="text-on-surface-variant font-sans text-sm text-center max-w-xs leading-relaxed">
@@ -422,7 +422,7 @@ export function CameraScanner({
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center text-surface/80 font-medium px-6 text-center">
           <ShelfViewfinderIllustration className="w-24 h-20 mb-3 text-surface/85" />
-          <span className="font-serif text-base font-semibold text-surface">
+          <span className="font-display text-base font-semibold text-surface">
             Camera inactive
           </span>
           <div className="mt-5 flex flex-col sm:flex-row items-center gap-2.5">

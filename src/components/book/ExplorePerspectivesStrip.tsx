@@ -353,7 +353,7 @@ export function ExplorePerspectivesStrip({
 
             <div className="relative z-10">
               <div className="flex items-baseline justify-between gap-2 mb-1">
-                <h3 className="font-serif text-base sm:text-lg font-semibold text-on-surface group-hover:text-primary transition-colors truncate">
+                <h3 className="font-display text-base sm:text-lg font-semibold text-on-surface group-hover:text-primary transition-colors truncate">
                   {descriptor.title}
                 </h3>
                 <span

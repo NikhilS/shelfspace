@@ -131,7 +131,7 @@ export function BulkEnrichmentBanner({
             <Sparkles className={`w-4 h-4 ${accentIconClass}`} />
           </div>
           <div className="min-w-0">
-            <p className="font-serif text-sm font-semibold leading-snug text-on-surface">
+            <p className="font-display text-sm font-semibold leading-snug text-on-surface">
               {resolvedTitle}
             </p>
             <p className="text-xs font-sans mt-0.5 text-on-surface-variant">
@@ -197,7 +197,7 @@ export function BulkEnrichmentBanner({
         </div>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <p className="font-serif text-sm font-semibold leading-snug text-on-surface">
+            <p className="font-display text-sm font-semibold leading-snug text-on-surface">
               {title}
             </p>
             {activeWave && activeWave.totalWaves > 1 && (

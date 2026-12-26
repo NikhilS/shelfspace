@@ -12,10 +12,9 @@ import {
   type StoredStagedBookDoc,
 } from '../../../schemas/staging';
 import type {Book} from '../../../types';
-import {BookService} from '../book';
-import {assertSafeDocId} from '../book/bookWriteIds';
+import {BookService, assertSafeDocId} from '../book';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
-import {LibraryMetadataCache} from '../library/libraryMetadataCache';
+import {LibraryMetadataCache} from '../library';
 import {stagedBookDocConverter} from './stagedBookConverter';
 import {
   buildDuplicateComparisonCandidateFromStagedBook,
@@ -32,6 +31,7 @@ import {
   type RejectStagedBooksResult,
   type RestoreStagedBooksResult,
 } from './stagingHelpers';
+import {serverLogger} from '../../logging/logger';
 
 /**
  * Approves one or more pending staged books, promoting them onto the live library shelf
@@ -266,7 +266,10 @@ export async function approveStagedBooks(
       throw err;
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[StagingService] Error approving staged books:', errMsg);
+    serverLogger.error(
+      {err: errMsg},
+      '[StagingService] Error approving staged books:',
+    );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to approve staged books: ${errMsg}`,
@@ -376,7 +379,10 @@ export async function rejectStagedBooks(
       throw err;
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[StagingService] Error rejecting staged books:', errMsg);
+    serverLogger.error(
+      {err: errMsg},
+      '[StagingService] Error rejecting staged books:',
+    );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to reject staged books: ${errMsg}`,
@@ -544,7 +550,10 @@ export async function restoreStagedBooks(
       throw err;
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[StagingService] Error restoring staged books:', errMsg);
+    serverLogger.error(
+      {err: errMsg},
+      '[StagingService] Error restoring staged books:',
+    );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to restore staged books: ${errMsg}`,
@@ -618,9 +627,9 @@ export async function clearResolvedStagedBooks(
       throw err;
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error(
+    serverLogger.error(
+      {err: errMsg},
       '[StagingService] Error clearing resolved staged books:',
-      errMsg,
     );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',

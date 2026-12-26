@@ -13,26 +13,25 @@ import type {
   MetadataPlugin,
   MetadataProvider,
   StageEscalationState,
-} from '../../types/metadata';
+} from '../../types';
 import {
   BookPartitioner,
   bookDetailsDocConverter,
   bookDocConverter,
-} from './book/bookPartitioner';
+} from './book';
 import {formatFirestoreAdminError, getAdminDb} from './firebaseAdmin';
 import {LibraryService} from './library';
-import {MetadataRegistry} from './metadata';
-import {mergeBonusCatalogFields} from './metadata/bonusCatalogPatcher';
 import {
+  MetadataRegistry,
+  mergeBonusCatalogFields,
   commitPendingEnrichmentWrites,
   createEnrichmentWriteCollector,
   isNonEmptyMetadataValue,
-} from './metadata/enrichmentWriteBuilder';
-import {
   getBuiltInMetadataPluginSpec,
   type MetadataPluginSpec,
-} from './metadata/pluginSpecs';
-import {executePluginStagesHorizontally} from './metadata/stageRunner';
+  executePluginStagesHorizontally,
+} from './metadata';
+import {serverLogger} from '../logging/logger';
 
 export type PerBookJobStage =
   | 'queued'
@@ -694,9 +693,9 @@ export class EnrichmentService {
         throw err;
       }
       const errMsg = formatFirestoreAdminError(err);
-      console.error(
+      serverLogger.error(
+        {err: errMsg},
         `[EnrichmentService] Error in triggerBatchEnrichment (${statusKey}):`,
-        errMsg,
       );
       throw new TRPCError({
         code: 'INTERNAL_SERVER_ERROR',

@@ -13,6 +13,7 @@ import {
   type LoadedBackendModules,
 } from './createApiApp';
 import {mountProductionStaticRoutes} from './productionStatic';
+import {serverLogger} from './logging/logger';
 
 interface RunningTestServer {
   baseUrl: string;
@@ -97,7 +98,7 @@ describe('Express HTTP & SSE API endpoints', () => {
   });
 
   it('sanitizes /api/client-log entries, records diagnostic boot logs, filters Vite WebSocket noise, and enforces rate limiting', async () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const errSpy = vi.spyOn(serverLogger, 'error').mockImplementation(() => {});
     const app = createApiApp({
       isProd: false,
       clientLogMaxRequestsPerMinute: 2,
@@ -131,9 +132,12 @@ describe('Express HTTP & SSE API endpoints', () => {
     expect(validRes.status).toBe(200);
     expect(await validRes.json()).toEqual({received: true});
     expect(errSpy).toHaveBeenCalledTimes(1);
-    const logged = String(errSpy.mock.calls[0]?.[0] ?? '');
-    expect(logged).not.toContain('\n');
-    expect(logged).not.toContain('\r');
+    const loggedMeta = JSON.stringify(errSpy.mock.calls[0]?.[0] ?? {});
+    const loggedMessage = String(errSpy.mock.calls[0]?.[1] ?? '');
+    expect(loggedMeta).not.toContain('\\n');
+    expect(loggedMeta).not.toContain('\\r');
+    expect(loggedMessage).not.toContain('\n');
+    expect(loggedMessage).not.toContain('\r');
 
     const recentLogs = getRecentDiagnosticBootLogs();
     expect(recentLogs).toHaveLength(1);

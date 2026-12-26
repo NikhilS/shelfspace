@@ -204,7 +204,7 @@ export function ShareTargetView() {
           className="w-20 h-20 object-cover rounded-lg border border-outline-variant/40 shrink-0"
         />
         <div className="min-w-0 flex-1">
-          <div className="font-serif text-sm font-semibold text-on-surface truncate">
+          <div className="font-display text-sm font-semibold text-on-surface truncate">
             {pendingPhoto.fileName}
           </div>
           <p className="font-sans text-xs text-on-surface-variant mt-0.5">
@@ -228,7 +228,7 @@ export function ShareTargetView() {
                   <LibraryIcon className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="font-serif text-sm font-semibold text-on-surface truncate">
+                  <div className="font-display text-sm font-semibold text-on-surface truncate">
                     {toTitleCase(lib.name)}
                   </div>
                   {typeof lib.bookCount === 'number' && (
@@ -251,7 +251,7 @@ export function ShareTargetView() {
           className="p-5 rounded-xl bg-surface-container-low border border-outline-variant/50 space-y-3.5"
         >
           <div className="space-y-1">
-            <h2 className="font-serif text-base font-semibold text-on-surface">
+            <h2 className="font-display text-base font-semibold text-on-surface">
               Create Your First Library
             </h2>
             <p className="font-sans text-xs text-on-surface-variant">

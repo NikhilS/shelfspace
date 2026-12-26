@@ -16,6 +16,7 @@ import {
   batchUpsert,
   mergeDuplicates,
 } from './bookWriteService';
+import {assertSafeDocId} from './bookWriteIds';
 import {listReviews, addReview, reviewDocConverter} from './bookReviewService';
 import {
   getConstellationTopology,
@@ -91,6 +92,7 @@ export {
   deleteBook,
   batchUpsert,
   mergeDuplicates,
+  assertSafeDocId,
   getBook,
   listBooks,
   syncChanges,

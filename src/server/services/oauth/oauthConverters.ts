@@ -14,7 +14,7 @@ import {
   type StoredOauthClientDoc,
   type StoredOauthTokenDoc,
 } from '../../../schemas/oauth';
-import {normalizeFirestoreTimestamp} from '../book/bookPartitioner';
+import {normalizeFirestoreTimestamp} from '../book';
 
 function stripUndefinedFields(
   input: Record<string, unknown>,

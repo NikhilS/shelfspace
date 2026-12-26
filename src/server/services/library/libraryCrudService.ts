@@ -12,15 +12,15 @@ import {
   type LibraryHeroConfig,
   type StoredLibraryDoc,
 } from '../../../schemas/libraryApi';
-import {AllowlistService} from '../../auth/allowlistService';
-import {WaitlistService} from '../../auth/waitlistService';
+import {AllowlistService, WaitlistService} from '../../auth';
 import type {Library} from '../../../types';
 import {LibraryService} from './index';
 import {evaluateRoleFromLibraryData} from './libraryShareService';
 import {LibraryMetadataCache} from './libraryMetadataCache';
-import {normalizeFirestoreTimestamp} from '../book/bookPartitioner';
+import {normalizeFirestoreTimestamp} from '../book';
 import {hashStringToSeed} from './heroCoverVerifier';
 import {deleteAllLibraryStorageBlobs} from './coverStorageCleanup';
+import {serverLogger} from '../../logging/logger';
 
 /**
  * Redacts collaborator PII (`access` map) when returning library metadata to a `viewer`.
@@ -387,7 +387,10 @@ export async function getUserLibraries(
       throw err;
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[LibraryService] Error listing libraries:', errMsg);
+    serverLogger.error(
+      {err: errMsg},
+      '[LibraryService] Error listing libraries:',
+    );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to retrieve libraries: ${errMsg}`,
@@ -566,7 +569,10 @@ export async function createLibrary(
     };
   } catch (err: unknown) {
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[LibraryService] Error creating library:', errMsg);
+    serverLogger.error(
+      {err: errMsg},
+      '[LibraryService] Error creating library:',
+    );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to create library: ${errMsg}`,
@@ -718,7 +724,10 @@ export async function updateLibrary(
           await WaitlistService.ensureInvitedEntriesBulk(unapprovedInvitees);
         }
       } catch (e) {
-        console.warn('Failed to register invited users on waitlist:', e);
+        serverLogger.warn(
+          {err: e},
+          'Failed to register invited users on waitlist:',
+        );
       }
     }
 
@@ -728,7 +737,10 @@ export async function updateLibrary(
       throw err;
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[LibraryService] Error updating library:', errMsg);
+    serverLogger.error(
+      {err: errMsg},
+      '[LibraryService] Error updating library:',
+    );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to update library: ${errMsg}`,
@@ -889,7 +901,10 @@ export async function deleteLibrary(
     return {success: true};
   } catch (err: unknown) {
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[LibraryService] Error deleting library:', errMsg);
+    serverLogger.error(
+      {err: errMsg},
+      '[LibraryService] Error deleting library:',
+    );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to delete library: ${errMsg}`,

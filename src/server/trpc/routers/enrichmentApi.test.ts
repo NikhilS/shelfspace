@@ -1,3 +1,4 @@
+import type * as libraryServiceModule from '../../services/library';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {enrichmentApiRouter} from './enrichmentApi';
 import {EnrichmentService} from '../../services/enrichmentService';
@@ -33,11 +34,15 @@ vi.mock('../../services/gemini', () => ({
   },
 }));
 
-vi.mock('../../services/library', () => ({
-  LibraryService: {
-    auditPlaceholderCovers: vi.fn(),
-  },
-}));
+vi.mock('../../services/library', async importOriginal => {
+  const actual = await importOriginal<typeof libraryServiceModule>();
+  return {
+    ...actual,
+    LibraryService: {
+      auditPlaceholderCovers: vi.fn(),
+    },
+  };
+});
 
 vi.mock('../../auth/permissions', () => ({
   PermissionService: {

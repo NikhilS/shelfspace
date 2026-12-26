@@ -106,7 +106,7 @@ export function SwipeBookFace({
               {metadataParts.join(' · ')}
             </p>
           )}
-          <h2 className="font-serif text-xl sm:text-2xl font-semibold text-on-surface tracking-tight leading-snug line-clamp-2 text-balance">
+          <h2 className="font-display text-xl sm:text-2xl font-semibold text-on-surface tracking-tight leading-snug line-clamp-2 text-balance">
             {toTitleCase(book.title)}
           </h2>
           <p className="font-sans text-sm font-medium text-on-surface-variant mt-1 line-clamp-1">
@@ -443,7 +443,7 @@ export function ReadSwipeEmptyState({
       {allUnreadCount > 0 ? (
         <>
           <span className="metadata-eyebrow block mb-1">Checked Recently</span>
-          <h2 className="font-serif text-2xl font-semibold text-on-surface tracking-tight text-balance">
+          <h2 className="font-display text-2xl font-semibold text-on-surface tracking-tight text-balance">
             You&apos;re All Caught Up for Now
           </h2>
           <p className="font-sans text-sm text-on-surface-variant mt-2 leading-relaxed">
@@ -501,7 +501,7 @@ export function ReadSwipeEmptyState({
       ) : (
         <>
           <span className="metadata-eyebrow block mb-1">All Sorted</span>
-          <h2 className="font-serif text-2xl font-semibold text-on-surface tracking-tight text-balance">
+          <h2 className="font-display text-2xl font-semibold text-on-surface tracking-tight text-balance">
             Every Book Is Accounted For
           </h2>
           <p className="font-sans text-sm text-on-surface-variant mt-2 leading-relaxed">

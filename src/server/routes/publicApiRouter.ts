@@ -7,7 +7,7 @@ import {
   publicStageBooksRequestSchema,
   type PublicStageableLibrarySummary,
 } from '../../schemas/oauth';
-import {createOauthSecurityContext} from '../auth/context';
+import {createOauthSecurityContext} from '../auth';
 import {
   createKeyedRateLimiter,
   createRateLimiter,

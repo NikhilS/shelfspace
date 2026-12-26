@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import type {CanonicalEnrichmentType} from '../types/metadata';
+import type {CanonicalEnrichmentType} from '../types';
 import {
   bookCreateSchema,
   bookUpdateSchema,

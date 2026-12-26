@@ -1,3 +1,47 @@
-export * from './coalescedDecisions';
-export * from './decisionsEnrichment';
-export * from './generativeEnrichment';
+export {
+  type CoalescedDecisionBookInput,
+  type CoalescedDecisionRunOptions,
+  type CoalescedGenreAndSeriesGateResult,
+  createGenreDecisionContributor,
+  createSeriesGateDecisionContributor,
+  type DecisionQuestionContributor,
+  evaluateGenreAndSeriesGateCoalesced,
+  runCoalescedDecisionsBatch,
+  type SeriesGateDecisionResult,
+} from './coalescedDecisions';
+export {
+  type AdjudicatedDuplicateGroupResult,
+  adjudicateDuplicateGroups,
+  appendGenreDecisionQuestions,
+  appendSeriesGateDecisionQuestions,
+  type BatchExtractedGeoBookResult,
+  type BatchExtractedGeoResponse,
+  type BatchTemporalResponse,
+  buildGenreDecisionRubricContext,
+  type ClassifiedBookGenre,
+  classifyBooks,
+  type DuplicateAdjudicationBookCandidate,
+  type DuplicateAdjudicationGroupInput,
+  extractBookGeoMetadataBatch,
+  extractBookTemporalMetadataBatch,
+  type ExtractedGeoLocation,
+  formatCompactBookCatalog,
+  gateSeriesCandidatesWithDecisions,
+  GENRE_CONFIDENCE_THRESHOLD,
+  type GenreDecisionRubricContext,
+  GEO_CONFIDENCE_THRESHOLD,
+  resolveGenreDecisionFromAnswers,
+  resolveSeriesGateDecisionFromAnswers,
+  SERIES_STANDALONE_NOUL_THRESHOLD,
+  TEMPORAL_CONFIDENCE_THRESHOLD,
+  type TemporalBookResult,
+} from './decisionsEnrichment';
+export {
+  type BookInsightType,
+  extractBookSeriesBatch,
+  generateAuthorBiosBatch,
+  generateBookInsights,
+  generateBookInsightsStream,
+  generateBookSynopsesBatch,
+  getPickOfTheDay,
+} from './generativeEnrichment';

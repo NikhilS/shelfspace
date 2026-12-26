@@ -272,7 +272,7 @@ export function ExportBooksDialog({
           <span className="metadata-eyebrow block">
             {scope === 'library' ? 'Library Export' : 'Reading Room Export'}
           </span>
-          <DialogTitle className="font-serif text-xl sm:text-2xl font-semibold tracking-tight text-on-surface [text-wrap:balance]">
+          <DialogTitle className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-on-surface [text-wrap:balance]">
             {scope === 'library'
               ? `Export ${toTitleCase(libraryName || 'Library')}`
               : 'Export Your Reading Room'}

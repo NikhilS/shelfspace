@@ -1,7 +1,27 @@
-export * from './types';
-export * from './allowlistService';
-export * from './waitlistService';
-export * from './tokenVerifier';
-export * from './context';
-export * from './permissions';
-export * from './procedures';
+export type {
+  AuthUser,
+  CachedLibraryAccess,
+  LibraryRole,
+  RequestScopedLoaders,
+  SecurityContext,
+  SecurityPermissions,
+} from './types';
+export {allowlistDocConverter, AllowlistService} from './allowlistService';
+export {waitlistDocConverter, WaitlistService} from './waitlistService';
+export {
+  AuthServiceUnavailableError,
+  REVOCATION_CACHE_TTL_MS,
+  TokenVerifier,
+} from './tokenVerifier';
+export {createOauthSecurityContext, createSecurityContext} from './context';
+export {PermissionService} from './permissions';
+export {
+  adminProcedure,
+  aiProtectedProcedure,
+  authenticatedProcedure,
+  libraryProcedure,
+  protectedProcedure,
+  publicProcedure,
+  router,
+  t,
+} from './procedures';

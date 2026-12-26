@@ -1,7 +1,7 @@
 import type {
   PublicFirebaseConfigOverrides,
   PublicRuntimeConfig,
-} from '../types/publicRuntimeConfig';
+} from '../types';
 
 export type {PublicFirebaseConfigOverrides, PublicRuntimeConfig};
 

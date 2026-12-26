@@ -4,10 +4,7 @@ import type {
   TrackedBookItem,
   UnreadLibraryBookItem,
 } from '../../../types';
-import type {
-  TasteNegativeSignal,
-  TastePositiveAnchor,
-} from '../gemini/recommendations';
+import type {TasteNegativeSignal, TastePositiveAnchor} from '../gemini';
 
 const MS_PER_DAY = 86_400_000;
 const RECENCY_HALF_LIFE_DAYS = 75;

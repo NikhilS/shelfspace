@@ -14,6 +14,7 @@ import {
   generateContentWithLimiter,
   isApiKeyError,
 } from './client';
+import {serverLogger} from '../../logging/logger';
 
 export interface TastePositiveAnchor {
   title: string;
@@ -286,12 +287,15 @@ CRITICAL CURATORIAL DIRECTIVES:
     return valid;
   } catch (err) {
     if (isApiKeyError(err)) {
-      console.info(
+      serverLogger.info(
         'Structured taste recommendations pending valid GEMINI_API_KEY configuration.',
       );
       return [];
     }
-    console.warn('Failed to generate structured taste recommendations:', err);
+    serverLogger.warn(
+      {err},
+      'Failed to generate structured taste recommendations:',
+    );
     return [];
   }
 }
@@ -462,9 +466,9 @@ export async function rerankCandidatesWithDecisions(
     return [...decorated.map(d => d.item), ...remainder];
   } catch (err) {
     if (!isApiKeyError(err)) {
-      console.warn(
+      serverLogger.warn(
+        {err},
         'Decisions taste re-ranking fell back to deterministic order:',
-        err,
       );
     }
     return candidates;

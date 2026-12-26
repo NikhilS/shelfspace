@@ -1,10 +1,5 @@
 import {z} from 'zod';
 import {router, protectedProcedure, aiProtectedProcedure} from '../trpc';
-import {
-  computePickOfTheDayBooksFingerprint,
-  getCachedPickOfTheDay,
-  setCachedPickOfTheDay,
-} from '../../services/gemini/pickOfTheDayCache';
 import type * as geminiServiceModule from '../../services/gemini';
 
 type GeminiServiceModule = typeof geminiServiceModule;
@@ -118,12 +113,17 @@ export const geminiRouter = router({
       }),
     )
     .mutation(async ({ctx, input}) => {
+      const {
+        computePickOfTheDayBooksFingerprint,
+        getCachedPickOfTheDay,
+        getPickOfTheDay,
+        setCachedPickOfTheDay,
+      } = await loadGeminiService();
       const fingerprint = computePickOfTheDayBooksFingerprint(input.books);
       const cached = await getCachedPickOfTheDay(ctx.user.uid, fingerprint);
       if (cached) {
         return cached;
       }
-      const {getPickOfTheDay} = await loadGeminiService();
       const picks = await getPickOfTheDay(input.books);
       if (picks && picks.length > 0) {
         await setCachedPickOfTheDay(ctx.user.uid, fingerprint, picks);

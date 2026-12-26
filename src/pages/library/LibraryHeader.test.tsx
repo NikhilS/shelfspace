@@ -28,7 +28,7 @@ describe('LibraryHeader - Adaptive Density & Curated Hero Controls', () => {
     },
   ];
 
-  it('renders with tall full-bleed responsive height classes and ambient non-clickable stage', () => {
+  it('renders with tall full-bleed responsive height classes and ambient non-clickable stage', async () => {
     const {container} = render(
       <MemoryRouter>
         <LibraryHeader
@@ -39,6 +39,10 @@ describe('LibraryHeader - Adaptive Density & Curated Hero Controls', () => {
         />
       </MemoryRouter>,
     );
+
+    expect(
+      await screen.findByTestId('hero-style-vitsoe_rail-header'),
+    ).toBeInTheDocument();
 
     const headerRoot = container.firstChild as HTMLElement;
     expect(headerRoot).toHaveClass('min-h-[304px]');

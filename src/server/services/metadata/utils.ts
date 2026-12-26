@@ -1,9 +1,10 @@
-import {
-  type CoreBookData,
-  type MetadataBulkFetchOptions,
-  type MetadataProvider,
-} from '../../../types/metadata';
+import type {
+  CoreBookData,
+  MetadataBulkFetchOptions,
+  MetadataProvider,
+} from '../../../types';
 import {SynopsisMetadataProvider} from './providers/SynopsisMetadataProvider';
+import {serverLogger} from '../../logging/logger';
 
 type SynopsisProviderResolver = () =>
   MetadataProvider<string | null> | undefined;
@@ -108,9 +109,9 @@ export async function resolveBookSynopses(
         await Promise.race([fetchTask, timeoutPromise]);
       } catch (err) {
         if ((err as Error)?.name !== 'AbortError') {
-          console.error(
+          serverLogger.error(
+            {err},
             '[resolveBookSynopses] Error in bulk fetching missing synopses:',
-            err,
           );
         }
       } finally {

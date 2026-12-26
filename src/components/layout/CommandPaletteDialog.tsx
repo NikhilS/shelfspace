@@ -774,7 +774,7 @@ export function CommandPaletteDialog({
         >
           {groupedSections.length === 0 ? (
             <div className="py-10 px-4 text-center space-y-2">
-              <p className="font-serif text-base font-semibold text-on-surface">
+              <p className="font-display text-base font-semibold text-on-surface">
                 No matching books or actions
               </p>
               <p className="font-sans text-xs text-on-surface-variant max-w-xs mx-auto">

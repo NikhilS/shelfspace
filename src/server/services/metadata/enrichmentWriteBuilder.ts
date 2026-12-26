@@ -9,11 +9,8 @@ import type {
   CanonicalEnrichmentType,
   CoreBookData,
   MetadataPersistencePatch,
-} from '../../../types/metadata';
-import {
-  computeBookMissingFlags,
-  computePrimaryGenreLower,
-} from '../book/bookPartitioner';
+} from '../../../types';
+import {computeBookMissingFlags, computePrimaryGenreLower} from '../book';
 import type {PerBookProgressUpdate} from '../enrichmentService';
 import {applyNonDestructiveBonusCatalogPatch} from './bonusCatalogPatcher';
 import type {MetadataPluginSpec} from './pluginSpecs';

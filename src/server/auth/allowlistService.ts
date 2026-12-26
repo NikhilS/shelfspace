@@ -13,8 +13,9 @@ import {
   type AllowlistRole,
   type StoredAllowlistUserDoc,
 } from '../../schemas/waitlist';
-import {normalizeFirestoreTimestamp} from '../services/book/bookPartitioner';
+import {normalizeFirestoreTimestamp} from '../services/book';
 import type {SecurityPermissions} from './types';
+import {serverLogger} from '../logging/logger';
 
 interface CachedUserPerms {
   perms: SecurityPermissions;
@@ -178,10 +179,9 @@ export class AllowlistService {
         throw err;
       }
       const errMsg = err instanceof Error ? err.message : String(err);
-      console.error(
+      serverLogger.error(
+        {email: normalizedEmail, err: errMsg},
         '[AllowlistService] Error querying allowlist for email:',
-        normalizedEmail,
-        errMsg,
       );
       throw new TRPCError({
         code: 'SERVICE_UNAVAILABLE',
@@ -285,9 +285,9 @@ export class AllowlistService {
           throw err;
         }
         const errMsg = err instanceof Error ? err.message : String(err);
-        console.error(
+        serverLogger.error(
+          {err: errMsg},
           '[AllowlistService] Error bulk-querying allowlist:',
-          errMsg,
         );
         throw new TRPCError({
           code: 'SERVICE_UNAVAILABLE',

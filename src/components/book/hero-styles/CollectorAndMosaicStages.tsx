@@ -236,7 +236,7 @@ export function CollectorSpinesStage({
                     {/* Crisp Geometric Sans + Tabular Mono Spine Stamping */}
                     <div className="relative z-10 w-full h-full py-2 sm:py-2.5 px-0.5 flex flex-col items-center justify-between gap-1.5 overflow-hidden">
                       <span
-                        className={`[writing-mode:vertical-rl] font-serif font-semibold tracking-tight text-white/95 truncate max-h-[76%] leading-none drop-shadow-2xs ${
+                        className={`[writing-mode:vertical-rl] font-display font-semibold tracking-tight text-white/95 truncate max-h-[76%] leading-none drop-shadow-2xs ${
                           variant === 'card'
                             ? 'text-[8.5px] sm:text-[9px]'
                             : 'text-[9px] sm:text-[10px] md:text-[11px]'

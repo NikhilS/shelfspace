@@ -10,7 +10,8 @@ import {
   type DismissedRecommendationEntry,
   type UserProfile,
 } from '../../schemas/libraryApi';
-import {normalizeFirestoreTimestamp} from './book/bookPartitioner';
+import {normalizeFirestoreTimestamp} from './book';
+import {serverLogger} from '../logging/logger';
 
 const MAX_DISMISSED_RECOMMENDATIONS = 120;
 
@@ -175,9 +176,9 @@ export class UserService {
       if (err instanceof SchemaValidationError) {
         throw err;
       }
-      console.warn(
+      serverLogger.warn(
+        {err: formatFirestoreAdminError(err)},
         '[UserService] syncProfile error:',
-        formatFirestoreAdminError(err),
       );
     }
 
@@ -200,9 +201,9 @@ export class UserService {
       if (err instanceof SchemaValidationError) {
         throw err;
       }
-      console.warn(
+      serverLogger.warn(
+        {err: formatFirestoreAdminError(err)},
         '[UserService] getProfile error:',
-        formatFirestoreAdminError(err),
       );
       return null;
     }

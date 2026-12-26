@@ -1,5 +1,5 @@
 import type express from 'express';
-import type {LibraryApiRecord} from '../services/library/libraryCrudService';
+import type {LibraryApiRecord} from '../services/library';
 import type {UserReadingState} from '../../types';
 
 export type LibraryRole = 'owner' | 'editor' | 'viewer';

@@ -121,7 +121,7 @@ export class ErrorBoundary extends Component<Props, State> {
       return (
         <div className="flex flex-col items-center justify-center min-h-[60vh] w-full p-8 text-center bg-surface rounded-xl border border-outline-variant/60 my-8 architectural-shadow">
           <FallenBookendIllustration className="w-20 h-16 mb-4" />
-          <h2 className="font-serif text-2xl font-semibold text-primary mb-2">
+          <h2 className="font-display text-2xl font-semibold text-primary mb-2">
             {offlineChunk
               ? 'Not Available Offline Yet'
               : 'Something went wrong'}

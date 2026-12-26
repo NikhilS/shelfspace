@@ -115,7 +115,7 @@ export function ConstellationInspector({
             />
 
             <div className="min-w-0 flex-1">
-              <h2 className="font-serif text-base sm:text-lg font-bold text-on-surface leading-snug mb-1">
+              <h2 className="font-display text-base sm:text-lg font-bold text-on-surface leading-snug mb-1">
                 {selectedStar.book.title}
               </h2>
               <p className="text-xs sm:text-sm text-on-surface-variant mb-2">
@@ -331,7 +331,7 @@ export function ConstellationInspector({
           </div>
 
           <div>
-            <h2 className="font-serif text-lg font-bold text-on-surface mb-1">
+            <h2 className="font-display text-lg font-bold text-on-surface mb-1">
               {activeCluster.name}
             </h2>
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-on-surface-variant">

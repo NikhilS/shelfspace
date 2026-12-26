@@ -1,7 +1,7 @@
 import {FieldValue} from 'firebase-admin/firestore';
 import type {BookBatchUpsertInput} from '../../../schemas/book';
 import type {ReadingStatusValue} from '../../../types';
-import {scheduleLibraryHeroEvolution} from '../library/libraryHeroCurator';
+import {scheduleLibraryHeroEvolution} from '../library';
 import {BookPartitioner, bookDetailsDocConverter} from './bookPartitioner';
 import {
   buildReadingStateUpsertPayload,

@@ -15,6 +15,7 @@ import {
 } from 'firebase-admin/firestore';
 import fs from 'node:fs';
 import path from 'node:path';
+import {serverLogger} from '../logging/logger';
 
 export interface FirebaseAppletConfig {
   projectId?: string;
@@ -116,9 +117,9 @@ export function getAdminApp(): App {
             });
           }
         } catch (err) {
-          console.error(
+          serverLogger.error(
+            {err},
             '[firebaseAdmin] Failed to parse FIREBASE_SERVICE_ACCOUNT_KEY JSON:',
-            err,
           );
         }
       }

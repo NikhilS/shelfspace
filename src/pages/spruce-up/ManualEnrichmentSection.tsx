@@ -6,7 +6,7 @@ import React, {
   useCallback,
   useSyncExternalStore,
 } from 'react';
-import {type Book} from '../../types';
+import {type Book, MetadataKey} from '../../types';
 import {Button} from '../../components/ui/button';
 import {Checkbox} from '../../components/ui/checkbox';
 import {
@@ -32,7 +32,6 @@ import {
   requiresAiPlanForEnrichment,
 } from '../../constants/enrichmentDescriptors';
 import type {EnrichmentTier} from '../../constants/enrichment';
-import {MetadataKey} from '../../types/metadata';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {
   useBulkEnrichment,
@@ -467,7 +466,7 @@ export function ManualEnrichmentSection({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <h3 className="font-serif text-xl font-semibold text-on-surface">
+              <h3 className="font-display text-xl font-semibold text-on-surface">
                 Complete Book Details
               </h3>
               {isAuditingCovers && (

@@ -21,7 +21,7 @@ import {
   bookDocConverter,
   bookDetailsDocConverter,
   normalizeFirestoreTimestamp,
-} from '../book/bookPartitioner';
+} from '../book';
 import {storedBookDocSchema} from '../../../schemas/book';
 import {
   storedAllowedDuplicateDocSchema,
@@ -34,6 +34,7 @@ import {
   validateFirestoreWritePayload,
 } from '../../../schemas/common';
 import type {StoredBookDoc} from '../../../types';
+import {serverLogger} from '../../logging/logger';
 
 export const allowedDuplicateConverter = {
   toFirestoreWrite(
@@ -429,7 +430,10 @@ export async function resetMetadata(
       throw err;
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[LibraryService] Error resetting metadata:', errMsg);
+    serverLogger.error(
+      {err: errMsg},
+      '[LibraryService] Error resetting metadata:',
+    );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to reset metadata: ${errMsg}`,
@@ -691,9 +695,9 @@ export async function auditPlaceholderCovers(
       throw err;
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error(
+    serverLogger.error(
+      {err: errMsg},
       '[LibraryService] Error auditing placeholder covers:',
-      errMsg,
     );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
@@ -956,7 +960,10 @@ export async function uploadImage(
     return {url: downloadUrl};
   } catch (err: unknown) {
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[LibraryService] Error uploading image to Storage:', errMsg);
+    serverLogger.error(
+      {err: errMsg},
+      '[LibraryService] Error uploading image to Storage:',
+    );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to upload image: ${errMsg}`,

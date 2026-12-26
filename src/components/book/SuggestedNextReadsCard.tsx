@@ -346,7 +346,7 @@ export function SuggestedNextReadsCard({
 
           <h3
             onClick={isShelfBook ? () => openLibraryBook(item) : undefined}
-            className={`font-serif text-lg sm:text-xl font-semibold tracking-tight text-primary line-clamp-1 ${
+            className={`font-display text-lg sm:text-xl font-semibold tracking-tight text-primary line-clamp-1 ${
               isShelfBook ? 'hover:underline cursor-pointer' : ''
             }`}
           >
@@ -602,7 +602,7 @@ export function SuggestedNextReadsCard({
         ) : !activeItem ? (
           <div className="w-full flex flex-col items-center justify-center gap-2 py-6 text-center z-10 px-4">
             <ExLibrisStampIllustration className="w-14 h-12 mb-0.5" />
-            <p className="font-serif text-base sm:text-lg font-semibold text-on-surface">
+            <p className="font-display text-base sm:text-lg font-semibold text-on-surface">
               {activeFilter === 'from_shelves'
                 ? 'No Unread Books Waiting on Your Shelves'
                 : activeFilter === 'series_and_authors'

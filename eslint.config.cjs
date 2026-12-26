@@ -52,6 +52,29 @@ const PATH_ALIAS_BAN_PATTERNS = [
   },
 ];
 
+const BARREL_DEEP_IMPORT_PATTERNS = [
+  {
+    group: [
+      '**/lib/clustering/*',
+      '**/lib/readingStatusCache/*',
+      '**/services/book/*',
+      '**/services/catalog/*',
+      '**/services/catalog/providers/*',
+      '**/services/enrichmentJobCoordinator/*',
+      '**/services/gemini/*',
+      '**/services/library/*',
+      '**/services/metadata/*',
+      '**/services/metadata/providers/*',
+      '**/services/oauth/*',
+      '**/services/readingTracker/*',
+      '**/services/recommendations/*',
+      '**/services/staging/*',
+    ],
+    message:
+      'Barrel Encapsulation: Import from the package index.ts barrel rather than deep internal files.',
+  },
+];
+
 const CLIENT_FIRESTORE_BAN_PATHS = [
   {
     name: 'firebase/firestore',
@@ -163,6 +186,11 @@ module.exports = [
             'Google TypeScript Style Guide (§ 3.3.2): Do not use default exports; always use named exports.',
         },
         {
+          selector: 'ExportAllDeclaration',
+          message:
+            'Google TypeScript Style Guide (§ 3.3.3): Avoid `export *`; re-export explicit named/type symbols in barrel files.',
+        },
+        {
           selector:
             'ExportNamedDeclaration > VariableDeclaration > VariableDeclarator[init.type="ArrowFunctionExpression"]',
           message:
@@ -230,6 +258,7 @@ module.exports = [
           ],
           patterns: [
             ...PATH_ALIAS_BAN_PATTERNS,
+            ...BARREL_DEEP_IMPORT_PATTERNS,
             {
               group: [
                 'firebase-admin/*',
@@ -299,6 +328,7 @@ module.exports = [
           ],
           patterns: [
             ...PATH_ALIAS_BAN_PATTERNS,
+            ...BARREL_DEEP_IMPORT_PATTERNS,
             {
               group: [
                 'firebase-admin/*',
@@ -329,29 +359,18 @@ module.exports = [
     },
   },
   {
-    // Provider Barrel Encapsulation: consumers outside metadata/catalog packages must use index.ts barrels
-    files: ['src/server/**/*.ts', 'src/server/**/*.tsx'],
-    ignores: [
-      'src/server/services/metadata/**',
-      'src/server/services/catalog/**',
-      '**/*.test.ts',
-      '**/*.test.tsx',
-    ],
+    // Server Barrel Encapsulation & Structured Logging: use package index.ts barrels and Pino serverLogger
+    files: ['server.ts', 'src/server/**/*.ts', 'src/server/**/*.tsx'],
+    ignores: ['**/*.test.ts', '**/*.test.tsx', 'src/server/testing/**'],
     rules: {
+      'no-console': 'error',
       'no-restricted-imports': [
         'error',
         {
           paths: [...CLIENT_FIRESTORE_BAN_PATHS, ...NODE_BUILTIN_BAN_PATHS],
           patterns: [
             ...PATH_ALIAS_BAN_PATTERNS,
-            {
-              group: [
-                '**/services/metadata/providers/*',
-                '**/services/catalog/providers/*',
-              ],
-              message:
-                'Barrel Encapsulation: Import metadata and catalog providers through their package index.ts barrel or registry rather than deep provider files.',
-            },
+            ...BARREL_DEEP_IMPORT_PATTERNS,
           ],
         },
       ],

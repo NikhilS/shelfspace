@@ -2,9 +2,10 @@ import crypto from 'node:crypto';
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import type {PublicRuntimeConfig} from '../types/publicRuntimeConfig';
+import type {PublicRuntimeConfig} from '../types';
 import {getPublicRuntimeConfigFromEnv} from './config/env';
 import {buildProductionHtmlCsp} from './middleware/securityGateway';
+import {serverLogger} from './logging/logger';
 
 const CSP_NONCE_TEMPLATE_PLACEHOLDER = 'nonce="__CSP_NONCE__"';
 
@@ -408,7 +409,7 @@ export function mountProductionStaticRoutes(
     const parsedPath = url.split('?')[0];
     const ext = path.extname(parsedPath).toLowerCase();
     if (isMissingStaticAssetRequest(parsedPath, ext)) {
-      console.warn(
+      serverLogger.warn(
         `[server] Missing production asset requested (${url}); returning 404 stale-asset signal`,
       );
       recordDiagnosticBootLog?.({

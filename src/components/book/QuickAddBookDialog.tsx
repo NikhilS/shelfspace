@@ -206,7 +206,7 @@ export function QuickAddBookDialog({
       >
         <DialogHeader className="space-y-2 pb-2 border-b border-outline-variant/40">
           <div className="flex flex-wrap items-center gap-2.5 pr-10 min-h-8">
-            <DialogTitle className="font-serif text-2xl text-on-surface leading-8">
+            <DialogTitle className="font-display text-2xl text-on-surface leading-8">
               {isReadingMode
                 ? 'Find a Book'
                 : libraryName

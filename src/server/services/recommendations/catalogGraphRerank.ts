@@ -5,7 +5,7 @@ import type {
 } from '../../../schemas/recommendation';
 import type {BookDetails} from '../../../types';
 import {catalogOrchestrator} from '../catalog';
-import {generateStructuredTasteRecommendations} from '../gemini/recommendations';
+import {generateStructuredTasteRecommendations} from '../gemini';
 import {
   isCandidateExcluded,
   normalizeRecommendationIsbn,

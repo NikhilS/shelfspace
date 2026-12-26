@@ -199,7 +199,7 @@ export class TokenVerifier {
             : 'Firebase Auth verification temporarily unavailable',
         );
       }
-      console.error('Error verifying JWT token in TRPC context', err);
+      serverLogger.error({err}, 'Error verifying JWT token in TRPC context');
       return null;
     }
 

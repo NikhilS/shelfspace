@@ -58,6 +58,27 @@ function isTestOrFixtureFile(relPath: string): boolean {
 const RAW_TAILWIND_PALETTE_REGEX =
   /\b(?:bg|text|border|ring|fill|stroke|from|to|via|divide|outline|shadow)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/g;
 
+const HARDCODED_HEX_COLOR_REGEX =
+  /(?:\b(?:bg|text|border|fill|stroke|ring|outline)-\[#[0-9a-fA-F]{3,8}\]|\b(?:fill|stroke|color|backgroundColor|borderColor)\s*[:=]\s*["']#[0-9a-fA-F]{3,8}["'])/g;
+
+const BARREL_PACKAGES = [
+  'src/types',
+  'src/components/book/hero-styles',
+  'src/lib/clustering',
+  'src/lib/readingStatusCache',
+  'src/server/auth',
+  'src/server/services/book',
+  'src/server/services/catalog',
+  'src/server/services/enrichmentJobCoordinator',
+  'src/server/services/gemini',
+  'src/server/services/library',
+  'src/server/services/metadata',
+  'src/server/services/oauth',
+  'src/server/services/readingTracker',
+  'src/server/services/recommendations',
+  'src/server/services/staging',
+];
+
 describe('codebaseConventions', () => {
   it('uses canonical package name "bookish" in package.json', () => {
     const pkg = JSON.parse(
@@ -228,6 +249,99 @@ describe('codebaseConventions', () => {
         violations.push(
           `${relPath}: ${Array.from(new Set(matches)).join(', ')}`,
         );
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('uses --font-display / font-display instead of legacy --font-serif / font-serif tokens', () => {
+    const violations: string[] = [];
+    for (const filePath of walkFiles(SRC_ROOT)) {
+      const relPath = toPosixRelative(filePath);
+      if (
+        !/\.(ts|tsx|css)$/.test(relPath) ||
+        relPath === 'src/server/testing/codebaseConventions.test.ts'
+      ) {
+        continue;
+      }
+      const lines = fs.readFileSync(filePath, 'utf8').split('\n');
+      lines.forEach((line, index) => {
+        if (/(?:--font-serif|\bfont-serif\b)/.test(line)) {
+          violations.push(`${relPath}:${index + 1}`);
+        }
+      });
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('contains zero hardcoded CSS or SVG hex colors in non-illustration production TSX files', () => {
+    const violations: string[] = [];
+    for (const filePath of walkFiles(SRC_ROOT)) {
+      const relPath = toPosixRelative(filePath);
+      if (
+        !relPath.endsWith('.tsx') ||
+        isTestOrFixtureFile(relPath) ||
+        relPath.startsWith('src/components/book/archival-illustration/')
+      ) {
+        continue;
+      }
+      const content = fs.readFileSync(filePath, 'utf8');
+      const matches = content.match(HARDCODED_HEX_COLOR_REGEX);
+      if (matches && matches.length > 0) {
+        violations.push(
+          `${relPath}: ${Array.from(new Set(matches)).join(', ')}`,
+        );
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('enforces barrel encapsulation for all 15 barrel packages from external production files', () => {
+    const violations: string[] = [];
+    const targetFiles = [
+      path.join(REPO_ROOT, 'server.ts'),
+      ...walkFiles(SRC_ROOT).filter(f => /\.(ts|tsx)$/.test(f)),
+    ];
+    for (const filePath of targetFiles) {
+      const relPath = toPosixRelative(filePath);
+      if (isTestOrFixtureFile(relPath)) {
+        continue;
+      }
+      const fileDir = path.posix.dirname(relPath);
+      const text = fs.readFileSync(filePath, 'utf8');
+      const sf = ts.createSourceFile(
+        filePath,
+        text,
+        ts.ScriptTarget.Latest,
+        true,
+        relPath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+      );
+      for (const stmt of sf.statements) {
+        if (
+          !ts.isImportDeclaration(stmt) ||
+          !ts.isStringLiteral(stmt.moduleSpecifier)
+        ) {
+          continue;
+        }
+        const spec = stmt.moduleSpecifier.text;
+        if (!spec.startsWith('.')) {
+          continue;
+        }
+        const resolved = path.posix.normalize(path.posix.join(fileDir, spec));
+        for (const barrelDir of BARREL_PACKAGES) {
+          if (fileDir === barrelDir || fileDir.startsWith(`${barrelDir}/`)) {
+            continue;
+          }
+          if (
+            resolved.startsWith(`${barrelDir}/`) &&
+            resolved !== `${barrelDir}/index` &&
+            resolved !== `${barrelDir}/index.ts`
+          ) {
+            const line =
+              sf.getLineAndCharacterOfPosition(stmt.getStart(sf)).line + 1;
+            violations.push(`${relPath}:${line} -> ${spec}`);
+          }
+        }
       }
     }
     expect(violations).toEqual([]);

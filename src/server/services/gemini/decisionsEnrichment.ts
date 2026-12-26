@@ -27,6 +27,7 @@ import type {
 } from '../../../schemas/decisions';
 import type {SchedulePriority} from '../scheduler/providerQuotaScheduler';
 import {decideWithLimiter, handleGeminiError, isApiKeyError} from './client';
+import {serverLogger} from '../../logging/logger';
 
 export interface ClassifiedBookGenre {
   id: string;
@@ -312,7 +313,7 @@ export async function classifyBooks(
     );
   } catch (error) {
     if (isApiKeyError(error)) {
-      console.info(
+      serverLogger.info(
         'Book classification is pending valid GEMINI_API_KEY configuration.',
       );
       throw error;
@@ -410,7 +411,7 @@ export async function extractBookGeoMetadataBatch(
     return {enrichment};
   } catch (err) {
     if (isApiKeyError(err)) {
-      console.info(
+      serverLogger.info(
         'Geo metadata Decisions extraction is pending valid GEMINI_API_KEY configuration.',
       );
       return null;
@@ -499,7 +500,7 @@ export async function extractBookTemporalMetadataBatch(
     return {enrichment};
   } catch (err) {
     if (isApiKeyError(err)) {
-      console.info(
+      serverLogger.info(
         'Temporal metadata Decisions extraction is pending valid GEMINI_API_KEY configuration.',
       );
       return null;
@@ -676,7 +677,7 @@ export async function adjudicateDuplicateGroups(
     });
   } catch (err) {
     if (isApiKeyError(err)) {
-      console.info(
+      serverLogger.info(
         'Duplicate adjudication is pending valid GEMINI_API_KEY configuration.',
       );
       return validGroups.map(group => ({

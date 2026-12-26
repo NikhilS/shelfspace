@@ -102,7 +102,7 @@ export function BulkImport({
     <div className="bento-card rounded-2xl p-6 sm:p-10 border-dashed border-outline-variant/75 flex flex-col items-center justify-center text-center">
       <ArchivalLedgerImportIllustration className="w-24 h-20 mb-4" />
       <span className="metadata-eyebrow mb-1.5">Spreadsheet Import</span>
-      <h3 className="font-serif text-xl sm:text-2xl font-semibold text-on-surface mb-2 tracking-tight [text-wrap:balance]">
+      <h3 className="font-display text-xl sm:text-2xl font-semibold text-on-surface mb-2 tracking-tight [text-wrap:balance]">
         {mode === 'reading' ? 'Upload Reading List CSV' : 'Upload Library CSV'}
       </h3>
       <p className="text-on-surface-variant font-sans text-xs sm:text-sm mb-6 max-w-md leading-relaxed">

@@ -1,10 +1,19 @@
+import type * as metadataModule from './metadata';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {EnrichmentService} from './enrichmentService';
 import {LibraryService} from './library';
 import {MetadataRegistry} from './metadata';
 
 vi.mock('./library');
-vi.mock('./metadata');
+vi.mock('./metadata', async importOriginal => {
+  const actual = await importOriginal<typeof metadataModule>();
+  return {
+    ...actual,
+    MetadataRegistry: {
+      getInstance: vi.fn(),
+    },
+  };
+});
 
 const mockBookGet = vi.fn();
 const mockBookDetailsGet = vi.fn().mockResolvedValue({exists: false});

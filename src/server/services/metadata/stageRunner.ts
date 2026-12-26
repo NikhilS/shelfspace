@@ -5,7 +5,7 @@ import type {
   MetadataBulkFetchOptions,
   StageBookOutcome,
   StageEscalationState,
-} from '../../../types/metadata';
+} from '../../../types';
 import {mergeBonusCatalogFields} from './bonusCatalogPatcher';
 
 export interface HorizontalPipelineRunResult<Output> {

@@ -7,6 +7,7 @@ import {
   generateContentWithLimiter,
   isApiKeyError,
 } from './client';
+import {serverLogger} from '../../logging/logger';
 
 export interface VerifyCoverImageInput {
   imageBase64: string;
@@ -110,7 +111,7 @@ export async function verifyCoverImageWithDecisions(
     };
   } catch (err) {
     if (!isApiKeyError(err)) {
-      console.warn('Multimodal cover verification skipped:', err);
+      serverLogger.warn({err}, 'Multimodal cover verification skipped:');
     }
     return {
       isValidCover: true,
@@ -160,12 +161,12 @@ export async function generateLibraryHeroImage(
     return null;
   } catch (error) {
     if (isApiKeyError(error)) {
-      console.info(
+      serverLogger.info(
         'Library hero image generation is pending valid GEMINI_API_KEY configuration.',
       );
       throw error;
     } else {
-      console.error('Error generating library hero image:', error);
+      serverLogger.error({err: error}, 'Error generating library hero image:');
       return null;
     }
   }

@@ -14,6 +14,7 @@ import {
   bookDetailsDocConverter,
   normalizeFirestoreTimestamp,
 } from './bookPartitioner';
+import {serverLogger} from '../../logging/logger';
 
 const MAX_CLUSTER_COORD_BATCH_SIZE = 400;
 
@@ -111,9 +112,9 @@ export async function getConstellationTopology(
       path,
     );
   } catch (err) {
-    console.warn(
+    serverLogger.warn(
+      {err},
       `[ConstellationTopology] Ignoring invalid cached topology at ${path}:`,
-      err,
     );
     return null;
   }

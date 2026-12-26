@@ -654,7 +654,7 @@ export function TimelineView() {
                   ) : (
                     <div className="flex flex-col items-center justify-center py-24 text-center">
                       <ChronicleSundialIllustration className="mb-3" />
-                      <h4 className="text-base font-serif font-semibold text-on-surface">
+                      <h4 className="text-base font-display font-semibold text-on-surface">
                         {hasActiveFilter
                           ? 'No Books Match Your Timeline Filters'
                           : mode === 'published'

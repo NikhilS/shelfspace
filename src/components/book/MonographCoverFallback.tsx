@@ -96,7 +96,7 @@ export function MonographCoverFallback({
         </div>
         {showTitleText ? (
           <div className="my-auto py-1 pl-0.5 space-y-0.5 overflow-hidden">
-            <p className="font-serif font-semibold text-[10px] sm:text-[11px] leading-tight tracking-tight text-primary line-clamp-3 break-words">
+            <p className="font-display font-semibold text-[10px] sm:text-[11px] leading-tight tracking-tight text-primary line-clamp-3 break-words">
               {formattedTitle}
             </p>
             {formattedAuthor && (
@@ -168,7 +168,7 @@ export function MonographCoverFallback({
       </div>
       {showTitleText ? (
         <div className="my-auto py-2 space-y-1.5 overflow-hidden">
-          <h3 className="font-serif font-semibold text-sm sm:text-base leading-snug tracking-tight text-primary line-clamp-3">
+          <h3 className="font-display font-semibold text-sm sm:text-base leading-snug tracking-tight text-primary line-clamp-3">
             {formattedTitle}
           </h3>
           {formattedAuthor && (

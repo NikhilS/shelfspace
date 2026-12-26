@@ -201,7 +201,7 @@ export function ApiSchemaAndExamplesSection({
           <span className="metadata-eyebrow text-tertiary">
             Contract &amp; Idempotency
           </span>
-          <h2 className="font-serif text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-2 [text-wrap:balance]">
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-2 [text-wrap:balance]">
             Two-endpoint JSON contract
           </h2>
           <p className="font-sans text-sm sm:text-base text-on-surface-variant leading-relaxed mt-2.5">
@@ -401,7 +401,7 @@ export function ApiSchemaAndExamplesSection({
             <span className="metadata-eyebrow text-tertiary">
               Reference Workers
             </span>
-            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-2 [text-wrap:balance]">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-2 [text-wrap:balance]">
               Drop-in email &amp; webhook worker code
             </h2>
             <p className="font-sans text-sm sm:text-base text-on-surface-variant leading-relaxed mt-2">

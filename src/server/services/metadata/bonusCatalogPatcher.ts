@@ -10,8 +10,9 @@ import type {
   CanonicalEnrichmentType,
   CoreBookData,
   MetadataPersistencePatch,
-} from '../../../types/metadata';
+} from '../../../types';
 import {catalogOrchestrator} from '../catalog';
+import {serverLogger} from '../../logging/logger';
 
 function hasNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
@@ -240,9 +241,9 @@ export async function hydrateCatalogForResidualBooks(
         }
       } catch (error) {
         if ((error as Error)?.name !== 'AbortError') {
-          console.error(
+          serverLogger.error(
+            {err: error},
             `[hydrateCatalogForResidualBooks] Catalog lookup failed for "${book.title}":`,
-            error,
           );
         }
       }

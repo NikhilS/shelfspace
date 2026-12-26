@@ -11,7 +11,7 @@ import {
   MetadataKey,
   type MetadataPersistenceContext,
   type MetadataPersistencePatch,
-} from '../../../types/metadata';
+} from '../../../types';
 
 export interface MetadataPluginSpec<Output = unknown> {
   readonly statusKey: CanonicalEnrichmentType;

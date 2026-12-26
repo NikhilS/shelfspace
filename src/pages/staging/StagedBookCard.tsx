@@ -216,7 +216,7 @@ export function StagedBookCard({
               </p>
             )}
 
-            <h3 className="font-serif text-base sm:text-lg font-semibold text-on-surface leading-snug break-words">
+            <h3 className="font-display text-base sm:text-lg font-semibold text-on-surface leading-snug break-words">
               {toTitleCase(item.title)}
             </h3>
 

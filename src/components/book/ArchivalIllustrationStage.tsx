@@ -1,5 +1,5 @@
 import {Suspense, lazy, useId} from 'react';
-import type {HeroStageVariant} from './hero-styles/heroTilePrimitives';
+import type {HeroStageVariant} from './hero-styles';
 
 const LazySunlitReadingRoomScene = lazy(() =>
   import('./archival-illustration/SunlitReadingRoomScene').then(m => ({

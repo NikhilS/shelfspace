@@ -5,7 +5,7 @@ import {
   aiProtectedProcedure,
   libraryProcedure,
 } from '../trpc';
-import {PermissionService} from '../../auth/permissions';
+import {PermissionService} from '../../auth';
 import {LibraryService} from '../../services/library';
 import {
   libraryCurateHeroSchema,

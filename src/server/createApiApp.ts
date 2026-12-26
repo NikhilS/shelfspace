@@ -28,23 +28,19 @@ import {
   createRuntimeLifecycle,
   type RuntimeLifecycle,
 } from './runtimeLifecycle';
-import {
-  type CloudTasksOidcVerifier,
-  verifyCloudTasksOidcToken,
-} from './services/enrichmentJobCoordinator/cloudTasksDispatcher';
-import {AuthServiceUnavailableError} from './auth/tokenVerifier';
 import type * as authModule from './auth';
 import type * as libraryServiceModule from './services/library';
 import type * as enrichmentCoordinatorModule from './services/enrichmentJobCoordinator';
-import type * as generativeEnrichmentModule from './services/gemini/generativeEnrichment';
+import type * as geminiModule from './services/gemini';
 
 export interface LoadedBackendModules {
   trpcMiddleware: express.RequestHandler;
   TokenVerifier: typeof authModule.TokenVerifier;
   AllowlistService: typeof authModule.AllowlistService;
+  AuthServiceUnavailableError?: typeof authModule.AuthServiceUnavailableError;
   LibraryService: typeof libraryServiceModule.LibraryService;
   enrichmentJobCoordinator?: typeof enrichmentCoordinatorModule.enrichmentJobCoordinator;
-  generateBookInsightsStream?: typeof generativeEnrichmentModule.generateBookInsightsStream;
+  generateBookInsightsStream?: typeof geminiModule.generateBookInsightsStream;
 }
 
 export interface CreateApiAppOptions {
@@ -52,7 +48,7 @@ export interface CreateApiAppOptions {
   trustProxy?: boolean | number | string | string[];
   lifecycle?: RuntimeLifecycle;
   rateLimitStore?: RateLimitStore;
-  verifyWorkerOidcToken?: CloudTasksOidcVerifier;
+  verifyWorkerOidcToken?: enrichmentCoordinatorModule.CloudTasksOidcVerifier;
   loadBackendModules?: () => Promise<LoadedBackendModules>;
   sseMaxConcurrentPerUser?: number;
   clientLogMaxRequestsPerMinute?: number;
@@ -133,7 +129,7 @@ export function getDefaultBackendModules(): Promise<LoadedBackendModules> {
         {appRouter},
         {createContext},
         firebaseAdminMod,
-        {TokenVerifier, AllowlistService},
+        {TokenVerifier, AllowlistService, AuthServiceUnavailableError},
         {LibraryService},
         {enrichmentJobCoordinator},
       ] = await Promise.all([
@@ -156,13 +152,13 @@ export function getDefaultBackendModules(): Promise<LoadedBackendModules> {
           process.env.FIRESTORE_DATABASE_ID?.trim() ||
           firebaseAdminMod.firebaseConfig?.firestoreDatabaseId ||
           '(default)';
-        console.log(
+        serverLogger.info(
           `[server] Firebase Admin initialized (project=${resolvedProjectId}, db=${resolvedDbId})`,
         );
       } catch (err) {
-        console.error(
-          '[server] Failed to initialize Firebase Admin in server.ts:',
-          err,
+        serverLogger.error(
+          {err},
+          '[server] Failed to initialize Firebase Admin in server.ts',
         );
       }
 
@@ -198,6 +194,7 @@ export function getDefaultBackendModules(): Promise<LoadedBackendModules> {
         trpcMiddleware,
         TokenVerifier,
         AllowlistService,
+        AuthServiceUnavailableError,
         LibraryService,
         enrichmentJobCoordinator,
       };
@@ -220,8 +217,6 @@ export function createApiApp(
   const sseHeartbeatIntervalMs = options.sseHeartbeatIntervalMs ?? 15_000;
   const lifecycle =
     options.lifecycle ?? createRuntimeLifecycle({initialState: 'ready'});
-  const verifyWorkerOidcToken =
-    options.verifyWorkerOidcToken ?? verifyCloudTasksOidcToken;
 
   app.disable('x-powered-by');
   app.set(
@@ -269,7 +264,7 @@ export function createApiApp(
   app.get(
     ['/dev-sw.js', '/registerSW.js', /^\/workbox-.*\.js$/],
     (req, res) => {
-      console.log(
+      serverLogger.info(
         `[server] Serving self-destroying Service Worker cleanup script for ${req.originalUrl}`,
       );
       res
@@ -479,17 +474,6 @@ export function createApiApp(
       },
       `${prefix} ${cleanMessage}`,
     );
-    if (!process.env.K_SERVICE) {
-      console.error(
-        `${prefix} ${cleanMessage} | url=${cleanUrl} | ua=${cleanUa}`,
-      );
-      if (cleanStack) {
-        console.error(`${prefix} stack: ${cleanStack}`);
-      }
-      if (cleanMeta) {
-        console.error(`${prefix} meta: ${cleanMeta}`);
-      }
-    }
     res.status(200).json({received: true});
   });
 
@@ -547,7 +531,12 @@ export function createApiApp(
       try {
         user = await TokenVerifier.verify(token);
       } catch (verifyErr) {
-        if (verifyErr instanceof AuthServiceUnavailableError) {
+        if (
+          (loadedModules.AuthServiceUnavailableError &&
+            verifyErr instanceof loadedModules.AuthServiceUnavailableError) ||
+          (verifyErr instanceof Error &&
+            verifyErr.name === 'AuthServiceUnavailableError')
+        ) {
           res.status(503).json({
             error:
               'Service Unavailable: Authentication verification unavailable',
@@ -574,9 +563,9 @@ export function createApiApp(
       try {
         perms = await AllowlistService.getPermissions(user.email);
       } catch (permErr) {
-        console.error(
-          '[SSE] Allowlist lookup temporarily unavailable:',
-          permErr,
+        serverLogger.error(
+          {err: permErr},
+          '[SSE] Allowlist lookup temporarily unavailable',
         );
         res.status(503).json({
           error: 'Service Unavailable: Allowlist verification unavailable',
@@ -764,7 +753,12 @@ export function createApiApp(
       try {
         user = await TokenVerifier.verify(token);
       } catch (verifyErr) {
-        if (verifyErr instanceof AuthServiceUnavailableError) {
+        if (
+          (loadedModules.AuthServiceUnavailableError &&
+            verifyErr instanceof loadedModules.AuthServiceUnavailableError) ||
+          (verifyErr instanceof Error &&
+            verifyErr.name === 'AuthServiceUnavailableError')
+        ) {
           res.status(503).json({
             error:
               'Service Unavailable: Authentication verification unavailable',
@@ -795,9 +789,9 @@ export function createApiApp(
       try {
         perms = await AllowlistService.getPermissions(user.email);
       } catch (permErr) {
-        console.error(
-          '[AI-SSE] Allowlist lookup temporarily unavailable:',
-          permErr,
+        serverLogger.error(
+          {err: permErr},
+          '[AI-SSE] Allowlist lookup temporarily unavailable',
         );
         res.status(503).json({
           error: 'Service Unavailable: Allowlist verification unavailable',
@@ -868,8 +862,7 @@ export function createApiApp(
       try {
         const streamInsightsFn =
           loadedModules.generateBookInsightsStream ??
-          (await import('./services/gemini/generativeEnrichment'))
-            .generateBookInsightsStream;
+          (await import('./services/gemini')).generateBookInsightsStream;
 
         await streamInsightsFn(
           parsedBody.data.title,
@@ -917,6 +910,10 @@ export function createApiApp(
         return;
       }
 
+      const verifyWorkerOidcToken =
+        options.verifyWorkerOidcToken ??
+        (await import('./services/enrichmentJobCoordinator'))
+          .verifyCloudTasksOidcToken;
       const authResult = await verifyWorkerOidcToken(req.headers.authorization);
       if (!authResult.ok) {
         res.status(authResult.status).json({error: authResult.error});
@@ -988,7 +985,7 @@ export function createApiApp(
 
   // Dedicated API 404 handler (Express 5 prefix mount catches all unmatched /api/* routes)
   app.use('/api', (req, res) => {
-    console.warn(`[API 404] ${req.method} ${req.originalUrl}`);
+    serverLogger.warn(`[API 404] ${req.method} ${req.originalUrl}`);
     res.status(404).json({
       error: `Not Found: ${req.method} ${req.originalUrl}`,
     });

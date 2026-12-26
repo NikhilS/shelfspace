@@ -7,8 +7,8 @@ import {
   type RecommendationCategoryFilter,
   type RecommendationMood,
 } from '../../../schemas/recommendation';
-import type {RequestScopedLoaders} from '../../auth/types';
-import {rerankCandidatesWithDecisions} from '../gemini/recommendations';
+import type {RequestScopedLoaders} from '../../auth';
+import {rerankCandidatesWithDecisions} from '../gemini';
 import {ReadingTrackerService} from '../readingTracker';
 import {UserService} from '../userService';
 import {

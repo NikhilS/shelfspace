@@ -14,9 +14,9 @@ import {getAdminDb} from '../firebaseAdmin';
 import {
   deleteOwnedCoverBlobs,
   uploadSpineDataUriToStorage,
-} from '../library/coverStorageCleanup';
-import {scheduleLibraryHeroEvolution} from '../library/libraryHeroCurator';
-import {LibraryMetadataCache} from '../library/libraryMetadataCache';
+  scheduleLibraryHeroEvolution,
+  LibraryMetadataCache,
+} from '../library';
 import {mergeOnCreateUpdateMaps, metadataRegistry} from '../metadata';
 import {
   BookPartitioner,
@@ -40,6 +40,7 @@ import {
   buildReadingStateUpsertPayload,
   getReadingStatesCollection,
 } from './readingStateLedger';
+import {serverLogger} from '../../logging/logger';
 
 interface NormalizedBatchOperation {
   type: 'create' | 'update' | 'delete' | 'set';
@@ -171,9 +172,9 @@ export async function batchUpsert(
             }
           } catch (err) {
             fastSyncCompleted = true;
-            console.warn(
+            serverLogger.warn(
+              {err},
               '[BookWriteService] Fast-tier enrichOnCreate encountered partial error, continuing with base payload:',
-              err,
             );
           } finally {
             if (timerId !== undefined) {
@@ -227,9 +228,9 @@ export async function batchUpsert(
                 }),
               )
               .catch(err => {
-                console.warn(
+                serverLogger.warn(
+                  {err},
                   '[BookWriteService] Background enrichOnCreate failed:',
-                  err,
                 );
               });
           };
@@ -272,9 +273,9 @@ export async function batchUpsert(
             }
           } catch (err) {
             syncCompleted = true;
-            console.warn(
+            serverLogger.warn(
+              {err},
               '[BookWriteService] Server-side enrichOnCreate encountered partial error, continuing with base payload:',
-              err,
             );
           } finally {
             if (timerId !== undefined) {
@@ -300,9 +301,9 @@ export async function batchUpsert(
                   }),
                 )
                 .catch(err => {
-                  console.warn(
+                  serverLogger.warn(
+                    {err},
                     '[BookWriteService] Background enrichOnCreate failed:',
-                    err,
                   );
                 });
             };
@@ -1025,9 +1026,9 @@ export async function batchUpsert(
         );
       }
     } catch (err) {
-      console.warn(
+      serverLogger.warn(
+        {err},
         '[BookWriteService] Failed to enqueue Cloud Run post-create enrichment job:',
-        err,
       );
     }
   } else if (deferredBackgroundPersistence) {

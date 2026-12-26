@@ -529,7 +529,7 @@ export function ReadStackCanvasCard({
             <Layers className="w-3.5 h-3.5 text-primary" />
             Recently Finished Stack
           </span>
-          <h3 className="font-serif text-lg sm:text-xl font-semibold text-on-surface tracking-tight mt-0.5">
+          <h3 className="font-display text-lg sm:text-xl font-semibold text-on-surface tracking-tight mt-0.5">
             {finishedBooks.length > 0
               ? `Last ${stackBooks.length} Read`
               : 'Books You’ve Read'}
@@ -552,7 +552,7 @@ export function ReadStackCanvasCard({
       {stackBooks.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center text-center py-8 px-4">
           <BedsideStackIllustration className="mb-2.5" />
-          <p className="font-serif text-base font-semibold text-on-surface mb-1">
+          <p className="font-display text-base font-semibold text-on-surface mb-1">
             Your Finished Stack is Waiting
           </p>
           <p className="font-sans text-xs text-on-surface-variant max-w-xs mb-4 leading-relaxed">
@@ -678,7 +678,7 @@ export function ReadStackCanvasCard({
                       </span>
                     )}
                 </span>
-                <span className="block font-serif text-sm font-semibold text-on-surface group-hover:text-primary transition-colors truncate">
+                <span className="block font-display text-sm font-semibold text-on-surface group-hover:text-primary transition-colors truncate">
                   {toTitleCase(activeBook.title)}
                 </span>
                 <span className="block font-sans text-xs text-on-surface-variant truncate">

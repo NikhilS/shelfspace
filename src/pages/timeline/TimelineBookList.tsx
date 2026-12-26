@@ -197,7 +197,7 @@ export function TimelineInspectorRail({
                   <div className="text-[11px] font-mono tabular-nums font-semibold text-atlas">
                     {formatYear(cluster.key)}
                   </div>
-                  <div className="text-sm font-serif font-semibold text-on-surface truncate group-hover:text-atlas transition-colors">
+                  <div className="text-sm font-display font-semibold text-on-surface truncate group-hover:text-atlas transition-colors">
                     {cluster.label}
                   </div>
                 </div>

@@ -216,7 +216,7 @@ export function DuplicateMergeModal({
       <DialogContent className="max-w-4xl max-h-[88vh] flex flex-col bg-surface text-on-surface border-outline-variant/40 p-0 overflow-hidden">
         <DialogHeader className="px-6 pt-6 pb-4 border-b border-outline-variant/30 bg-surface-container-low">
           <div>
-            <DialogTitle className="font-serif text-xl font-semibold text-on-surface">
+            <DialogTitle className="font-display text-xl font-semibold text-on-surface">
               Merge Duplicate Books
             </DialogTitle>
             <DialogDescription className="text-xs text-on-surface-variant mt-0.5">

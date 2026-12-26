@@ -48,7 +48,7 @@ export function DuplicateSection({
       <div className="p-6 border-b border-outline-variant/30 bg-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h2 className="text-xl font-serif font-semibold text-on-surface">
+            <h2 className="text-xl font-display font-semibold text-on-surface">
               Possible Duplicates
             </h2>
             {isCheckingDuplicates ? (
@@ -93,7 +93,7 @@ export function DuplicateSection({
       ) : duplicates.length === 0 ? (
         <div className="p-12 text-center flex flex-col items-center justify-center gap-2 bg-surface">
           <TidyShelfCheckIllustration className="mb-1" />
-          <h3 className="font-serif text-lg font-semibold text-on-surface">
+          <h3 className="font-display text-lg font-semibold text-on-surface">
             All Tidy—No Duplicates Found
           </h3>
           <p className="font-sans text-sm text-on-surface-variant">

@@ -452,9 +452,9 @@ export function BookTitleCell({
   };
 
   const titleSizes = {
-    sm: 'font-serif text-sm font-semibold text-on-surface leading-tight',
-    md: 'font-serif text-sm sm:text-base font-semibold text-on-surface leading-snug',
-    lg: 'font-serif text-base sm:text-lg font-bold text-on-surface leading-snug',
+    sm: 'font-display text-sm font-semibold text-on-surface leading-tight',
+    md: 'font-display text-sm sm:text-base font-semibold text-on-surface leading-snug',
+    lg: 'font-display text-base sm:text-lg font-bold text-on-surface leading-snug',
   };
 
   const formattedTitle = toTitleCase(title || 'Untitled');

@@ -787,7 +787,7 @@ export function TimelineEraMarker({
                 </span>
               </div>
 
-              <h3 className="text-sm sm:text-base font-serif font-bold text-on-surface tracking-tight truncate mt-0.5">
+              <h3 className="text-sm sm:text-base font-display font-bold text-on-surface tracking-tight truncate mt-0.5">
                 {cluster.label}
               </h3>
 

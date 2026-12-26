@@ -14,6 +14,7 @@ import type {
   SchedulePriority,
   ScheduleTaskOptions,
 } from '../scheduler/providerQuotaScheduler';
+import {serverLogger} from '../../logging/logger';
 
 export const GEMINI_DECISION_MODEL = 'gemini-decision-1' as const;
 export const MAX_DECISION_QUESTIONS = 1000;
@@ -22,13 +23,13 @@ export const MAX_DECISION_OPTIONS = 255;
 
 export const logger = {
   info: (msg: string) => {
-    console.info(msg);
+    serverLogger.info(msg);
   },
   warn: (msg: string) => {
-    console.warn(msg);
+    serverLogger.warn(msg);
   },
   error: (msg: string) => {
-    console.error(msg);
+    serverLogger.error(msg);
   },
 };
 
@@ -330,10 +331,10 @@ export async function decideWithLimiter(
 export function handleGeminiError(error: unknown): never {
   const errorMessage = error instanceof Error ? error.message : String(error);
   if (isApiKeyError(error)) {
-    console.info('Gemini API key is invalid or not set.');
+    serverLogger.info('Gemini API key is invalid or not set.');
     throw error;
   }
-  console.error('Error calling Gemini:', error);
+  serverLogger.error({err: error}, 'Error calling Gemini:');
   const status =
     typeof error === 'object' && error !== null && 'status' in error
       ? (error as {status?: number}).status
@@ -423,7 +424,7 @@ export async function batchGeminiOperation<T>(
     }
   } catch (err) {
     if (isApiKeyError(err)) {
-      console.info(
+      serverLogger.info(
         'Batch extraction is pending valid GEMINI_API_KEY configuration.',
       );
       return null;

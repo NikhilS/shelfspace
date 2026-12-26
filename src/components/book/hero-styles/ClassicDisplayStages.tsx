@@ -300,7 +300,7 @@ export function StudioKnollingStage({
 
 /**
  * 3. Ideal Bookshelf Spine & Cover Stacks (Twin cloth-bound horizontal spine stacks + upright editions)
- * Uses strictly Plus Jakarta Sans (`font-serif`) + JetBrains Mono (`font-mono`) — zero serif fonts.
+ * Uses strictly Plus Jakarta Sans (`font-display`) + JetBrains Mono (`font-mono`) — zero serif fonts.
  */
 export function IdealStacksStage({
   items,
@@ -360,7 +360,7 @@ export function IdealStacksStage({
                 width="100%"
                 height="2"
                 y="0"
-                fill="#ffffff"
+                className="fill-white"
                 fillOpacity="0.18"
               />
               <line
@@ -368,12 +368,12 @@ export function IdealStacksStage({
                 y1="0"
                 x2="9"
                 y2="100%"
-                stroke="#ffffff"
+                className="stroke-white"
                 strokeOpacity="0.22"
                 strokeWidth="1"
               />
             </svg>
-            <span className="relative z-10 font-serif text-[9.5px] sm:text-[11px] font-semibold tracking-tight text-white truncate pl-1.5">
+            <span className="relative z-10 font-display text-[9.5px] sm:text-[11px] font-semibold tracking-tight text-white truncate pl-1.5">
               {spineItem.title}
             </span>
             <span className="relative z-10 font-mono tabular-nums text-[8px] sm:text-[9.5px] text-white/85 shrink-0">
@@ -823,7 +823,7 @@ export function SwissGridStage({
                 </span>
                 <div className="relative z-10 space-y-0.5 min-w-0">
                   <span
-                    className={`block font-serif ${
+                    className={`block font-display ${
                       variant === 'card'
                         ? 'text-[10px] leading-tight line-clamp-2'
                         : 'text-[11px] sm:text-xs leading-snug line-clamp-3'

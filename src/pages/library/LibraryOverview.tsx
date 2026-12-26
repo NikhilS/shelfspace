@@ -173,7 +173,7 @@ export function LibraryOverview({
           <BookshelfBookendsIllustration className="w-24 h-20" />
 
           <div className="space-y-2.5">
-            <h2 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-primary">
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-primary">
               Ready for Its First Book
             </h2>
             <p className="font-sans text-sm text-on-surface-variant max-w-md mx-auto leading-relaxed">

@@ -4,9 +4,9 @@ import {
   authenticatedProcedure,
   adminProcedure,
   publicProcedure,
-} from '../../auth/procedures';
-import {AllowlistService} from '../../auth/allowlistService';
-import {WaitlistService} from '../../auth/waitlistService';
+  AllowlistService,
+  WaitlistService,
+} from '../../auth';
 import {
   joinWaitlistInputSchema,
   listWaitlistInputSchema,

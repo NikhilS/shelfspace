@@ -25,8 +25,7 @@ import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {trpc, trpcVanilla} from '../../lib/trpc';
 import {useEntityCacheStore} from '../../stores/entityCacheStore';
-import type {Book} from '../../types';
-import type {CanonicalEnrichmentType} from '../../types/metadata';
+import type {Book, CanonicalEnrichmentType} from '../../types';
 
 export interface ResetMetadataSectionProps {
   libraryId: string;
@@ -188,7 +187,7 @@ export function ResetMetadataSection({
   return (
     <div className="bg-surface-container-low border border-outline-variant/30 rounded-2xl overflow-hidden shadow-xs flex flex-col">
       <div className="p-6 border-b border-outline-variant/30">
-        <h3 className="font-serif text-xl font-semibold text-on-surface text-balance">
+        <h3 className="font-display text-xl font-semibold text-on-surface text-balance">
           Reset Book Details
         </h3>
         <p className="text-sm text-on-surface-variant font-sans mt-0.5 leading-relaxed max-w-[68ch]">
@@ -301,7 +300,7 @@ export function ResetMetadataSection({
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="font-serif text-xl font-semibold text-balance">
+            <DialogTitle className="font-display text-xl font-semibold text-balance">
               Confirm Detail Reset
             </DialogTitle>
             <DialogDescription asChild>

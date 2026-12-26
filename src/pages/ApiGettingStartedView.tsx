@@ -197,7 +197,7 @@ export function ApiGettingStartedView() {
               <span className="font-mono">staging:write</span>
             </div>
 
-            <h1 className="font-serif text-3xl sm:text-5xl lg:text-[50px] font-bold text-on-surface leading-[1.1] tracking-tight mt-3 [text-wrap:balance]">
+            <h1 className="font-display text-3xl sm:text-5xl lg:text-[50px] font-bold text-on-surface leading-[1.1] tracking-tight mt-3 [text-wrap:balance]">
               Getting started with the{' '}
               <span className="text-tertiary">book(ish) Staging API.</span>
             </h1>
@@ -221,7 +221,7 @@ export function ApiGettingStartedView() {
                 <span className="metadata-eyebrow text-tertiary">
                   Built for Coding Agents
                 </span>
-                <h2 className="font-serif text-xl sm:text-2xl font-bold text-on-surface tracking-tight mt-1">
+                <h2 className="font-display text-xl sm:text-2xl font-bold text-on-surface tracking-tight mt-1">
                   Point your agent at this page—or copy a ready-to-run prompt
                 </h2>
                 <p className="font-sans text-sm text-on-surface-variant leading-relaxed mt-1.5">
@@ -354,7 +354,7 @@ export function ApiGettingStartedView() {
             <span className="metadata-eyebrow text-tertiary">
               Step-by-Step Walkthrough
             </span>
-            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-2 [text-wrap:balance]">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-2 [text-wrap:balance]">
               Four steps from purchase email to your Staging Queue
             </h2>
             <p className="font-sans text-sm sm:text-base text-on-surface-variant leading-relaxed mt-2.5">
@@ -368,7 +368,7 @@ export function ApiGettingStartedView() {
             {/* STEP 01 */}
             <div className="py-8 sm:py-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10">
               <div className="lg:col-span-5">
-                <h3 className="font-serif text-lg sm:text-xl font-bold text-on-surface tracking-tight">
+                <h3 className="font-display text-lg sm:text-xl font-bold text-on-surface tracking-tight">
                   01. Register OAuth credentials
                 </h3>
                 <p className="font-sans text-sm text-on-surface-variant leading-relaxed mt-2">
@@ -398,7 +398,7 @@ export BOOKISH_LIBRARY_NAME="Home Library"`}</code>
             {/* STEP 02 */}
             <div className="py-8 sm:py-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10">
               <div className="lg:col-span-5">
-                <h3 className="font-serif text-lg sm:text-xl font-bold text-on-surface tracking-tight">
+                <h3 className="font-display text-lg sm:text-xl font-bold text-on-surface tracking-tight">
                   02. Authenticate via OAuth 2.0
                 </h3>
                 <p className="font-sans text-sm text-on-surface-variant leading-relaxed mt-2">
@@ -508,7 +508,7 @@ export BOOKISH_LIBRARY_NAME="Home Library"`}</code>
             {/* STEP 03 */}
             <div className="py-8 sm:py-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10">
               <div className="lg:col-span-5">
-                <h3 className="font-serif text-lg sm:text-xl font-bold text-on-surface tracking-tight">
+                <h3 className="font-display text-lg sm:text-xl font-bold text-on-surface tracking-tight">
                   03. Discover editable libraries &amp; stage books idempotently
                 </h3>
                 <p className="font-sans text-sm text-on-surface-variant leading-relaxed mt-2">
@@ -603,7 +603,7 @@ export BOOKISH_LIBRARY_NAME="Home Library"`}</code>
             {/* STEP 04 */}
             <div className="py-8 sm:py-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10">
               <div className="lg:col-span-5">
-                <h3 className="font-serif text-lg sm:text-xl font-bold text-on-surface tracking-tight">
+                <h3 className="font-display text-lg sm:text-xl font-bold text-on-surface tracking-tight">
                   04. Review &amp; approve in your Staging Queue
                 </h3>
                 <p className="font-sans text-sm text-on-surface-variant leading-relaxed mt-2">

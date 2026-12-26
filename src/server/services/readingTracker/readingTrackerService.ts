@@ -1,6 +1,5 @@
 import {getAdminDb} from '../firebaseAdmin';
-import {LibraryService} from '../library';
-import {getVirtualLibraryId} from '../library/libraryShareService';
+import {LibraryService, getVirtualLibraryId} from '../library';
 import {
   BookService,
   bookDocConverter,
@@ -10,8 +9,8 @@ import {
   normalizeIsbnForDedupe,
   computeBookDedupeKey,
 } from '../../../lib/duplicateDetection';
-import type {Book} from '../../../types';
 import type {
+  Book,
   ExportReviewEntry,
   ExportReviewsResponse,
   ReadingShelfSummary,
@@ -21,7 +20,7 @@ import type {
   UnifiedExternalSearchMatch,
   UnifiedLibrarySearchMatch,
   UnreadLibraryBookItem,
-} from '../../../types/readingTracker';
+} from '../../../types';
 import {
   getPersonalReadingShelf,
   getUnreadLibraryBooks,

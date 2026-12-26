@@ -9,7 +9,7 @@ import {
   type MetadataPersistencePatch,
   type MetadataPlugin,
   type StageBookOutcome,
-} from '../../../../types/metadata';
+} from '../../../../types';
 import {generateBookEmbeddings} from '../../gemini';
 import {runPluginStagesToRecord} from '../stageRunner';
 

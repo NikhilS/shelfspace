@@ -8,8 +8,7 @@ import {
   type StoredOauthTokenDoc,
 } from '../../../schemas/oauth';
 import {safeIdSchema} from '../../../schemas/common';
-import {AllowlistService} from '../../auth/allowlistService';
-import type {AuthUser} from '../../auth/types';
+import {AllowlistService, type AuthUser} from '../../auth';
 import {getAdminDb} from '../firebaseAdmin';
 import {
   oauthAuthCodeDocConverter,

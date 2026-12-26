@@ -14,6 +14,7 @@ import {
   isApiKeyError,
   logger,
 } from './client';
+import {serverLogger} from '../../logging/logger';
 
 export class BookshelfPrescreenError extends Error {
   constructor(
@@ -650,7 +651,7 @@ If an optional attribute (isbn, format) is not found in any column, set its colu
           };
         }
       } catch (e) {
-        console.warn('Failed to parse Gemini schema response:', e);
+        serverLogger.warn({err: e}, 'Failed to parse Gemini schema response:');
         return [];
       }
     }

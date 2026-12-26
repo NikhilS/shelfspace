@@ -9,9 +9,9 @@ import {
   type StoredStagedBookDoc,
   type UpdateStagedBookInput,
 } from '../../../schemas/staging';
-import {assertSafeDocId} from '../book/bookWriteIds';
+import {assertSafeDocId} from '../book';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
-import {LibraryMetadataCache} from '../library/libraryMetadataCache';
+import {LibraryMetadataCache} from '../library';
 import {stagedBookDocConverter} from './stagedBookConverter';
 import {
   buildDuplicateComparisonCandidateFromStagedBook,
@@ -41,6 +41,7 @@ import {
   rejectStagedBooks,
   restoreStagedBooks,
 } from './stagingResolution';
+import {serverLogger} from '../../logging/logger';
 
 /**
  * Stage one or more draft/suggested books into `/libraries/{libraryId}/stagedBooks`.
@@ -341,7 +342,7 @@ export async function stageBooks(
       throw err;
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[StagingService] Error staging books:', errMsg);
+    serverLogger.error({err: errMsg}, '[StagingService] Error staging books:');
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to stage books: ${errMsg}`,
@@ -446,7 +447,10 @@ export async function listStagedBooks(
       throw err;
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[StagingService] Error listing staged books:', errMsg);
+    serverLogger.error(
+      {err: errMsg},
+      '[StagingService] Error listing staged books:',
+    );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to load staged books: ${errMsg}`,
@@ -563,7 +567,10 @@ export async function updateStagedBook(
       throw err;
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[StagingService] Error updating staged book:', errMsg);
+    serverLogger.error(
+      {err: errMsg},
+      '[StagingService] Error updating staged book:',
+    );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to update staged book: ${errMsg}`,

@@ -173,7 +173,7 @@ function BookCardComponent({
       {/* Bento Literary Metadata & Synopsis Preview (Unboxed Metadata Discipline) */}
       <div className="flex flex-col flex-1 justify-between min-w-0 pt-0.5">
         <div>
-          <h3 className="font-serif font-semibold text-base leading-snug text-on-surface group-hover:text-primary transition-colors line-clamp-2 tracking-tight">
+          <h3 className="font-display font-semibold text-base leading-snug text-on-surface group-hover:text-primary transition-colors line-clamp-2 tracking-tight">
             {bookHref && inRouter ? (
               <Link
                 to={bookHref}

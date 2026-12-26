@@ -9,7 +9,7 @@ import {
   type CanonicalEnrichmentType,
   type StoredEnrichmentJobDoc,
 } from '../../../schemas/libraryApi';
-import {normalizeFirestoreTimestamp} from '../book/bookPartitioner';
+import {normalizeFirestoreTimestamp} from '../book';
 import {getAdminDb} from '../firebaseAdmin';
 import {globalProviderGovernor} from '../scheduler/globalProviderGovernor';
 import {
@@ -19,6 +19,7 @@ import {
   JOB_LEASE_TTL_MS,
   type QueuedEnrichmentJobSpec,
 } from './jobTypes';
+import {serverLogger} from '../../logging/logger';
 
 const MAX_PERSISTED_BOOK_STATES = 500;
 const MAX_PERSISTED_BOOK_ID_ARRAY = 5000;
@@ -725,9 +726,9 @@ export async function persistJobSnapshotToFirestore(
       throw err;
     }
     if (!isUnavailableOrUnconfiguredFirestoreError(err)) {
-      console.warn(
+      serverLogger.warn(
+        {err},
         `[EnrichmentJobCoordinator] Failed to persist job ${snapshot.jobId}:`,
-        err,
       );
     }
     return {

@@ -1,5 +1,5 @@
 import {ENRICHMENT_CONSTANTS} from '../../../constants/enrichment';
-import type {StageEscalationState} from '../../../types/metadata';
+import type {StageEscalationState} from '../../../types';
 import {
   EnrichmentService,
   type PerBookProgressUpdate,
@@ -25,6 +25,7 @@ import {
   SSE_PROGRESS_THROTTLE_MS,
   SSE_TELEMETRY_DEBOUNCE_MS,
 } from './jobTypes';
+import {serverLogger} from '../../logging/logger';
 
 export type WaveLoopExitReason =
   'completed' | 'cancelled' | 'failed' | 'fenced' | 'draining' | 'time_budget';
@@ -443,9 +444,9 @@ export async function runEnrichmentJobWaveLoop(
               ) {
                 break;
               }
-              console.error(
+              serverLogger.error(
+                {err: chunkErr},
                 `[EnrichmentJobCoordinator] Micro-batch error in job ${job.jobId}:`,
-                chunkErr,
               );
               const now = Date.now();
               const errMsg =

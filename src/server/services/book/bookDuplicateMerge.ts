@@ -11,9 +11,11 @@ import {
 import {storedLibraryDocSchema} from '../../../schemas/libraryApi';
 import type {StoredBookDoc, UserReadingState} from '../../../types';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
-import {deleteOwnedCoverBlobs} from '../library/coverStorageCleanup';
-import {scheduleLibraryHeroEvolution} from '../library/libraryHeroCurator';
-import {LibraryMetadataCache} from '../library/libraryMetadataCache';
+import {
+  deleteOwnedCoverBlobs,
+  scheduleLibraryHeroEvolution,
+  LibraryMetadataCache,
+} from '../library';
 import {
   BookPartitioner,
   bookDetailsDocConverter,
@@ -28,6 +30,7 @@ import {
   getReadingStatesCollection,
   normalizeReadingStateDoc,
 } from './readingStateLedger';
+import {serverLogger} from '../../logging/logger';
 
 interface MemberReadingStateRecord {
   key: string;
@@ -344,7 +347,10 @@ export async function mergeDuplicates(
       throw err;
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[BookService.mergeDuplicates] Error merging books:', errMsg);
+    serverLogger.error(
+      {err: errMsg},
+      '[BookService.mergeDuplicates] Error merging books:',
+    );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to merge duplicate books: ${errMsg}`,

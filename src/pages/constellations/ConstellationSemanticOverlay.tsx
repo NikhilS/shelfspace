@@ -471,7 +471,7 @@ export function ConstellationSemanticOverlay({
                 className="w-2 h-2 rounded-xs shrink-0"
                 style={{backgroundColor: cluster.color}}
               />
-              <span className="font-serif text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-on-surface whitespace-nowrap">
+              <span className="font-display text-[10px] sm:text-[11px] font-bold tracking-wider uppercase text-on-surface whitespace-nowrap">
                 {cluster.name}
               </span>
               <span className="font-mono tabular-nums text-[10px] font-semibold text-on-surface-variant">
@@ -565,7 +565,7 @@ export function ConstellationSemanticOverlay({
                     style={{backgroundColor: color}}
                   />
                 </div>
-                <span className="font-serif text-[10px] font-semibold text-on-surface leading-tight max-w-[68px] truncate">
+                <span className="font-display text-[10px] font-semibold text-on-surface leading-tight max-w-[68px] truncate">
                   {star.book.title}
                 </span>
               </button>
@@ -594,7 +594,7 @@ export function ConstellationSemanticOverlay({
               />
             )}
             <div className="min-w-0 flex-1">
-              <p className="font-serif text-xs font-bold text-on-surface truncate">
+              <p className="font-display text-xs font-bold text-on-surface truncate">
                 {hoveredStar.book.title}
               </p>
               <p className="text-[11px] text-on-surface-variant truncate">

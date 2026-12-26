@@ -9,13 +9,14 @@ import {
   type MetadataPersistencePatch,
   type MetadataPlugin,
   type StageBookOutcome,
-} from '../../../../types/metadata';
+} from '../../../../types';
 import {
   extractBookSeriesBatch,
   gateSeriesCandidatesWithDecisions,
 } from '../../gemini';
 import {hydrateCatalogForResidualBooks} from '../bonusCatalogPatcher';
 import {runPluginStagesToRecord} from '../stageRunner';
+import {serverLogger} from '../../../logging/logger';
 
 const seriesPluginOutputSchema: z.ZodType<string | null> = z
   .string()
@@ -206,9 +207,9 @@ export class SeriesMetadataProvider implements MetadataPlugin<string | null> {
               }
             } catch (err) {
               if ((err as Error)?.name !== 'AbortError') {
-                console.warn(
+                serverLogger.warn(
+                  {err},
                   'SeriesMetadataProvider Gemini fallback failed for chunk:',
-                  err,
                 );
               }
             }

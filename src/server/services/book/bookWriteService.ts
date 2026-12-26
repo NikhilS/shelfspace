@@ -22,9 +22,9 @@ import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
 import {
   deleteOwnedCoverBlobs,
   uploadSpineDataUriToStorage,
-} from '../library/coverStorageCleanup';
-import {scheduleLibraryHeroEvolution} from '../library/libraryHeroCurator';
-import {LibraryMetadataCache} from '../library/libraryMetadataCache';
+  scheduleLibraryHeroEvolution,
+  LibraryMetadataCache,
+} from '../library';
 import {batchUpsert} from './bookBatchUpsert';
 import {mergeDuplicates} from './bookDuplicateMerge';
 import {
@@ -49,6 +49,7 @@ import {
   normalizeReadingStateDoc,
   parseBookOrStateIdentifier,
 } from './readingStateLedger';
+import {serverLogger} from '../../logging/logger';
 
 export {
   HEAVY_FIELDS,
@@ -200,9 +201,9 @@ export async function createBook(
       });
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error(
+    serverLogger.error(
+      {err: errMsg},
       `[BookService.createBook] Error committing create for book '${bookId}':`,
-      errMsg,
     );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
@@ -448,9 +449,9 @@ export async function updateBook(
     }
   } catch (err: unknown) {
     const errMsg = formatFirestoreAdminError(err);
-    console.error(
+    serverLogger.error(
+      {err: errMsg},
       `[BookService.updateBook] Error updating book '${bookId}':`,
-      errMsg,
     );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
@@ -572,9 +573,9 @@ export async function updateBookStatus(
     }
   } catch (err: unknown) {
     const errMsg = formatFirestoreAdminError(err);
-    console.error(
+    serverLogger.error(
+      {err: errMsg},
       `[BookService.updateBookStatus] Error updating status for book '${resolvedBookId}':`,
-      errMsg,
     );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
@@ -682,9 +683,9 @@ export async function recordReadSwipeReview(
     await readingStatesCol.doc(stateKey).set(payload, {merge: true});
   } catch (err: unknown) {
     const errMsg = formatFirestoreAdminError(err);
-    console.error(
+    serverLogger.error(
+      {err: errMsg},
       `[BookService.recordReadSwipeReview] Error recording review timestamp for book '${resolvedBookId}':`,
-      errMsg,
     );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
@@ -808,9 +809,9 @@ export async function deleteBook(
     }
   } catch (err: unknown) {
     const errMsg = formatFirestoreAdminError(err);
-    console.error(
+    serverLogger.error(
+      {err: errMsg},
       `[BookService.deleteBook] Error deleting book '${bookId}':`,
-      errMsg,
     );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',

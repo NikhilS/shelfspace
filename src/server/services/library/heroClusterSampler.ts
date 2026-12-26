@@ -1,7 +1,7 @@
 import {createSeededRng, kmeans} from '../../../lib/clustering';
 import type {HeroShowcaseItem} from '../../../schemas/libraryApi';
 import type {StoredBookDetailsDoc, StoredBookDoc} from '../../../types';
-import {bookDetailsDocConverter} from '../book/bookPartitioner';
+import {bookDetailsDocConverter} from '../book';
 import {getAdminDb} from '../firebaseAdmin';
 import {
   deriveBookAccentHex,

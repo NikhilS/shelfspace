@@ -523,7 +523,7 @@ export function Dashboard() {
                   </span>
                   <h2
                     id="libraries-section-heading"
-                    className="font-serif text-2xl font-semibold tracking-tight text-on-surface"
+                    className="font-display text-2xl font-semibold tracking-tight text-on-surface"
                   >
                     Libraries
                   </h2>
@@ -565,7 +565,7 @@ export function Dashboard() {
                     className="py-12 px-6 bg-surface-container-low rounded-lg border border-error/30 shadow-elevation-1 text-center max-w-2xl mx-auto"
                   >
                     <FallenBookendIllustration className="mx-auto mb-3" />
-                    <h3 className="font-serif text-lg font-semibold text-on-surface mb-2">
+                    <h3 className="font-display text-lg font-semibold text-on-surface mb-2">
                       {!isOnline
                         ? 'Libraries Not Cached Offline Yet'
                         : 'Unable to Load Libraries'}
@@ -623,7 +623,7 @@ export function Dashboard() {
                           <span className="font-mono text-[10px] uppercase tracking-wider text-tertiary font-semibold">
                             Personal Collection
                           </span>
-                          <h4 className="font-serif text-sm sm:text-base font-semibold text-on-surface">
+                          <h4 className="font-display text-sm sm:text-base font-semibold text-on-surface">
                             Catalog Your Home Bookshelves
                           </h4>
                           <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
@@ -659,7 +659,7 @@ export function Dashboard() {
                           <span className="font-mono text-[10px] uppercase tracking-wider text-tertiary font-semibold">
                             Shared Shelves
                           </span>
-                          <h4 className="font-serif text-sm sm:text-base font-semibold text-on-surface">
+                          <h4 className="font-display text-sm sm:text-base font-semibold text-on-surface">
                             Browse Friends &amp; Family Libraries
                           </h4>
                           <p className="font-sans text-xs text-on-surface-variant leading-relaxed">

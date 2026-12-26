@@ -9,10 +9,11 @@ import {
   type MetadataPersistencePatch,
   type MetadataPlugin,
   type StageBookOutcome,
-} from '../../../../types/metadata';
+} from '../../../../types';
 import {wikipediaProvider} from '../../catalog';
 import {generateAuthorBiosBatch} from '../../gemini';
 import {runPluginStagesToRecord} from '../stageRunner';
+import {serverLogger} from '../../../logging/logger';
 
 const authorBioPluginOutputSchema: z.ZodType<string | null> = z
   .string()
@@ -122,9 +123,9 @@ export class AuthorBioMetadataProvider implements MetadataPlugin<
               }
             } catch (err) {
               if ((err as Error)?.name !== 'AbortError') {
-                console.warn(
+                serverLogger.warn(
+                  {err},
                   'AuthorBioMetadataProvider Gemini fallback failed:',
-                  err,
                 );
               }
             }
@@ -158,9 +159,9 @@ export class AuthorBioMetadataProvider implements MetadataPlugin<
       });
     } catch (error) {
       if ((error as Error)?.name !== 'AbortError') {
-        console.error(
+        serverLogger.error(
+          {err: error},
           `AuthorBioMetadataProvider failed for "${book.author}":`,
-          error,
         );
       }
       return null;

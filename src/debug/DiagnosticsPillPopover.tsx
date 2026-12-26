@@ -298,7 +298,7 @@ export function DiagnosticsPillPopover({
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-outline-variant/60">
             <div className="flex items-baseline gap-2">
-              <h2 className="font-serif text-sm font-semibold tracking-tight text-on-surface">
+              <h2 className="font-display text-sm font-semibold tracking-tight text-on-surface">
                 Diagnostics
               </h2>
               <span className="text-[11px] text-on-surface-variant font-mono">

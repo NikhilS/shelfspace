@@ -16,6 +16,7 @@ import {
   mountProductionStaticRoutes,
 } from './src/server/productionStatic';
 import {createRuntimeLifecycle} from './src/server/runtimeLifecycle';
+import {serverLogger} from './src/server/logging/logger';
 
 // Clean up non-absolute __dirname that tsx leaks into global scope in Node 22+,
 // which crashes createRequire in ESM packages like vite-plugin-pwa
@@ -34,7 +35,7 @@ async function startServer() {
   const serverBootId = Date.now().toString(36);
   const lifecycle = createRuntimeLifecycle({initialState: 'booting'});
 
-  console.log(
+  serverLogger.info(
     `[server] Booting book(ish) server (mode=${isProd ? 'production' : 'development'}, bootId=${serverBootId}, node=${process.version}, pid=${process.pid}, host=${HOST}, port=${PORT})`,
   );
 
@@ -70,11 +71,13 @@ async function startServer() {
                 vite.warmupRequest?.('/src/main.tsx'),
                 vite.warmupRequest?.('/src/index.css'),
               ]);
-              console.log('[server] Vite entry & Tailwind CSS pipeline warmed');
+              serverLogger.info(
+                '[server] Vite entry & Tailwind CSS pipeline warmed',
+              );
             } catch (warmupErr) {
-              console.warn(
+              serverLogger.warn(
+                {err: warmupErr},
                 '[server] Non-fatal Vite warmup warning:',
-                warmupErr,
               );
             }
           })();
@@ -123,7 +126,7 @@ async function startServer() {
           (req.method === 'GET' || req.method === 'HEAD') &&
           isMissingStaticAssetRequest(parsedPath, ext)
         ) {
-          console.warn(
+          serverLogger.warn(
             `[server] Missing module/static asset requested (${url}); returning 404 stale-asset signal`,
           );
           recordDiagnosticBootLog({
@@ -193,9 +196,9 @@ async function startServer() {
         } catch (e) {
           const vite = await getViteServer().catch(() => null);
           vite?.ssrFixStacktrace(e as Error);
-          console.error(
+          serverLogger.error(
+            {err: e},
             `[server] Error transforming index.html for ${url}:`,
-            e,
           );
           next(e);
         }
@@ -218,7 +221,9 @@ async function startServer() {
       return;
     }
     shuttingDown = true;
-    console.log(`[server] Received ${signal}; beginning <8s graceful drain...`);
+    serverLogger.info(
+      `[server] Received ${signal}; beginning <8s graceful drain...`,
+    );
     void lifecycle.beginDrain({
       reason: signal.toLowerCase(),
       server: activeServer,
@@ -247,7 +252,7 @@ async function startServer() {
     const server = app
       .listen(PORT, HOST, () => {
         activeServer = server;
-        console.log(`[server] Listening on http://${HOST}:${PORT}`);
+        serverLogger.info(`[server] Listening on http://${HOST}:${PORT}`);
 
         // Warm backend modules right after bind and flip /api/ready -> 200 once initialized
         setImmediate(() => {
@@ -255,19 +260,24 @@ async function startServer() {
             void getDefaultBackendModules()
               .then(() => {
                 lifecycle.markReady();
-                console.log('[server] Backend modules ready (/api/ready=200)');
+                serverLogger.info(
+                  '[server] Backend modules ready (/api/ready=200)',
+                );
               })
               .catch(err => {
-                console.error(
+                serverLogger.error(
+                  {err},
                   '[server] Error pre-warming backend modules:',
-                  err,
                 );
               });
           };
           if (!isProd) {
             void getViteServer()
               .catch(err => {
-                console.error('[server] Error initializing Vite server:', err);
+                serverLogger.error(
+                  {err},
+                  '[server] Error initializing Vite server:',
+                );
               })
               .finally(warmBackend);
           } else {
@@ -277,14 +287,17 @@ async function startServer() {
       })
       .on('error', (err: NodeJS.ErrnoException) => {
         if (err.code === 'EADDRINUSE' && retries > 0 && !shuttingDown) {
-          console.warn(
+          serverLogger.warn(
             `[server] Port ${PORT} in use, retrying in ${delay}ms... (${retries} retries left)`,
           );
           setTimeout(() => {
             listenWithRetry(retries - 1, delay);
           }, delay);
         } else {
-          console.error(`[server] Failed to bind to ${HOST}:${PORT}:`, err);
+          serverLogger.error(
+            {err},
+            `[server] Failed to bind to ${HOST}:${PORT}:`,
+          );
           process.exit(1);
         }
       });
@@ -296,6 +309,6 @@ async function startServer() {
 }
 
 startServer().catch(err => {
-  console.error('[server] Fatal error starting server:', err);
+  serverLogger.error({err}, '[server] Fatal error starting server:');
   process.exit(1);
 });

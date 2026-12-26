@@ -12,6 +12,15 @@ export {
   mergeBonusCatalogFields,
 } from './bonusCatalogPatcher';
 export {
+  commitPendingEnrichmentWrites,
+  createEnrichmentWriteCollector,
+  isNonEmptyMetadataValue,
+} from './enrichmentWriteBuilder';
+export {
+  getBuiltInMetadataPluginSpec,
+  type MetadataPluginSpec,
+} from './pluginSpecs';
+export {
   executePluginStagesHorizontally,
   runPluginStagesToRecord,
 } from './stageRunner';

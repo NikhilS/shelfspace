@@ -22,7 +22,7 @@ import {LibraryHeroArtStage} from '../../components/book/LibraryHeroArtStage';
 import {
   LIBRARY_HERO_STYLE_OPTIONS,
   resolveEffectiveHeroAppearance,
-} from '../../components/book/hero-styles/heroAppearance';
+} from '../../components/book/hero-styles';
 
 function loadHeroStylePickerDialog() {
   return import('./HeroStylePickerDialog').then(m => ({
@@ -223,7 +223,7 @@ export function LibraryHeader({
         >
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-1 sm:mb-1.5 max-w-full sm:max-w-[72%]">
             <h1
-              className="font-serif text-2xl sm:text-4xl md:text-[42px] font-bold tracking-tight line-clamp-1 sm:line-clamp-2 break-words leading-[1.1] text-on-surface text-balance"
+              className="font-display text-2xl sm:text-4xl md:text-[42px] font-bold tracking-tight line-clamp-1 sm:line-clamp-2 break-words leading-[1.1] text-on-surface text-balance"
               title={library.name}
             >
               {toTitleCase(library.name)}

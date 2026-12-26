@@ -322,7 +322,7 @@ export function LibraryHeroLightboxDialog({
               )}
             </div>
 
-            <DialogTitle className="font-serif text-lg sm:text-2xl font-bold tracking-tight text-on-surface truncate">
+            <DialogTitle className="font-display text-lg sm:text-2xl font-bold tracking-tight text-on-surface truncate">
               {toTitleCase(library.name)}
             </DialogTitle>
 
@@ -474,7 +474,7 @@ export function LibraryHeroLightboxDialog({
                       className="w-5 h-7 rounded-[2px] object-cover border border-outline-variant/70 bg-surface shrink-0 group-hover:scale-105 transition-transform duration-150"
                     />
                     <div className="max-w-[148px] sm:max-w-[180px] min-w-0">
-                      <div className="font-serif text-xs font-semibold text-on-surface group-hover:text-primary transition-colors truncate leading-tight">
+                      <div className="font-display text-xs font-semibold text-on-surface group-hover:text-primary transition-colors truncate leading-tight">
                         {item.title}
                       </div>
                       {item.author && (

@@ -93,7 +93,7 @@ export const BookHeader = memo(
         {/* Magazine Display Title & Author Byline */}
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div className="min-w-0 w-full break-words">
-            <h1 className="font-serif text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-primary leading-[1.12] [text-wrap:balance] mb-2">
+            <h1 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-primary leading-[1.12] [text-wrap:balance] mb-2">
               {toTitleCase(book.title)}
             </h1>
             <h2 className="font-sans text-lg sm:text-xl font-medium text-on-surface-variant line-clamp-2">

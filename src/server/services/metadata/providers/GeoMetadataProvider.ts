@@ -14,7 +14,7 @@ import {
   type MetadataPersistencePatch,
   type MetadataPlugin,
   type StageBookOutcome,
-} from '../../../../types/metadata';
+} from '../../../../types';
 import {
   type BatchExtractedGeoBookResult,
   type ExtractedGeoLocation,

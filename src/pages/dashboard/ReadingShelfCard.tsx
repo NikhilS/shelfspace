@@ -120,7 +120,7 @@ export function ReadingShelfCard({
             ) : (
               <div className="w-full h-full p-2 flex flex-col justify-between bg-gradient-to-b from-surface-container-low via-surface-container to-surface-container-high">
                 <BookIcon className="w-3.5 h-3.5 text-on-surface-variant/60" />
-                <span className="font-serif text-[10px] font-semibold text-primary line-clamp-2 leading-tight">
+                <span className="font-display text-[10px] font-semibold text-primary line-clamp-2 leading-tight">
                   {toTitleCase(item.title)}
                 </span>
               </div>
@@ -143,7 +143,7 @@ export function ReadingShelfCard({
               )}
             </div>
 
-            <h3 className="font-serif font-semibold text-base leading-snug text-on-surface group-hover:text-primary transition-colors line-clamp-2 tracking-tight">
+            <h3 className="font-display font-semibold text-base leading-snug text-on-surface group-hover:text-primary transition-colors line-clamp-2 tracking-tight">
               <Link
                 to={bookHref}
                 onClick={handleLinkClick}

@@ -21,7 +21,7 @@ export function DimensionsBento() {
         {/* Crisp Section Header */}
         <div className="max-w-2xl mb-10 sm:mb-12">
           <span className="metadata-eyebrow text-tertiary">What’s Inside</span>
-          <h2 className="font-serif text-3xl sm:text-4xl font-bold text-on-surface tracking-tight mt-1.5 leading-[1.14] [text-wrap:balance]">
+          <h2 className="font-display text-3xl sm:text-4xl font-bold text-on-surface tracking-tight mt-1.5 leading-[1.14] [text-wrap:balance]">
             Built for your real shelves and everything you read.
           </h2>
           <p className="font-sans text-sm sm:text-base text-on-surface-variant mt-2.5 leading-relaxed">
@@ -42,7 +42,7 @@ export function DimensionsBento() {
                   1-Click or Bulk
                 </span>
               </div>
-              <h3 className="font-serif text-xl sm:text-2xl font-semibold text-on-surface tracking-tight [text-wrap:balance]">
+              <h3 className="font-display text-xl sm:text-2xl font-semibold text-on-surface tracking-tight [text-wrap:balance]">
                 Quick search, barcode scan, or snap a whole shelf.
               </h3>
               <p className="font-sans text-sm text-on-surface-variant mt-2 leading-relaxed">
@@ -91,7 +91,7 @@ export function DimensionsBento() {
                   Multi-Library
                 </span>
               </div>
-              <h3 className="font-serif text-xl sm:text-2xl font-semibold text-on-surface tracking-tight [text-wrap:balance]">
+              <h3 className="font-display text-xl sm:text-2xl font-semibold text-on-surface tracking-tight [text-wrap:balance]">
                 Organize your rooms, share shelves, and auto-spruce covers.
               </h3>
               <p className="font-sans text-sm text-on-surface-variant mt-2 leading-relaxed">
@@ -106,7 +106,7 @@ export function DimensionsBento() {
               <div className="grid grid-cols-2 divide-x divide-outline-variant/55">
                 <div className="pr-3.5">
                   <div className="flex items-center justify-between text-xs font-sans font-semibold text-on-surface">
-                    <span className="flex items-center gap-1.5 font-serif text-sm">
+                    <span className="flex items-center gap-1.5 font-display text-sm">
                       <Library className="w-3.5 h-3.5 text-tertiary shrink-0" />
                       Living Room
                     </span>
@@ -120,7 +120,7 @@ export function DimensionsBento() {
                 </div>
                 <div className="pl-3.5">
                   <div className="flex items-center justify-between text-xs font-sans font-semibold text-on-surface">
-                    <span className="flex items-center gap-1.5 font-serif text-sm">
+                    <span className="flex items-center gap-1.5 font-display text-sm">
                       <Library className="w-3.5 h-3.5 text-tertiary shrink-0" />
                       Study Shelf
                     </span>
@@ -156,7 +156,7 @@ export function DimensionsBento() {
                   Owned + Un-owned
                 </span>
               </div>
-              <h3 className="font-serif text-xl sm:text-2xl font-semibold text-on-surface tracking-tight [text-wrap:balance]">
+              <h3 className="font-display text-xl sm:text-2xl font-semibold text-on-surface tracking-tight [text-wrap:balance]">
                 Track what you’re reading—even if it’s not on your shelf.
               </h3>
               <p className="font-sans text-sm text-on-surface-variant mt-2 leading-relaxed">
@@ -203,7 +203,7 @@ export function DimensionsBento() {
                   3 Views
                 </span>
               </div>
-              <h3 className="font-serif text-xl sm:text-2xl font-semibold text-on-surface tracking-tight [text-wrap:balance]">
+              <h3 className="font-display text-xl sm:text-2xl font-semibold text-on-surface tracking-tight [text-wrap:balance]">
                 See your books as a 3D constellation, a world map, or a
                 timeline.
               </h3>
@@ -218,7 +218,7 @@ export function DimensionsBento() {
             <div className="mt-6 pt-4 border-t border-outline-variant/50 grid grid-cols-3 divide-x divide-outline-variant/55 text-xs font-sans">
               <div className="pr-3">
                 <Compass className="w-4 h-4 text-tertiary mb-1.5" />
-                <div className="font-serif font-semibold text-sm text-on-surface">
+                <div className="font-display font-semibold text-sm text-on-surface">
                   Constellations
                 </div>
                 <div className="text-[11px] text-on-surface-variant mt-0.5">
@@ -227,7 +227,7 @@ export function DimensionsBento() {
               </div>
               <div className="px-3">
                 <Globe className="w-4 h-4 text-tertiary mb-1.5" />
-                <div className="font-serif font-semibold text-sm text-on-surface">
+                <div className="font-display font-semibold text-sm text-on-surface">
                   World Map
                 </div>
                 <div className="text-[11px] text-on-surface-variant mt-0.5">
@@ -236,7 +236,7 @@ export function DimensionsBento() {
               </div>
               <div className="pl-3">
                 <Clock className="w-4 h-4 text-tertiary mb-1.5" />
-                <div className="font-serif font-semibold text-sm text-on-surface">
+                <div className="font-display font-semibold text-sm text-on-surface">
                   Timeline
                 </div>
                 <div className="text-[11px] text-on-surface-variant mt-0.5">

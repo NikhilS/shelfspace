@@ -8,7 +8,7 @@ import {
   validateFirestoreWritePayload,
 } from '../../../schemas/common';
 import {getAdminDb} from '../firebaseAdmin';
-import {normalizeFirestoreTimestamp} from '../book/bookPartitioner';
+import {normalizeFirestoreTimestamp} from '../book';
 
 const MAX_L1_PICK_ENTRIES = 250;
 

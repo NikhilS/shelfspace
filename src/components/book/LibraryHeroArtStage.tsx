@@ -6,8 +6,8 @@ import {
   type EffectiveHeroAppearance,
   hashClientSeed,
   resolveEffectiveHeroAppearance,
-} from './hero-styles/heroAppearance';
-import type {HeroStageVariant} from './hero-styles/heroTilePrimitives';
+  type HeroStageVariant,
+} from './hero-styles';
 
 const LazyArchivalIllustrationStage = lazy(() =>
   import('./ArchivalIllustrationStage').then(m => ({

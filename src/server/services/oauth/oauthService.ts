@@ -13,9 +13,9 @@ import {
   type StoredOauthAuthCodeDoc,
   type StoredOauthClientDoc,
 } from '../../../schemas/oauth';
-import {assertSafeDocId} from '../book/bookWriteIds';
+import {assertSafeDocId} from '../book';
 import {getAdminDb} from '../firebaseAdmin';
-import type {AuthUser} from '../../auth/types';
+import type {AuthUser} from '../../auth';
 import {
   oauthAuthCodeDocConverter,
   oauthClientDocConverter,

@@ -288,7 +288,7 @@ export function LibraryView() {
             <div className="flex items-center justify-center mx-auto mb-3 text-on-surface">
               <BookshelfBookendsIllustration className="w-24 h-16" />
             </div>
-            <h2 className="font-serif text-xl font-semibold text-on-surface mb-2">
+            <h2 className="font-display text-xl font-semibold text-on-surface mb-2">
               Not Available Offline Yet
             </h2>
             <p className="font-sans text-sm text-on-surface-variant leading-relaxed mb-6">
@@ -325,7 +325,7 @@ export function LibraryView() {
             <div className="flex items-center justify-center mx-auto mb-3 text-on-surface">
               <FallenBookendIllustration className="w-24 h-16" />
             </div>
-            <h2 className="font-serif text-xl font-semibold text-on-surface mb-2">
+            <h2 className="font-display text-xl font-semibold text-on-surface mb-2">
               Unable to Open Library
             </h2>
             <p className="font-sans text-sm text-on-surface-variant leading-relaxed mb-6 break-words">

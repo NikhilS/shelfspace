@@ -1,6 +1,5 @@
 import {getAdminDb} from '../firebaseAdmin';
-import {LibraryService} from '../library';
-import {getVirtualLibraryId} from '../library/libraryShareService';
+import {LibraryService, getVirtualLibraryId} from '../library';
 import {
   BOOK_LIST_PROJECTION_FIELDS,
   BookPartitioner,
@@ -13,14 +12,15 @@ import {
   stripInlineDataSpineFromBook,
 } from '../book';
 import {safeIdSchema} from '../../../schemas/common';
-import type {RequestScopedLoaders} from '../../auth/types';
-import type {Book, UserReadingState} from '../../../types';
+import type {RequestScopedLoaders} from '../../auth';
 import type {
+  Book,
+  UserReadingState,
   ReadingShelfSummary,
   TrackedBookItem,
   TrackedShelfStatus,
   UnreadLibraryBookItem,
-} from '../../../types/readingTracker';
+} from '../../../types';
 
 const DEFAULT_UNREAD_LIBRARY_BOOKS_LIMIT = 80;
 const MIN_PER_LIBRARY_UNREAD_CAP = 25;

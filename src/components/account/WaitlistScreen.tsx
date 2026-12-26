@@ -149,7 +149,7 @@ export function WaitlistScreen({
                 <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold tracking-wide bg-success-container text-on-success-container border border-success/25">
                   Invitation Approved
                 </span>
-                <h1 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-primary">
+                <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-primary">
                   Welcome to book(ish)
                 </h1>
                 <p className="font-sans text-sm sm:text-base text-on-surface-variant leading-relaxed">
@@ -179,7 +179,7 @@ export function WaitlistScreen({
                 <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold tracking-wide bg-warning-container text-on-warning-container border border-warning/25">
                   In Queue &middot; Pending Cohort Admission
                 </span>
-                <h1 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-primary">
+                <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-primary">
                   You&apos;re on the list.
                 </h1>
                 {entry?.invitedLibraryName ? (
@@ -269,7 +269,7 @@ export function WaitlistScreen({
                 <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold tracking-wide bg-surface-container text-on-surface-variant border border-outline-variant">
                   Cohort At Capacity
                 </span>
-                <h1 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-primary">
+                <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-primary">
                   Registration is at Capacity
                 </h1>
                 <p className="font-sans text-sm sm:text-base text-on-surface-variant leading-relaxed">
@@ -305,7 +305,7 @@ export function WaitlistScreen({
                 <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold tracking-wide bg-secondary/10 text-secondary border border-secondary/20">
                   Early Reader Access
                 </span>
-                <h1 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-primary [text-wrap:balance]">
+                <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-primary [text-wrap:balance]">
                   A calm home for your shelves and reading life.
                 </h1>
                 <p className="font-sans text-sm sm:text-base text-on-surface-variant leading-relaxed">

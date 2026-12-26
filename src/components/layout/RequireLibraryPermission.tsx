@@ -59,7 +59,7 @@ export function RequireLibraryPermission({
         <div className="max-w-md w-full bg-surface-container-low border border-outline-variant/40 rounded-2xl p-8 space-y-5 shadow-elevation-1">
           <BookshelfBookendsIllustration className="mx-auto" />
           <div className="space-y-2">
-            <h1 className="font-serif text-2xl font-semibold text-on-surface">
+            <h1 className="font-display text-2xl font-semibold text-on-surface">
               Available When You&apos;re Back Online
             </h1>
             <p className="font-sans text-sm text-on-surface-variant leading-relaxed">
@@ -114,7 +114,7 @@ export function RequireLibraryPermission({
           <div className="max-w-md w-full bg-surface-container-low border border-outline-variant/40 rounded-2xl p-8 space-y-5 shadow-elevation-1">
             <BookshelfBookendsIllustration className="mx-auto" />
             <div className="space-y-2">
-              <h1 className="font-serif text-2xl font-semibold text-on-surface">
+              <h1 className="font-display text-2xl font-semibold text-on-surface">
                 Not Available Offline Yet
               </h1>
               <p className="font-sans text-sm text-on-surface-variant leading-relaxed">

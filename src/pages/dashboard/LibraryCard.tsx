@@ -291,7 +291,7 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
                   ? 'My Reading Shelf'
                   : `Shared by ${toTitleCase(lib.ownerName || 'Reader')}`}
               </span>
-              <h3 className="font-serif text-lg sm:text-xl font-semibold tracking-tight text-on-surface group-hover:text-primary transition-colors line-clamp-1">
+              <h3 className="font-display text-lg sm:text-xl font-semibold tracking-tight text-on-surface group-hover:text-primary transition-colors line-clamp-1">
                 {toTitleCase(lib.name)}
               </h3>
             </div>

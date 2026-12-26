@@ -9,10 +9,11 @@ import {
   type MetadataPersistencePatch,
   type MetadataPlugin,
   type StageBookOutcome,
-} from '../../../../types/metadata';
+} from '../../../../types';
 import {generateBookSynopsesBatch} from '../../gemini';
 import {hydrateCatalogForResidualBooks} from '../bonusCatalogPatcher';
 import {runPluginStagesToRecord} from '../stageRunner';
+import {serverLogger} from '../../../logging/logger';
 
 const synopsisPluginOutputSchema: z.ZodType<string | null> = z
   .string()
@@ -116,9 +117,9 @@ export class SynopsisMetadataProvider implements MetadataPlugin<string | null> {
               }
             } catch (err) {
               if ((err as Error)?.name !== 'AbortError') {
-                console.warn(
+                serverLogger.warn(
+                  {err},
                   'SynopsisMetadataProvider Gemini fallback failed:',
-                  err,
                 );
               }
             }

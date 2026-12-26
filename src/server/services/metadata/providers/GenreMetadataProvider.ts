@@ -10,7 +10,7 @@ import {
   type MetadataPersistencePatch,
   type MetadataPlugin,
   type StageBookOutcome,
-} from '../../../../types/metadata';
+} from '../../../../types';
 import {classifyBooks} from '../../gemini';
 import {hydrateCatalogForResidualBooks} from '../bonusCatalogPatcher';
 import {runPluginStagesToRecord} from '../stageRunner';

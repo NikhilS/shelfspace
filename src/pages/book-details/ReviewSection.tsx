@@ -75,7 +75,7 @@ export function ReviewSection({
     <section className="bento-card p-5 sm:p-6">
       <div className="flex items-center justify-between flex-wrap gap-4 mb-4">
         <div className="flex items-baseline gap-2.5">
-          <h3 className="font-serif text-xl font-semibold text-primary">
+          <h3 className="font-display text-xl font-semibold text-primary">
             Reviews &amp; Reader Notes
           </h3>
           {reviews.length > 0 && (
@@ -154,7 +154,7 @@ export function ReviewSection({
             <div key={review.id} className="py-4 first:pt-1 last:pb-0">
               <div className="flex items-center justify-between gap-3 mb-2.5">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-full bg-tertiary/12 border border-tertiary/25 flex items-center justify-center text-tertiary font-serif font-semibold text-sm shrink-0">
+                  <div className="w-9 h-9 rounded-full bg-tertiary/12 border border-tertiary/25 flex items-center justify-center text-tertiary font-display font-semibold text-sm shrink-0">
                     {review.userName?.charAt(0)?.toUpperCase() || 'U'}
                   </div>
                   <div className="min-w-0">

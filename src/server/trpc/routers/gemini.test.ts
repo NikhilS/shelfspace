@@ -1,3 +1,4 @@
+import type * as geminiServiceModule from '../../services/gemini';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {createFakeFirestore} from '../../testing/fakeFirestore';
 import {geminiRouter} from './gemini';
@@ -14,14 +15,18 @@ vi.mock('../../services/firebaseAdmin', () => ({
   getAdminDb: () => activeFake.db,
 }));
 
-vi.mock('../../services/gemini', () => ({
-  extractBooksFromImage: vi.fn(),
-  extractBooksFromCsv: vi.fn(),
-  generateLibraryHeroImage: vi.fn(),
-  generateClusterThemes: vi.fn(),
-  getPickOfTheDay: vi.fn(),
-  generateBookInsights: vi.fn(),
-}));
+vi.mock('../../services/gemini', async importOriginal => {
+  const actual = await importOriginal<typeof geminiServiceModule>();
+  return {
+    ...actual,
+    extractBooksFromImage: vi.fn(),
+    extractBooksFromCsv: vi.fn(),
+    generateLibraryHeroImage: vi.fn(),
+    generateClusterThemes: vi.fn(),
+    getPickOfTheDay: vi.fn(),
+    generateBookInsights: vi.fn(),
+  };
+});
 
 const authCtx: SecurityContext = {
   req: {} as SecurityContext['req'],

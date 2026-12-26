@@ -19,14 +19,3 @@ export {
   type HeroStyleStageProps,
   type SpineWidthTier,
 } from './heroTilePrimitives';
-export {
-  CollectorSpinesStage,
-  CoverMosaicStage,
-} from './CollectorAndMosaicStages';
-export {
-  ExhibitionPlinthStage,
-  IdealStacksStage,
-  StudioKnollingStage,
-  SwissGridStage,
-  VitsoeRailStage,
-} from './ClassicDisplayStages';

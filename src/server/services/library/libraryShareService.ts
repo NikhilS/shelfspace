@@ -5,9 +5,7 @@ import {
   FieldValue,
 } from '../firebaseAdmin';
 import {TRPCError} from '@trpc/server';
-import type {LibraryRole} from '../../auth/types';
-import {AllowlistService} from '../../auth/allowlistService';
-import {WaitlistService} from '../../auth/waitlistService';
+import {type LibraryRole, AllowlistService, WaitlistService} from '../../auth';
 import {
   SchemaValidationError,
   safeIdSchema,
@@ -20,6 +18,7 @@ import {
   parseAndSelfHealLibrarySnapshot,
 } from './libraryCrudService';
 import {LibraryMetadataCache} from './libraryMetadataCache';
+import {serverLogger} from '../../logging/logger';
 
 export interface ResolvedLibraryAccess {
   role: LibraryRole;
@@ -213,9 +212,9 @@ export async function resolveLibraryAccess(
           throw err;
         }
         const errMsg = formatFirestoreAdminError(err);
-        console.error(
+        serverLogger.error(
+          {err: errMsg},
           '[LibraryService] Error initializing virtual shelf:',
-          errMsg,
         );
         throw new TRPCError({
           code: 'INTERNAL_SERVER_ERROR',
@@ -262,7 +261,10 @@ export async function resolveLibraryAccess(
         throw err;
       }
       const errMsg = formatFirestoreAdminError(err);
-      console.error('[LibraryService] Error verifying library access:', errMsg);
+      serverLogger.error(
+        {err: errMsg},
+        '[LibraryService] Error verifying library access:',
+      );
       throw new TRPCError({
         code: 'INTERNAL_SERVER_ERROR',
         message: `Failed to verify library access: ${errMsg}`,
@@ -421,7 +423,10 @@ export async function upsertCollaborator(
       throw err;
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[LibraryService] Error upserting collaborator:', errMsg);
+    serverLogger.error(
+      {err: errMsg},
+      '[LibraryService] Error upserting collaborator:',
+    );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to update collaborator: ${errMsg}`,
@@ -440,7 +445,10 @@ export async function upsertCollaborator(
       });
     }
   } catch (e) {
-    console.warn('[LibraryService] Failed to sync waitlist for invitee:', e);
+    serverLogger.warn(
+      {err: e},
+      '[LibraryService] Failed to sync waitlist for invitee:',
+    );
   }
 
   return {
@@ -544,7 +552,10 @@ export async function removeCollaborator(
       throw err;
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[LibraryService] Error removing collaborator:', errMsg);
+    serverLogger.error(
+      {err: errMsg},
+      '[LibraryService] Error removing collaborator:',
+    );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to remove collaborator: ${errMsg}`,

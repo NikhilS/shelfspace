@@ -1,6 +1,5 @@
 import {getAdminDb} from '../firebaseAdmin';
-import {LibraryService} from '../library';
-import {getVirtualLibraryId} from '../library/libraryShareService';
+import {LibraryService, getVirtualLibraryId} from '../library';
 import {
   bookDocConverter,
   computeReadingStateKey,
@@ -10,11 +9,11 @@ import {
 } from '../book';
 import {catalogOrchestrator} from '../catalog';
 import {extractPrimarySearchToken} from '../../../lib/duplicateDetection';
-import type {BookDetails} from '../../../types';
 import type {
+  BookDetails,
   UnifiedExternalSearchMatch,
   UnifiedLibrarySearchMatch,
-} from '../../../types/readingTracker';
+} from '../../../types';
 import {
   normalizeShelfStatus,
   normalizeTrackerIsbnKey,

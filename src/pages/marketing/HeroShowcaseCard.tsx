@@ -166,7 +166,7 @@ export function HeroShowcaseCard() {
                   <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-outline-variant/50">
                     <div>
                       <span className="metadata-eyebrow">Active Reads</span>
-                      <h3 className="font-serif text-lg font-semibold text-on-surface leading-tight mt-0.5">
+                      <h3 className="font-display text-lg font-semibold text-on-surface leading-tight mt-0.5">
                         Currently Reading
                       </h3>
                     </div>
@@ -190,7 +190,7 @@ export function HeroShowcaseCard() {
                           className="w-12 h-[72px] rounded-md book-cover-shadow shrink-0"
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="font-serif text-sm sm:text-base font-semibold text-on-surface truncate">
+                          <div className="font-display text-sm sm:text-base font-semibold text-on-surface truncate">
                             {book.title}
                           </div>
                           <div className="font-sans text-xs text-on-surface-variant truncate">
@@ -218,7 +218,7 @@ export function HeroShowcaseCard() {
                   <div className="flex items-center justify-between gap-2 mb-3">
                     <div>
                       <span className="metadata-eyebrow">3D Reading Stack</span>
-                      <h3 className="font-serif tabular-nums text-lg font-semibold text-on-surface leading-tight mt-0.5">
+                      <h3 className="font-display tabular-nums text-lg font-semibold text-on-surface leading-tight mt-0.5">
                         14 Books Read
                       </h3>
                     </div>
@@ -241,7 +241,7 @@ export function HeroShowcaseCard() {
                             transform: `translateX(${idx % 2 === 0 ? '-4px' : '5px'})`,
                             backgroundColor: clothBg,
                           }}
-                          className={`${spine.width} h-6 rounded-xs px-3 flex items-center justify-between text-[11px] font-serif font-medium text-white shadow-2xs border border-black/15 transition-transform`}
+                          className={`${spine.width} h-6 rounded-xs px-3 flex items-center justify-between text-[11px] font-display font-medium text-white shadow-2xs border border-black/15 transition-transform`}
                         >
                           <span className="truncate">{spine.title}</span>
                           <span className="text-[10px] font-mono text-white shrink-0 ml-2">
@@ -268,7 +268,7 @@ export function HeroShowcaseCard() {
                     </span>
                   </div>
                   <div>
-                    <h4 className="font-serif text-base sm:text-lg font-semibold text-on-surface">
+                    <h4 className="font-display text-base sm:text-lg font-semibold text-on-surface">
                       Invisible Cities{' '}
                       <span className="font-sans text-xs font-normal text-on-surface-variant">
                         · Italo Calvino
@@ -363,7 +363,7 @@ export function HeroShowcaseCard() {
               <div className="bento-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="flex items-baseline gap-2.5">
-                    <h3 className="font-serif text-lg sm:text-xl font-semibold text-on-surface">
+                    <h3 className="font-display text-lg sm:text-xl font-semibold text-on-surface">
                       Living Room Bookshelf
                     </h3>
                     <span className="font-mono tabular-nums text-xs text-on-surface-variant">
@@ -406,7 +406,7 @@ export function HeroShowcaseCard() {
                           className="absolute inset-0 p-3"
                         />
                       </div>
-                      <div className="font-serif text-sm font-semibold text-on-surface truncate">
+                      <div className="font-display text-sm font-semibold text-on-surface truncate">
                         {book.title}
                       </div>
                       <div className="font-sans text-xs text-on-surface-variant truncate mt-0.5">

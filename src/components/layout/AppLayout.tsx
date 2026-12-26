@@ -467,7 +467,7 @@ export function AppLayout({children}: AppLayoutProps) {
                     referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <div className="text-primary font-serif font-bold text-sm leading-none flex items-center justify-center">
+                  <div className="text-primary font-display font-bold text-sm leading-none flex items-center justify-center">
                     {user?.email?.[0]?.toUpperCase() || 'U'}
                   </div>
                 )}

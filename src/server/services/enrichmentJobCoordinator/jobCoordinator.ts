@@ -36,6 +36,7 @@ import {
   JOB_LEASE_TTL_MS,
   type QueuedEnrichmentJobSpec,
 } from './jobTypes';
+import {serverLogger} from '../../logging/logger';
 
 export interface ActiveEnrichmentJobLeaseSummary {
   jobId: string;
@@ -1077,9 +1078,9 @@ export class EnrichmentJobCoordinatorService {
               },
             );
           } catch (err) {
-            console.error(
+            serverLogger.error(
+              {err},
               `[EnrichmentJobCoordinator] Failed to drain queued ${nextSpec.enrichmentType} job for ${finishedJob.libraryId}:`,
-              err,
             );
           }
         }

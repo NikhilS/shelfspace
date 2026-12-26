@@ -8,7 +8,8 @@ import {
   storedGeolocationCacheDocSchema,
   type StoredGeolocationCacheDoc,
 } from '../../schemas/geolocation';
-import {normalizeFirestoreTimestamp} from './book/bookPartitioner';
+import {normalizeFirestoreTimestamp} from './book';
+import {serverLogger} from '../logging/logger';
 
 export const geolocationCacheConverter = {
   toFirestoreWrite(
@@ -350,7 +351,7 @@ export async function geocodeLocation(
   if (!apiKey || apiKey === 'YOUR_API_KEY') {
     if (!hasLoggedMissingApiKey) {
       hasLoggedMissingApiKey = true;
-      console.info(
+      serverLogger.info(
         '[Geocoding] Google Maps API key not set; relying on cache and built-in dictionary.',
       );
     }
@@ -362,7 +363,7 @@ export async function geocodeLocation(
     const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(name)}&key=${apiKey}`;
     const response = await fetch(url, {signal: controller.signal});
     if (!response.ok) {
-      console.error(
+      serverLogger.error(
         `[Geocoding] Failed to geocode ${name}: HTTP ${response.status}`,
       );
       return undefined;
@@ -380,7 +381,7 @@ export async function geocodeLocation(
     }
     return undefined;
   } catch (error) {
-    console.error(`[Geocoding] Exception for ${name}:`, error);
+    serverLogger.error({err: error}, `[Geocoding] Exception for ${name}:`);
     return undefined;
   } finally {
     clearTimeout(timeoutId);

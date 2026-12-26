@@ -143,7 +143,7 @@ export function OauthAuthorizeView({
       <div className="space-y-5">
         <OauthSealIllustration variant="warning" />
         <div className="space-y-2">
-          <h1 className="font-serif text-2xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
+          <h1 className="font-display text-2xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
             Invalid Authorization Request
           </h1>
           <p className="font-sans text-sm text-on-surface-variant leading-relaxed">
@@ -186,7 +186,7 @@ export function OauthAuthorizeView({
       <div className="space-y-6">
         <OauthSealIllustration variant="authorize" />
         <div className="space-y-2">
-          <h1 className="font-serif text-2xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
+          <h1 className="font-display text-2xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
             Sign in to review API access
           </h1>
           <p className="font-sans text-sm text-on-surface-variant leading-relaxed">
@@ -216,7 +216,7 @@ export function OauthAuthorizeView({
       <div className="space-y-5">
         <OauthSealIllustration variant="warning" />
         <div className="space-y-2">
-          <h1 className="font-serif text-2xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
+          <h1 className="font-display text-2xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
             Administrator Account Required
           </h1>
           <p className="font-sans text-sm text-on-surface-variant leading-relaxed">
@@ -265,7 +265,7 @@ export function OauthAuthorizeView({
       <div className="space-y-5">
         <OauthSealIllustration variant="warning" />
         <div className="space-y-2">
-          <h1 className="font-serif text-2xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
+          <h1 className="font-display text-2xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
             Cannot Verify OAuth Application
           </h1>
           <p className="font-sans text-sm text-on-surface-variant leading-relaxed">
@@ -306,7 +306,7 @@ export function OauthAuthorizeView({
           <span aria-hidden="true">·</span>
           <span>Callback {callbackHost}</span>
         </div>
-        <h1 className="font-serif text-2xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
+        <h1 className="font-display text-2xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
           Authorize {client.name}?
         </h1>
         {client.description && (

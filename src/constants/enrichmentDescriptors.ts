@@ -1,5 +1,4 @@
-import type {Book} from '../types';
-import {type CanonicalEnrichmentType, MetadataKey} from '../types/metadata';
+import {type Book, type CanonicalEnrichmentType, MetadataKey} from '../types';
 
 export interface EnrichmentDescriptor {
   readonly key: MetadataKey;

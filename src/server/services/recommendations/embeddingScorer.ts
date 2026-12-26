@@ -1,5 +1,5 @@
 import {safeIdSchema} from '../../../schemas/common';
-import {bookDetailsDocConverter} from '../book/bookPartitioner';
+import {bookDetailsDocConverter} from '../book';
 import {getAdminDb} from '../firebaseAdmin';
 
 const DETAILS_BATCH_CHUNK_SIZE = 250;

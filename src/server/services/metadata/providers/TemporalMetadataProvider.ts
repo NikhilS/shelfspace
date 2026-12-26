@@ -13,7 +13,7 @@ import {
   type MetadataPersistencePatch,
   type MetadataPlugin,
   type StageBookOutcome,
-} from '../../../../types/metadata';
+} from '../../../../types';
 import {
   extractBookTemporalMetadataBatch,
   type TemporalBookResult,

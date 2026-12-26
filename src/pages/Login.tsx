@@ -103,7 +103,7 @@ export function Login() {
             </span>
 
             {/* Crisp Geometric Display Headline */}
-            <h1 className="font-serif text-4xl sm:text-5xl lg:text-[56px] font-bold text-on-surface leading-[1.08] tracking-tight max-w-3xl [text-wrap:balance]">
+            <h1 className="font-display text-4xl sm:text-5xl lg:text-[56px] font-bold text-on-surface leading-[1.08] tracking-tight max-w-3xl [text-wrap:balance]">
               Your physical bookshelves and your reading life,{' '}
               <span className="text-tertiary">finally in the same room.</span>
             </h1>
@@ -171,7 +171,7 @@ export function Login() {
                   <span aria-hidden="true">·</span>
                   <span>Agent-Ready Markdown</span>
                 </div>
-                <h2 className="font-serif text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-2 [text-wrap:balance]">
+                <h2 className="font-display text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-2 [text-wrap:balance]">
                   Buy books online? Let your agent stage them from your purchase
                   emails.
                 </h2>
@@ -208,7 +208,7 @@ export function Login() {
               <div className="w-11 h-11 rounded-xl bg-surface-container border border-outline-variant/60 flex items-center justify-center text-tertiary mb-4">
                 <BookOpen className="w-5 h-5" />
               </div>
-              <h2 className="font-serif text-2xl sm:text-3xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
                 Start your first shelf in 30 seconds.
               </h2>
               <p className="font-sans text-sm sm:text-base text-on-surface-variant max-w-md mt-2.5 leading-relaxed">

@@ -45,7 +45,7 @@ export function CaptureShelfTab({
         data-testid="capture-shelf-ai-plan-notice"
       >
         <ShelfViewfinderIllustration className="w-20 h-16 mb-1" />
-        <h3 className="font-serif text-lg font-semibold text-primary">
+        <h3 className="font-display text-lg font-semibold text-primary">
           Photo Shelf Scan
         </h3>
         <p className="font-sans text-xs sm:text-sm text-on-surface-variant max-w-md leading-relaxed">

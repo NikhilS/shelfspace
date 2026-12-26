@@ -5,7 +5,7 @@ import {
   MetadataKey,
   type MetadataPlugin,
   type MetadataProvider,
-} from '../../../types/metadata';
+} from '../../../types';
 import {catalogOrchestrator} from '../catalog';
 import {classifyBooks, evaluateGenreAndSeriesGateCoalesced} from '../gemini';
 import type {SchedulePriority} from '../scheduler/providerQuotaScheduler';
@@ -18,6 +18,7 @@ import {SeriesMetadataProvider} from './providers/SeriesMetadataProvider';
 import {SynopsisMetadataProvider} from './providers/SynopsisMetadataProvider';
 import {TemporalMetadataProvider} from './providers/TemporalMetadataProvider';
 import {registerSynopsisProviderResolver} from './utils';
+import {serverLogger} from '../../logging/logger';
 
 export interface OnCreateEnrichmentOptions {
   allowAiFallback?: boolean;
@@ -284,9 +285,9 @@ export class MetadataRegistry {
         updatesByBookId.set(book.id, current);
       }
     } catch (err) {
-      console.warn(
+      serverLogger.warn(
+        {err},
         '[MetadataRegistry] Coalesced fast-tier Decision pass failed, falling back to slow tier:',
-        err,
       );
     }
 
@@ -402,9 +403,9 @@ export class MetadataRegistry {
             slowUpdates.set(book.id, current);
           }
         } catch (err) {
-          console.warn(
+          serverLogger.warn(
+            {err},
             `[MetadataRegistry] Unified catalog pre-hydration failed for "${book.title}":`,
-            err,
           );
         }
       }),
@@ -462,9 +463,9 @@ export class MetadataRegistry {
             }
           }
         } catch (err) {
-          console.warn(
+          serverLogger.warn(
+            {err},
             '[MetadataRegistry] Targeted low-confidence Genre re-pass failed:',
-            err,
           );
         }
       }
@@ -545,9 +546,9 @@ export class MetadataRegistry {
           slowUpdates.set(bookId, current);
         }
       } catch (err) {
-        console.warn(
+        serverLogger.warn(
+          {err},
           `[MetadataRegistry] On-create provider ${key} encountered error:`,
-          err,
         );
       }
     }

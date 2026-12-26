@@ -8,10 +8,11 @@ import {
   type MetadataPersistencePatch,
   type MetadataPlugin,
   type StageBookOutcome,
-} from '../../../../types/metadata';
+} from '../../../../types';
 import {catalogOrchestrator} from '../../catalog';
 import {hydrateCatalogForResidualBooks} from '../bonusCatalogPatcher';
 import {runPluginStagesToRecord} from '../stageRunner';
+import {serverLogger} from '../../../logging/logger';
 
 const coverImagePluginOutputSchema: z.ZodType<string | null> = z
   .string()
@@ -69,9 +70,9 @@ export class CoverImageMetadataProvider implements MetadataPlugin<
               residualForDetails.push(book);
             } catch (error) {
               if ((error as Error)?.name !== 'AbortError') {
-                console.error(
+                serverLogger.error(
+                  {err: error},
                   `CoverImageMetadataProvider failed for "${book.title}":`,
-                  error,
                 );
               }
             }

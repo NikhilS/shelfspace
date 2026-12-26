@@ -29,10 +29,6 @@
     'Plus Jakarta Sans', 'Plus Jakarta Sans Fallback', 'Manrope',
     'Manrope Fallback', -apple-system, BlinkMacSystemFont, 'Segoe UI',
     sans-serif;
-  --font-serif:
-    'Plus Jakarta Sans', 'Plus Jakarta Sans Fallback', 'Manrope',
-    'Manrope Fallback', -apple-system, BlinkMacSystemFont, 'Segoe UI',
-    sans-serif;
   --font-sans:
     'Manrope', 'Manrope Fallback', -apple-system, BlinkMacSystemFont,
     'Segoe UI', sans-serif;
@@ -137,7 +133,7 @@ body {
   }
 
   .layout-header-title {
-    @apply font-serif text-3xl sm:text-4xl font-bold tracking-tight text-on-surface mb-1.5 leading-[1.12];
+    @apply font-display text-3xl sm:text-4xl font-bold tracking-tight text-on-surface mb-1.5 leading-[1.12];
     text-wrap: balance;
   }
 
@@ -146,7 +142,7 @@ body {
   }
 
   .section-heading {
-    @apply font-serif text-xl sm:text-2xl font-bold tracking-tight text-on-surface leading-[1.2];
+    @apply font-display text-xl sm:text-2xl font-bold tracking-tight text-on-surface leading-[1.2];
     text-wrap: balance;
   }
 
@@ -155,12 +151,12 @@ body {
   }
 
   .card-title-editorial {
-    @apply font-serif font-semibold text-base sm:text-lg leading-snug tracking-tight text-on-surface;
+    @apply font-display font-semibold text-base sm:text-lg leading-snug tracking-tight text-on-surface;
     text-wrap: balance;
   }
 
   .empty-state-title {
-    @apply font-serif text-2xl sm:text-3xl font-bold tracking-tight text-on-surface mb-3;
+    @apply font-display text-2xl sm:text-3xl font-bold tracking-tight text-on-surface mb-3;
     text-wrap: balance;
   }
 
@@ -315,7 +311,7 @@ body {
   }
 
   .editorial-dropcap > p:first-of-type::first-letter {
-    font-family: var(--font-serif);
+    font-family: var(--font-display);
     font-size: 3.1rem;
     line-height: 0.86;
     float: left;
@@ -353,7 +349,7 @@ body {
   .markdown-body h4,
   .markdown-body h5,
   .markdown-body h6 {
-    font-family: var(--font-serif);
+    font-family: var(--font-display);
     color: var(--color-on-surface);
     margin-top: 1.5em;
     margin-bottom: 0.5em;

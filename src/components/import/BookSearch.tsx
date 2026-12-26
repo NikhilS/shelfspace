@@ -285,7 +285,7 @@ export function BookSearch({
             data-testid="book-search-empty-state"
           >
             <MagnifyingBookmarkIllustration className="mx-auto mb-2.5" />
-            <p className="font-serif text-base font-semibold text-on-surface">
+            <p className="font-display text-base font-semibold text-on-surface">
               {lastSearchedQuery
                 ? `No Books Found for "${lastSearchedQuery}"`
                 : 'No Books Found for That Search'}
@@ -360,7 +360,7 @@ export function BookSearch({
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <h3 className="font-serif font-semibold text-base sm:text-lg text-on-surface truncate">
+                            <h3 className="font-display font-semibold text-base sm:text-lg text-on-surface truncate">
                               {toTitleCase(match.title)}
                             </h3>
                             <p className="text-xs sm:text-sm text-on-surface-variant truncate mt-0.5">
@@ -493,7 +493,7 @@ export function BookSearch({
                           className="hidden w-16 h-24 sm:w-20 sm:h-28 rounded-lg shrink-0"
                         />
                         <div className="flex-1 min-w-0 py-0.5">
-                          <h3 className="font-serif font-bold text-base sm:text-xl text-on-surface mb-0.5 truncate tracking-tight pr-4">
+                          <h3 className="font-display font-bold text-base sm:text-xl text-on-surface mb-0.5 truncate tracking-tight pr-4">
                             {toTitleCase(book.title)}
                           </h3>
                           {book.author && (

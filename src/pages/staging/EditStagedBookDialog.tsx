@@ -171,7 +171,7 @@ export function EditStagedBookDialog({
         data-testid="edit-staged-book-dialog"
       >
         <DialogHeader className="pb-2 border-b border-outline-variant/40">
-          <DialogTitle className="font-serif text-xl text-on-surface">
+          <DialogTitle className="font-display text-xl text-on-surface">
             Edit Staged Draft
           </DialogTitle>
           <DialogDescription className="font-sans text-xs sm:text-sm text-on-surface-variant">

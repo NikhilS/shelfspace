@@ -163,7 +163,7 @@ export function QuickStageDialog({
       >
         <DialogHeader className="space-y-2 pb-3 border-b border-outline-variant/40">
           <div className="flex flex-wrap items-center gap-2.5 pr-8">
-            <DialogTitle className="font-serif text-xl sm:text-2xl text-on-surface">
+            <DialogTitle className="font-display text-xl sm:text-2xl text-on-surface">
               {libraryName
                 ? `Stage Books for ${toTitleCase(libraryName)}`
                 : 'Stage Books for Review'}

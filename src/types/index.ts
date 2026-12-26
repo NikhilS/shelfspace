@@ -62,8 +62,38 @@ import {
   resolveReadingStateKeyType,
 } from '../schemas/book';
 
-export * from './metadata';
-export * from './readingTracker';
+export {
+  type BonusCatalogFields,
+  type BookGenreData,
+  type CanonicalEnrichmentType,
+  type CoreBookData,
+  type EnrichmentPipelineStage,
+  type EnrichmentStageContext,
+  type MetadataBulkFetchOptions,
+  MetadataKey,
+  type MetadataPersistenceContext,
+  type MetadataPersistencePatch,
+  type MetadataPlugin,
+  type MetadataProvider,
+  type StageBookOutcome,
+  type StageEscalationState,
+} from './metadata';
+export type {
+  ExportReviewEntry,
+  ExportReviewsResponse,
+  ReadingShelfSummary,
+  TrackBookInput,
+  TrackedBookItem,
+  TrackedShelfStatus,
+  UnifiedExternalSearchMatch,
+  UnifiedLibrarySearchMatch,
+  UnreadLibraryBookItem,
+} from './readingTracker';
+
+export type {
+  PublicFirebaseConfigOverrides,
+  PublicRuntimeConfig,
+} from './publicRuntimeConfig';
 
 export {computeReadingStateKey, resolveReadingStateKeyType};
 

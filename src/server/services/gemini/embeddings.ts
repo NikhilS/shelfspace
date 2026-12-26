@@ -6,6 +6,7 @@ import {
   handleGeminiError,
 } from './client';
 import type {SchedulePriority} from '../scheduler/providerQuotaScheduler';
+import {serverLogger} from '../../logging/logger';
 
 export interface ClusterBookSample {
   title: string;
@@ -156,11 +157,11 @@ ${clusters
     return result;
   } catch (err) {
     if (isApiKeyError(err)) {
-      console.info(
+      serverLogger.info(
         'Cluster theme generation is pending valid GEMINI_API_KEY configuration.',
       );
     } else {
-      console.error('Failed to generate cluster themes:', err);
+      serverLogger.error({err}, 'Failed to generate cluster themes:');
     }
     return {};
   }
@@ -206,7 +207,7 @@ export async function generateBookEmbeddings(
             }
           }
         } catch (err: unknown) {
-          console.warn('Failed to embed text: ', err);
+          serverLogger.warn({err}, 'Failed to embed text: ');
         } finally {
           completedCount++;
           if (onProgress) {

@@ -1,6 +1,6 @@
 import type * as trpcExpress from '@trpc/server/adapters/express';
-import {createSecurityContext} from '../auth/context';
 import {
+  createSecurityContext,
   router,
   publicProcedure,
   authenticatedProcedure,
@@ -9,8 +9,8 @@ import {
   aiProtectedProcedure,
   libraryProcedure,
   t,
-} from '../auth/procedures';
-import type {SecurityContext} from '../auth/types';
+  type SecurityContext,
+} from '../auth';
 
 /**
  * Creates tRPC context by delegating to the unified SecurityContext builder.

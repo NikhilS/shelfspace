@@ -1,9 +1,15 @@
 import {
+  captureLibraryAccess,
+  getVirtualLibraryId,
   verifyLibraryAccess,
   upsertCollaborator,
   removeCollaborator,
   getCollaboratorStatuses,
 } from './libraryShareService';
+import {
+  deleteOwnedCoverBlobs,
+  uploadSpineDataUriToStorage,
+} from './coverStorageCleanup';
 import {
   getUserLibraries,
   getLibrary,
@@ -68,6 +74,10 @@ export class LibraryService {
 }
 
 export {
+  captureLibraryAccess,
+  deleteOwnedCoverBlobs,
+  getVirtualLibraryId,
+  uploadSpineDataUriToStorage,
   verifyLibraryAccess,
   getUserLibraries,
   resetMetadata,

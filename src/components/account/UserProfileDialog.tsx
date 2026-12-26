@@ -245,7 +245,7 @@ export function UserProfileDialog({
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <DialogTitle className="font-serif text-base sm:text-lg font-semibold tracking-tight text-on-surface truncate leading-tight">
+              <DialogTitle className="font-display text-base sm:text-lg font-semibold tracking-tight text-on-surface truncate leading-tight">
                 {user?.displayName || 'Curator'}
               </DialogTitle>
               <DialogDescription className="font-sans text-xs text-on-surface-variant flex items-center gap-1.5 truncate mt-0.5">

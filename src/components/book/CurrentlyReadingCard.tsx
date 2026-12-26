@@ -232,7 +232,7 @@ export function CurrentlyReadingCard({
 
           <h3
             onClick={() => openBookDetails(book)}
-            className="font-serif text-xl sm:text-2xl font-semibold tracking-tight text-primary hover:underline cursor-pointer line-clamp-2 leading-snug"
+            className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-primary hover:underline cursor-pointer line-clamp-2 leading-snug"
           >
             {toTitleCase(book.title)}
           </h3>
@@ -346,7 +346,7 @@ export function CurrentlyReadingCard({
       {!activeBook ? (
         <div className="flex-1 flex flex-col items-center justify-center text-center py-8 px-4">
           <NightstandBookIllustration className="mb-3" />
-          <h3 className="font-serif text-lg font-semibold text-on-surface mb-1">
+          <h3 className="font-display text-lg font-semibold text-on-surface mb-1">
             Nothing Open on the Nightstand
           </h3>
           <p className="font-sans text-xs sm:text-sm text-on-surface-variant max-w-md mb-5 leading-relaxed">

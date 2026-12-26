@@ -2,7 +2,7 @@ import {z} from 'zod';
 import type {
   PublicFirebaseConfigOverrides,
   PublicRuntimeConfig,
-} from '../../types/publicRuntimeConfig';
+} from '../../types';
 
 const optionalTrimmedString = z.preprocess(
   val => (typeof val === 'string' && val.trim() === '' ? undefined : val),

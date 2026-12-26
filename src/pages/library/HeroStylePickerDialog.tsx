@@ -828,7 +828,7 @@ export function HeroStylePickerDialog({
                         <HeroStyleSchematicIcon styleId={option.id} />
 
                         <div className="min-w-0 flex-1">
-                          <div className="font-serif text-xs sm:text-sm font-semibold text-on-surface leading-snug">
+                          <div className="font-display text-xs sm:text-sm font-semibold text-on-surface leading-snug">
                             {option.label}
                           </div>
                           <div className="font-sans text-[11px] sm:text-xs text-on-surface-variant leading-snug mt-0.5">

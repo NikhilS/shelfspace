@@ -11,9 +11,12 @@ import type {
   StoredStagedBookDoc,
 } from '../../../schemas/staging';
 import type {Book} from '../../../types';
-import {BOOK_DUPLICATE_PROJECTION_FIELDS, bookDocConverter} from '../book';
-import {assertSafeDocId} from '../book/bookWriteIds';
-import {LibraryMetadataCache} from '../library/libraryMetadataCache';
+import {
+  BOOK_DUPLICATE_PROJECTION_FIELDS,
+  bookDocConverter,
+  assertSafeDocId,
+} from '../book';
+import {LibraryMetadataCache} from '../library';
 import {
   computeStagedEnrichmentStatus,
   stagedBookDocConverter,

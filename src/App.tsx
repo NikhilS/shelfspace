@@ -412,7 +412,7 @@ function AuthGuard({children}: {children: React.ReactNode}) {
           <Suspense fallback={<div className="h-[72px]" aria-hidden="true" />}>
             <AccessGateIllustration variant="unavailable" />
           </Suspense>
-          <h1 className="text-2xl font-serif font-semibold tracking-tight text-on-surface [text-wrap:balance]">
+          <h1 className="text-2xl font-display font-semibold tracking-tight text-on-surface [text-wrap:balance]">
             Temporarily Unable to Verify Access
           </h1>
           <p className="text-on-surface-variant leading-relaxed">
@@ -477,7 +477,7 @@ function AuthGuard({children}: {children: React.ReactNode}) {
           <Suspense fallback={<div className="h-[72px]" aria-hidden="true" />}>
             <AccessGateIllustration variant="denied" />
           </Suspense>
-          <h1 className="text-2xl sm:text-3xl font-serif font-semibold tracking-tight text-on-surface [text-wrap:balance]">
+          <h1 className="text-2xl sm:text-3xl font-display font-semibold tracking-tight text-on-surface [text-wrap:balance]">
             Access Denied
           </h1>
           <p className="text-on-surface-variant leading-relaxed">{authError}</p>

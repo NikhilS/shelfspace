@@ -606,7 +606,7 @@ export function StagingView() {
           <div className="flex items-center justify-center mx-auto mb-3 text-on-surface">
             <FallenBookendIllustration className="w-24 h-16" />
           </div>
-          <h2 className="font-serif text-xl font-semibold text-on-surface mb-2">
+          <h2 className="font-display text-xl font-semibold text-on-surface mb-2">
             Unable to Load Staging Queue
           </h2>
           <p className="font-sans text-sm text-on-surface-variant leading-relaxed mb-6">
@@ -788,7 +788,7 @@ export function StagingView() {
               )}
             </div>
 
-            <h2 className="font-serif text-lg sm:text-xl font-semibold text-on-surface mb-1.5">
+            <h2 className="font-display text-lg sm:text-xl font-semibold text-on-surface mb-1.5">
               {searchQuery.trim()
                 ? 'No matching drafts found'
                 : activeTab === 'duplicates'

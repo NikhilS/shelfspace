@@ -8,10 +8,7 @@ import {
   type LibraryHeroConfig,
   type LibraryHeroStyle,
 } from '../../../schemas/libraryApi';
-import {
-  BOOK_HERO_PROJECTION_FIELDS,
-  bookDocConverter,
-} from '../book/bookPartitioner';
+import {BOOK_HERO_PROJECTION_FIELDS, bookDocConverter} from '../book';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
 import {
   assignSemanticClusters,
@@ -42,6 +39,7 @@ import {
 import {parseAndSelfHealLibrarySnapshot} from './libraryCrudService';
 import {LibraryMetadataCache} from './libraryMetadataCache';
 import {uploadImage} from './librarySpruceService';
+import {serverLogger} from '../../logging/logger';
 
 export interface CurateLibraryHeroOptions {
   style?: LibraryHeroStyle;
@@ -572,7 +570,10 @@ export async function curateLibraryHero(
       throw err;
     }
     const errMsg = formatFirestoreAdminError(err);
-    console.error('[LibraryHeroCurator] Error curating library hero:', errMsg);
+    serverLogger.error(
+      {err: errMsg},
+      '[LibraryHeroCurator] Error curating library hero:',
+    );
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: `Failed to curate library hero: ${errMsg}`,
@@ -980,9 +981,9 @@ export function scheduleLibraryHeroEvolution(
         await curateLibraryHero(task.libraryId);
       }
     } catch (err) {
-      console.warn(
+      serverLogger.warn(
+        {err: formatFirestoreAdminError(err)},
         `[LibraryHeroCurator] Background hero ${task.kind} skipped for ${task.libraryId}:`,
-        formatFirestoreAdminError(err),
       );
     }
   };

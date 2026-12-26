@@ -1,7 +1,7 @@
 import {initTRPC, TRPCError} from '@trpc/server';
 import type {SecurityContext, LibraryRole, CachedLibraryAccess} from './types';
 import {PermissionService} from './permissions';
-import {captureLibraryAccess} from '../services/library/libraryShareService';
+import {captureLibraryAccess} from '../services/library';
 import {safeIdSchema} from '../../schemas/common';
 import {
   formatServerTimingHeader,

@@ -190,7 +190,7 @@ export function BookDetailsView() {
         </div>
         <div className="layout-page-content flex flex-col items-center justify-center min-h-[40vh] text-center">
           <MagnifyingBookmarkIllustration className="mb-3" />
-          <p className="font-serif font-semibold text-xl text-primary mb-1.5">
+          <p className="font-display font-semibold text-xl text-primary mb-1.5">
             We Couldn&apos;t Find That Book
           </p>
           <p className="text-sm text-on-surface-variant mb-6 max-w-sm">

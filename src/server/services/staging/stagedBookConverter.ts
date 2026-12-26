@@ -11,7 +11,7 @@ import {
   type StagedBookEnrichmentStatus,
   type StoredStagedBookDoc,
 } from '../../../schemas/staging';
-import {normalizeFirestoreTimestamp} from '../book/bookPartitioner';
+import {normalizeFirestoreTimestamp} from '../book';
 
 function hasNonEmptyText(val: unknown): val is string {
   return typeof val === 'string' && val.trim().length > 0;

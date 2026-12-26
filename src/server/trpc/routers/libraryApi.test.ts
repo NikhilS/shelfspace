@@ -1,3 +1,4 @@
+import type * as libraryServiceModule from '../../services/library';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {libraryApiRouter} from './libraryApi';
 import {LibraryService} from '../../services/library';
@@ -5,19 +6,23 @@ import {PermissionService} from '../../auth/permissions';
 import type {SecurityContext} from '../../auth/types';
 import {SUPERADMIN_EMAIL} from '../../auth/superAdmin';
 
-vi.mock('../../services/library', () => ({
-  LibraryService: {
-    getUserLibraries: vi.fn(),
-    updateLibrary: vi.fn(),
-    curateLibraryHero: vi.fn(),
-    resetMetadata: vi.fn(),
-    upsertCollaborator: vi.fn(),
-    removeCollaborator: vi.fn(),
-    getCollaboratorStatuses: vi.fn(),
-    listAllowedDuplicates: vi.fn(),
-    allowDuplicateGroup: vi.fn(),
-  },
-}));
+vi.mock('../../services/library', async importOriginal => {
+  const actual = await importOriginal<typeof libraryServiceModule>();
+  return {
+    ...actual,
+    LibraryService: {
+      getUserLibraries: vi.fn(),
+      updateLibrary: vi.fn(),
+      curateLibraryHero: vi.fn(),
+      resetMetadata: vi.fn(),
+      upsertCollaborator: vi.fn(),
+      removeCollaborator: vi.fn(),
+      getCollaboratorStatuses: vi.fn(),
+      listAllowedDuplicates: vi.fn(),
+      allowDuplicateGroup: vi.fn(),
+    },
+  };
+});
 
 vi.mock('../../auth/permissions', () => ({
   PermissionService: {

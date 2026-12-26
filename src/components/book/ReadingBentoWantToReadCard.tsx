@@ -280,7 +280,7 @@ export function ReadingBentoWantToReadCard({
                   <span>Read</span>
                 </button>
               </SharedCoverFrame>
-              <h4 className="font-serif text-xs font-semibold text-on-surface group-hover:text-primary truncate">
+              <h4 className="font-display text-xs font-semibold text-on-surface group-hover:text-primary truncate">
                 {toTitleCase(item.title)}
               </h4>
               <p className="font-sans text-[11px] text-on-surface-variant truncate">

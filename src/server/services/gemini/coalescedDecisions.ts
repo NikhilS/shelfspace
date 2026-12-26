@@ -17,6 +17,7 @@ import {
   resolveSeriesGateDecisionFromAnswers,
   SERIES_STANDALONE_NOUL_THRESHOLD,
 } from './decisionsEnrichment';
+import {serverLogger} from '../../logging/logger';
 
 export interface CoalescedDecisionBookInput {
   id: string;
@@ -113,7 +114,7 @@ export async function runCoalescedDecisionsBatch(
       );
     } catch (err) {
       if (isApiKeyError(err)) {
-        console.info(
+        serverLogger.info(
           'Coalesced Decisions evaluation is pending valid GEMINI_API_KEY configuration.',
         );
         return resultsByContributor;

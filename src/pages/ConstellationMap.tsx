@@ -122,7 +122,7 @@ export function ConstellationMap() {
       ) : plotData.length < CONSTELLATION_MIN_BOOKS ? (
         <div className="flex flex-col items-center justify-center min-h-[50vh] bg-surface-container-low rounded-2xl border border-outline-variant/50 p-8 text-center">
           <ConstellationSkyIllustration className="mb-3" />
-          <h2 className="font-serif text-xl font-semibold text-on-surface mb-1.5">
+          <h2 className="font-display text-xl font-semibold text-on-surface mb-1.5">
             A Few More Books Needed
           </h2>
           <p className="font-sans text-sm text-on-surface-variant max-w-md leading-relaxed mb-5">
