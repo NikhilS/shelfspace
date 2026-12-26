@@ -9,7 +9,8 @@ dist
 build
 coverage
 docs
-scripts
+scripts/*
+!scripts/build
 .agents
 *.log
 **/*.test.ts

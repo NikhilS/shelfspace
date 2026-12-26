@@ -12,7 +12,8 @@ vi.mock('./stores/authStore', () => ({
 
 describe('App', () => {
   it('renders without crashing', () => {
-    render(<App />);
+    const {unmount} = render(<App />);
     expect(document.body).toBeInTheDocument();
+    unmount();
   });
 });

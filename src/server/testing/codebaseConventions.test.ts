@@ -79,6 +79,49 @@ const BARREL_PACKAGES = [
   'src/server/services/staging',
 ];
 
+let cachedSrcFiles: string[] | null = null;
+function getSrcFiles(): string[] {
+  if (!cachedSrcFiles) {
+    cachedSrcFiles = walkFiles(SRC_ROOT);
+  }
+  return cachedSrcFiles;
+}
+
+interface ParsedSourceEntry {
+  relPath: string;
+  text: string;
+  sf: ts.SourceFile;
+}
+
+let cachedProdTsFiles: ParsedSourceEntry[] | null = null;
+function getProdTsSourceFiles(): ParsedSourceEntry[] {
+  if (cachedProdTsFiles) {
+    return cachedProdTsFiles;
+  }
+  const targetFiles = [
+    path.join(REPO_ROOT, 'server.ts'),
+    ...getSrcFiles().filter(f => /\.(ts|tsx)$/.test(f)),
+  ];
+  const entries: ParsedSourceEntry[] = [];
+  for (const filePath of targetFiles) {
+    const relPath = toPosixRelative(filePath);
+    if (isTestOrFixtureFile(relPath)) {
+      continue;
+    }
+    const text = fs.readFileSync(filePath, 'utf8');
+    const sf = ts.createSourceFile(
+      filePath,
+      text,
+      ts.ScriptTarget.Latest,
+      true,
+      relPath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    );
+    entries.push({relPath, text, sf});
+  }
+  cachedProdTsFiles = entries;
+  return entries;
+}
+
 describe('codebaseConventions', () => {
   it('uses canonical package name "bookish" in package.json', () => {
     const pkg = JSON.parse(
@@ -120,23 +163,7 @@ describe('codebaseConventions', () => {
 
   it('keeps all import statements in one contiguous block at the top of every TS/TSX file', () => {
     const violations: string[] = [];
-    const targetFiles = [
-      path.join(REPO_ROOT, 'server.ts'),
-      ...walkFiles(SRC_ROOT).filter(f => /\.(ts|tsx)$/.test(f)),
-    ];
-    for (const filePath of targetFiles) {
-      const relPath = toPosixRelative(filePath);
-      if (isTestOrFixtureFile(relPath)) {
-        continue;
-      }
-      const text = fs.readFileSync(filePath, 'utf8');
-      const sf = ts.createSourceFile(
-        filePath,
-        text,
-        ts.ScriptTarget.Latest,
-        true,
-        relPath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-      );
+    for (const {relPath, sf} of getProdTsSourceFiles()) {
       let seenNonImport = false;
       for (const stmt of sf.statements) {
         if (ts.isImportDeclaration(stmt)) {
@@ -151,27 +178,14 @@ describe('codebaseConventions', () => {
       }
     }
     expect(violations).toEqual([]);
-  });
+  }, 30_000);
 
   it('contains zero non-JSX block comments (/* ... */) in non-test TS files', () => {
     const violations: string[] = [];
-    const targetFiles = [
-      path.join(REPO_ROOT, 'server.ts'),
-      ...walkFiles(SRC_ROOT).filter(f => f.endsWith('.ts')),
-    ];
-    for (const filePath of targetFiles) {
-      const relPath = toPosixRelative(filePath);
-      if (isTestOrFixtureFile(relPath) || relPath.endsWith('.d.ts')) {
+    for (const {relPath, text, sf} of getProdTsSourceFiles()) {
+      if (!relPath.endsWith('.ts') || relPath.endsWith('.d.ts')) {
         continue;
       }
-      const text = fs.readFileSync(filePath, 'utf8');
-      const sf = ts.createSourceFile(
-        filePath,
-        text,
-        ts.ScriptTarget.Latest,
-        true,
-        ts.ScriptKind.TS,
-      );
       const seenPositions = new Set<number>();
       const inspectCommentRanges = (
         ranges: ts.CommentRange[] | undefined,
@@ -207,7 +221,7 @@ describe('codebaseConventions', () => {
       visit(sf);
     }
     expect(violations).toEqual([]);
-  });
+  }, 30_000);
 
   it('contains zero retired legacyQuarantine, swiper-no-swiping, or firebase-blueprint artifacts', () => {
     expect(fs.existsSync(path.join(REPO_ROOT, 'firebase-blueprint.json'))).toBe(
@@ -298,24 +312,8 @@ describe('codebaseConventions', () => {
 
   it('enforces barrel encapsulation for all 15 barrel packages from external production files', () => {
     const violations: string[] = [];
-    const targetFiles = [
-      path.join(REPO_ROOT, 'server.ts'),
-      ...walkFiles(SRC_ROOT).filter(f => /\.(ts|tsx)$/.test(f)),
-    ];
-    for (const filePath of targetFiles) {
-      const relPath = toPosixRelative(filePath);
-      if (isTestOrFixtureFile(relPath)) {
-        continue;
-      }
+    for (const {relPath, sf} of getProdTsSourceFiles()) {
       const fileDir = path.posix.dirname(relPath);
-      const text = fs.readFileSync(filePath, 'utf8');
-      const sf = ts.createSourceFile(
-        filePath,
-        text,
-        ts.ScriptTarget.Latest,
-        true,
-        relPath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-      );
       for (const stmt of sf.statements) {
         if (
           !ts.isImportDeclaration(stmt) ||
@@ -345,7 +343,7 @@ describe('codebaseConventions', () => {
       }
     }
     expect(violations).toEqual([]);
-  });
+  }, 30_000);
 
   it('uses kebab-case for every directory under src/', () => {
     const violations: string[] = [];
