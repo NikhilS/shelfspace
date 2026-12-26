@@ -79,7 +79,7 @@ describe('trpc transport & auth header helpers', () => {
 
     // Slow AI / Catalog / Enrichment Streaming Lane
     expect(isSlowLaneProcedure('gemini.getPickOfTheDay')).toBe(true);
-    expect(isSlowLaneProcedure('metadata.searchCatalog')).toBe(true);
+    expect(isSlowLaneProcedure('catalog.searchCatalog')).toBe(true);
     expect(isSlowLaneProcedure('enrichment.startJob')).toBe(true);
     expect(isSlowLaneProcedure('readingTracker.getRecommendations')).toBe(true);
     expect(isSlowLaneProcedure('readingTracker.searchUnified')).toBe(true);

@@ -36,10 +36,10 @@ describe('buildPostProcess — offline-chunks.json manifest & pre-compression', 
         fileName: 'assets/vendor-react-bbb.js',
         imports: [],
       },
-      'assets/Dashboard-ddd.js': {
+      'assets/ReadingRoomView-ddd.js': {
         type: 'chunk',
-        fileName: 'assets/Dashboard-ddd.js',
-        facadeModuleId: '/repo/src/pages/Dashboard.tsx',
+        fileName: 'assets/ReadingRoomView-ddd.js',
+        facadeModuleId: '/repo/src/pages/ReadingRoomView.tsx',
         imports: ['assets/shared-eee.js'],
       },
       'assets/shared-eee.js': {
@@ -47,10 +47,10 @@ describe('buildPostProcess — offline-chunks.json manifest & pre-compression', 
         fileName: 'assets/shared-eee.js',
         imports: [],
       },
-      'assets/AdminDashboard-fff.js': {
+      'assets/AdminView-fff.js': {
         type: 'chunk',
-        fileName: 'assets/AdminDashboard-fff.js',
-        facadeModuleId: '/repo/src/pages/AdminDashboard.tsx',
+        fileName: 'assets/AdminView-fff.js',
+        facadeModuleId: '/repo/src/pages/AdminView.tsx',
         imports: ['assets/vendor-zxing-ggg.js'],
       },
       'assets/vendor-zxing-ggg.js': {
@@ -68,11 +68,11 @@ describe('buildPostProcess — offline-chunks.json manifest & pre-compression', 
     expect(chunks).toContain('/assets/index-aaa.js');
     expect(chunks).toContain('/assets/vendor-react-bbb.js');
     expect(chunks).toContain('/assets/index-ccc.css');
-    expect(chunks).toContain('/assets/Dashboard-ddd.js');
+    expect(chunks).toContain('/assets/ReadingRoomView-ddd.js');
     expect(chunks).toContain('/assets/shared-eee.js');
     expect(chunks).toContain('/boot-recovery.js');
     expect(chunks).toContain('/manifest.webmanifest');
-    expect(chunks).not.toContain('/assets/AdminDashboard-fff.js');
+    expect(chunks).not.toContain('/assets/AdminView-fff.js');
     expect(chunks).not.toContain('/assets/vendor-zxing-ggg.js');
   });
 

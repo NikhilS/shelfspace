@@ -17,7 +17,7 @@ const BUDGETS = {
 const LAZY_CHUNK_BUDGET_EXCLUDED_PATTERNS = [/vendor-zxing/i, /umap\.worker/i];
 const FORBIDDEN_OFFLINE_MANIFEST_PATTERNS = [
   /vendor-zxing/i,
-  /AdminDashboard/i,
+  /AdminView/i,
   /\.map$/i,
 ];
 

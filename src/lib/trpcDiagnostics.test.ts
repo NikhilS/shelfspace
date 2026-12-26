@@ -82,7 +82,7 @@ describe('createDiagnosticsTrpcLink cross-cutting link suite', () => {
 
     await new Promise<void>((resolve, reject) => {
       defaultLink({
-        op: makeOperation('metadata.debugTelemetry', 'query'),
+        op: makeOperation('catalog.debugTelemetry', 'query'),
         next: () =>
           observable(observer => {
             observer.next({result: {type: 'data', data: {}}});

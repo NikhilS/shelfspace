@@ -8,7 +8,7 @@ import {
   storedEnrichmentJobDocSchema,
   type CanonicalEnrichmentType,
   type StoredEnrichmentJobDoc,
-} from '../../../schemas/libraryApi';
+} from '../../../schemas/enrichmentJob';
 import {normalizeFirestoreTimestamp} from '../book';
 import {getAdminDb} from '../firebaseAdmin';
 import {globalProviderGovernor} from '../scheduler/globalProviderGovernor';

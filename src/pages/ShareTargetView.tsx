@@ -5,7 +5,7 @@ import {Camera, Library as LibraryIcon, Plus, Search} from 'lucide-react';
 import {toast} from 'sonner';
 import {useAuth} from '../stores/authStore';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
-import {useLibraries} from './dashboard/useLibraries';
+import {useLibraries} from './reading-room/useLibraries';
 import {getAccessFromLibrary} from '../lib/permissions';
 import {BookLoader} from '../components/ui/loader';
 import {SharedParcelIllustration} from '../components/ui/gate-spot-illustrations';

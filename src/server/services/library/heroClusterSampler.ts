@@ -1,5 +1,5 @@
 import {createSeededRng, kmeans} from '../../../lib/clustering';
-import type {HeroShowcaseItem} from '../../../schemas/libraryApi';
+import type {HeroShowcaseItem} from '../../../schemas/library';
 import type {StoredBookDetailsDoc, StoredBookDoc} from '../../../types';
 import {bookDetailsDocConverter} from '../book';
 import {getAdminDb} from '../firebaseAdmin';

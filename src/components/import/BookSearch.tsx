@@ -119,7 +119,7 @@ export function BookSearch({
           );
           let books: BookDetails[] = [];
           if (isIsbn) {
-            const book = await trpcVanilla.metadata.searchByIsbn.mutate({
+            const book = await trpcVanilla.catalog.searchByIsbn.mutate({
               isbn: cleanQuery.replace(/[- ]/g, '').toUpperCase(),
               priority: 'INTERACTIVE',
             });
@@ -128,7 +128,7 @@ export function BookSearch({
             }
           }
           if (books.length === 0) {
-            const byTitle = await trpcVanilla.metadata.searchByTitle.mutate({
+            const byTitle = await trpcVanilla.catalog.searchByTitle.mutate({
               query: cleanQuery,
               limit: 15,
             });

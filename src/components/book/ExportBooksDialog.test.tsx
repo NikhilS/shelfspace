@@ -21,11 +21,11 @@ vi.mock('../../stores/authStore', () => ({
   }),
 }));
 
-vi.mock('../../pages/dashboard/useLibraries', () => ({
+vi.mock('../../pages/reading-room/useLibraries', () => ({
   useLibraries: (...args: unknown[]): unknown => mockUseLibraries(...args),
 }));
 
-vi.mock('../../pages/dashboard/useReadingShelf', () => ({
+vi.mock('../../pages/reading-room/useReadingShelf', () => ({
   useReadingShelf: (...args: unknown[]): unknown =>
     mockUseReadingShelf(...args),
 }));

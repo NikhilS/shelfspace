@@ -20,11 +20,11 @@ import {
   TimelinePresetControls,
 } from '../pages/timeline/TimelineControls';
 import {SuggestedNextReadsCard} from '../components/book/SuggestedNextReadsCard';
-import {ReadingListsDialog} from '../pages/dashboard/ReadingListsDialog';
-import {ApiGettingStartedView} from '../pages/ApiGettingStartedView';
-import {ReadStackCanvasCard} from '../pages/dashboard/ReadStackCanvasCard';
-import {ConstellationChart} from '../pages/constellations/ConstellationChart';
-import {Login} from '../pages/Login';
+import {ReadingListsDialog} from '../pages/reading-room/ReadingListsDialog';
+import {DevelopersView} from '../pages/DevelopersView';
+import {ReadStackCanvasCard} from '../pages/reading-room/ReadStackCanvasCard';
+import {ConstellationChart} from '../pages/constellation/ConstellationChart';
+import {LoginView} from '../pages/LoginView';
 import {OauthAuthorizeView} from '../pages/OauthAuthorizeView';
 import {WaitlistView} from '../pages/WaitlistView';
 import {AppLayout} from '../components/layout/AppLayout';
@@ -484,7 +484,7 @@ describe('Live component WAI-ARIA tablist keyboard & tabpanel contracts', () => 
   it('wires ApiGettingStartedView skip-link, main landmark, and both public API tablists', () => {
     render(
       <MemoryRouter>
-        <ApiGettingStartedView />
+        <DevelopersView />
       </MemoryRouter>,
     );
 
@@ -692,7 +692,7 @@ describe('Interactive <canvas> keyboard accessibility & page landmarks', () => {
     };
     const loginLoadingView = render(
       <MemoryRouter>
-        <Login />
+        <LoginView />
       </MemoryRouter>,
     );
     expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
@@ -707,7 +707,7 @@ describe('Interactive <canvas> keyboard accessibility & page landmarks', () => {
     };
     const loginView = render(
       <MemoryRouter>
-        <Login />
+        <LoginView />
       </MemoryRouter>,
     );
     expect(

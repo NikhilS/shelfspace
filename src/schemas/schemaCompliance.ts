@@ -24,14 +24,15 @@ import {
 } from './geolocation';
 import {
   storedAllowedDuplicateDocSchema,
-  storedEnrichmentJobDocSchema,
   storedLibraryDocSchema,
-  storedUserProfileDocSchema,
   type StoredAllowedDuplicateDoc,
-  type StoredEnrichmentJobDoc,
   type StoredLibraryDoc,
-  type StoredUserProfileDoc,
-} from './libraryApi';
+} from './library';
+import {
+  storedEnrichmentJobDocSchema,
+  type StoredEnrichmentJobDoc,
+} from './enrichmentJob';
+import {storedUserProfileDocSchema, type StoredUserProfileDoc} from './user';
 import {
   storedPickOfTheDayCacheDocSchema,
   type StoredPickOfTheDayCacheDoc,

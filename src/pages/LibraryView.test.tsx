@@ -125,7 +125,7 @@ vi.mock('../lib/trpc', () => ({
     libraryApi: {
       list: {query: vi.fn()},
     },
-    metadata: {
+    catalog: {
       searchByTitleAndAuthor: {mutate: vi.fn().mockResolvedValue(null)},
     },
     book: {

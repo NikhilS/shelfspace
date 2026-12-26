@@ -15,7 +15,7 @@ import {
   addAllowlistUser,
   removeAllowlistUser,
 } from '../../auth/allowlistService';
-import {metadataRouter} from '../../trpc/routers/metadata';
+import {catalogRouter} from '../../trpc/routers/catalog';
 import {authRouter} from '../../trpc/routers/auth';
 import {SUPERADMIN_EMAIL} from '../../auth/superAdmin';
 import type {SecurityContext} from '../../auth/types';
@@ -171,7 +171,7 @@ describe('BookPartitioner & Multi-User Privilege Boundaries (SEC-01, SEC-04, SEC
 
   describe('Admin-Only Server Telemetry & Provider Quota Endpoints (SEC-08)', () => {
     it('rejects non-admin allowlisted users on metadata.debugTelemetry and metadata.providerCapacities', async () => {
-      const regularCaller = metadataRouter.createCaller({
+      const regularCaller = catalogRouter.createCaller({
         user: {uid: 'u_reg', email: 'reader@example.com'},
         isAppAllowed: true,
         isAdmin: false,
@@ -186,7 +186,7 @@ describe('BookPartitioner & Multi-User Privilege Boundaries (SEC-01, SEC-04, SEC
     });
 
     it('permits system admins to query metadata.debugTelemetry and metadata.providerCapacities', async () => {
-      const adminCaller = metadataRouter.createCaller({
+      const adminCaller = catalogRouter.createCaller({
         user: {uid: 'u_adm', email: SUPERADMIN_EMAIL},
         isAppAllowed: true,
         isAdmin: true,

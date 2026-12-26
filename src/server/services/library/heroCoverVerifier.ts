@@ -1,4 +1,4 @@
-import type {LibraryHeroStyle} from '../../../schemas/libraryApi';
+import type {LibraryHeroStyle} from '../../../schemas/library';
 import {
   ARCHIVAL_CLOTH_PALETTE,
   deriveArchivalClothHex,

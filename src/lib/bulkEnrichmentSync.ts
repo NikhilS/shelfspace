@@ -7,7 +7,7 @@ import {
 } from './reading-status-cache';
 import type {trpc} from './trpc';
 import {trpcVanilla} from './trpc';
-import type {CanonicalEnrichmentType} from '../schemas/libraryApi';
+import type {CanonicalEnrichmentType} from '../schemas/enrichmentJob';
 import {
   type ActiveEnrichmentWave,
   applyBookPatchesToCaches,

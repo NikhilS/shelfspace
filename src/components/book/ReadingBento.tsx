@@ -5,12 +5,12 @@ import {toTitleCase} from '../../lib/utils';
 import {
   useReadingShelf,
   type ShelfFilterTab,
-} from '../../pages/dashboard/useReadingShelf';
+} from '../../pages/reading-room/useReadingShelf';
 import {
   CurrentlyReadingCard,
   normalizeToTrackedBookItem,
 } from './CurrentlyReadingCard';
-import {ReadStackCanvasCard} from '../../pages/dashboard/ReadStackCanvasCard';
+import {ReadStackCanvasCard} from '../../pages/reading-room/ReadStackCanvasCard';
 import {GenreBreakdownCard} from './GenreBreakdownCard';
 import {CuratorPickCard, type CuratorPickItem} from './CuratorPickCard';
 import {SuggestedNextReadsCard} from './SuggestedNextReadsCard';

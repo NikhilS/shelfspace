@@ -24,7 +24,7 @@ import {purgeServiceWorkerAndRebuildCaches} from './hardResetClient';
 import {BOOKISH_CONSOLE_HELP_SNIPPET} from './windowToolkit';
 
 type ServerDiagnosticsResult = Awaited<
-  ReturnType<typeof trpcVanilla.metadata.debugTelemetry.query>
+  ReturnType<typeof trpcVanilla.catalog.debugTelemetry.query>
 >;
 
 type SwPosture = 'active' | 'waiting' | 'none';
@@ -158,7 +158,7 @@ export function DiagnosticsPillPopover({
     setServerError(null);
 
     try {
-      const result = await trpcVanilla.metadata.debugTelemetry.query();
+      const result = await trpcVanilla.catalog.debugTelemetry.query();
       if (controller.signal.aborted) {
         return;
       }

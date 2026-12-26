@@ -51,7 +51,7 @@ export function ScanIsbnTab({
     setProcessingIsbns(prev => new Set(prev).add(isbn));
 
     try {
-      const book = await trpcVanilla.metadata.searchByIsbn.mutate({
+      const book = await trpcVanilla.catalog.searchByIsbn.mutate({
         isbn,
         priority: 'INTERACTIVE',
       });

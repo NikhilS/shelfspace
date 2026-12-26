@@ -66,14 +66,14 @@ async function retryModuleImport<Module>(
   }
 }
 
-const Dashboard = lazy(() =>
+const ReadingRoomView = lazy(() =>
   retryModuleImport(() =>
-    import('./pages/Dashboard').then(m => ({default: m.Dashboard})),
+    import('./pages/ReadingRoomView').then(m => ({default: m.ReadingRoomView})),
   ),
 );
-const Login = lazy(() =>
+const LoginView = lazy(() =>
   retryModuleImport(() =>
-    import('./pages/Login').then(m => ({default: m.Login})),
+    import('./pages/LoginView').then(m => ({default: m.LoginView})),
   ),
 );
 const WaitlistView = lazy(() =>
@@ -105,9 +105,9 @@ const AddBookView = lazy(() =>
     import('./pages/AddBookView').then(m => ({default: m.AddBookView})),
   ),
 );
-const SpruceUpView = lazy(() =>
+const ShelfCareView = lazy(() =>
   retryModuleImport(() =>
-    import('./pages/SpruceUpView').then(m => ({default: m.SpruceUpView})),
+    import('./pages/ShelfCareView').then(m => ({default: m.ShelfCareView})),
   ),
 );
 const StagingView = lazy(() =>
@@ -115,9 +115,9 @@ const StagingView = lazy(() =>
     import('./pages/StagingView').then(m => ({default: m.StagingView})),
   ),
 );
-const AdminDashboard = lazy(() =>
+const AdminView = lazy(() =>
   retryModuleImport(() =>
-    import('./pages/AdminDashboard').then(m => ({default: m.AdminDashboard})),
+    import('./pages/AdminView').then(m => ({default: m.AdminView})),
   ),
 );
 const OauthAuthorizeView = lazy(() =>
@@ -127,10 +127,10 @@ const OauthAuthorizeView = lazy(() =>
     })),
   ),
 );
-const ApiGettingStartedView = lazy(() =>
+const DevelopersView = lazy(() =>
   retryModuleImport(() =>
-    import('./pages/ApiGettingStartedView').then(m => ({
-      default: m.ApiGettingStartedView,
+    import('./pages/DevelopersView').then(m => ({
+      default: m.DevelopersView,
     })),
   ),
 );
@@ -227,7 +227,7 @@ function AnimatedRoutes() {
           element={
             <Suspense fallback={<LoadingScreen />}>
               <PageWrapper>
-                <Login />
+                <LoginView />
               </PageWrapper>
             </Suspense>
           }
@@ -238,7 +238,7 @@ function AnimatedRoutes() {
           element={
             <Suspense fallback={<LoadingScreen />}>
               <PageWrapper>
-                <ApiGettingStartedView />
+                <DevelopersView />
               </PageWrapper>
             </Suspense>
           }
@@ -264,8 +264,8 @@ function AnimatedRoutes() {
             </PrivateRoute>
           }
         >
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/admin" element={<AdminDashboard />} />
+          <Route path="/" element={<ReadingRoomView />} />
+          <Route path="/admin" element={<AdminView />} />
 
           <Route
             path="/library/:id"
@@ -298,7 +298,7 @@ function AnimatedRoutes() {
             path="/library/:id/spruce-up"
             element={
               <RequireLibraryPermission requires="editor">
-                <SpruceUpView />
+                <ShelfCareView />
               </RequireLibraryPermission>
             }
           />

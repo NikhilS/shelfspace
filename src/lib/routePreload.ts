@@ -15,10 +15,10 @@ export const VISUALIZER_COMPONENT_LOADERS: Record<
   timeline: () =>
     import('../pages/TimelineView').then(m => ({default: m.TimelineView})),
   worldMap: () =>
-    import('../pages/WorldMap').then(m => ({default: m.WorldMap})),
+    import('../pages/WorldMapView').then(m => ({default: m.WorldMapView})),
   constellation: () =>
-    import('../pages/ConstellationMap').then(m => ({
-      default: m.ConstellationMap,
+    import('../pages/ConstellationView').then(m => ({
+      default: m.ConstellationView,
     })),
   readSwipe: () =>
     import('../pages/ReadSwipeView').then(m => ({default: m.ReadSwipeView})),
@@ -43,15 +43,15 @@ interface NetworkInformationLike {
 }
 
 const routeImporters: Record<PreloadableRouteKey, () => Promise<unknown>> = {
-  dashboard: () => import('../pages/Dashboard'),
-  login: () => import('../pages/Login'),
-  developers: () => import('../pages/ApiGettingStartedView'),
+  dashboard: () => import('../pages/ReadingRoomView'),
+  login: () => import('../pages/LoginView'),
+  developers: () => import('../pages/DevelopersView'),
   library: () => import('../pages/LibraryView'),
   bookDetails: () => import('../pages/BookDetailsView'),
   addBook: () => import('../pages/AddBookView'),
-  spruceUp: () => import('../pages/SpruceUpView'),
+  spruceUp: () => import('../pages/ShelfCareView'),
   staging: () => import('../pages/StagingView'),
-  admin: () => import('../pages/AdminDashboard'),
+  admin: () => import('../pages/AdminView'),
   oauthAuthorize: () => import('../pages/OauthAuthorizeView'),
   ...VISUALIZER_COMPONENT_LOADERS,
 };

@@ -17,7 +17,7 @@ import {
   validateAndNormalizeEmail,
   validateFirestoreWritePayload,
 } from '../../../schemas/common';
-import {storedLibraryDocSchema} from '../../../schemas/libraryApi';
+import {storedLibraryDocSchema} from '../../../schemas/library';
 import {
   computeCollaboratorEmails,
   parseAndSelfHealLibrarySnapshot,

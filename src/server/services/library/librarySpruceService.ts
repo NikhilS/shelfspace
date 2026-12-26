@@ -25,9 +25,9 @@ import {
 import {storedBookDocSchema} from '../../../schemas/book';
 import {
   storedAllowedDuplicateDocSchema,
-  type CanonicalEnrichmentType,
   type StoredAllowedDuplicateDoc,
-} from '../../../schemas/libraryApi';
+} from '../../../schemas/library';
+import type {CanonicalEnrichmentType} from '../../../schemas/enrichmentJob';
 import {
   SchemaValidationError,
   validateFirestoreReadPayload,

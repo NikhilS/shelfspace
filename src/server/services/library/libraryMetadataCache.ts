@@ -1,4 +1,4 @@
-import type {StoredLibraryDoc} from '../../../schemas/libraryApi';
+import type {StoredLibraryDoc} from '../../../schemas/library';
 
 interface CachedLibraryEntry {
   doc: StoredLibraryDoc;

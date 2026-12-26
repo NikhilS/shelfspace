@@ -88,7 +88,7 @@ export function usePickOfTheDay(
         let coverUrl: string | undefined = undefined;
         try {
           const result =
-            await trpcVanilla.metadata.searchByTitleAndAuthor.mutate({
+            await trpcVanilla.catalog.searchByTitleAndAuthor.mutate({
               title: finalPick.title,
               author: finalPick.author,
               priority: 'INTERACTIVE',

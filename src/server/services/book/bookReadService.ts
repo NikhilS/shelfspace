@@ -29,7 +29,7 @@ import {
 } from './readingStateLedger';
 import {queryDeletedBookIdsSince} from './bookTombstoneLedger';
 import {validateFirestoreWritePayload} from '../../../schemas/common';
-import {storedLibraryDocSchema} from '../../../schemas/libraryApi';
+import {storedLibraryDocSchema} from '../../../schemas/library';
 
 export const BOOK_DETAIL_LIGHT_FIELD_MASK = [
   'synopsis',

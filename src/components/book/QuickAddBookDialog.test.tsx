@@ -136,7 +136,7 @@ vi.mock('../../lib/trpc', () => ({
         mutate: mockTrackBookMutate,
       },
     },
-    metadata: {
+    catalog: {
       searchByIsbn: {
         mutate: vi.fn().mockResolvedValue(null),
       },

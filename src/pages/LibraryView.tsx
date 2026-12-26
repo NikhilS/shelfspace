@@ -54,8 +54,8 @@ import {prepareReturnFromLibraryTransition} from '../lib/libraryTransition';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
 
 function loadLibrarySettingsModals() {
-  return import('./library/LibrarySettingsModals').then(m => ({
-    default: m.LibrarySettingsModals,
+  return import('./library/LibrarySettingsDialogs').then(m => ({
+    default: m.LibrarySettingsDialogs,
   }));
 }
 function loadQuickAddBookDialog() {

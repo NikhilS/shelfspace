@@ -8,7 +8,7 @@ import {
   isFirestoreFieldValueSentinel,
   validateFirestoreWritePayload,
 } from '../../../schemas/common';
-import {storedLibraryDocSchema} from '../../../schemas/libraryApi';
+import {storedLibraryDocSchema} from '../../../schemas/library';
 import type {Book, ReadingStatusValue} from '../../../types';
 import {getAdminDb} from '../firebaseAdmin';
 import {

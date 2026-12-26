@@ -1,26 +1,26 @@
 import {router} from '../trpc';
 import {geminiRouter} from './gemini';
-import {metadataRouter} from './metadata';
+import {catalogRouter} from './catalog';
 import {authRouter} from './auth';
 import {userRouter} from './user';
-import {libraryApiRouter} from './libraryApi';
-import {bookApiRouter} from './bookApi';
-import {enrichmentApiRouter} from './enrichmentApi';
+import {libraryRouter} from './library';
+import {bookRouter} from './book';
+import {enrichmentRouter} from './enrichment';
 import {readingTrackerRouter} from './readingTracker';
-import {stagingApiRouter} from './stagingApi';
-import {oauthApiRouter} from './oauthApi';
+import {stagingRouter} from './staging';
+import {oauthRouter} from './oauth';
 
 export const appRouter = router({
   gemini: geminiRouter,
-  metadata: metadataRouter,
+  catalog: catalogRouter,
   auth: authRouter,
   user: userRouter,
-  library: libraryApiRouter,
-  book: bookApiRouter,
-  enrichment: enrichmentApiRouter,
+  library: libraryRouter,
+  book: bookRouter,
+  enrichment: enrichmentRouter,
   readingTracker: readingTrackerRouter,
-  staging: stagingApiRouter,
-  oauth: oauthApiRouter,
+  staging: stagingRouter,
+  oauth: oauthRouter,
 });
 
 export type AppRouter = typeof appRouter;

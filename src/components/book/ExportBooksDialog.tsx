@@ -26,8 +26,8 @@ import {
 } from '../ui/select';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {useLibraryData} from '../../hooks/useLibraryData';
-import {useLibraries} from '../../pages/dashboard/useLibraries';
-import {useReadingShelf} from '../../pages/dashboard/useReadingShelf';
+import {useLibraries} from '../../pages/reading-room/useLibraries';
+import {useReadingShelf} from '../../pages/reading-room/useReadingShelf';
 import {useAuth} from '../../stores/authStore';
 import {useAppStore} from '../../stores/appStore';
 import {useEntityCacheStore} from '../../stores/entityCacheStore';

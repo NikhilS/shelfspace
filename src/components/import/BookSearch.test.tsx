@@ -10,7 +10,7 @@ vi.mock('../../lib/trpc', () => ({
         query: vi.fn(),
       },
     },
-    metadata: {
+    catalog: {
       searchByIsbn: {
         mutate: vi.fn(),
       },

@@ -8,7 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from './dialog';
-import {resetModalBackStackForTests} from '../../hooks/useModalBackDismiss';
+import {resetModalBackStackForTests} from '../../hooks/useDialogBackDismiss';
 
 function TestBottomSheetHarness({onClosed}: {onClosed?: () => void}) {
   const [open, setOpen] = useState(true);

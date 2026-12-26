@@ -9,7 +9,7 @@ import {
   storedUserProfileDocSchema,
   type DismissedRecommendationEntry,
   type UserProfile,
-} from '../../schemas/libraryApi';
+} from '../../schemas/user';
 import {normalizeFirestoreTimestamp} from './book';
 import {serverLogger} from '../logging/logger';
 

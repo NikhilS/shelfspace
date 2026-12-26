@@ -7,7 +7,7 @@ import {
   type HeroShowcaseItem,
   type LibraryHeroConfig,
   type LibraryHeroStyle,
-} from '../../../schemas/libraryApi';
+} from '../../../schemas/library';
 import {BOOK_HERO_PROJECTION_FIELDS, bookDocConverter} from '../book';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
 import {

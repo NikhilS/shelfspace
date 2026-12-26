@@ -404,6 +404,87 @@ describe('codebaseConventions', () => {
     expect(casingViolations).toEqual([]);
   });
 
+  it('standardizes page routes to *View.tsx, overlays to *Dialog (zero *Modal), and React 19 UI primitives', () => {
+    const pageViolations: string[] = [];
+    for (const entry of fs.readdirSync(path.join(SRC_ROOT, 'pages'), {
+      withFileTypes: true,
+    })) {
+      if (
+        entry.isFile() &&
+        entry.name.endsWith('.tsx') &&
+        !entry.name.endsWith('.test.tsx') &&
+        !entry.name.endsWith('View.tsx')
+      ) {
+        pageViolations.push(`src/pages/${entry.name}`);
+      }
+    }
+    expect(pageViolations).toEqual([]);
+
+    const modalFileViolations: string[] = [];
+    for (const filePath of walkFiles(SRC_ROOT)) {
+      const relPath = toPosixRelative(filePath);
+      if (/Modal/i.test(path.basename(relPath))) {
+        modalFileViolations.push(relPath);
+      }
+    }
+    expect(modalFileViolations).toEqual([]);
+
+    const legacyUiRefViolations: string[] = [];
+    for (const filePath of walkFiles(path.join(SRC_ROOT, 'components/ui'))) {
+      const relPath = toPosixRelative(filePath);
+      if (!relPath.endsWith('.tsx') || isTestOrFixtureFile(relPath)) {
+        continue;
+      }
+      const content = fs.readFileSync(filePath, 'utf8');
+      if (/\bReact\.forwardRef\b|\bReact\.ElementRef\b/.test(content)) {
+        legacyUiRefViolations.push(relPath);
+      }
+    }
+    expect(legacyUiRefViolations).toEqual([]);
+  });
+
+  it('enforces 1-to-1 tRPC router naming (zero *Api suffixes) and domain-aligned schema files', () => {
+    const schemaApiViolations = fs
+      .readdirSync(path.join(SRC_ROOT, 'schemas'))
+      .filter(name => /Api\.ts$/i.test(name));
+    expect(schemaApiViolations).toEqual([]);
+
+    const routersDir = path.join(SRC_ROOT, 'server/trpc/routers');
+    const routerEntries = fs.readdirSync(routersDir);
+    const routerFiles = routerEntries.filter(
+      name =>
+        name.endsWith('.ts') &&
+        !name.endsWith('.test.ts') &&
+        name !== 'index.ts',
+    );
+    const routerIndexContent = fs.readFileSync(
+      path.join(routersDir, 'index.ts'),
+      'utf8',
+    );
+
+    const violations: string[] = [];
+    for (const fileName of routerFiles) {
+      const base = fileName.replace(/\.ts$/, '');
+      if (/Api$/i.test(base) || base === 'metadata') {
+        violations.push(`Router file has retired suffix/name: ${fileName}`);
+      }
+      const expectedExport = `${base}Router`;
+      const content = fs.readFileSync(path.join(routersDir, fileName), 'utf8');
+      if (!content.includes(`export const ${expectedExport}`)) {
+        violations.push(`${fileName} missing export const ${expectedExport}`);
+      }
+      if (!routerIndexContent.includes(`${base}: ${expectedExport}`)) {
+        violations.push(
+          `routers/index.ts missing 1-to-1 mount '${base}: ${expectedExport}'`,
+        );
+      }
+      if (!routerEntries.includes(`${base}.test.ts`)) {
+        violations.push(`Missing co-located router test ${base}.test.ts`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
   it('contains zero eslint-disable or @ts-* compiler suppressions across source files', () => {
     const suppressionRegex =
       /eslint-disable|@ts-ignore|@ts-expect-error|@ts-nocheck/;

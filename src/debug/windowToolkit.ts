@@ -59,7 +59,7 @@ export function installBookishWindowToolkit(): () => void {
     },
 
     async governor() {
-      const snapshot = await trpcVanilla.metadata.debugTelemetry.query();
+      const snapshot = await trpcVanilla.catalog.debugTelemetry.query();
       if (snapshot.providers.length > 0) {
         console.table(
           snapshot.providers.map(p => ({

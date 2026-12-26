@@ -19,9 +19,9 @@ import {
 
 describe('idbQueryShardPersister', () => {
   it('routes tRPC and editorial query keys to isolated logical shards', () => {
-    expect(resolveQueryShardKey([['metadata', 'debugTelemetry']])).toBeNull();
+    expect(resolveQueryShardKey([['catalog', 'debugTelemetry']])).toBeNull();
     expect(
-      resolveQueryShardKey([['metadata', 'providerCapacities']]),
+      resolveQueryShardKey([['catalog', 'providerCapacities']]),
     ).toBeNull();
 
     expect(resolveQueryShardKey([['auth', 'getPermissions']])).toBe(

@@ -5,7 +5,7 @@ import {trpc, trpcVanilla} from '../lib/trpc';
 import {useAuth} from '../stores/authStore';
 import {auth} from '../firebase';
 import {findEnrichmentDescriptor} from '../constants/enrichmentDescriptors';
-import {type CanonicalEnrichmentType} from '../schemas/libraryApi';
+import type {CanonicalEnrichmentType} from '../schemas/enrichmentJob';
 import {notifyEnrichmentJobCompleted} from '../lib/enrichmentNotifications';
 import {
   type ActiveEnrichmentWave,

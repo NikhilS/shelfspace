@@ -2,7 +2,7 @@ import {EventEmitter} from 'node:events';
 import type {
   CanonicalEnrichmentType,
   StoredEnrichmentJobDoc,
-} from '../../../schemas/libraryApi';
+} from '../../../schemas/enrichmentJob';
 import {getAdminDb} from '../firebaseAdmin';
 import {verifyLibraryAccess} from '../library';
 import {

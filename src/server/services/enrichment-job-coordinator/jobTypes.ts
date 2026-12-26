@@ -1,5 +1,5 @@
 import type {EnrichmentTier} from '../../../constants/enrichment';
-import type {CanonicalEnrichmentType} from '../../../schemas/libraryApi';
+import type {CanonicalEnrichmentType} from '../../../schemas/enrichmentJob';
 import type {PerBookJobStage} from '../enrichmentService';
 import type {ProviderTelemetrySummary} from '../scheduler/globalProviderGovernor';
 

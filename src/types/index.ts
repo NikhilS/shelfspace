@@ -23,13 +23,12 @@ import type {
 import type {
   StoredLibraryDoc,
   StoredAllowedDuplicateDoc,
-  StoredEnrichmentJobDoc,
-  StoredUserProfileDoc,
-  UserProfile,
   LibraryHeroStyle,
   HeroShowcaseItem,
   LibraryHeroConfig,
-} from '../schemas/libraryApi';
+} from '../schemas/library';
+import type {StoredEnrichmentJobDoc} from '../schemas/enrichmentJob';
+import type {StoredUserProfileDoc, UserProfile} from '../schemas/user';
 import type {
   StoredAllowlistUserDoc,
   StoredWaitlistEntryDoc,

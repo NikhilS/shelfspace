@@ -25,7 +25,7 @@ vi.mock('../stores/authStore', () => ({
   }),
 }));
 
-vi.mock('./dashboard/useLibraries', () => ({
+vi.mock('./reading-room/useLibraries', () => ({
   useLibraries: () => ({
     libraries: [
       {

@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
-import type {StoredLibraryDoc} from '../../../schemas/libraryApi';
+import type {StoredLibraryDoc} from '../../../schemas/library';
 import {libraryMetadataCache} from './libraryMetadataCache';
 
 function makeDoc(

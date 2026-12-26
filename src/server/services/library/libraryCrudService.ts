@@ -11,7 +11,7 @@ import {
   storedLibraryDocSchema,
   type LibraryHeroConfig,
   type StoredLibraryDoc,
-} from '../../../schemas/libraryApi';
+} from '../../../schemas/library';
 import {
   getAllowlistPermissionsBulk,
   ensureInvitedWaitlistEntriesBulk,

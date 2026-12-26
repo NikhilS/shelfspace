@@ -47,7 +47,7 @@ export function CoverGalleryPicker({
     setIsOpen(true);
     setIsLoading(true);
     try {
-      const res = await trpcVanilla.metadata.fetchCoverCandidates.mutate({
+      const res = await trpcVanilla.catalog.fetchCoverCandidates.mutate({
         isbn: isbn?.trim() || undefined,
         title: title?.trim() || undefined,
         author: author?.trim() || undefined,

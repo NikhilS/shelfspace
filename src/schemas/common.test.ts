@@ -23,7 +23,7 @@ import {
   storedUserReadingStateDocSchema,
 } from './book';
 import {joinWaitlistInputSchema} from './waitlist';
-import {libraryUploadImageSchema} from './libraryApi';
+import {libraryUploadImageSchema} from './library';
 
 describe('Security Schemas & Input Hardening (SEC-01, SEC-03, SEC-06, SEC-11)', () => {
   describe('safeIdSchema (SEC-03 Path Traversal Prevention)', () => {

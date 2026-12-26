@@ -1,4 +1,4 @@
-import type {DismissedRecommendationEntry} from '../../../schemas/libraryApi';
+import type {DismissedRecommendationEntry} from '../../../schemas/user';
 import type {
   ReadingShelfSummary,
   TrackedBookItem,

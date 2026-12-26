@@ -5,7 +5,7 @@ import {
   normalizeIsbnForDedupe,
 } from '../../../lib/duplicateDetection';
 import {validateFirestoreWritePayload} from '../../../schemas/common';
-import {storedLibraryDocSchema} from '../../../schemas/libraryApi';
+import {storedLibraryDocSchema} from '../../../schemas/library';
 import type {
   StagedBookEditableFields,
   StoredStagedBookDoc,

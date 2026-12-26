@@ -23,7 +23,7 @@ const instrumentedProcedure = t.procedure.use(({ctx, path, type, next}) =>
     },
     () => next(),
     completedSpan => {
-      if (path !== 'metadata.debugTelemetry') {
+      if (path !== 'catalog.debugTelemetry') {
         serverTelemetryBuffer.recordProcedureSpan(completedSpan);
       }
       const allowServerTiming = Boolean(

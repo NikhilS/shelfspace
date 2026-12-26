@@ -1,4 +1,4 @@
-import * as React from 'react';
+import type * as React from 'react';
 import {cva, type VariantProps} from 'class-variance-authority';
 import {cn} from '../../lib/utils';
 
@@ -36,11 +36,10 @@ const buttonVariants = cva(
   },
 );
 
-const Button = React.forwardRef<
-  HTMLButtonElement,
-  React.ButtonHTMLAttributes<HTMLButtonElement> &
-    VariantProps<typeof buttonVariants>
->(({className, variant, size, ...props}, ref) => {
+export type ButtonProps = React.ComponentProps<'button'> &
+  VariantProps<typeof buttonVariants>;
+
+export function Button({className, variant, size, ref, ...props}: ButtonProps) {
   return (
     <button
       className={cn(buttonVariants({variant, size, className}))}
@@ -48,7 +47,6 @@ const Button = React.forwardRef<
       {...props}
     />
   );
-});
-Button.displayName = 'Button';
+}
 
-export {Button, buttonVariants};
+export {buttonVariants};

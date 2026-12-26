@@ -7,7 +7,7 @@ import {MonographCoverFallback} from './MonographCoverFallback';
 import {SharedCoverFrame} from './SharedCoverFrame';
 import {navigateWithCoverTransition} from '../../lib/bookCoverTransition';
 import {Button} from '../ui/button';
-import type {ShelfFilterTab} from '../../pages/dashboard/useReadingShelf';
+import type {ShelfFilterTab} from '../../pages/reading-room/useReadingShelf';
 import type {
   Book,
   TrackedBookItem,

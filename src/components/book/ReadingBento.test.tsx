@@ -43,7 +43,7 @@ vi.mock('../../lib/trpc', () => ({
   },
 }));
 
-vi.mock('../../pages/dashboard/useReadingShelf', () => ({
+vi.mock('../../pages/reading-room/useReadingShelf', () => ({
   useReadingShelf: () => ({
     allItems: [],
     counts: {all: 0, want_to_read: 0, reading: 0, finished: 0, abandoned: 0},

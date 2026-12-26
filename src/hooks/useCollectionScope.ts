@@ -2,9 +2,9 @@ import {useMemo, useCallback} from 'react';
 import {useNavigate, useSearchParams} from 'react-router-dom';
 import {useAuth} from '../stores/authStore';
 import {useLibraryData} from './useLibraryData';
-import {useReadingShelf} from '../pages/dashboard/useReadingShelf';
+import {useReadingShelf} from '../pages/reading-room/useReadingShelf';
 import {getAccessFromLibrary} from '../lib/permissions';
-import type {CanonicalEnrichmentType} from '../schemas/libraryApi';
+import type {CanonicalEnrichmentType} from '../schemas/enrichmentJob';
 import type {Book, Library} from '../types';
 
 export interface EnrichmentLibraryQueueEntry {

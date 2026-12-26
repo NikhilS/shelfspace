@@ -4,7 +4,7 @@ import {Input} from './input';
 import {cn} from '../../lib/utils';
 
 export interface SearchInputProps extends Omit<
-  React.InputHTMLAttributes<HTMLInputElement>,
+  React.ComponentProps<'input'>,
   'value' | 'onChange' | 'type'
 > {
   value: string;
@@ -18,79 +18,74 @@ export interface SearchInputProps extends Omit<
  * Unified Warm Archival Studio search field with leading search icon,
  * clear button when non-empty, and Escape-to-clear keyboard behavior.
  */
-export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
-  (
-    {
-      value,
-      onValueChange,
-      placeholder = 'Search…',
-      containerClassName,
-      inputClassName,
-      className,
-      clearLabel = 'Clear search',
-      onKeyDown,
-      ...rest
-    },
-    ref,
-  ) => {
-    const internalRef = React.useRef<HTMLInputElement | null>(null);
+export function SearchInput({
+  value,
+  onValueChange,
+  placeholder = 'Search…',
+  containerClassName,
+  inputClassName,
+  className,
+  clearLabel = 'Clear search',
+  onKeyDown,
+  ref,
+  ...rest
+}: SearchInputProps) {
+  const internalRef = React.useRef<HTMLInputElement | null>(null);
 
-    const assignRef = (node: HTMLInputElement | null) => {
-      internalRef.current = node;
-      if (typeof ref === 'function') {
-        ref(node);
-      } else if (ref) {
-        ref.current = node;
-      }
-    };
+  const assignRef = (node: HTMLInputElement | null) => {
+    internalRef.current = node;
+    if (typeof ref === 'function') {
+      ref(node);
+    } else if (ref) {
+      ref.current = node;
+    }
+  };
 
-    const handleClear = () => {
+  const handleClear = () => {
+    onValueChange('');
+    internalRef.current?.focus();
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape' && value) {
+      event.preventDefault();
+      event.stopPropagation();
       onValueChange('');
-      internalRef.current?.focus();
-    };
+      return;
+    }
+    onKeyDown?.(event);
+  };
 
-    const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-      if (event.key === 'Escape' && value) {
-        event.preventDefault();
-        event.stopPropagation();
-        onValueChange('');
-        return;
-      }
-      onKeyDown?.(event);
-    };
-
-    return (
-      <div className={cn('relative w-full', containerClassName)}>
-        <Search
-          aria-hidden="true"
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-on-surface-variant z-10"
-        />
-        <Input
-          ref={assignRef}
-          type="search"
-          value={value}
-          onChange={e => onValueChange(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={placeholder}
-          className={cn(
-            'w-full pl-9 pr-8 bg-surface-container-low border-outline-variant/70 rounded-lg text-sm [&::-webkit-search-cancel-button]:hidden',
-            inputClassName,
-            className,
-          )}
-          {...rest}
-        />
-        {value.length > 0 && (
-          <button
-            type="button"
-            onClick={handleClear}
-            aria-label={clearLabel}
-            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer z-10"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+  return (
+    <div className={cn('relative w-full', containerClassName)}>
+      <Search
+        aria-hidden="true"
+        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-on-surface-variant z-10"
+      />
+      <Input
+        ref={assignRef}
+        type="search"
+        value={value}
+        onChange={e => onValueChange(e.target.value)}
+        onKeyDown={handleKeyDown}
+        placeholder={placeholder}
+        className={cn(
+          'w-full pl-9 pr-8 bg-surface-container-low border-outline-variant/70 rounded-lg text-sm [&::-webkit-search-cancel-button]:hidden',
+          inputClassName,
+          className,
         )}
-      </div>
-    );
-  },
-);
-SearchInput.displayName = 'SearchInput';
+        {...rest}
+      />
+      {value.length > 0 && (
+        <button
+          type="button"
+          onClick={handleClear}
+          aria-label={clearLabel}
+          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer z-10"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  );
+}

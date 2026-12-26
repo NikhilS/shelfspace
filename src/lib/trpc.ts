@@ -22,7 +22,7 @@ import {
   parseServerTimingHeader,
 } from './diagnosticsSink';
 
-const SLOW_LANE_PREFIXES = ['gemini.', 'metadata.', 'enrichment.'];
+const SLOW_LANE_PREFIXES = ['gemini.', 'catalog.', 'enrichment.'];
 const SLOW_LANE_PROCEDURES = new Set<string>([
   'readingTracker.getRecommendations',
   'readingTracker.searchUnified',
@@ -60,7 +60,7 @@ const PROTECTED_TRPC_NAMESPACES = new Set<string>([
   'staging',
   'oauth',
   'gemini',
-  'metadata',
+  'catalog',
 ]);
 
 export const PUBLIC_TRPC_PROCEDURES = new Set<string>(['auth.publicStatus']);
@@ -126,7 +126,7 @@ export function createDiagnosticsTrpcLink(
 ): TRPCLink<AppRouter> {
   return () => {
     return ({op, next}) => {
-      if (!isDiagnosticsSinkActive() || op.path === 'metadata.debugTelemetry') {
+      if (!isDiagnosticsSinkActive() || op.path === 'catalog.debugTelemetry') {
         return next(op);
       }
 
@@ -389,13 +389,13 @@ function parseTrpcProcedureInfo(urlStr: string): {
       procedures: list.join(', ') || decoded,
       procedureList: list,
       isInternalDebugPoll:
-        list.length === 1 && list[0] === 'metadata.debugTelemetry',
+        list.length === 1 && list[0] === 'catalog.debugTelemetry',
     };
   } catch {
     return {
       procedures: urlStr,
       procedureList: [],
-      isInternalDebugPoll: urlStr.includes('metadata.debugTelemetry'),
+      isInternalDebugPoll: urlStr.includes('catalog.debugTelemetry'),
     };
   }
 }

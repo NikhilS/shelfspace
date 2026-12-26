@@ -88,8 +88,8 @@ export function resolveQueryShardKey(
     return null;
   }
   if (
-    procedure === 'metadata.debugTelemetry' ||
-    procedure === 'metadata.providerCapacities'
+    procedure === 'catalog.debugTelemetry' ||
+    procedure === 'catalog.providerCapacities'
   ) {
     return null;
   }

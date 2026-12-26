@@ -1,5 +1,5 @@
 import type {EnrichmentTier} from '../constants/enrichment';
-import type {CanonicalEnrichmentType} from '../schemas/libraryApi';
+import type {CanonicalEnrichmentType} from '../schemas/enrichmentJob';
 import type {trpc} from './trpc';
 import {
   applySyncChangesDeltaToCaches,
