@@ -179,4 +179,71 @@ describe('DiagnosticsPillPopover', () => {
     fireEvent.keyDown(window, {key: 'Escape'});
     expect(useDebugStore.getState().isDiagnosticsPopoverOpen).toBe(false);
   });
+
+  it('renders git commit and last-change timestamp in both the corner pill and diagnostics popover', async () => {
+    useDebugStore.setState({
+      isDebugMode: true,
+      isDiagnosticsPopoverOpen: true,
+    });
+
+    render(
+      <DiagnosticsPillPopover
+        buildInfo={{
+          commitShort: 'f3393d2',
+          commitFull: 'f3393d22f53da6cbfadc5036eea99eb5e87cd299',
+          isDirty: true,
+          lastChangedAtIso: '2026-12-25T19:14:00.000Z',
+          builtAtIso: '2026-12-25T19:20:00.000Z',
+          source: 'git',
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId('diagnostics-pill-commit')).toHaveTextContent(
+      'f3393d2*',
+    );
+    const buildStrip = screen.getByTestId('diagnostics-build-info');
+    expect(buildStrip).toHaveTextContent('f3393d2*');
+    expect(buildStrip).toHaveTextContent('(dirty)');
+    expect(buildStrip).toHaveTextContent(/Updated /);
+    expect(buildStrip).toHaveAttribute(
+      'title',
+      expect.stringContaining('f3393d22f53da6cbfadc5036eea99eb5e87cd299'),
+    );
+
+    await waitFor(() => {
+      expect(mockDebugTelemetryQuery).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('omits commit badge and shows Local build when not built from git', async () => {
+    useDebugStore.setState({
+      isDebugMode: true,
+      isDiagnosticsPopoverOpen: true,
+    });
+
+    render(
+      <DiagnosticsPillPopover
+        buildInfo={{
+          commitShort: null,
+          commitFull: null,
+          isDirty: false,
+          lastChangedAtIso: '2026-12-25T19:14:00.000Z',
+          builtAtIso: '2026-12-25T19:20:00.000Z',
+          source: 'filesystem',
+        }}
+      />,
+    );
+
+    expect(
+      screen.queryByTestId('diagnostics-pill-commit'),
+    ).not.toBeInTheDocument();
+    const buildStrip = screen.getByTestId('diagnostics-build-info');
+    expect(buildStrip).toHaveTextContent('Local build');
+    expect(buildStrip).toHaveTextContent(/Updated /);
+
+    await waitFor(() => {
+      expect(mockDebugTelemetryQuery).toHaveBeenCalledTimes(1);
+    });
+  });
 });

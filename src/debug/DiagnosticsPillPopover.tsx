@@ -3,6 +3,12 @@ import {RefreshCw, X} from 'lucide-react';
 import {toast} from 'sonner';
 import {Button} from '../components/ui/button';
 import {
+  formatBuildCommitLabel,
+  formatBuildTimestamp,
+  getClientBuildInfo,
+  type ClientBuildInfo,
+} from '../lib/buildInfo';
+import {
   getIdbDiagnosticsSnapshot,
   subscribeIdbDiagnostics,
   type IdbDiagnosticsSnapshot,
@@ -55,7 +61,27 @@ function useServiceWorkerPosture(): SwPosture {
   return posture;
 }
 
-export function DiagnosticsPillPopover() {
+export interface DiagnosticsPillPopoverProps {
+  buildInfo?: ClientBuildInfo;
+}
+
+export function DiagnosticsPillPopover({
+  buildInfo: providedBuildInfo,
+}: DiagnosticsPillPopoverProps = {}) {
+  const buildInfo = providedBuildInfo ?? getClientBuildInfo();
+  const commitLabel = formatBuildCommitLabel(buildInfo);
+  const lastChangedLabel = formatBuildTimestamp(buildInfo.lastChangedAtIso);
+  const buildTooltipParts = [
+    commitLabel
+      ? `Commit: ${buildInfo.commitFull || commitLabel}${buildInfo.isDirty ? ' (uncommitted changes)' : ''}`
+      : 'Build: Local (no git commit)',
+    buildInfo.lastChangedAtIso
+      ? `Last change: ${buildInfo.lastChangedAtIso}`
+      : null,
+    buildInfo.builtAtIso ? `Built: ${buildInfo.builtAtIso}` : null,
+  ].filter(Boolean);
+  const buildTooltip = buildTooltipParts.join('\n');
+
   const {
     isDiagnosticsPopoverOpen,
     toggleDiagnosticsPopover,
@@ -287,6 +313,29 @@ export function DiagnosticsPillPopover() {
             >
               <X className="h-3.5 w-3.5" />
             </button>
+          </div>
+
+          {/* Build Commit & Last Change Metadata */}
+          <div
+            data-testid="diagnostics-build-info"
+            title={buildTooltip}
+            className="px-4 py-2 border-b border-outline-variant/60 bg-surface-container/60 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-on-surface-variant"
+          >
+            <span className="truncate">
+              {commitLabel ? (
+                <>
+                  <span className="text-on-surface font-semibold">
+                    {commitLabel}
+                  </span>
+                  {buildInfo.isDirty && <span> (dirty)</span>}
+                </>
+              ) : (
+                <span className="text-on-surface font-medium">Local build</span>
+              )}
+            </span>
+            <span className="shrink-0 truncate">
+              Updated {lastChangedLabel}
+            </span>
           </div>
 
           {/* Section 1: Local-First Cache & PWA */}
@@ -525,6 +574,7 @@ export function DiagnosticsPillPopover() {
       <button
         id="diagnostics-pill-trigger"
         type="button"
+        title={buildTooltip}
         onClick={toggleDiagnosticsPopover}
         aria-expanded={isDiagnosticsPopoverOpen}
         aria-controls="diagnostics-popover-panel"
@@ -543,6 +593,19 @@ export function DiagnosticsPillPopover() {
           ·
         </span>
         <span className="text-on-surface-variant">Books: {bookCount}</span>
+        {commitLabel && (
+          <>
+            <span aria-hidden="true" className="text-on-surface-variant">
+              ·
+            </span>
+            <span
+              data-testid="diagnostics-pill-commit"
+              className="text-on-surface-variant"
+            >
+              {commitLabel}
+            </span>
+          </>
+        )}
       </button>
     </div>
   );

@@ -13,6 +13,8 @@
     "src/constants/**/*.ts",
     "src/types/**/*.ts",
     "src/lib/swBuildVersion.ts",
+    "src/lib/buildPostProcess.ts",
+    "src/lib/resolveBuildInfo.ts",
     "src/lib/duplicateDetection.ts",
     "src/lib/clustering/**/*.ts",
     "firebase-applet-config.json"

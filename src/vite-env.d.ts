@@ -1,5 +1,16 @@
 /// <reference types="vite/client" />
 
+declare const __BOOKISH_BUILD_INFO__:
+  | {
+      commitShort: string | null;
+      commitFull: string | null;
+      isDirty: boolean;
+      lastChangedAtIso: string;
+      builtAtIso: string;
+      source: 'git' | 'env' | 'filesystem';
+    }
+  | undefined;
+
 interface ImportMetaEnv {
   readonly VITE_USE_FIREBASE_EMULATOR?: string;
   readonly VITE_E2E_BYPASS?: string;

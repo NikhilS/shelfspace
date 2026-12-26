@@ -9,6 +9,7 @@ import {
   precompressDistAssets,
   writeOfflineChunksManifest,
 } from './src/lib/buildPostProcess.ts';
+import {resolveBuildInfo} from './src/lib/resolveBuildInfo.ts';
 import {stampServiceWorkerFile} from './src/lib/swBuildVersion.ts';
 
 function resolveVendorChunkGroup(id: string): string | null {
@@ -101,7 +102,11 @@ function inlineFirebaseAppletConfigInDev(): Plugin {
 }
 
 export default defineConfig(() => {
+  const buildInfo = resolveBuildInfo({cwd: process.cwd()});
   return {
+    define: {
+      __BOOKISH_BUILD_INFO__: JSON.stringify(buildInfo),
+    },
     plugins: [
       inlineFirebaseAppletConfigInDev(),
       react(),
