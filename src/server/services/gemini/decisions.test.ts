@@ -349,6 +349,29 @@ describe('Gemini Decisions API (gemini-decision-1) parity & invariant suite', ()
         endYear: 1945,
         eraName: 'World War II',
       });
+
+      // Reconciles BCE start buckets that contradict a CE era classifier choice
+      const bceMismatch = resolveTemporalFromDecisions(
+        'b-bce-reconcile',
+        {
+          b0_non_hist: {type: 'noul', noul: 0.05},
+          b0_era: {
+            type: 'choice',
+            choice: 'victorian_gilded_meiji',
+            confidence: 0.4,
+            probabilities: {victorian_gilded_meiji: 0.4},
+          },
+          b0_start: {
+            type: 'choice',
+            choice: 'bce_2000_1901',
+            confidence: 0.92,
+            probabilities: {bce_2000_1901: 0.92},
+          },
+        },
+        'b0',
+      );
+      expect(bceMismatch.startYear).toBe(-2000);
+      expect(bceMismatch.eraName).toBe('Bronze Age & Ancient Near East');
     });
 
     it('3. extractBookGeoMetadataBatch + GeoMetadataProvider resolves multi-zone Earth settings with ZERO external geocoder calls', async () => {

@@ -1,6 +1,6 @@
 import {useState, useMemo, useCallback, useEffect, useRef} from 'react';
 import {useParams, useSearchParams} from 'react-router-dom';
-import {BookOpen, Waves} from 'lucide-react';
+import {BookOpen, SlidersHorizontal} from 'lucide-react';
 import {ChronicleSundialIllustration} from '../components/ui/empty-state-illustrations';
 import {Button} from '../components/ui/button';
 import {
@@ -18,6 +18,7 @@ import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
 import {VisualizerWorkspaceLayout} from '../components/visualizer/VisualizerWorkspaceLayout';
 import {BookLoader} from '../components/ui/loader';
+import {getTabPanelAriaProps} from '../lib/tablistA11y';
 import {type Book} from '../types';
 import {
   PRESETS,
@@ -26,28 +27,32 @@ import {
   formatYear,
   TimelinePresetControls,
   TimelineScrubber,
+  type TimelineFocusPreset,
+  type TimelineGroupingScale,
 } from './timeline/TimelineControls';
-import {getTabPanelAriaProps} from '../lib/tablistA11y';
-import {computeRiverGeometry} from './timeline/TimelineEraMarker';
 import {
   TimelineInspectorRail,
   TimelineNonHistoricalAnnex,
 } from './timeline/TimelineBookList';
 import {
   partitionHistoricalBooks,
-  buildTimelineClusters,
-  computeChronologicalGaps,
+  buildAdaptiveValleyClusters,
   computeTimelineStats,
   filterTimelineBooks,
   parsePublicationYear,
   type TimelineMode,
   type TimelineStatusFilter,
 } from './timeline/timelineMath';
-import {TimelineRiverCanvas} from './timeline/TimelineRiverCanvas';
+import {buildValleyGeometry} from './timeline/valleyGeometryBuilder';
+import {
+  TimelineValleyStage,
+  type ValleyNavigationRequest,
+} from './timeline/TimelineValleyStage';
+import {type ValleyCameraSnapshot} from './timeline/valleyTypes';
 
 export {formatYear};
 
-const VALID_PRESETS = new Set(PRESETS.map(p => p.id));
+const VALID_PRESETS = new Set<string>(PRESETS.map(p => p.id));
 const VALID_STATUSES = new Set<TimelineStatusFilter>([
   'all',
   'reading',
@@ -56,14 +61,17 @@ const VALID_STATUSES = new Set<TimelineStatusFilter>([
   'unread',
 ]);
 
-function parseZoomParam(raw: string | null): 1 | 5 | 20 {
+function parseGroupingParam(raw: string | null): TimelineGroupingScale {
+  if (raw === '1') {
+    return '1';
+  }
   if (raw === '5') {
-    return 5;
+    return '5';
   }
   if (raw === '20') {
-    return 20;
+    return '20';
   }
-  return 1;
+  return 'adaptive';
 }
 
 export function TimelineView() {
@@ -88,13 +96,17 @@ export function TimelineView() {
   const [mode, setMode] = useState<TimelineMode>(() =>
     searchParams.get('mode') === 'published' ? 'published' : 'setting',
   );
-  const [zoomLevel, setZoomLevel] = useState<1 | 5 | 20>(() =>
-    parseZoomParam(searchParams.get('zoom')),
+  const [groupingScale, setGroupingScale] = useState<TimelineGroupingScale>(
+    () => parseGroupingParam(searchParams.get('zoom')),
   );
-  const [selectedPreset, setSelectedPreset] = useState<string>(() => {
-    const raw = searchParams.get('preset');
-    return raw && VALID_PRESETS.has(raw) ? raw : 'all';
-  });
+  const [selectedPreset, setSelectedPreset] = useState<TimelineFocusPreset>(
+    () => {
+      const raw = searchParams.get('preset');
+      return raw && VALID_PRESETS.has(raw)
+        ? (raw as TimelineFocusPreset)
+        : 'all';
+    },
+  );
   const [selectedClusterKey, setSelectedClusterKey] = useState<number | null>(
     () => {
       const raw = searchParams.get('era');
@@ -108,7 +120,13 @@ export function TimelineView() {
   const [hoveredClusterKey, setHoveredClusterKey] = useState<number | null>(
     null,
   );
-  const [activeSpanArcId, setActiveSpanArcId] = useState<string | null>(null);
+  const [highlightedBookId, setHighlightedBookId] = useState<string | null>(
+    null,
+  );
+  const [activeSpanBridgeId, setActiveSpanBridgeId] = useState<string | null>(
+    null,
+  );
+  const [isMobileDirectoryOpen, setIsMobileDirectoryOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState(
     () => searchParams.get('q') ?? '',
   );
@@ -120,15 +138,26 @@ export function TimelineView() {
   });
   const [isNonHistoricalCollapsed, setIsNonHistoricalCollapsed] =
     useState(true);
-  const [stageWidth, setStageWidth] = useState<number>(780);
-
-  const stageContainerRef = useRef<HTMLDivElement | null>(null);
+  const [artSeed, setArtSeed] = useState<number>(() =>
+    Math.floor(Math.random() * 100000),
+  );
+  const [shuffleCount, setShuffleCount] = useState<number>(0);
+  const [cameraSnapshot, setCameraSnapshot] = useState<ValleyCameraSnapshot>({
+    s: 0.1,
+    panX: 0,
+    zoom: 1,
+    focalYear: null,
+    focalEraKey: null,
+  });
+  const [navigationRequest, setNavigationRequest] =
+    useState<ValleyNavigationRequest | null>(null);
+  const navNonceRef = useRef(0);
 
   // Sync timeline filters and active era to URL search params cleanly
   useEffect(() => {
     const nextMode = mode === 'setting' ? null : mode;
     const nextPreset = selectedPreset === 'all' ? null : selectedPreset;
-    const nextZoom = zoomLevel === 1 ? null : String(zoomLevel);
+    const nextZoom = groupingScale === 'adaptive' ? null : groupingScale;
     const nextEra =
       selectedClusterKey !== null ? String(selectedClusterKey) : null;
     const nextStatus = statusFilter === 'all' ? null : statusFilter;
@@ -163,36 +192,13 @@ export function TimelineView() {
   }, [
     mode,
     selectedPreset,
-    zoomLevel,
+    groupingScale,
     selectedClusterKey,
     statusFilter,
     searchQuery,
     searchParams,
     setSearchParams,
   ]);
-
-  useEffect(() => {
-    const el = stageContainerRef.current;
-    if (!el) {
-      return;
-    }
-
-    const updateWidth = () => {
-      if (el.clientWidth && el.clientWidth > 200) {
-        setStageWidth(prev =>
-          Math.abs(prev - el.clientWidth) < 2 ? prev : el.clientWidth,
-        );
-      }
-    };
-    updateWidth();
-
-    if (typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(updateWidth);
-      observer.observe(el);
-      return () => observer.disconnect();
-    }
-    return undefined;
-  }, [books.length, mode]);
 
   const filterTemporalPredicate = useCallback(
     (b: Book) => !b.temporalMetadata,
@@ -268,8 +274,8 @@ export function TimelineView() {
     autoTrigger: isDrainingQueue,
     autoReattach: true,
     canEdit: Boolean(effectiveCanEditEnrichment && hasAiPlan),
-    successToastMessage: 'Historical temporal analysis complete!',
-    errorToastMessage: 'Analysis backfill failed',
+    successToastMessage: 'Historical timeline mapping complete!',
+    errorToastMessage: 'Historical mapping failed',
     onComplete: handleEnrichmentComplete,
     onCancel: handleEnrichmentCancel,
   });
@@ -303,24 +309,22 @@ export function TimelineView() {
     triggerBackfill,
   ]);
 
-  const handlePresetSelect = (presetId: string) => {
-    setSelectedPreset(presetId);
+  const handlePresetSelect = useCallback((presetId: string) => {
+    const resolved: TimelineFocusPreset = VALID_PRESETS.has(presetId)
+      ? (presetId as TimelineFocusPreset)
+      : 'all';
+    setSelectedPreset(resolved);
     setSelectedClusterKey(null);
-    setActiveSpanArcId(null);
-    const preset = PRESETS.find(p => p.id === presetId);
-    if (preset) {
-      setZoomLevel(preset.zoom);
-    }
-  };
+    setHighlightedBookId(null);
+    setActiveSpanBridgeId(null);
+  }, []);
 
-  const handleModeChange = (nextMode: TimelineMode) => {
+  const handleModeChange = useCallback((nextMode: TimelineMode) => {
     setMode(nextMode);
     setSelectedClusterKey(null);
-    setActiveSpanArcId(null);
-    if (nextMode === 'published' && zoomLevel === 1) {
-      setZoomLevel(20);
-    }
-  };
+    setHighlightedBookId(null);
+    setActiveSpanBridgeId(null);
+  }, []);
 
   const publishableCount = useMemo(
     () =>
@@ -340,13 +344,13 @@ export function TimelineView() {
 
   const clusters = useMemo(
     () =>
-      buildTimelineClusters(historicalBooks, zoomLevel, selectedPreset, mode),
-    [historicalBooks, zoomLevel, selectedPreset, mode],
-  );
-
-  const chronologicalGaps = useMemo(
-    () => computeChronologicalGaps(clusters, zoomLevel),
-    [clusters, zoomLevel],
+      buildAdaptiveValleyClusters(
+        historicalBooks,
+        selectedPreset,
+        mode,
+        groupingScale,
+      ),
+    [historicalBooks, selectedPreset, mode, groupingScale],
   );
 
   const timelineStats = useMemo(
@@ -354,65 +358,147 @@ export function TimelineView() {
     [clusters],
   );
 
-  const riverGeometry = useMemo(
-    () => computeRiverGeometry(clusters, stageWidth),
-    [clusters, stageWidth],
+  const valleyGeometry = useMemo(
+    () => buildValleyGeometry(clusters, mode, artSeed, shuffleCount === 0),
+    [clusters, mode, artSeed, shuffleCount],
   );
 
-  const selectedCluster = useMemo(() => {
+  const selectedEraNode = useMemo(() => {
     if (selectedClusterKey === null) {
       return null;
     }
-    return clusters.find(c => c.key === selectedClusterKey) || null;
-  }, [clusters, selectedClusterKey]);
+    return (
+      valleyGeometry.eraNodes.find(n => n.cluster.key === selectedClusterKey) ??
+      null
+    );
+  }, [valleyGeometry.eraNodes, selectedClusterKey]);
 
-  const handleJumpToCluster = useCallback((clusterKey: number) => {
+  const selectedCluster = selectedEraNode?.cluster ?? null;
+
+  const focalEraNode = useMemo(() => {
+    if (valleyGeometry.eraNodes.length === 0) {
+      return null;
+    }
+    const targetKey = hoveredClusterKey ?? cameraSnapshot.focalEraKey;
+    if (targetKey !== null) {
+      const matched = valleyGeometry.eraNodes.find(
+        n => n.cluster.key === targetKey,
+      );
+      if (matched) {
+        return matched;
+      }
+    }
+    return valleyGeometry.eraNodes[0];
+  }, [valleyGeometry.eraNodes, hoveredClusterKey, cameraSnapshot.focalEraKey]);
+
+  const handleSelectCluster = useCallback((clusterKey: number | null) => {
     setSelectedClusterKey(clusterKey);
-    const el = document.getElementById(`river-dock-${clusterKey}`);
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({behavior: 'smooth', block: 'center'});
+    setActiveSpanBridgeId(null);
+    if (clusterKey === null) {
+      setHighlightedBookId(null);
     }
   }, []);
 
-  const handleSelectSpanArc = useCallback(
-    (arcId: string, clusterKey: number) => {
-      setActiveSpanArcId(arcId);
+  const handleJumpToCluster = useCallback((clusterKey: number) => {
+    setSelectedClusterKey(clusterKey);
+    setHighlightedBookId(null);
+    navNonceRef.current += 1;
+    setNavigationRequest({
+      type: 'era',
+      clusterKey,
+      nonce: navNonceRef.current,
+    });
+  }, []);
+
+  const handleScrubProgress = useCallback(
+    (progress: number, immediate = false) => {
+      navNonceRef.current += 1;
+      setNavigationRequest({
+        type: 'progress',
+        progress,
+        immediate,
+        nonce: navNonceRef.current,
+      });
+    },
+    [],
+  );
+
+  const handleSelectSpanBridge = useCallback(
+    (bridgeId: string, clusterKey: number) => {
+      setActiveSpanBridgeId(bridgeId);
       handleJumpToCluster(clusterKey);
     },
     [handleJumpToCluster],
   );
 
-  const maxClusterCount = useMemo(() => {
-    if (clusters.length === 0) {
-      return 1;
-    }
-    return Math.max(1, ...clusters.map(c => c.books.length));
-  }, [clusters]);
+  const handleSelectBook = useCallback((bookId: string, clusterKey: number) => {
+    setSelectedClusterKey(clusterKey);
+    setHighlightedBookId(bookId);
+    setActiveSpanBridgeId(null);
+  }, []);
 
-  const hasActiveFilter = Boolean(searchQuery.trim() || statusFilter !== 'all');
+  const hasActiveFilter = Boolean(
+    searchQuery.trim() ||
+    statusFilter !== 'all' ||
+    selectedPreset !== 'all' ||
+    mode !== 'setting' ||
+    groupingScale !== 'adaptive',
+  );
+  const missingTemporalCount = isBooksLoading
+    ? 0
+    : temporalQueueSummary.totalMissingCount;
+  const inspectorSheetOpen = Boolean(selectedCluster || isMobileDirectoryOpen);
+
+  const handleScrollToControls = useCallback(() => {
+    const el = document.getElementById('timeline-controls-section');
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({behavior: 'smooth', block: 'start'});
+    }
+  }, []);
+
+  const handleClearFilters = useCallback(() => {
+    setSearchQuery('');
+    setStatusFilter('all');
+    setSelectedPreset('all');
+    setGroupingScale('adaptive');
+    setMode('setting');
+    setSelectedClusterKey(null);
+    setHighlightedBookId(null);
+    setActiveSpanBridgeId(null);
+  }, []);
 
   return (
-    <div className="layout-page-content" id="timeline-layout">
-      {/* 1. Cartographic Header & Cross-Visualizer Navigation */}
-      <div className="layout-header border-none flex flex-col lg:flex-row lg:justify-between lg:items-start gap-4 pb-2">
-        <div>
+    <div
+      className="flex-1 min-w-0 w-full max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 pt-3 sm:pt-4 pb-10"
+      id="timeline-layout"
+    >
+      {/* 1. Ultra-Compact Single-Strip Header so the Chronicle River Leads Immediately Above the Fold */}
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
           <BackToLibrary
             libraryId={libraryId}
             label={isReadingMode ? 'Back to Reading Room' : 'Back to Library'}
-            className="mb-2"
+            className="mb-0"
           />
-          <h1 className="layout-header-title text-balance">
+          <span
+            aria-hidden="true"
+            className="text-outline-variant hidden sm:inline"
+          >
+            ·
+          </span>
+          <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-on-surface leading-tight text-balance">
             Historical Timeline
           </h1>
-          <p className="layout-header-subtitle max-w-2xl">
+          <span className="sr-only">
             {isReadingMode
-              ? 'Follow your reading life through history—from ancient eras to the modern day—along a winding river of time.'
-              : 'Follow your books through history—from ancient eras to the modern day—along a winding river of time.'}
-          </p>
+              ? 'Follow your reading life through history—scroll south from ancient headwaters to the modern day along an illustrated chronicle river.'
+              : 'Follow your books through history—scroll south from ancient headwaters to the modern day along an illustrated chronicle river.'}
+          </span>
+        </div>
 
-          {/* Unboxed Archival Metrics Strip (Zero-Pill Discipline) */}
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
           {!isBooksLoading && timelineStats.totalHistorical > 0 && (
-            <div className="mt-4 pt-3 border-t border-outline-variant/40 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant font-sans">
+            <div className="hidden md:flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-on-surface-variant font-sans">
               <span>
                 <strong className="font-mono tabular-nums text-on-surface font-semibold">
                   {timelineStats.totalHistorical}
@@ -423,18 +509,12 @@ export function TimelineView() {
                 ·
               </span>
               <span>
-                Earliest:{' '}
                 <strong className="font-mono tabular-nums text-on-surface font-semibold">
                   {timelineStats.earliestYear !== null
                     ? formatYear(timelineStats.earliestYear)
                     : '—'}
-                </strong>
-              </span>
-              <span aria-hidden="true" className="text-outline-variant">
-                ·
-              </span>
-              <span>
-                Latest:{' '}
+                </strong>{' '}
+                →{' '}
                 <strong className="font-mono tabular-nums text-on-surface font-semibold">
                   {timelineStats.latestYear !== null
                     ? formatYear(timelineStats.latestYear)
@@ -448,94 +528,42 @@ export function TimelineView() {
                 <strong className="font-mono tabular-nums text-on-surface font-semibold">
                   {clusters.length}
                 </strong>{' '}
-                {clusters.length === 1 ? 'Epoch Bend' : 'Epoch Bends'}
+                {clusters.length === 1 ? 'Era' : 'Eras'}
               </span>
-              {timelineStats.totalSpanning > 0 && (
-                <>
-                  <span aria-hidden="true" className="text-outline-variant">
-                    ·
-                  </span>
-                  <span>
-                    <strong className="font-mono tabular-nums text-primary font-semibold">
-                      {timelineStats.totalSpanning}
-                    </strong>{' '}
-                    Multi-Era Span{' '}
-                    {timelineStats.totalSpanning === 1 ? 'Arc' : 'Arcs'}
-                  </span>
-                </>
-              )}
             </div>
           )}
-        </div>
 
-        {isReadingMode && (
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {isReadingMode && (
             <ReadingScopeToggle
               readAndReadingCount={readAndReadingCount}
               wantToReadCount={wantToReadCount}
               includeWantToRead={includeWantToRead}
               onToggleWantToRead={setIncludeWantToRead}
             />
-          </div>
-        )}
+          )}
+
+          <button
+            type="button"
+            onClick={handleScrollToControls}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-sans font-medium transition-colors cursor-pointer ${
+              hasActiveFilter || isBackfilling
+                ? 'bg-surface-container border-tertiary/60 text-tertiary font-semibold'
+                : 'bg-surface border-outline-variant/60 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>
+              {isBackfilling
+                ? 'Mapping…'
+                : missingTemporalCount > 0 && !hasActiveFilter
+                  ? `Filters · ${missingTemporalCount} unmapped`
+                  : 'Filters'}
+            </span>
+          </button>
+        </div>
       </div>
 
-      {/* 2-State Action CTA / Live Progress Banner (Story Setting Era enrichment) */}
-      <BulkEnrichmentBanner
-        isBackfilling={isBackfilling}
-        completed={backfillProgress.completed}
-        failed={backfillProgress.failed}
-        total={backfillProgress.total}
-        activeWave={activeWave}
-        title="Scanning Literary Chronologies"
-        description="Mapping historical eras..."
-        colorTheme="indigo"
-        className="ml-1 mb-5"
-        inFlightCount={inFlightCount}
-        missingCount={
-          isBooksLoading ? 0 : temporalQueueSummary.totalMissingCount
-        }
-        missingLabel="historical eras"
-        ctaButtonLabel="Map Historical Eras"
-        canEdit={effectiveCanEditEnrichment}
-        hasAiPlan={hasAiPlan}
-        requiresAiPlan={true}
-        isOnline={isOnline}
-        onStartEnrichment={handleStartEnrichment}
-        onCancel={() => void cancelEnrichment()}
-      />
-
-      {/* Unified Mode, Preset, Scale, Search & Reading Status Toolbar */}
-      <TimelinePresetControls
-        mode={mode}
-        selectedPreset={selectedPreset}
-        zoomLevel={zoomLevel}
-        searchQuery={searchQuery}
-        statusFilter={statusFilter}
-        onModeChange={handleModeChange}
-        onPresetSelect={handlePresetSelect}
-        onZoomChange={z => {
-          setZoomLevel(z);
-          setSelectedClusterKey(null);
-          setActiveSpanArcId(null);
-        }}
-        onSearchChange={setSearchQuery}
-        onStatusFilterChange={setStatusFilter}
-      />
-
-      {/* 2. Interactive Century Scrubber & Hydrographic Minimap Bar */}
-      {!isBooksLoading && (
-        <TimelineScrubber
-          clusters={clusters}
-          selectedClusterKey={selectedClusterKey}
-          hoveredClusterKey={hoveredClusterKey}
-          maxClusterCount={maxClusterCount}
-          onJumpToCluster={handleJumpToCluster}
-          onHoverCluster={setHoveredClusterKey}
-        />
-      )}
-
-      {/* 3. Stable Non-Thrashing Workspace Split (River Stage + Persistent Curatorial Rail / Mobile Sheet) */}
+      {/* 2. Pinned Valley Profile Scrubber + Vertical Scroll Chronicle River Workspace (Hero Focus) */}
       <div
         {...getTabPanelAriaProps(
           TIMELINE_PRESET_TAB_PREFIX,
@@ -543,173 +571,205 @@ export function TimelineView() {
           TIMELINE_PRESET_PANEL_ID,
         )}
       >
+        {!isBooksLoading && clusters.length > 0 && (
+          <TimelineScrubber
+            eraNodes={valleyGeometry.eraNodes}
+            selectedClusterKey={selectedClusterKey}
+            focalEraKey={cameraSnapshot.focalEraKey}
+            hoveredClusterKey={hoveredClusterKey}
+            cameraProgress={cameraSnapshot.s}
+            cameraZoom={cameraSnapshot.zoom}
+            onJumpToCluster={handleJumpToCluster}
+            onScrubProgress={handleScrubProgress}
+            onHoverCluster={setHoveredClusterKey}
+          />
+        )}
+
         <VisualizerWorkspaceLayout
           desktopRailMode="persistent-rail"
-          inspectorOpen={Boolean(selectedCluster)}
+          railClassName="lg:sticky lg:top-[176px]"
+          inspectorOpen={inspectorSheetOpen}
           onInspectorOpenChange={open => {
             if (!open) {
               setSelectedClusterKey(null);
-              setActiveSpanArcId(null);
+              setHighlightedBookId(null);
+              setActiveSpanBridgeId(null);
+              setIsMobileDirectoryOpen(false);
             }
           }}
           mobileSheet={true}
-          mobileSheetTitle={selectedCluster?.label ?? 'Epoch Books'}
+          mobileSheetTitle={selectedCluster?.label ?? 'Chronicle Directory'}
           mobileSheetDescription={
             selectedCluster
               ? `${selectedCluster.books.length} ${selectedCluster.books.length === 1 ? 'book' : 'books'} in ${selectedCluster.label}`
-              : 'Inspect books in this historical epoch.'
+              : 'Browse historical eras and multi-era journeys.'
           }
           mobileSheetAriaLabel={
             selectedCluster
               ? `Epoch books: ${selectedCluster.label}`
-              : undefined
+              : 'Chronicle overview'
           }
           stage={
-            <div className="bg-surface-container-lowest rounded-3xl p-3 sm:p-8 border border-outline-variant/40 min-h-[540px] relative overflow-hidden">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 opacity-25"
-                style={{
-                  backgroundImage:
-                    'linear-gradient(to right, color-mix(in srgb, var(--color-outline-variant) 26%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, var(--color-outline-variant) 26%, transparent) 1px, transparent 1px)',
-                  backgroundSize: '72px 72px',
+            isBooksLoading ? (
+              <div className="bento-card min-h-[480px] flex flex-col items-center justify-center p-8">
+                <BookLoader size="lg" className="mb-4" />
+                <p className="text-on-surface-variant text-sm font-medium">
+                  Charting your river of history...
+                </p>
+              </div>
+            ) : clusters.length > 0 ? (
+              <TimelineValleyStage
+                geometry={valleyGeometry}
+                totalBooks={timelineStats.totalHistorical}
+                modeLabel={
+                  mode === 'published'
+                    ? 'Publication Chronology'
+                    : 'Historical Eras & Spans'
+                }
+                selectedClusterKey={selectedClusterKey}
+                hoveredClusterKey={hoveredClusterKey}
+                highlightedBookId={highlightedBookId}
+                activeSpanBridgeId={activeSpanBridgeId}
+                navigationRequest={navigationRequest}
+                onSelectCluster={handleSelectCluster}
+                onHoverCluster={setHoveredClusterKey}
+                onSelectBook={handleSelectBook}
+                onShuffleArt={() => {
+                  setArtSeed(prev => prev + 1);
+                  setShuffleCount(prev => prev + 1);
                 }}
+                onOpenMobileDirectory={() => setIsMobileDirectoryOpen(true)}
+                onCameraSnapshotChange={setCameraSnapshot}
               />
-
-              {isBooksLoading ? (
-                <div className="absolute inset-0 flex flex-col items-center justify-center p-8 bg-background/60 rounded-3xl z-20">
-                  <BookLoader size="lg" className="mb-4" />
-                  <p className="text-on-surface-variant text-sm font-medium">
-                    Charting chronological river bends...
-                  </p>
-                </div>
-              ) : (
-                <div className="relative z-10">
-                  {clusters.length > 0 ? (
-                    <div className="relative w-full">
-                      <div className="flex items-center justify-between text-xs font-mono tabular-nums text-on-surface-variant pb-4 mb-2 border-b border-outline-variant/30">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Waves className="w-3.5 h-3.5 text-atlas" />
-                          <span>
-                            EARLIEST · {formatYear(clusters[0].minYear)}
-                          </span>
-                        </span>
-                        <span className="hidden sm:inline">
-                          {mode === 'published'
-                            ? 'PUBLICATION CHRONOLOGY'
-                            : 'HISTORICAL ERAS & SPANS'}
-                        </span>
-                        <span>
-                          SCALE ·{' '}
-                          {zoomLevel === 1
-                            ? '500 YR / BEND'
-                            : zoomLevel === 5
-                              ? '100 YR / BEND'
-                              : '10 YR / BEND'}
-                        </span>
-                      </div>
-
-                      <TimelineRiverCanvas
-                        clusters={clusters}
-                        riverGeometry={riverGeometry}
-                        chronologicalGaps={chronologicalGaps}
-                        selectedClusterKey={selectedClusterKey}
-                        hoveredClusterKey={hoveredClusterKey}
-                        activeSpanArcId={activeSpanArcId}
-                        onSelectCluster={key => {
-                          setSelectedClusterKey(key);
-                          setActiveSpanArcId(null);
-                        }}
-                        onHoverCluster={setHoveredClusterKey}
-                        onSelectSpanArc={handleSelectSpanArc}
-                        stageContainerRef={stageContainerRef}
-                      />
-
-                      <div className="flex items-center justify-between text-xs font-mono tabular-nums text-on-surface-variant pt-4 mt-2 border-t border-outline-variant/30">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Waves className="w-3.5 h-3.5 text-atlas" />
-                          <span>
-                            LATEST ·{' '}
-                            {formatYear(
-                              clusters[clusters.length - 1]?.maxYear ?? 2025,
-                            )}
-                          </span>
-                        </span>
-                        <span>
-                          {timelineStats.totalHistorical}{' '}
-                          {timelineStats.totalHistorical === 1
-                            ? 'BOOK'
-                            : 'BOOKS'}{' '}
-                          CHARTED
-                        </span>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col items-center justify-center py-24 text-center">
-                      <ChronicleSundialIllustration className="mb-3" />
-                      <h4 className="text-base font-display font-semibold text-on-surface">
-                        {hasActiveFilter
-                          ? 'No Books Match Your Timeline Filters'
-                          : mode === 'published'
-                            ? 'No Publication Years Found'
-                            : 'No Historical Eras Mapped Yet'}
-                      </h4>
-                      <p className="text-xs text-on-surface-variant max-w-sm mt-1 leading-relaxed">
-                        {hasActiveFilter
-                          ? 'Try clearing your search term or switching the reading status filter.'
-                          : selectedPreset === 'bce'
-                            ? isReadingMode
-                              ? 'No books on your reading shelf are set in the Ancient or BCE era.'
-                              : 'No books in this library are set in the Ancient or BCE era.'
-                            : selectedPreset === 'modern'
-                              ? 'No charted books fall in 1800 CE or later under the current mode.'
-                              : mode === 'published'
-                                ? 'Add publication dates to your books to plot them chronologically.'
-                                : isReadingMode
-                                  ? 'Track books set in a historical period—or switch to Publication Year view.'
-                                  : 'Add books set in a historical period—or switch to Publication Year view.'}
-                      </p>
-                      {mode === 'setting' &&
-                        !hasActiveFilter &&
-                        selectedPreset === 'all' &&
-                        publishableCount > 0 && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleModeChange('published')}
-                            className="mt-4 gap-1.5 rounded-lg"
-                          >
-                            <BookOpen className="w-3.5 h-3.5" />
-                            <span>
-                              Explore by Publication Year ({publishableCount})
-                            </span>
-                          </Button>
-                        )}
-                    </div>
+            ) : (
+              <div className="bg-surface-container-lowest rounded-3xl border border-outline-variant/40 flex flex-col items-center justify-center py-24 px-6 text-center">
+                <ChronicleSundialIllustration className="mb-3" />
+                <h4 className="text-base font-display font-semibold text-on-surface">
+                  {hasActiveFilter
+                    ? 'No Books Match Your Timeline Filters'
+                    : mode === 'published'
+                      ? 'No Publication Years Found'
+                      : 'No Historical Eras Mapped Yet'}
+                </h4>
+                <p className="text-xs text-on-surface-variant max-w-sm mt-1 leading-relaxed">
+                  {hasActiveFilter
+                    ? 'Try clearing your search term, preset, or reading status filter.'
+                    : selectedPreset === 'bce'
+                      ? isReadingMode
+                        ? 'No books on your reading shelf are set in the Ancient or BCE era.'
+                        : 'No books in this library are set in the Ancient or BCE era.'
+                      : selectedPreset === 'modern'
+                        ? 'No charted books fall in 1800 CE or later under the current mode.'
+                        : mode === 'published'
+                          ? 'Add publication dates to your books to plot them chronologically.'
+                          : isReadingMode
+                            ? 'Track books set in a historical period—or switch to Publication Year view.'
+                            : 'Add books set in a historical period—or switch to Publication Year view.'}
+                </p>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  {hasActiveFilter && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleClearFilters}
+                      className="rounded-lg"
+                    >
+                      Reset Filters
+                    </Button>
                   )}
+                  {mode === 'setting' &&
+                    !hasActiveFilter &&
+                    selectedPreset === 'all' &&
+                    publishableCount > 0 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleModeChange('published')}
+                        className="gap-1.5 rounded-lg"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>
+                          Explore by Publication Year ({publishableCount})
+                        </span>
+                      </Button>
+                    )}
                 </div>
-              )}
-            </div>
+              </div>
+            )
           }
           inspector={
             <TimelineInspectorRail
               libraryId={libraryId}
               mode={mode}
               selectedCluster={selectedCluster}
+              selectedEraNode={selectedEraNode}
+              focalEraNode={focalEraNode}
+              highlightedBookId={highlightedBookId}
               clusters={clusters}
-              spanArcs={riverGeometry.spanArcs}
-              activeSpanArcId={activeSpanArcId}
+              spanBridges={valleyGeometry.spanBridges}
+              activeSpanBridgeId={activeSpanBridgeId}
               onClose={() => {
                 setSelectedClusterKey(null);
-                setActiveSpanArcId(null);
+                setHighlightedBookId(null);
+                setActiveSpanBridgeId(null);
+                setIsMobileDirectoryOpen(false);
               }}
               onJumpToCluster={handleJumpToCluster}
-              onSelectSpanArc={handleSelectSpanArc}
+              onSelectSpanBridge={handleSelectSpanBridge}
             />
           }
         />
       </div>
+
+      {/* 3. Below-the-Visual Controls: Filters, Mode, Presets, Search & Missing-Metadata Enrichment */}
+      <section
+        id="timeline-controls-section"
+        aria-label="Timeline filters and historical era mapping"
+        className="mt-8 space-y-4 scroll-mt-24"
+      >
+        <TimelinePresetControls
+          mode={mode}
+          selectedPreset={selectedPreset}
+          groupingScale={groupingScale}
+          searchQuery={searchQuery}
+          statusFilter={statusFilter}
+          className="mb-0"
+          onModeChange={handleModeChange}
+          onPresetSelect={handlePresetSelect}
+          onGroupingChange={nextScale => {
+            setGroupingScale(nextScale);
+            setSelectedClusterKey(null);
+            setHighlightedBookId(null);
+            setActiveSpanBridgeId(null);
+          }}
+          onSearchChange={setSearchQuery}
+          onStatusFilterChange={setStatusFilter}
+        />
+
+        <BulkEnrichmentBanner
+          isBackfilling={isBackfilling}
+          completed={backfillProgress.completed}
+          failed={backfillProgress.failed}
+          total={backfillProgress.total}
+          activeWave={activeWave}
+          title="Scanning Literary Chronologies"
+          description="Mapping historical eras..."
+          colorTheme="indigo"
+          className="mb-0"
+          inFlightCount={inFlightCount}
+          missingCount={missingTemporalCount}
+          missingLabel="historical eras"
+          ctaButtonLabel="Map Historical Eras"
+          canEdit={effectiveCanEditEnrichment}
+          hasAiPlan={hasAiPlan}
+          requiresAiPlan={true}
+          isOnline={isOnline}
+          onStartEnrichment={handleStartEnrichment}
+          onCancel={() => void cancelEnrichment()}
+        />
+      </section>
 
       {!isBooksLoading && (
         <TimelineNonHistoricalAnnex

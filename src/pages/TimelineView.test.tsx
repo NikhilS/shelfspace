@@ -1,12 +1,5 @@
 import {beforeEach, describe, it, expect, vi} from 'vitest';
-import {
-  act,
-  render,
-  screen,
-  fireEvent,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import {act, render, screen, fireEvent, waitFor} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {TimelineView} from './TimelineView';
 
@@ -141,7 +134,8 @@ describe('TimelineView', () => {
       isBooksLoading: false,
     });
   });
-  it('renders the D3 + HTML5 Canvas meandering river timeline view with century scrubber, riverbank docks, and presets', async () => {
+
+  it('renders the Chronicle River timeline with presets, Valley Profile scrubber, era landmarks, and persistent Chronicle Directory rail', async () => {
     const {trpcVanilla} = await import('../lib/trpc');
     render(
       <MemoryRouter initialEntries={['/library/lib-1/timeline']}>
@@ -157,35 +151,53 @@ describe('TimelineView', () => {
 
     expect(screen.getByText('Back to Library')).toBeInTheDocument();
     expect(screen.getByText('Historical Timeline')).toBeInTheDocument();
-    expect(screen.getByText('All-Time Focus')).toBeInTheDocument();
-    expect(screen.getByText('Ancient & BCE Era')).toBeInTheDocument();
-    expect(screen.getByText('Century Highlights')).toBeInTheDocument();
-    expect(screen.getByText('Jump to Era')).toBeInTheDocument();
-    expect(screen.getAllByText('Roman Empire').length).toBeGreaterThan(0);
-    expect(screen.getByText('Span Arc:')).toBeInTheDocument();
-    // Semantic grouping scale control replaces raw 1x/5x/20x slider
+    expect(screen.getByText('All History')).toBeInTheDocument();
+    expect(screen.getByText('Ancient & BCE')).toBeInTheDocument();
+    expect(screen.getByText('Modern Decades')).toBeInTheDocument();
+    expect(screen.getByText('Valley Profile')).toBeInTheDocument();
+    expect(screen.getByTestId('timeline-pinned-scrubber')).toBeInTheDocument();
+    expect(screen.getByTestId('timeline-scroll-runway')).toBeInTheDocument();
     expect(
-      screen.getByRole('radio', {name: '500-Year Eras'}),
+      screen.getByTestId('timeline-chapter-cartouche'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId('timeline-passing-through-card'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Chronicle River')).toBeInTheDocument();
+    expect(screen.getByText('Valley Vista')).toBeInTheDocument();
+    expect(
+      screen.getAllByText('Roman Empire & Han Dynasty').length,
+    ).toBeGreaterThan(0);
+
+    // Visual stage renders BEFORE filters and controls so opening the page focuses on the river
+    const runwayEl = screen.getByTestId('timeline-scroll-runway');
+    const controlsSection = screen.getByRole('region', {
+      name: /Timeline filters and historical era mapping/i,
+    });
+    expect(
+      runwayEl.compareDocumentPosition(controlsSection) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    expect(
+      screen.getByRole('region', {
+        name: /Interactive Chronicle River Timeline/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('radio', {name: 'Organic Eras'}),
     ).toBeInTheDocument();
     expect(screen.getByRole('radio', {name: 'Centuries'})).toBeInTheDocument();
     expect(screen.getByRole('radio', {name: 'Decades'})).toBeInTheDocument();
-    // Story Setting Era / Publication Year axis switcher
     expect(
       screen.getByRole('radio', {name: /Publication Year/i}),
     ).toBeInTheDocument();
-    // Persistent Chronicle Directory rail renders cleanly when no era is selected
     expect(
       screen.getByRole('complementary', {name: /Chronicle overview/i}),
     ).toBeInTheDocument();
-    // Single keyboard button stop inside the river bend dock (harbor buoy is visual-only, not a duplicate tab stop)
-    const riverDock = document.getElementById('river-dock-0');
-    expect(riverDock).not.toBeNull();
-    if (riverDock) {
-      expect(within(riverDock).getAllByRole('button')).toHaveLength(1);
-    }
   });
 
-  it('opens the Epoch Curatorial Drawer on desktop and Radix Mobile Bottom Sheet on mobile viewports when a peninsula dock is clicked', async () => {
+  it('opens the Epoch Curatorial Rail on desktop and Radix Mobile Bottom Sheet on mobile viewports when an era landmark is clicked', async () => {
     const {trpcVanilla} = await import('../lib/trpc');
     const desktopRender = render(
       <MemoryRouter initialEntries={['/library/lib-1/timeline']}>
@@ -199,19 +211,19 @@ describe('TimelineView', () => {
       expect(trpcVanilla.enrichment.getJobStatus.query).toHaveBeenCalled();
     });
 
-    const inspectBtn = screen.getByRole('button', {
-      name: /Inspect Roman Empire/i,
+    const exploreBtn = screen.getByRole('button', {
+      name: /Explore Roman Empire/i,
     });
-    fireEvent.click(inspectBtn);
+    fireEvent.click(exploreBtn);
 
     expect(
       screen.getByRole('complementary', {
-        name: /Selected epoch: Roman Empire/i,
+        name: /Selected epoch: Roman Empire & Han Dynasty/i,
       }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('dialog', {
-        name: /Epoch books: Roman Empire/i,
+        name: /Epoch books: Roman Empire & Han Dynasty/i,
       }),
     ).not.toBeInTheDocument();
     expect(
@@ -247,7 +259,7 @@ describe('TimelineView', () => {
 
       fireEvent.click(
         screen.getByRole('button', {
-          name: /Inspect Roman Empire/i,
+          name: /Explore Roman Empire/i,
         }),
       );
 

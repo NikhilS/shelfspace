@@ -45,6 +45,11 @@ export function ScrollToTop() {
       return undefined;
     }
 
+    // 1b. Preserve vertical scroll position when updating timeline query params (?era=, ?q=, etc.)
+    if (prevPathname === pathname && pathname.endsWith('/timeline')) {
+      return undefined;
+    }
+
     const store = useCoverTransitionStore.getState();
 
     // 2. Forward transition into Book Details: preserve originating shelf scroll
