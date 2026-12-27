@@ -54,8 +54,12 @@ export function countTemporalBooks(books: Book[]): number {
 export function countGeoLocations(books: Book[]): number {
   let count = 0;
   for (const book of books) {
-    if (book.geoMetadata?.locations?.length) {
-      count += book.geoMetadata.locations.length;
+    const countries = book.geoMetadata?.countries;
+    if (!countries?.length) {
+      continue;
+    }
+    for (const country of countries) {
+      count += Math.max(1, country.sublocations?.length ?? 0);
     }
   }
   return count;

@@ -77,11 +77,19 @@ describe('Unmocked Enrichment Pipeline Integration (Coordinator -> EnrichmentSer
       for (const b of books) {
         out[b.id] = {
           isNonEarth: false,
-          locations: [
+          countries: [
             {
-              name: 'London, UK',
-              adminLevel: 'city',
-              coordinates: {lat: 51.5072, lng: -0.1276},
+              countryCode: 'GB',
+              name: 'United Kingdom',
+              macroRegion: 'Europe',
+              coordinates: {lat: 54.2361, lng: -2.5479},
+              sublocations: [
+                {
+                  name: 'London',
+                  adminLevel: 'city',
+                  coordinates: {lat: 51.5072, lng: -0.1276},
+                },
+              ],
             },
           ],
         };
@@ -186,9 +194,10 @@ describe('Unmocked Enrichment Pipeline Integration (Coordinator -> EnrichmentSer
       sinceUpdatedAtMs: syncBeforeMs,
     });
     expect(delta.upsertedBooks.map(b => b.id)).toContain('b-1');
-    expect(delta.upsertedBooks[0]?.geoMetadata?.locations?.[0]?.name).toBe(
-      'London, UK',
-    );
+    expect(
+      delta.upsertedBooks[0]?.geoMetadata?.countries?.[0]?.sublocations?.[0]
+        ?.name,
+    ).toBe('London');
     expect(delta.upsertedBooks[0]?.enrichmentStatus?.synopsis).toBe(
       'completed',
     );
@@ -272,11 +281,19 @@ describe('Unmocked Enrichment Pipeline Integration (Coordinator -> EnrichmentSer
         author: 'Author A',
         geoMetadata: {
           isNonEarth: false,
-          locations: [
+          countries: [
             {
-              name: 'London, UK',
-              adminLevel: 'city',
-              coordinates: {lat: 51.5072, lng: -0.1276},
+              countryCode: 'GB',
+              name: 'United Kingdom',
+              macroRegion: 'Europe',
+              coordinates: {lat: 54.2361, lng: -2.5479},
+              sublocations: [
+                {
+                  name: 'London',
+                  adminLevel: 'city',
+                  coordinates: {lat: 51.5072, lng: -0.1276},
+                },
+              ],
             },
           ],
         },
@@ -291,11 +308,19 @@ describe('Unmocked Enrichment Pipeline Integration (Coordinator -> EnrichmentSer
         author: 'Author B',
         geoMetadata: {
           isNonEarth: false,
-          locations: [
+          countries: [
             {
-              name: 'Old Place',
-              adminLevel: 'city',
-              coordinates: {lat: 0, lng: 0},
+              countryCode: 'FR',
+              name: 'France',
+              macroRegion: 'Europe',
+              coordinates: {lat: 46.6034, lng: 1.8883},
+              sublocations: [
+                {
+                  name: 'Old Place',
+                  adminLevel: 'city',
+                  coordinates: {lat: 48.8566, lng: 2.3522},
+                },
+              ],
             },
           ],
         },
@@ -310,7 +335,7 @@ describe('Unmocked Enrichment Pipeline Integration (Coordinator -> EnrichmentSer
         fetchedIds.push(b.id);
         out[b.id] = {
           isNonEarth: true,
-          locations: [],
+          countries: [],
         };
       }
       return out;
@@ -337,13 +362,13 @@ describe('Unmocked Enrichment Pipeline Integration (Coordinator -> EnrichmentSer
     );
 
     expect(fetchedIds).toEqual(['b-force']);
-    // b-existing kept London, UK untouched; b-force was overwritten
+    // b-existing kept United Kingdom / London untouched; b-force was overwritten
     const existingGeo = fake.inspectDoc('libraries/lib-int/books/b-existing')
       ?.geoMetadata as {
       isNonEarth?: boolean;
-      locations?: Array<{name: string}>;
+      countries?: Array<{name: string; sublocations: Array<{name: string}>}>;
     };
-    expect(existingGeo?.locations?.[0]?.name).toBe('London, UK');
+    expect(existingGeo?.countries?.[0]?.sublocations?.[0]?.name).toBe('London');
     const forcedGeo = fake.inspectDoc('libraries/lib-int/books/b-force')
       ?.geoMetadata as {isNonEarth?: boolean};
     expect(forcedGeo?.isNonEarth).toBe(true);

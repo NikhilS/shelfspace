@@ -1,21 +1,9 @@
 import {useState, useMemo, useCallback, useEffect} from 'react';
 import {useParams, useSearchParams} from 'react-router-dom';
-import {
-  buildEnrichmentLibraryQueue,
-  useCollectionScope,
-} from '../hooks/useCollectionScope';
-import {useAppPermissions} from '../hooks/useAppPermissions';
-import {useOnlineStatus} from '../hooks/useOnlineStatus';
-import {
-  type EnrichmentTerminalStatus,
-  useBulkEnrichment,
-} from '../hooks/useBulkEnrichment';
-import {BulkEnrichmentBanner} from '../components/import/BulkEnrichmentBanner';
-import {BackToLibrary} from '../components/layout/BackToLibrary';
-import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
-import {VisualizerWorkspaceLayout} from '../components/visualizer/VisualizerWorkspaceLayout';
 import {Flame, Globe2, Grid, Sparkles} from 'lucide-react';
-import {SearchInput} from '../components/ui/search-input';
+import {Badge} from '../components/ui/badge';
+import {Button} from '../components/ui/button';
+import {CompactBookRow} from '../components/ui/compact-book-row';
 import {SegmentedControl} from '../components/ui/segmented-control';
 import {
   Select,
@@ -24,8 +12,26 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../components/ui/select';
-import {CompactBookRow} from '../components/ui/compact-book-row';
-import {Badge} from '../components/ui/badge';
+import {VisualizerControlsSection} from '../components/visualizer/VisualizerControlsSection';
+import {VisualizerEnrichmentCard} from '../components/visualizer/VisualizerEnrichmentCard';
+import {
+  VisualizerFilterDeck,
+  type VisualizerDisplayGroup,
+} from '../components/visualizer/VisualizerFilterDeck';
+import {
+  VisualizerPageHeader,
+  type VisualizerHeaderMetric,
+} from '../components/visualizer/VisualizerPageHeader';
+import {VisualizerWorkspaceLayout} from '../components/visualizer/VisualizerWorkspaceLayout';
+import {
+  matchesVisualizerStatus,
+  scrollToVisualizerControls,
+} from '../components/visualizer/visualizerFilters';
+import {
+  useVisualizerData,
+  type VisualizerEnrichmentConfig,
+} from '../hooks/useVisualizerData';
+import {getTabPanelAriaProps} from '../lib/tablistA11y';
 import {type Book} from '../types';
 import type {
   FlattenedLocationPin,
@@ -33,65 +39,65 @@ import type {
   MapCluster,
   WorldMapMode,
   WorldMapScope,
-  WorldMapStatusFilter,
 } from './world-map/types';
 import {
   computeRegionalCoverage,
+  computeTopCountries,
   computeTopLiteraryCapitals,
-  extractLocationPins,
-  filterLocationPins,
+  extractCountryPins,
+  extractDetailPins,
   extractGenresList,
+  filterLocationPins,
   formatClusterTitle,
+  formatPinDisplayName,
+  resolveFocusZoomForPins,
 } from './world-map/worldMapMath';
 import {
   WorldMapCanvas,
   type WorldMapFocusTarget,
 } from './world-map/WorldMapCanvas';
 import {WorldMapInspector} from './world-map/WorldMapInspector';
-import {getTabPanelAriaProps} from '../lib/tablistA11y';
 
 const WORLD_MAP_MODE_TAB_PREFIX = 'world-map-mode';
+const WORLD_MAP_CONTROLS_ID = 'world-map-controls-section';
 
-const STATUS_OPTIONS: ReadonlyArray<{
-  value: WorldMapStatusFilter;
-  label: string;
-}> = [
-  {value: 'all', label: 'All Statuses'},
-  {value: 'reading', label: 'Reading'},
-  {value: 'finished', label: 'Finished'},
-  {value: 'want_to_read', label: 'Want to Read'},
-  {value: 'unread', label: 'Unread'},
-];
-
-const VALID_STATUSES = new Set<WorldMapStatusFilter>([
-  'all',
-  'reading',
-  'finished',
-  'want_to_read',
-  'unread',
-]);
+const GEO_ENRICHMENT_CONFIG: VisualizerEnrichmentConfig = {
+  canonicalType: 'geo',
+  providerKey: 'geo',
+  metadataField: 'geo',
+  filterPredicate: (b: Book) => !b.geoMetadata,
+  successToastMessage: 'Literary settings added to the map!',
+  errorToastMessage:
+    'Gaps were found in geocoding; some settings could not be loaded.',
+};
 
 export function WorldMapView() {
   const {id: libraryId} = useParams<{id: string}>();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // 1. Fetch collection or reading scope data using unified hook
+  // 1. Unified visualizer data, search/status filters, and geo enrichment orchestration
   const {
     isReadingMode,
     books,
     isBooksLoading,
-    canEdit,
     includeWantToRead,
     setIncludeWantToRead,
     readAndReadingCount,
     wantToReadCount,
-    refetchShelf,
-  } = useCollectionScope(libraryId);
-  const {hasAiPlan} = useAppPermissions();
-  const isOnline = useOnlineStatus();
-  const [drainQueue, setDrainQueue] = useState<string[]>([]);
+    searchQuery,
+    setSearchQuery,
+    statusFilter,
+    setStatusFilter,
+    statusCounts,
+    activeCommonFilterCount,
+    resetCommonFilters,
+    enrichment,
+  } = useVisualizerData({
+    libraryId,
+    enrichment: GEO_ENRICHMENT_CONFIG,
+  });
 
-  // Map settings and presentation controls (URL-synced)
+  // 2. Map-specific view & selection state (URL-synced)
   const [selectedCluster, setSelectedCluster] = useState<MapCluster | null>(
     null,
   );
@@ -100,37 +106,25 @@ export function WorldMapView() {
   const [focusTarget, setFocusTarget] = useState<WorldMapFocusTarget | null>(
     null,
   );
+  const [isMobileInsightsOpen, setIsMobileInsightsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<WorldMapMode>(() =>
     searchParams.get('view') === 'heat' ? 'heat' : 'map',
   );
   const [scope, setScope] = useState<WorldMapScope>(() =>
     searchParams.get('scope') === 'fictional' ? 'fictional' : 'earth',
   );
-  const [searchQuery, setSearchQuery] = useState(
-    () => searchParams.get('q') ?? '',
-  );
   const [selectedGenre, setSelectedGenre] = useState(
     () => searchParams.get('genre') ?? 'all',
   );
-  const [statusFilter, setStatusFilter] = useState<WorldMapStatusFilter>(() => {
-    const raw = searchParams.get('status');
-    return raw && VALID_STATUSES.has(raw as WorldMapStatusFilter)
-      ? (raw as WorldMapStatusFilter)
-      : 'all';
-  });
-
-  // UI states for sidebar panel details and drawer
   const [isNonEarthExpanded, setIsNonEarthExpanded] = useState(false);
 
-  // Sync filters & active place to URL search params cleanly
+  // Sync map-specific params functionally so common params (?q=, ?status=, ?wantToRead=) stay intact
   useEffect(() => {
     const nextView = activeTab === 'map' ? null : activeTab;
     const nextScope = scope === 'earth' ? null : scope;
-    const nextQ = searchQuery.trim() ? searchQuery.trim() : null;
     const nextGenre = selectedGenre === 'all' ? null : selectedGenre;
-    const nextStatus = statusFilter === 'all' ? null : statusFilter;
     const nextPlace = selectedSinglePin
-      ? selectedSinglePin.name
+      ? formatPinDisplayName(selectedSinglePin)
       : selectedCluster
         ? formatClusterTitle(selectedCluster)
         : null;
@@ -138,193 +132,93 @@ export function WorldMapView() {
     if (
       searchParams.get('view') === nextView &&
       searchParams.get('scope') === nextScope &&
-      searchParams.get('q') === nextQ &&
       searchParams.get('genre') === nextGenre &&
-      searchParams.get('status') === nextStatus &&
       searchParams.get('place') === nextPlace
     ) {
       return;
     }
 
-    const updated = new URLSearchParams(searchParams);
-    const apply = (k: string, v: string | null) => {
-      if (v) {
-        updated.set(k, v);
-      } else {
-        updated.delete(k);
-      }
-    };
-    apply('view', nextView);
-    apply('scope', nextScope);
-    apply('q', nextQ);
-    apply('genre', nextGenre);
-    apply('status', nextStatus);
-    apply('place', nextPlace);
-    setSearchParams(updated, {replace: true});
+    setSearchParams(
+      prev => {
+        const updated = new URLSearchParams(prev);
+        const apply = (k: string, v: string | null) => {
+          if (v) {
+            updated.set(k, v);
+          } else {
+            updated.delete(k);
+          }
+        };
+        apply('view', nextView);
+        apply('scope', nextScope);
+        apply('genre', nextGenre);
+        apply('place', nextPlace);
+        return updated;
+      },
+      {replace: true},
+    );
   }, [
     activeTab,
     scope,
-    searchQuery,
     selectedGenre,
-    statusFilter,
     selectedSinglePin,
     selectedCluster,
     searchParams,
     setSearchParams,
   ]);
 
-  // 2. Scan missing geo metadata without triggering mount-time enrichment writes
-  const filterGeoPredicate = useCallback((b: Book) => !b.geoMetadata, []);
+  // 3. Process books into Country-level and Detail-level pin projections
+  const countryPins = useMemo(() => extractCountryPins(books), [books]);
+  const detailPins = useMemo(() => extractDetailPins(books), [books]);
 
-  const geoQueueSummary = useMemo(
+  const filteredCountryPins = useMemo(
     () =>
-      buildEnrichmentLibraryQueue({
-        books,
-        isReadingMode,
-        libraryId,
-        canEdit,
-        canonicalType: 'geo',
-        filterPredicate: filterGeoPredicate,
-      }),
-    [books, isReadingMode, libraryId, canEdit, filterGeoPredicate],
+      filterLocationPins(countryPins, searchQuery, selectedGenre, statusFilter),
+    [countryPins, searchQuery, selectedGenre, statusFilter],
   );
 
-  const isDrainingQueue = drainQueue.length > 0;
-  const targetEnrichmentLibId = libraryId
-    ? libraryId
-    : drainQueue[0] || geoQueueSummary.librariesQueue[0]?.libraryId;
-
-  const enrichmentScopedBooks = useMemo(() => {
-    if (libraryId) {
-      return books;
-    }
-    if (!targetEnrichmentLibId) {
-      return [];
-    }
-    return books.filter(
-      b => b.libraryId === targetEnrichmentLibId && b.canEnrichBook === true,
-    );
-  }, [libraryId, books, targetEnrichmentLibId]);
-
-  const effectiveCanEditEnrichment = isReadingMode
-    ? geoQueueSummary.hasEnrichableBooks
-    : canEdit;
-
-  const handleEnrichmentComplete = useCallback(
-    (status?: EnrichmentTerminalStatus) => {
-      if (isReadingMode) {
-        void refetchShelf();
-      }
-      if (status === 'completed') {
-        setDrainQueue(prev => (prev.length > 1 ? prev.slice(1) : []));
-      } else {
-        setDrainQueue([]);
-      }
-    },
-    [isReadingMode, refetchShelf],
-  );
-
-  const handleEnrichmentCancel = useCallback(() => {
-    setDrainQueue([]);
-  }, []);
-
-  const {
-    isBackfilling,
-    progress: backfillProgress,
-    inFlightCount,
-    activeWave,
-    triggerBackfill,
-    cancelEnrichment,
-  } = useBulkEnrichment({
-    books: enrichmentScopedBooks,
-    isBooksLoading,
-    libraryId: targetEnrichmentLibId,
-    providerKey: 'geo',
-    metadataField: 'geo',
-    filterPredicate: filterGeoPredicate,
-    autoTrigger: isDrainingQueue,
-    autoReattach: true,
-    canEdit: Boolean(effectiveCanEditEnrichment && hasAiPlan),
-    successToastMessage: 'Literary settings added to the map!',
-    errorToastMessage:
-      'Gaps were found in geocoding; some settings could not be loaded.',
-    onComplete: handleEnrichmentComplete,
-    onCancel: handleEnrichmentCancel,
-  });
-
-  const handleStartEnrichment = useCallback(() => {
-    if (!effectiveCanEditEnrichment || !hasAiPlan || !isOnline) {
-      return;
-    }
-    if (!isReadingMode) {
-      void triggerBackfill();
-      return;
-    }
-    const libIds = geoQueueSummary.librariesQueue.map(entry => entry.libraryId);
-    if (libIds.length === 0) {
-      return;
-    }
-    if (libIds.length === 1 && libIds[0] === targetEnrichmentLibId) {
-      void triggerBackfill();
-      return;
-    }
-    setDrainQueue(libIds);
-  }, [
-    effectiveCanEditEnrichment,
-    hasAiPlan,
-    isOnline,
-    isReadingMode,
-    geoQueueSummary.librariesQueue,
-    targetEnrichmentLibId,
-    triggerBackfill,
-  ]);
-
-  // 3. Process books into flat mapping location pins
-  const flattenedPins = useMemo(() => extractLocationPins(books), [books]);
-
-  // Handle Filtering (Search + Genre + Reading Status)
-  const filteredPins = useMemo(
+  const filteredDetailPins = useMemo(
     () =>
-      filterLocationPins(
-        flattenedPins,
-        searchQuery,
-        selectedGenre,
-        statusFilter,
-      ),
-    [flattenedPins, searchQuery, selectedGenre, statusFilter],
+      filterLocationPins(detailPins, searchQuery, selectedGenre, statusFilter),
+    [detailPins, searchQuery, selectedGenre, statusFilter],
   );
 
   const genresList = useMemo(
-    () => extractGenresList(flattenedPins),
-    [flattenedPins],
+    () => extractGenresList(countryPins),
+    [countryPins],
+  );
+
+  const topCountries = useMemo(
+    () => computeTopCountries(filteredCountryPins, 6),
+    [filteredCountryPins],
   );
 
   const topCapitals = useMemo(
-    () => computeTopLiteraryCapitals(filteredPins, 6),
-    [filteredPins],
+    () => computeTopLiteraryCapitals(filteredDetailPins, 6),
+    [filteredDetailPins],
   );
 
   const regionalCoverage = useMemo(
-    () => computeRegionalCoverage(filteredPins),
-    [filteredPins],
+    () => computeRegionalCoverage(filteredCountryPins),
+    [filteredCountryPins],
   );
 
   const uniqueMappedBooksCount = useMemo(
-    () => new Set(filteredPins.map(p => p.book.id)).size,
-    [filteredPins],
+    () => new Set(filteredCountryPins.map(p => p.book.id)).size,
+    [filteredCountryPins],
   );
 
-  // Non-Earth reference archive compiled neatly (also respects search/status/genre filters)
+  const uniqueCountriesCount = useMemo(
+    () => new Set(filteredCountryPins.map(p => p.countryCode)).size,
+    [filteredCountryPins],
+  );
+
   const nonEarthBooks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return books.filter(b => {
       if (!b.geoMetadata?.isNonEarth) {
         return false;
       }
-      if (
-        statusFilter !== 'all' &&
-        (b.readingStatus || 'unread') !== statusFilter
-      ) {
+      if (!matchesVisualizerStatus(b, statusFilter)) {
         return false;
       }
       if (
@@ -347,6 +241,21 @@ export function WorldMapView() {
     });
   }, [books, searchQuery, selectedGenre, statusFilter]);
 
+  const activeFilterCount =
+    activeCommonFilterCount +
+    (selectedGenre !== 'all' ? 1 : 0) +
+    (scope !== 'earth' ? 1 : 0) +
+    (activeTab !== 'map' ? 1 : 0);
+
+  const handleResetFilters = useCallback(() => {
+    resetCommonFilters();
+    setSelectedGenre('all');
+    setScope('earth');
+    setActiveTab('map');
+    setSelectedCluster(null);
+    setSelectedSinglePin(null);
+  }, [resetCommonFilters]);
+
   const handleSelectCluster = useCallback(
     (cluster: MapCluster, singlePin: FlattenedLocationPin | null) => {
       setSelectedCluster(cluster);
@@ -355,230 +264,299 @@ export function WorldMapView() {
     [],
   );
 
-  const handleSelectCapital = useCallback((capital: LiteraryCapitalSummary) => {
-    const singlePin = capital.pins.length === 1 ? capital.pins[0] : null;
-    setSelectedSinglePin(singlePin);
-    setSelectedCluster({
-      id: `capital-${capital.name}`,
-      center: {lat: capital.lat, lng: capital.lng},
-      pins: capital.pins,
-    });
+  const computeBoundsForCountryCodes = useCallback(
+    (
+      countryCodes: ReadonlySet<string>,
+    ): [[number, number], [number, number]] | undefined => {
+      const matching = filteredDetailPins.filter(p =>
+        countryCodes.has(p.countryCode),
+      );
+      if (matching.length < 2) {
+        return undefined;
+      }
+      let minLng = Infinity;
+      let maxLng = -Infinity;
+      let minLat = Infinity;
+      let maxLat = -Infinity;
+      for (const pin of matching) {
+        minLng = Math.min(minLng, pin.lng);
+        maxLng = Math.max(maxLng, pin.lng);
+        minLat = Math.min(minLat, pin.lat);
+        maxLat = Math.max(maxLat, pin.lat);
+      }
+      if (maxLng - minLng <= 0.05 && maxLat - minLat <= 0.05) {
+        return undefined;
+      }
+      return [
+        [minLng, minLat],
+        [maxLng, maxLat],
+      ];
+    },
+    [filteredDetailPins],
+  );
+
+  const handleSelectCapital = useCallback(
+    (capital: LiteraryCapitalSummary) => {
+      const singlePin = capital.pins.length === 1 ? capital.pins[0] : null;
+      setSelectedSinglePin(singlePin);
+      setSelectedCluster({
+        id: `capital-${capital.countryCode}-${capital.name}`,
+        center: {lat: capital.lat, lng: capital.lng},
+        pins: capital.pins,
+        semanticLevel: capital.adminLevel === 'country' ? 'country' : 'detail',
+      });
+      const bounds =
+        capital.adminLevel === 'country'
+          ? computeBoundsForCountryCodes(new Set([capital.countryCode]))
+          : undefined;
+      setFocusTarget({
+        lat: capital.lat,
+        lng: capital.lng,
+        zoom: resolveFocusZoomForPins(capital.pins),
+        bounds,
+        nonce: Date.now(),
+      });
+    },
+    [computeBoundsForCountryCodes],
+  );
+
+  const handleZoomToSelection = useCallback(() => {
+    if (!selectedCluster) {
+      return;
+    }
+    setIsMobileInsightsOpen(false);
+    const bounds =
+      selectedCluster.semanticLevel === 'country'
+        ? computeBoundsForCountryCodes(
+            new Set(selectedCluster.pins.map(p => p.countryCode)),
+          )
+        : undefined;
     setFocusTarget({
-      lat: capital.lat,
-      lng: capital.lng,
-      zoom: 4.2,
+      lat: selectedCluster.center.lat,
+      lng: selectedCluster.center.lng,
+      zoom: resolveFocusZoomForPins(selectedCluster.pins),
+      bounds,
       nonce: Date.now(),
     });
-  }, []);
+  }, [selectedCluster, computeBoundsForCountryCodes]);
 
   const handleMapClick = useCallback(() => {
     setSelectedCluster(null);
     setSelectedSinglePin(null);
   }, []);
 
-  return (
-    <div className="layout-page-content" id="world-map-layout">
-      {/* Dynamic header information block */}
-      <div className="layout-header border-none flex flex-col lg:flex-row lg:justify-between lg:items-start gap-4">
-        <div>
-          <BackToLibrary
-            libraryId={libraryId}
-            label={isReadingMode ? 'Back to Reading Room' : 'Back to Library'}
-            className="mb-2"
+  const selectedHeading = selectedSinglePin
+    ? formatPinDisplayName(selectedSinglePin)
+    : selectedCluster
+      ? formatClusterTitle(selectedCluster)
+      : 'Atlas Insights';
+
+  const headerMetrics = useMemo<VisualizerHeaderMetric[]>(() => {
+    if (isBooksLoading || uniqueMappedBooksCount === 0) {
+      return [];
+    }
+    return [
+      {
+        id: 'mapped-books',
+        value: uniqueMappedBooksCount,
+        label: uniqueMappedBooksCount === 1 ? 'Mapped Book' : 'Mapped Books',
+      },
+      {
+        id: 'mapped-countries',
+        value: uniqueCountriesCount,
+        label: uniqueCountriesCount === 1 ? 'Country' : 'Countries',
+      },
+      {
+        id: 'mapped-places',
+        value: filteredDetailPins.length,
+        label: filteredDetailPins.length === 1 ? 'Setting' : 'Settings',
+      },
+    ];
+  }, [
+    isBooksLoading,
+    uniqueMappedBooksCount,
+    uniqueCountriesCount,
+    filteredDetailPins.length,
+  ]);
+
+  const displayGroups = useMemo<VisualizerDisplayGroup[]>(
+    () => [
+      {
+        id: 'map-mode',
+        label: 'Map View',
+        control: (
+          <SegmentedControl<WorldMapMode>
+            ariaLabel="Map visualization mode"
+            tabPrefix={WORLD_MAP_MODE_TAB_PREFIX}
+            layoutId="world-map-mode-pill"
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              {
+                value: 'map',
+                label: 'Pin Clusters',
+                icon: (
+                  <Grid
+                    size={14}
+                    className={activeTab === 'map' ? 'text-tertiary' : ''}
+                  />
+                ),
+                testId: 'toggle-cluster-view',
+              },
+              {
+                value: 'heat',
+                label: 'Heat Map',
+                icon: (
+                  <Flame
+                    size={14}
+                    className={activeTab === 'heat' ? 'text-tertiary' : ''}
+                  />
+                ),
+                testId: 'toggle-heatmap-view',
+              },
+            ]}
           />
-          <h1 className="layout-header-title">Literary World Map</h1>
-          <p className="layout-header-subtitle max-w-3xl">
-            {isReadingMode
-              ? 'Explore the real-world cities, regions, and landscapes where the books on your reading shelf take place.'
-              : 'Explore the real-world cities, regions, and landscapes where your books take place.'}
-          </p>
-        </div>
+        ),
+      },
+      {
+        id: 'map-scope',
+        label: 'Scope',
+        control: (
+          <SegmentedControl<WorldMapScope>
+            role="radiogroup"
+            ariaLabel="World map geographic scope"
+            layoutId="world-map-scope-pill"
+            value={scope}
+            onChange={setScope}
+            options={[
+              {
+                value: 'earth',
+                label: 'Earth Atlas',
+                icon: <Globe2 className="w-3.5 h-3.5" aria-hidden="true" />,
+              },
+              {
+                value: 'fictional',
+                label: `Fictional Worlds (${nonEarthBooks.length})`,
+                icon: <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />,
+              },
+            ]}
+          />
+        ),
+      },
+    ],
+    [activeTab, scope, nonEarthBooks.length],
+  );
 
-        {isReadingMode && (
-          <div className="flex flex-wrap items-center justify-start lg:justify-end gap-2.5 shrink-0">
-            <ReadingScopeToggle
-              readAndReadingCount={readAndReadingCount}
-              wantToReadCount={wantToReadCount}
-              includeWantToRead={includeWantToRead}
-              onToggleWantToRead={setIncludeWantToRead}
-            />
-          </div>
-        )}
-      </div>
+  const inspectorSheetOpen = Boolean(selectedCluster || isMobileInsightsOpen);
 
-      {/* 2-State Action CTA / Live Progress Banner */}
-      <BulkEnrichmentBanner
-        isBackfilling={isBackfilling}
-        completed={backfillProgress.completed}
-        failed={backfillProgress.failed}
-        total={backfillProgress.total}
-        activeWave={activeWave}
-        title="Scanning Literary Geographies"
-        description={
+  return (
+    <div
+      className="flex-1 min-w-0 w-full max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 pt-3 sm:pt-4 pb-10"
+      id="world-map-layout"
+    >
+      {/* 1. Compact Single-Strip Header so the Interactive World Map Leads Above the Fold */}
+      <VisualizerPageHeader
+        libraryId={libraryId}
+        isReadingMode={isReadingMode}
+        title="Literary World Map"
+        srDescription={
           isReadingMode
-            ? 'Resolving coordinates for your tracked books...'
-            : 'Resolving coordinates for your library books...'
+            ? 'Explore the real-world cities, regions, and landscapes where the books on your reading shelf take place.'
+            : 'Explore the real-world cities, regions, and landscapes where your books take place.'
         }
-        accent="atlas"
-        className="ml-1 mb-5"
-        inFlightCount={inFlightCount}
-        missingCount={isBooksLoading ? 0 : geoQueueSummary.totalMissingCount}
-        missingLabel="literary settings"
-        ctaButtonLabel="Map Missing Settings"
-        canEdit={effectiveCanEditEnrichment}
-        hasAiPlan={hasAiPlan}
-        requiresAiPlan={true}
-        isOnline={isOnline}
-        onStartEnrichment={handleStartEnrichment}
-        onCancel={() => void cancelEnrichment()}
+        metrics={headerMetrics}
+        includeWantToRead={includeWantToRead}
+        onToggleWantToRead={setIncludeWantToRead}
+        readAndReadingCount={readAndReadingCount}
+        wantToReadCount={wantToReadCount}
+        onJumpToFilters={() =>
+          scrollToVisualizerControls(WORLD_MAP_CONTROLS_ID)
+        }
+        activeFilterCount={activeFilterCount}
+        isBackfilling={enrichment.isBackfilling}
+        missingCount={enrichment.missingCount}
+        canEditEnrichment={enrichment.canEdit}
       />
 
-      {/* Unified Map Toolbar: Mode, Earth/Fictional Scope, Search, Genre, and Reading Status */}
-      <div className="bg-surface-container border border-outline-variant/60 rounded-2xl p-3 sm:p-3.5 mb-4 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <SegmentedControl<WorldMapMode>
-              ariaLabel="Map visualization mode"
-              tabPrefix={WORLD_MAP_MODE_TAB_PREFIX}
-              layoutId="world-map-mode-pill"
-              value={activeTab}
-              onChange={setActiveTab}
-              options={[
-                {
-                  value: 'map',
-                  label: 'Pin Clusters',
-                  icon: (
-                    <Grid
-                      size={14}
-                      className={activeTab === 'map' ? 'text-tertiary' : ''}
-                    />
-                  ),
-                  testId: 'toggle-cluster-view',
-                },
-                {
-                  value: 'heat',
-                  label: 'Heat Map',
-                  icon: (
-                    <Flame
-                      size={14}
-                      className={activeTab === 'heat' ? 'text-tertiary' : ''}
-                    />
-                  ),
-                  testId: 'toggle-heatmap-view',
-                },
-              ]}
-            />
-
-            <SegmentedControl<WorldMapScope>
-              role="radiogroup"
-              ariaLabel="World map geographic scope"
-              layoutId="world-map-scope-pill"
-              value={scope}
-              onChange={setScope}
-              options={[
-                {
-                  value: 'earth',
-                  label: 'Earth Atlas',
-                  icon: <Globe2 className="w-3.5 h-3.5" aria-hidden="true" />,
-                },
-                {
-                  value: 'fictional',
-                  label: `Fictional Worlds (${nonEarthBooks.length})`,
-                  icon: <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />,
-                },
-              ]}
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar">
-            {STATUS_OPTIONS.map(option => {
-              const isActive = statusFilter === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={isActive}
-                  onClick={() => setStatusFilter(option.value)}
-                  className={`px-2.5 py-1.5 min-h-[34px] rounded-lg text-xs font-sans font-medium whitespace-nowrap shrink-0 transition-colors border cursor-pointer ${
-                    isActive
-                      ? 'bg-primary text-on-primary border-primary font-semibold'
-                      : 'bg-surface text-on-surface-variant border-outline-variant/55 hover:text-on-surface hover:bg-surface-container-low'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2.5 border-t border-outline-variant/45">
-          <div className="md:col-span-8">
-            <SearchInput
-              id="map-places-search"
-              placeholder="Search setting place, book title or writer name..."
-              value={searchQuery}
-              onValueChange={setSearchQuery}
-              inputClassName="h-9 bg-surface border-outline-variant/60 rounded-lg text-xs sm:text-sm"
-            />
-          </div>
-
-          <div className="md:col-span-4">
-            <Select
-              value={selectedGenre}
-              onValueChange={val => setSelectedGenre(val)}
-            >
-              <SelectTrigger
-                id="map-genre-filter"
-                aria-label="Filter world map by genre"
-                className="w-full bg-surface border border-outline-variant/60 rounded-lg px-3.5 py-2 text-xs sm:text-sm h-9 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Genres</SelectItem>
-                {genresList.map(g => (
-                  <SelectItem key={g} value={g}>
-                    {g}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-      </div>
-
-      {/* Primary Interactive Map Area (Stable Persistent Rail Workspace) */}
+      {/* 2. Primary Above-the-Fold Interactive Atlas Workspace + Accessible Mobile Sheet */}
       <div {...getTabPanelAriaProps(WORLD_MAP_MODE_TAB_PREFIX, activeTab)}>
         <VisualizerWorkspaceLayout
           desktopRailMode="persistent-rail"
-          inspectorOpen={Boolean(selectedCluster)}
+          inspectorOpen={inspectorSheetOpen}
+          onInspectorOpenChange={open => {
+            if (!open) {
+              setSelectedCluster(null);
+              setSelectedSinglePin(null);
+              setIsMobileInsightsOpen(false);
+            }
+          }}
+          mobileSheet={true}
+          mobileSheetTitle={selectedHeading}
+          mobileSheetDescription={
+            selectedCluster
+              ? `Inspect books set in ${selectedHeading}.`
+              : 'Explore top literary capitals, regional coverage, and fictional worlds.'
+          }
+          mobileSheetAriaLabel={
+            selectedCluster
+              ? `Place books: ${selectedHeading}`
+              : 'Atlas Insights'
+          }
           stage={
             scope === 'fictional' ? (
-              <div className="bento-card p-5 sm:p-6 min-h-[460px]">
-                <div className="flex items-center justify-between gap-3 pb-4 mb-4 border-b border-outline-variant/50">
-                  <div>
+              <div
+                className="bento-card p-5 sm:p-6 min-h-[460px]"
+                id="map-interaction-stage"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3 pb-4 mb-4 border-b border-outline-variant/50">
+                  <div className="min-w-0">
                     <span className="metadata-eyebrow block mb-1">
                       Speculative &amp; Imaginary Cartography
                     </span>
-                    <h2 className="font-display text-xl font-semibold text-on-surface">
+                    <h2 className="font-display text-xl font-semibold text-on-surface text-balance">
                       Fictional &amp; Non-Earth Worlds
                     </h2>
-                    <p className="text-xs text-on-surface-variant mt-1">
+                    <p className="text-xs text-on-surface-variant mt-1 text-pretty">
                       Books set on distant planets, secondary fantasy realms, or
                       unmapped imaginary landscapes.
                     </p>
                   </div>
-                  <Badge variant="outline" className="font-mono tabular-nums">
-                    {nonEarthBooks.length}{' '}
-                    {nonEarthBooks.length === 1 ? 'book' : 'books'}
-                  </Badge>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Badge variant="outline" className="font-mono tabular-nums">
+                      {nonEarthBooks.length}{' '}
+                      {nonEarthBooks.length === 1 ? 'book' : 'books'}
+                    </Badge>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setScope('earth')}
+                      className="rounded-xl gap-1.5"
+                    >
+                      <Globe2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Earth Atlas</span>
+                    </Button>
+                  </div>
                 </div>
 
                 {nonEarthBooks.length === 0 ? (
-                  <p className="text-sm text-on-surface-variant py-12 text-center">
-                    No fictional or non-Earth books match your current filters.
-                  </p>
+                  <div className="py-12 text-center">
+                    <p className="text-sm text-on-surface-variant">
+                      No fictional or non-Earth books match your current
+                      filters.
+                    </p>
+                    {activeFilterCount > 0 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleResetFilters}
+                        className="mt-4 rounded-xl"
+                      >
+                        Reset Filters
+                      </Button>
+                    )}
+                  </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {nonEarthBooks.map(book => {
@@ -614,11 +592,15 @@ export function WorldMapView() {
             ) : (
               <WorldMapCanvas
                 isBooksLoading={isBooksLoading}
-                filteredPins={filteredPins}
+                filteredCountryPins={filteredCountryPins}
+                filteredDetailPins={filteredDetailPins}
                 selectedCluster={selectedCluster}
                 selectedSinglePin={selectedSinglePin}
                 activeTab={activeTab}
                 focusTarget={focusTarget}
+                hasActiveFilter={activeFilterCount > 0}
+                onResetFilters={handleResetFilters}
+                onOpenMobileInsights={() => setIsMobileInsightsOpen(true)}
                 onSelectCluster={handleSelectCluster}
                 onMapClick={handleMapClick}
               />
@@ -629,8 +611,10 @@ export function WorldMapView() {
               libraryId={libraryId}
               selectedCluster={selectedCluster}
               selectedSinglePin={selectedSinglePin}
-              filteredPinsCount={filteredPins.length}
+              uniqueCountriesCount={uniqueCountriesCount}
+              filteredDetailPinsCount={filteredDetailPins.length}
               uniqueMappedBooksCount={uniqueMappedBooksCount}
+              topCountries={topCountries}
               topCapitals={topCapitals}
               regionalCoverage={regionalCoverage}
               nonEarthBooks={nonEarthBooks}
@@ -639,14 +623,80 @@ export function WorldMapView() {
                 setIsNonEarthExpanded(prev => !prev)
               }
               onSelectCapital={handleSelectCapital}
+              onZoomToSelection={
+                selectedCluster ? handleZoomToSelection : undefined
+              }
               onClearSelection={() => {
                 setSelectedCluster(null);
                 setSelectedSinglePin(null);
+                setIsMobileInsightsOpen(false);
               }}
             />
           }
         />
       </div>
+
+      {/* 3. Below-the-Map Shared Controls Deck & Missing-Metadata Enrichment Card */}
+      <VisualizerControlsSection
+        id={WORLD_MAP_CONTROLS_ID}
+        ariaLabel="World map filters and literary setting mapping"
+      >
+        <VisualizerFilterDeck
+          title="Filters & Map Display"
+          subtitle={
+            isReadingMode
+              ? 'Filter the cities, regions, and imaginary worlds where your tracked books take place.'
+              : 'Filter the cities, regions, and imaginary worlds where your library takes place.'
+          }
+          searchId="map-places-search"
+          searchQuery={searchQuery}
+          searchPlaceholder="Search setting place, book title or writer name..."
+          searchAriaLabel="Search setting place, book title or writer name"
+          onSearchChange={setSearchQuery}
+          secondaryControl={
+            <Select
+              value={selectedGenre}
+              onValueChange={val => setSelectedGenre(val)}
+            >
+              <SelectTrigger
+                id="map-genre-filter"
+                aria-label="Filter world map by genre"
+                className="w-full bg-surface border border-outline-variant/65 rounded-xl px-3.5 py-2 text-sm h-10 [@media(pointer:coarse)]:min-h-[44px] focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Genres</SelectItem>
+                {genresList.map(g => (
+                  <SelectItem key={g} value={g}>
+                    {g}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
+          statusFilter={statusFilter}
+          statusCounts={statusCounts}
+          statusAriaLabel="Filter world map by reading status"
+          onStatusFilterChange={setStatusFilter}
+          displayGroups={displayGroups}
+          activeFilterCount={activeFilterCount}
+          onResetFilters={handleResetFilters}
+        />
+
+        <VisualizerEnrichmentCard
+          enrichment={enrichment}
+          title="Scanning Literary Geographies"
+          description={
+            isReadingMode
+              ? 'Resolving coordinates for your tracked books...'
+              : 'Resolving coordinates for your library books...'
+          }
+          accent="atlas"
+          missingLabel="literary settings"
+          ctaButtonLabel="Map Missing Settings"
+        />
+      </VisualizerControlsSection>
     </div>
   );
 }

@@ -1,8 +1,9 @@
 import {describe, it, expect} from 'vitest';
 import {
+  bookGeoMetadataSchema,
   bookStatusEnum,
   bookTemporalMetadataSchema,
-  geoLocationReferenceSchema,
+  geoSublocationSchema,
   readingStateKeySchema,
   minimalBookStubSchema,
   userReadingStateBookSnapshotSchema,
@@ -102,24 +103,44 @@ describe('Reading State Ledger Schemas (src/schemas/readingState.ts)', () => {
       expect(bookStatusEnum.safeParse('completed').success).toBe(false);
 
       expect(
-        geoLocationReferenceSchema.safeParse({
+        geoSublocationSchema.safeParse({
           name: 'Cairo',
           adminLevel: 'city',
           coordinates: {lat: 30.04, lng: 31.23},
         }).success,
       ).toBe(true);
       expect(
-        geoLocationReferenceSchema.safeParse({
+        geoSublocationSchema.safeParse({
           name: 'Cairo',
           adminLevel: 'City',
           coordinates: {lat: 30.04, lng: 31.23},
         }).success,
       ).toBe(false);
       expect(
-        geoLocationReferenceSchema.safeParse({
+        geoSublocationSchema.safeParse({
           name: 'Cairo',
           lat: 30.04,
           lng: 31.23,
+        }).success,
+      ).toBe(false);
+      expect(
+        bookGeoMetadataSchema.safeParse({
+          isNonEarth: false,
+          countries: [
+            {
+              countryCode: 'IN',
+              name: 'India',
+              macroRegion: 'South & Central Asia',
+              coordinates: {lat: 22.3511, lng: 78.6677},
+              sublocations: [],
+            },
+          ],
+        }).success,
+      ).toBe(true);
+      expect(
+        bookGeoMetadataSchema.safeParse({
+          isNonEarth: false,
+          locations: [{name: 'Delhi'}],
         }).success,
       ).toBe(false);
 

@@ -22,8 +22,8 @@ export const ENRICHMENT_DESCRIPTORS: readonly EnrichmentDescriptor[] = [
       const status = book.enrichmentStatus || {};
       return Boolean(
         book.geoMetadata?.isNonEarth ||
-        (Array.isArray(book.geoMetadata?.locations) &&
-          book.geoMetadata.locations.length > 0) ||
+        (Array.isArray(book.geoMetadata?.countries) &&
+          book.geoMetadata.countries.length > 0) ||
         status.geo === 'completed' ||
         status.geo === 'unsupported',
       );

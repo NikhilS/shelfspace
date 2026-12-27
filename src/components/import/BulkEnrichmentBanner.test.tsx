@@ -147,4 +147,45 @@ describe('BulkEnrichmentBanner (2-state CTA / Progress)', () => {
     fireEvent.click(stopBtn);
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
+
+  it('displays archival coverage meter when totalBookCount is provided and omits it when absent', () => {
+    const {rerender} = render(
+      <BulkEnrichmentBanner
+        isBackfilling={false}
+        completed={0}
+        total={0}
+        title="Scanning Literary Geographies"
+        description="Resolving coordinates..."
+        missingCount={4}
+        totalBookCount={10}
+        missingLabel="literary settings"
+        ctaButtonLabel="Map Missing Settings"
+        canEdit={true}
+        hasAiPlan={true}
+        onStartEnrichment={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('bulk-enrichment-coverage')).toHaveTextContent(
+      '6/10 mapped (60%)',
+    );
+
+    rerender(
+      <BulkEnrichmentBanner
+        isBackfilling={false}
+        completed={0}
+        total={0}
+        title="Scanning Literary Geographies"
+        description="Resolving coordinates..."
+        missingCount={4}
+        missingLabel="literary settings"
+        ctaButtonLabel="Map Missing Settings"
+        canEdit={true}
+        hasAiPlan={true}
+        onStartEnrichment={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId('bulk-enrichment-coverage')).toBeNull();
+  });
 });

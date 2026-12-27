@@ -5,12 +5,15 @@ import {
   resolveTemporalFromDecisions,
 } from '../../../constants/temporalCatalog';
 import {
-  GAZETTEER_ZONES,
-  GLOBAL_LITERARY_GAZETTEER,
-  findGazetteerPlaceByName,
-  getPlacesForZone,
-  getZoneCriteriaMap,
-} from '../../../constants/literaryGazetteer';
+  STAGE1_GEO_BUCKETS,
+  WORLD_COUNTRIES,
+  WORLD_SUBLOCATIONS,
+  findWorldCountryByCode,
+  getCountriesForBucket,
+  getStage1BucketCriteria,
+  getStage2CountryCriteria,
+  getSublocationsForCountry,
+} from '../../../constants/geo';
 import {storedBookDocSchema} from '../../../schemas/book';
 import {SchemaValidationError} from '../../../schemas/common';
 import type {BookRecommendationItem} from '../../../schemas/recommendation';
@@ -34,7 +37,7 @@ import {
   prescreenBookshelfImage,
 } from './vision';
 
-describe('Gemini Decisions API (gemini-decision-1) parity & invariant suite', () => {
+describe('Gemini Decisions API (gemini-decision-2) parity & invariant suite', () => {
   const originalKey = process.env.GEMINI_API_KEY;
 
   beforeEach(() => {
@@ -47,35 +50,63 @@ describe('Gemini Decisions API (gemini-decision-1) parity & invariant suite', ()
   });
 
   describe('Catalog & Rubric Invariants (2..255 option bounds & coordinates)', () => {
-    it('keeps every continental zone in GLOBAL_LITERARY_GAZETTEER within 2..255 options with valid coordinates', () => {
-      expect(GLOBAL_LITERARY_GAZETTEER.length).toBeGreaterThanOrEqual(340);
+    it('keeps every Stage 1 bucket and Stage 2 country catalog in the 2-tier world gazetteer within 2..255 options with valid coordinates', () => {
+      expect(WORLD_COUNTRIES.length).toBeGreaterThanOrEqual(190);
+      expect(WORLD_SUBLOCATIONS.length).toBeGreaterThanOrEqual(250);
 
-      const seenIds = new Set<string>();
-      for (const place of GLOBAL_LITERARY_GAZETTEER) {
-        expect(seenIds.has(place.id)).toBe(false);
-        seenIds.add(place.id);
-        expect(place.coordinates.lat).toBeGreaterThanOrEqual(-90);
-        expect(place.coordinates.lat).toBeLessThanOrEqual(90);
-        expect(place.coordinates.lng).toBeGreaterThanOrEqual(-180);
-        expect(place.coordinates.lng).toBeLessThanOrEqual(180);
+      const seenCountryCodes = new Set<string>();
+      for (const country of WORLD_COUNTRIES) {
+        expect(country.countryCode).toMatch(/^[A-Z]{2}$/);
+        expect(seenCountryCodes.has(country.countryCode)).toBe(false);
+        seenCountryCodes.add(country.countryCode);
+        expect(country.coordinates.lat).toBeGreaterThanOrEqual(-90);
+        expect(country.coordinates.lat).toBeLessThanOrEqual(90);
+        expect(country.coordinates.lng).toBeGreaterThanOrEqual(-180);
+        expect(country.coordinates.lng).toBeLessThanOrEqual(180);
       }
 
-      for (const zone of GAZETTEER_ZONES) {
-        const zonePlaces = getPlacesForZone(zone.id);
-        const criteria = getZoneCriteriaMap(zone.id);
-        expect(zonePlaces.length).toBeGreaterThanOrEqual(
+      for (const bucket of STAGE1_GEO_BUCKETS) {
+        const bucketCountries = getCountriesForBucket(bucket.id);
+        const criteria = getStage1BucketCriteria(bucket.id);
+        expect(bucketCountries.length).toBeGreaterThanOrEqual(
           clientMod.MIN_DECISION_OPTIONS,
         );
-        expect(zonePlaces.length).toBeLessThanOrEqual(
+        expect(bucketCountries.length).toBeLessThanOrEqual(
           clientMod.MAX_DECISION_OPTIONS,
         );
-        expect(Object.keys(criteria)).toHaveLength(zonePlaces.length);
+        expect(Object.keys(criteria)).toHaveLength(bucketCountries.length);
       }
 
-      expect(findGazetteerPlaceByName('Dublin, Ireland')?.id).toBe(
-        'city_dublin',
-      );
-      expect(findGazetteerPlaceByName('Mississippi, USA')?.id).toBe('us_ms');
+      const seenSubIds = new Set<string>();
+      for (const sub of WORLD_SUBLOCATIONS) {
+        expect(seenSubIds.has(sub.id)).toBe(false);
+        seenSubIds.add(sub.id);
+        expect(findWorldCountryByCode(sub.countryCode)).toBeDefined();
+        expect(sub.coordinates.lat).toBeGreaterThanOrEqual(-90);
+        expect(sub.coordinates.lat).toBeLessThanOrEqual(90);
+        expect(sub.coordinates.lng).toBeGreaterThanOrEqual(-180);
+        expect(sub.coordinates.lng).toBeLessThanOrEqual(180);
+      }
+
+      for (const country of WORLD_COUNTRIES) {
+        const subs = getSublocationsForCountry(country.countryCode);
+        const criteria = getStage2CountryCriteria(country.countryCode);
+        if (subs.length >= 2) {
+          expect(criteria).toBeDefined();
+          expect(Object.keys(criteria!)).toHaveLength(subs.length);
+          expect(subs.length).toBeLessThanOrEqual(
+            clientMod.MAX_DECISION_OPTIONS,
+          );
+        } else {
+          expect(criteria).toBeUndefined();
+        }
+      }
+
+      expect(findWorldCountryByCode('IN')?.name).toBe('India');
+      expect(findWorldCountryByCode('US')?.macroRegion).toBe('North America');
+      expect(
+        getSublocationsForCountry('IN').some(s => s.name === 'Delhi'),
+      ).toBe(true);
     });
 
     it('keeps HISTORICAL_ERAS and CHRONOLOGICAL_BUCKETS within 2..255 options with monotonic year bounds', () => {
@@ -170,7 +201,7 @@ describe('Gemini Decisions API (gemini-decision-1) parity & invariant suite', ()
       expect(clientSpy).toHaveBeenCalledTimes(1);
       expect(createMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          model: 'gemini-decision-1',
+          model: 'gemini-decision-2',
           api_version: 'v1beta',
         }),
         undefined,
@@ -374,35 +405,78 @@ describe('Gemini Decisions API (gemini-decision-1) parity & invariant suite', ()
       expect(bceMismatch.eraName).toBe('Bronze Age & Ancient Near East');
     });
 
-    it('3. extractBookGeoMetadataBatch + GeoMetadataProvider resolves multi-zone Earth settings with ZERO external geocoder calls', async () => {
-      vi.spyOn(
-        clientMod.geminiDecisionProvider,
-        'decide',
-      ).mockResolvedValueOnce({
-        b0_non_earth: {type: 'noul', noul: 0.03},
-        b0_z_western_northern_europe_active: {type: 'noul', noul: 0.92},
-        b0_z_western_northern_europe_place: {
-          type: 'choice',
-          choice: 'city_london',
-          confidence: 0.9,
-          probabilities: {city_london: 0.9},
-        },
-        b0_z_eastern_europe_mena_active: {type: 'noul', noul: 0.85},
-        b0_z_eastern_europe_mena_place: {
-          type: 'choice',
-          choice: 'city_cairo',
-          confidence: 0.88,
-          probabilities: {city_cairo: 0.88},
-        },
-        b0_z_asia_oceania_polar_active: {type: 'noul', noul: 0.81},
-        b0_z_asia_oceania_polar_place: {
-          type: 'choice',
-          choice: 'city_mumbai',
-          confidence: 0.86,
-          probabilities: {city_mumbai: 0.86},
-        },
-        b1_non_earth: {type: 'noul', noul: 0.97},
-      });
+    it('3. extractBookGeoMetadataBatch + GeoMetadataProvider runs 2-stage Country -> Sublocation resolution (multi-country, multi-city, nationwide, and non-Earth) with ZERO external geocoder calls', async () => {
+      const decideSpy = vi
+        .spyOn(clientMod.geminiDecisionProvider, 'decide')
+        // Stage 1: Country matching across 10 sub-region buckets
+        .mockResolvedValueOnce({
+          // Book 0: Around the World (GB + EG + IN)
+          b0_non_earth: {type: 'noul', noul: 0.0},
+          b0_r_western_northern_europe_active: {type: 'noul', noul: 0.96},
+          b0_r_western_northern_europe_country: {
+            type: 'choice',
+            choice: 'GB',
+            confidence: 0.94,
+            probabilities: {GB: 0.94},
+          },
+          b0_r_middle_east_north_africa_active: {type: 'noul', noul: 0.88},
+          b0_r_middle_east_north_africa_country: {
+            type: 'choice',
+            choice: 'EG',
+            confidence: 0.9,
+            probabilities: {EG: 0.9},
+          },
+          b0_r_south_central_asia_active: {type: 'noul', noul: 0.91},
+          b0_r_south_central_asia_country: {
+            type: 'choice',
+            choice: 'IN',
+            confidence: 0.95,
+            probabilities: {IN: 0.95},
+          },
+          // Book 1: India After Gandhi (nationwide India)
+          b1_non_earth: {type: 'noul', noul: 0.01},
+          b1_r_south_central_asia_active: {type: 'noul', noul: 1.0},
+          b1_r_south_central_asia_country: {
+            type: 'choice',
+            choice: 'IN',
+            confidence: 0.99,
+            probabilities: {IN: 0.99},
+          },
+          // Book 2: Dune (Non-Earth)
+          b2_non_earth: {type: 'noul', noul: 1.0},
+        })
+        // Stage 2: Per-country sublocation lookup
+        .mockResolvedValueOnce({
+          b0_c_GB_specific: {type: 'noul', noul: 0.97},
+          b0_c_GB_place: {
+            type: 'choice',
+            choice: 'gb_london',
+            confidence: 0.96,
+            probabilities: {gb_london: 0.96},
+          },
+          b0_c_EG_specific: {type: 'noul', noul: 0.85},
+          b0_c_EG_place: {
+            type: 'choice',
+            choice: 'eg_cairo',
+            confidence: 0.72,
+            probabilities: {eg_cairo: 0.72, eg_sinai: 0.24},
+          },
+          b0_c_IN_specific: {type: 'noul', noul: 0.94},
+          b0_c_IN_place: {
+            type: 'choice',
+            choice: 'in_mumbai',
+            confidence: 0.61,
+            probabilities: {in_mumbai: 0.61, in_kolkata: 0.34},
+          },
+          // Book 1 is nationwide -> specific noul < 0.50 -> sublocations: []
+          b1_c_IN_specific: {type: 'noul', noul: 0.12},
+          b1_c_IN_place: {
+            type: 'choice',
+            choice: 'in_delhi',
+            confidence: 0.45,
+            probabilities: {in_delhi: 0.45},
+          },
+        });
 
       const warmSpy = vi.spyOn(geolocationMod, 'warmGeocodeCacheBulk');
       const geocodeSpy = vi.spyOn(geolocationMod, 'geocodeLocation');
@@ -415,7 +489,13 @@ describe('Gemini Decisions API (gemini-decision-1) parity & invariant suite', ()
           title: 'Around the World in Eighty Days',
           author: 'Jules Verne',
           synopsis:
-            'Phileas Fogg travels from London through Suez/Cairo and Bombay.',
+            'Phileas Fogg travels from London through Suez/Cairo to Bombay and Calcutta.',
+        },
+        {
+          id: 'india-after-gandhi',
+          title: 'India After Gandhi',
+          author: 'Ramachandra Guha',
+          synopsis: 'A comprehensive history of modern India since 1947.',
         },
         {
           id: 'dune',
@@ -425,33 +505,46 @@ describe('Gemini Decisions API (gemini-decision-1) parity & invariant suite', ()
         },
       ]);
 
+      expect(decideSpy).toHaveBeenCalledTimes(2);
       expect(warmSpy).not.toHaveBeenCalled();
       expect(geocodeSpy).not.toHaveBeenCalled();
       expect(cacheBulkSpy).not.toHaveBeenCalled();
 
-      const aroundWorld = bulkResult['around-world'] as {
-        isNonEarth: boolean;
-        locations: Array<{
-          name: string;
-          coordinates?: {lat: number; lng: number};
-        }>;
-      };
+      const aroundWorld = bulkResult['around-world']!;
       expect(aroundWorld.isNonEarth).toBe(false);
-      expect(aroundWorld.locations.map(l => l.name)).toEqual([
-        'London, United Kingdom',
-        'Cairo, Egypt',
-        'Mumbai, India',
+      expect(aroundWorld.countries.map(c => c.countryCode)).toEqual([
+        'GB',
+        'IN',
+        'EG',
       ]);
-      expect(aroundWorld.locations.every(l => Boolean(l.coordinates))).toBe(
-        true,
-      );
+      const indiaEntry = aroundWorld.countries.find(
+        c => c.countryCode === 'IN',
+      )!;
+      expect(indiaEntry.sublocations.map(s => s.name)).toEqual([
+        'Mumbai',
+        'Kolkata',
+      ]);
 
-      const dune = bulkResult.dune as {
-        isNonEarth: boolean;
-        locations: unknown[];
-      };
+      // Nationwide book keeps country entry with empty sublocations (no hallucinated capital!)
+      const indiaHistory = bulkResult['india-after-gandhi']!;
+      expect(indiaHistory.isNonEarth).toBe(false);
+      expect(indiaHistory.countries).toHaveLength(1);
+      expect(indiaHistory.countries[0].countryCode).toBe('IN');
+      expect(indiaHistory.countries[0].sublocations).toEqual([]);
+
+      const dune = bulkResult.dune!;
       expect(dune.isNonEarth).toBe(true);
-      expect(dune.locations).toEqual([]);
+      expect(dune.countries).toEqual([]);
+
+      // Validate persisted payload against strict storedBookDocSchema
+      expect(
+        storedBookDocSchema.safeParse({
+          id: 'around-world',
+          title: 'Around the World in Eighty Days',
+          author: 'Jules Verne',
+          geoMetadata: aroundWorld,
+        }).success,
+      ).toBe(true);
     });
 
     it('4. extractBookSeriesBatch skips generative extraction completely when all books fail the standalone noul gate', async () => {

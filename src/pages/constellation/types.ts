@@ -1,4 +1,5 @@
 import type React from 'react';
+import type {VisualizerStatusFilter} from '../../components/visualizer/visualizerFilters';
 import type {BookDoc, ScatterPoint} from '../../hooks/useConstellationData';
 import type {
   Point2D,
@@ -72,8 +73,7 @@ export function getClusterColor(clusterId: number, isDark = false): string {
 
 export type ConstellationColorLens = 'themes' | 'status' | 'genre' | 'era';
 
-export type ConstellationStatusFilter =
-  'all' | 'reading' | 'finished' | 'want_to_read' | 'unread';
+export type ConstellationStatusFilter = VisualizerStatusFilter;
 
 export type ConstellationStatusKey = Exclude<ConstellationStatusFilter, 'all'>;
 
@@ -452,6 +452,8 @@ export interface ConstellationChartProps {
   isRefreshing?: boolean;
   onRefreshMap?: () => void;
   readingScopeControls?: React.ReactNode;
+  controlsSectionId?: string;
+  onActiveFilterCountChange?: (count: number) => void;
 }
 
 function smoothstep(edge0: number, edge1: number, x: number): number {

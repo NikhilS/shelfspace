@@ -3,7 +3,10 @@ import {safeIdSchema, safeImageUrlSchema, safeUrlSchema} from './common';
 import {
   bookStatusEnum,
   ownershipStatusEnum,
-  geoLocationReferenceSchema,
+  geoMacroRegionEnum,
+  geoCoordinatesSchema,
+  geoSublocationSchema,
+  geoCountrySettingSchema,
   bookGeoMetadataSchema,
   bookTemporalMetadataSchema,
   clusterCoordinatesSchema,
@@ -18,7 +21,10 @@ import {
   resolveReadingStateKeyType,
   type ReadingStateKeyType,
   type OwnershipStatus,
-  type GeoLocationReference,
+  type GeoMacroRegion,
+  type GeoCoordinates,
+  type GeoSublocation,
+  type GeoCountrySetting,
   type BookGeoMetadata,
   type BookTemporalMetadata,
   type ClusterCoordinates,
@@ -31,7 +37,10 @@ import {
 export {
   bookStatusEnum,
   ownershipStatusEnum,
-  geoLocationReferenceSchema,
+  geoMacroRegionEnum,
+  geoCoordinatesSchema,
+  geoSublocationSchema,
+  geoCountrySettingSchema,
   bookGeoMetadataSchema,
   bookTemporalMetadataSchema,
   clusterCoordinatesSchema,
@@ -46,7 +55,10 @@ export {
   resolveReadingStateKeyType,
   type ReadingStateKeyType,
   type OwnershipStatus,
-  type GeoLocationReference,
+  type GeoMacroRegion,
+  type GeoCoordinates,
+  type GeoSublocation,
+  type GeoCountrySetting,
   type BookGeoMetadata,
   type BookTemporalMetadata,
   type ClusterCoordinates,
@@ -170,7 +182,7 @@ export const bookMutableFieldsSchema = z
     authorBio: z.string().max(50000).nullable().optional(),
     embedding: z.array(z.number()).max(4096).nullable().optional(),
     clusterCoordinates: clusterCoordinatesSchema.nullable().optional(),
-    geoMetadata: bookGeoMetadataSchema.partial().nullable().optional(),
+    geoMetadata: bookGeoMetadataSchema.nullable().optional(),
     temporalMetadata: bookTemporalMetadataSchema
       .partial()
       .nullable()
@@ -331,7 +343,7 @@ export const bookMergeDuplicatesSchema = z
         format: z.enum(['physical', 'digital']).optional(),
         synopsis: z.string().max(50000).optional(),
         authorBio: z.string().max(50000).optional(),
-        geoMetadata: bookGeoMetadataSchema.partial().nullable().optional(),
+        geoMetadata: bookGeoMetadataSchema.nullable().optional(),
         temporalMetadata: bookTemporalMetadataSchema
           .partial()
           .nullable()
@@ -369,7 +381,7 @@ export const storedBookDocSchema = z
     series: z.string().max(300).nullable().optional(),
     format: z.enum(['physical', 'digital']).optional(),
     ownershipStatus: ownershipStatusEnum.optional(),
-    geoMetadata: bookGeoMetadataSchema.partial().nullable().optional(),
+    geoMetadata: bookGeoMetadataSchema.nullable().optional(),
     temporalMetadata: bookTemporalMetadataSchema
       .partial()
       .nullable()

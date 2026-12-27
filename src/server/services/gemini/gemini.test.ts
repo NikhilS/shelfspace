@@ -184,25 +184,39 @@ describe('gemini service unit suite', () => {
   });
 
   it('extracts geo metadata, series batch with standalone gate, and pick of the day', async () => {
-    vi.spyOn(clientMod.geminiDecisionProvider, 'decide').mockResolvedValueOnce({
-      b0_non_earth: {type: 'noul', noul: 0.02},
-      b0_z_western_northern_europe_active: {type: 'noul', noul: 0.98},
-      b0_z_western_northern_europe_place: {
-        type: 'choice',
-        choice: 'city_dublin',
-        confidence: 0.97,
-        probabilities: {city_dublin: 0.97},
-      },
-    });
+    vi.spyOn(clientMod.geminiDecisionProvider, 'decide')
+      .mockResolvedValueOnce({
+        b0_non_earth: {type: 'noul', noul: 0.0},
+        b0_r_western_northern_europe_active: {type: 'noul', noul: 0.98},
+        b0_r_western_northern_europe_country: {
+          type: 'choice',
+          choice: 'IE',
+          confidence: 0.97,
+          probabilities: {IE: 0.97},
+        },
+      })
+      .mockResolvedValueOnce({
+        b0_c_IE_specific: {type: 'noul', noul: 0.99},
+        b0_c_IE_place: {
+          type: 'choice',
+          choice: 'ie_dublin',
+          confidence: 0.98,
+          probabilities: {ie_dublin: 0.98},
+        },
+      });
 
     const geo = await extractBookGeoMetadataBatch([
       {id: 'b1', title: 'Ulysses', author: 'James Joyce'},
     ]);
-    expect(geo?.enrichment[0].locations[0].name).toBe('Dublin, Ireland');
-    expect(geo?.enrichment[0].locations[0].coordinates).toEqual({
-      lat: 53.3498,
-      lng: -6.2603,
-    });
+    expect(geo?.enrichment[0].countries[0].countryCode).toBe('IE');
+    expect(geo?.enrichment[0].countries[0].name).toBe('Ireland');
+    expect(geo?.enrichment[0].countries[0].sublocations[0].name).toBe('Dublin');
+    expect(geo?.enrichment[0].countries[0].sublocations[0].coordinates).toEqual(
+      {
+        lat: 53.3498,
+        lng: -6.2603,
+      },
+    );
 
     vi.spyOn(clientMod.geminiDecisionProvider, 'decide').mockResolvedValueOnce({
       b0_is_series: {type: 'noul', noul: 0.96},

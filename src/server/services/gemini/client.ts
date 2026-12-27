@@ -16,7 +16,7 @@ import type {
 } from '../scheduler/providerQuotaScheduler';
 import {serverLogger} from '../../logging/logger';
 
-export const GEMINI_DECISION_MODEL = 'gemini-decision-1' as const;
+export const GEMINI_DECISION_MODEL = 'gemini-decision-2' as const;
 export const MAX_DECISION_QUESTIONS = 1000;
 export const MIN_DECISION_OPTIONS = 2;
 export const MAX_DECISION_OPTIONS = 255;
@@ -202,7 +202,7 @@ export class GeminiStructuredProvider {
 }
 
 /**
- * First-class provider wrapper for Gemini Decisions API (`gemini-decision-1` on `v1beta`).
+ * First-class provider wrapper for Gemini Decisions API (`gemini-decision-2` on `v1beta`).
  * Evaluates calibrated `noul`, `choice`, and `score` rubrics in a single forward pass
  * with dual-lane `ProviderQuotaScheduler` governance and runtime Zod validation.
  */
@@ -319,7 +319,7 @@ export async function generateContentStreamWithLimiter(
 }
 
 /**
- * Centrally rate-limited wrapper for Gemini Decisions API (`gemini-decision-1`).
+ * Centrally rate-limited wrapper for Gemini Decisions API (`gemini-decision-2`).
  */
 export async function decideWithLimiter(
   request: DecisionBatchRequest,

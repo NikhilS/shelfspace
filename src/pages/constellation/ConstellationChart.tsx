@@ -10,6 +10,10 @@ import {useParams, useSearchParams} from 'react-router-dom';
 import {Layers, Sparkles} from 'lucide-react';
 import {useResolvedDarkTheme} from '../../hooks/useResolvedDarkTheme';
 import {VisualizerWorkspaceLayout} from '../../components/visualizer/VisualizerWorkspaceLayout';
+import {
+  computeReadingStatusCounts,
+  parseVisualizerStatusFilter,
+} from '../../components/visualizer/visualizerFilters';
 import {renderConstellationFrame} from './constellationCanvasRenderer';
 import {ConstellationInspector} from './ConstellationInspector';
 import {
@@ -48,14 +52,6 @@ const VALID_LENSES = new Set<ConstellationColorLens>([
   'era',
 ]);
 
-const VALID_STATUS_FILTERS = new Set<ConstellationStatusFilter>([
-  'all',
-  'reading',
-  'finished',
-  'want_to_read',
-  'unread',
-]);
-
 const LENS_FOOTER_LABELS: Record<ConstellationColorLens, string> = {
   themes: 'Themes',
   status: 'Reading Status',
@@ -70,13 +66,6 @@ function parseColorLens(raw: string | null): ConstellationColorLens {
   return 'themes';
 }
 
-function parseStatusFilter(raw: string | null): ConstellationStatusFilter {
-  if (raw && VALID_STATUS_FILTERS.has(raw as ConstellationStatusFilter)) {
-    return raw as ConstellationStatusFilter;
-  }
-  return 'all';
-}
-
 export function ConstellationChart({
   plotData,
   clusterNames,
@@ -89,6 +78,8 @@ export function ConstellationChart({
   isRefreshing = false,
   onRefreshMap,
   readingScopeControls,
+  controlsSectionId,
+  onActiveFilterCountChange,
 }: ConstellationChartProps) {
   const {id: routeLibraryId} = useParams<{id: string}>();
   const libraryId = propLibraryId || routeLibraryId;
@@ -121,7 +112,7 @@ export function ConstellationChart({
     parseColorLens(searchParams.get('lens')),
   );
   const [statusFilter, setStatusFilter] = useState<ConstellationStatusFilter>(
-    () => parseStatusFilter(searchParams.get('status')),
+    () => parseVisualizerStatusFilter(searchParams.get('status')),
   );
   const [hoveredStarId, setHoveredStarId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -246,19 +237,24 @@ export function ConstellationChart({
       return;
     }
 
-    const updated = new URLSearchParams(searchParams);
-    const apply = (k: string, v: string | null) => {
-      if (v) {
-        updated.set(k, v);
-      } else {
-        updated.delete(k);
-      }
-    };
-    apply('book', nextBook);
-    apply('cluster', nextCluster);
-    apply('lens', nextLens);
-    apply('status', nextStatus);
-    setSearchParams(updated, {replace: true});
+    setSearchParams(
+      prev => {
+        const updated = new URLSearchParams(prev);
+        const apply = (k: string, v: string | null) => {
+          if (v) {
+            updated.set(k, v);
+          } else {
+            updated.delete(k);
+          }
+        };
+        apply('book', nextBook);
+        apply('cluster', nextCluster);
+        apply('lens', nextLens);
+        apply('status', nextStatus);
+        return updated;
+      },
+      {replace: true},
+    );
   }, [
     selectedStarId,
     activeClusterId,
@@ -526,6 +522,28 @@ export function ConstellationChart({
     triggerRenderRef,
   ]);
 
+  const statusCounts = useMemo(
+    () => computeReadingStatusCounts(plotData.map(p => p.book)),
+    [plotData],
+  );
+
+  const activeFilterCount =
+    (searchQuery.trim().length > 0 ? 1 : 0) +
+    (statusFilter !== 'all' ? 1 : 0) +
+    (colorLens !== 'themes' ? 1 : 0) +
+    (activeClusterId !== null ? 1 : 0);
+
+  useEffect(() => {
+    onActiveFilterCountChange?.(activeFilterCount);
+  }, [activeFilterCount, onActiveFilterCountChange]);
+
+  const handleResetFilters = useCallback(() => {
+    setSearchQuery('');
+    setStatusFilter('all');
+    setColorLens('themes');
+    handleResetView();
+  }, [handleResetView]);
+
   const visibleBooksCount = statusMatchedIds
     ? statusMatchedIds.size
     : plotData.length;
@@ -542,6 +560,7 @@ export function ConstellationChart({
       onInspectorOpenChange={setIsMobileSheetOpen}
       toolbar={
         <ConstellationToolbar
+          id={controlsSectionId}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           totalBooks={plotData.length}
@@ -550,7 +569,10 @@ export function ConstellationChart({
           colorLens={colorLens}
           onColorLensChange={setColorLens}
           statusFilter={statusFilter}
+          statusCounts={statusCounts}
           onStatusFilterChange={setStatusFilter}
+          activeFilterCount={activeFilterCount}
+          onResetFilters={handleResetFilters}
           lensLegend={lensLegend}
           onResetView={handleResetView}
           onFocusCluster={focusOnCluster}

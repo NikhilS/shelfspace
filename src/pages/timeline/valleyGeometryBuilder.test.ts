@@ -23,6 +23,30 @@ import {
   unprojectScreenRay,
 } from './webgl2Math';
 
+function inferTestMacroRegion(lat: number, lng: number) {
+  if (lng < -30) {
+    return lat >= 12
+      ? ('North America' as const)
+      : ('Latin America & Caribbean' as const);
+  }
+  if (lng >= 26 && lng <= 65 && lat >= 12 && lat <= 41) {
+    return 'Middle East & North Africa' as const;
+  }
+  if (lng >= -25 && lng <= 45 && lat >= 35) {
+    return 'Europe' as const;
+  }
+  if (lng >= 65 && lng <= 98 && lat >= 5 && lat <= 36) {
+    return 'South & Central Asia' as const;
+  }
+  if (lng > 95) {
+    return 'East & Southeast Asia' as const;
+  }
+  if (lat >= 12) {
+    return 'Middle East & North Africa' as const;
+  }
+  return 'Sub-Saharan Africa' as const;
+}
+
 function makeHistoricalBook(
   id: string,
   title: string,
@@ -45,10 +69,20 @@ function makeHistoricalBook(
     ...(coords
       ? {
           geoMetadata: {
-            locations: [
+            isNonEarth: false,
+            countries: [
               {
+                countryCode: 'XX',
                 name: coords.name,
+                macroRegion: inferTestMacroRegion(coords.lat, coords.lng),
                 coordinates: {lat: coords.lat, lng: coords.lng},
+                sublocations: [
+                  {
+                    name: coords.name,
+                    adminLevel: 'city',
+                    coordinates: {lat: coords.lat, lng: coords.lng},
+                  },
+                ],
               },
             ],
           },

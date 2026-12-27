@@ -136,11 +136,20 @@ describe('entityCacheHelpers', () => {
         embedding: [0.1, 0.2, 0.3],
         clusterCoordinates: {x: 1, y: 2, clusterId: 1},
         geoMetadata: {
-          locations: [
+          isNonEarth: false,
+          countries: [
             {
-              name: 'Venice, Italy',
-              adminLevel: 'city',
-              coordinates: {lat: 45.44, lng: 12.31},
+              countryCode: 'IT',
+              name: 'Italy',
+              macroRegion: 'Europe',
+              coordinates: {lat: 41.8719, lng: 12.5674},
+              sublocations: [
+                {
+                  name: 'Venice',
+                  adminLevel: 'city',
+                  coordinates: {lat: 45.44, lng: 12.31},
+                },
+              ],
             },
           ],
         },

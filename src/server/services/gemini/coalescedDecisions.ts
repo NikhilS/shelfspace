@@ -29,7 +29,7 @@ export interface CoalescedDecisionBookInput {
 /**
  * Generic, pluggable contributor contract allowing multiple metadata domains
  * (e.g., Genre taxonomy + Series standalone gate, or future multi-field rubrics)
- * to pack namespaced questions into a single `gemini-decision-1` forward pass.
+ * to pack namespaced questions into a single `gemini-decision-2` forward pass.
  */
 export interface DecisionQuestionContributor<Result> {
   readonly id: string;

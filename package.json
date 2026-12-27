@@ -45,6 +45,7 @@
     "firebase-admin": "^14.6.0",
     "google-auth-library": "^11.4.1",
     "lucide-react": "^1.89.0",
+    "maplibre-gl": "^6.23.1",
     "motion": "^15.0.2",
     "papaparse": "^5.7.1",
     "pino": "^10.4.0",

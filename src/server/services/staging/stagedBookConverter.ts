@@ -123,6 +123,14 @@ export const stagedBookDocConverter = {
     } else {
       delete candidate.resolvedAt;
     }
+    if (
+      candidate.geoMetadata &&
+      typeof candidate.geoMetadata === 'object' &&
+      'locations' in candidate.geoMetadata &&
+      !('countries' in candidate.geoMetadata)
+    ) {
+      delete candidate.geoMetadata;
+    }
 
     if (
       typeof raw.enrichmentStatus !== 'string' ||

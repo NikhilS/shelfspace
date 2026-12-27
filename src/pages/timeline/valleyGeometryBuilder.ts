@@ -1120,9 +1120,12 @@ export function buildValleyGeometry(
           contextParts.push(book.temporalMetadata.rationale);
         }
       }
-      if (book.geoMetadata?.locations) {
-        for (const loc of book.geoMetadata.locations) {
-          contextParts.push(loc.name);
+      if (book.geoMetadata?.countries) {
+        for (const country of book.geoMetadata.countries) {
+          contextParts.push(country.name);
+          for (const sub of country.sublocations) {
+            contextParts.push(sub.name);
+          }
         }
       }
     }

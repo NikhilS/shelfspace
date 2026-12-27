@@ -47,6 +47,8 @@ const CORE_OFFLINE_MODULE_PATTERNS: readonly RegExp[] = [
 
 const EXCLUDED_OFFLINE_CHUNK_PATTERNS: readonly RegExp[] = [
   /vendor-zxing/i,
+  /vendor-maplibre/i,
+  /maplibre-gl-worker/i,
   /AdminView/i,
   /DevelopersView/i,
   /OauthAuthorizeView/i,

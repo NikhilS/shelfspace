@@ -24,7 +24,6 @@ export {
   type DuplicateAdjudicationGroupInput,
   extractBookGeoMetadataBatch,
   extractBookTemporalMetadataBatch,
-  type ExtractedGeoLocation,
   formatCompactBookCatalog,
   gateSeriesCandidatesWithDecisions,
   GENRE_CONFIDENCE_THRESHOLD,

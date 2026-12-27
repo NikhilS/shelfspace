@@ -72,11 +72,27 @@ describe('EnrichmentService', () => {
     vi.mocked(verifyLibraryAccess).mockResolvedValueOnce(true);
 
     // 2. Mock provider
+    const mockGeoMetadata = {
+      isNonEarth: false,
+      countries: [
+        {
+          countryCode: 'GB',
+          name: 'United Kingdom',
+          macroRegion: 'Europe' as const,
+          coordinates: {lat: 54.2361, lng: -2.5479},
+          sublocations: [
+            {
+              name: 'London',
+              adminLevel: 'city' as const,
+              coordinates: {lat: 51.5074, lng: -0.1278},
+            },
+          ],
+        },
+      ],
+    };
     const mockProvider = {
       isAvailable: () => true,
-      bulkFetch: vi
-        .fn()
-        .mockResolvedValue({b1: {locations: [{name: 'London'}]}}),
+      bulkFetch: vi.fn().mockResolvedValue({b1: mockGeoMetadata}),
     };
 
     const mockRegistry = {
@@ -108,11 +124,11 @@ describe('EnrichmentService', () => {
     expect(res.processedCount).toBe(1);
     expect(res.results[0]).toEqual({
       id: 'b1',
-      geoMetadata: {locations: [{name: 'London'}]},
+      geoMetadata: mockGeoMetadata,
     });
     expect(mockBookUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
-        geoMetadata: {locations: [{name: 'London'}]},
+        geoMetadata: mockGeoMetadata,
       }),
     );
   });

@@ -464,7 +464,22 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         primaryGenre: 'Sci-Fi',
         primaryGenreLower: 'sci-fi',
         geoMetadata: {
-          locations: [{name: 'Paris', coordinates: {lat: 10, lng: 20}}],
+          isNonEarth: false,
+          countries: [
+            {
+              countryCode: 'FR',
+              name: 'France',
+              macroRegion: 'Europe',
+              coordinates: {lat: 46.6034, lng: 1.8883},
+              sublocations: [
+                {
+                  name: 'Paris',
+                  adminLevel: 'city',
+                  coordinates: {lat: 48.8566, lng: 2.3522},
+                },
+              ],
+            },
+          ],
         },
         missingFlags: ['temporal'],
         addedAt: '2026-01-02T00:00:00.000Z',
@@ -745,6 +760,33 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
       await expect(
         getBook('user-1', 'vMZu9i2bVwmkOVgrwSyi', 'XkYKCSHqOfisvfU01EDl'),
       ).rejects.toThrow(/SchemaValidation/);
+    });
+
+    it('gracefully drops legacy pre-wipe flat geoMetadata.locations on read so books enter the fresh geo backfill queue cleanly', async () => {
+      fake.seedDoc('libraries/lib-1/books/legacy-geo-only', {
+        id: 'legacy-geo-only',
+        title: 'Midnights Children',
+        author: 'Salman Rushdie',
+        geoMetadata: {
+          isNonEarth: false,
+          locations: [
+            {
+              name: 'Mumbai, India',
+              adminLevel: 'city',
+              coordinates: {lat: 19.076, lng: 72.8777},
+            },
+          ],
+        },
+        enrichmentStatus: {geo: 'completed', genre: 'completed'},
+        missingFlags: ['temporal'],
+        addedAt: '2026-01-01T00:00:00.000Z',
+      });
+
+      const book = await getBook('user-1', 'lib-1', 'legacy-geo-only');
+      expect(book.geoMetadata).toBeUndefined();
+      expect(book.enrichmentStatus?.geo).toBeUndefined();
+      expect(book.enrichmentStatus?.genre).toBe('completed');
+      expect(book.missingFlags).toContain('geo');
     });
   });
 

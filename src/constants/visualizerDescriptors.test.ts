@@ -88,12 +88,20 @@ describe('visualizerDescriptors', () => {
         readingStatus: 'unset',
         geoMetadata: {
           isNonEarth: false,
-          locations: [
+          countries: [
             {
-              name: 'London',
-              adminLevel: 'city',
-              rationale: 'Primary setting',
-              coordinates: {lat: 51.5074, lng: -0.1278},
+              countryCode: 'GB',
+              name: 'United Kingdom',
+              macroRegion: 'Europe',
+              coordinates: {lat: 54.2361, lng: -2.5479},
+              sublocations: [
+                {
+                  name: 'London',
+                  adminLevel: 'city',
+                  rationale: 'Primary setting',
+                  coordinates: {lat: 51.5074, lng: -0.1278},
+                },
+              ],
             },
           ],
         },

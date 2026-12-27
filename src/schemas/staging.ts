@@ -79,7 +79,7 @@ export const storedStagedBookDocSchema = z
     format: z.enum(['physical', 'digital']).optional(),
     synopsis: z.string().max(50000).nullable().optional(),
     authorBio: z.string().max(50000).nullable().optional(),
-    geoMetadata: bookGeoMetadataSchema.partial().nullable().optional(),
+    geoMetadata: bookGeoMetadataSchema.nullable().optional(),
     temporalMetadata: bookTemporalMetadataSchema
       .partial()
       .nullable()
@@ -128,7 +128,7 @@ export const stagedBookEditableFieldsSchema = z
     format: z.enum(['physical', 'digital']).optional(),
     synopsis: z.string().max(50000).nullable().optional(),
     authorBio: z.string().max(50000).nullable().optional(),
-    geoMetadata: bookGeoMetadataSchema.partial().nullable().optional(),
+    geoMetadata: bookGeoMetadataSchema.nullable().optional(),
     temporalMetadata: bookTemporalMetadataSchema
       .partial()
       .nullable()

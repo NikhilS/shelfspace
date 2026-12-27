@@ -9,15 +9,11 @@ import {
   normalizeAndRelaxPositions,
 } from '../lib/clustering';
 import {trpc, trpcVanilla} from '../lib/trpc';
+import {useCollectionScope} from './useCollectionScope';
 import {
-  buildEnrichmentLibraryQueue,
-  useCollectionScope,
-} from './useCollectionScope';
-import {useAppPermissions} from './useAppPermissions';
-import {
-  type EnrichmentTerminalStatus,
-  useBulkEnrichment,
-} from './useBulkEnrichment';
+  useVisualizerCollectionEnrichment,
+  type VisualizerEnrichmentConfig,
+} from './useVisualizerData';
 import {type Book, type BookDetails, type BookDetailsMetadata} from '../types';
 import {computeConstellationBookIdsHash} from '../schemas/constellation';
 import {
@@ -71,6 +67,16 @@ export interface ScatterPoint {
   neighbors: ConstellationNeighbor[];
 }
 
+const EMBEDDING_ENRICHMENT_CONFIG: VisualizerEnrichmentConfig = {
+  canonicalType: 'embedding',
+  providerKey: 'embedding',
+  metadataField: 'embedding',
+  filterPredicate: (b: Book) =>
+    !b.embedding?.length && b.bookDetailsMetadata?.hasEmbedding !== true,
+  successToastMessage: 'Semantic embeddings updated for your constellation!',
+  errorToastMessage: 'Could not generate semantic embeddings for some books.',
+};
+
 export function useConstellationData(libraryId: string | undefined) {
   const {
     isReadingMode,
@@ -83,8 +89,6 @@ export function useConstellationData(libraryId: string | undefined) {
     wantToReadCount,
     refetchShelf,
   } = useCollectionScope(libraryId);
-  const {hasAiPlan} = useAppPermissions();
-  const canRunAiEnrichment = Boolean((canEdit || isReadingMode) && hasAiPlan);
 
   const [hydratedBooks, setHydratedBooks] = useState<BookDoc[]>([]);
   const [loading, setLoading] = useState(true);
@@ -98,7 +102,6 @@ export function useConstellationData(libraryId: string | undefined) {
     CrossClusterBridge[]
   >([]);
   const [reclusterTrigger, setReclusterTrigger] = useState(0);
-  const [drainQueue, setDrainQueue] = useState<string[]>([]);
   const activeWorkerRef = useRef<Worker | null>(null);
   const libraryBooksRef = useRef(libraryBooks);
   libraryBooksRef.current = libraryBooks;
@@ -187,14 +190,6 @@ export function useConstellationData(libraryId: string | undefined) {
   const generateClusterThemesRef = useRef(generateClusterThemesMutation);
   generateClusterThemesRef.current = generateClusterThemesMutation;
 
-  // Missing-embedding predicate evaluates hydrated `/bookDetails` embeddings when loaded,
-  // falling back to lightweight `bookDetailsMetadata.hasEmbedding` before hydration finishes.
-  const filterMissingEmbeddingPredicate = useCallback(
-    (b: Book) =>
-      !b.embedding?.length && b.bookDetailsMetadata?.hasEmbedding !== true,
-    [],
-  );
-
   const booksForEnrichmentQueue: Book[] = useMemo(() => {
     if (hydratedBooks.length > 0) {
       return hydratedBooks.map((doc): Book => ({
@@ -206,121 +201,25 @@ export function useConstellationData(libraryId: string | undefined) {
     return libraryBooks;
   }, [hydratedBooks, libraryBooks]);
 
-  const embeddingQueueSummary = useMemo(
-    () =>
-      buildEnrichmentLibraryQueue({
-        books: booksForEnrichmentQueue,
-        isReadingMode,
-        libraryId,
-        canEdit,
-        canonicalType: 'embedding',
-        filterPredicate: filterMissingEmbeddingPredicate,
-      }),
-    [
-      booksForEnrichmentQueue,
-      isReadingMode,
-      libraryId,
-      canEdit,
-      filterMissingEmbeddingPredicate,
-    ],
-  );
-
-  const isDrainingQueue = drainQueue.length > 0;
-  const targetEnrichmentLibId = libraryId
-    ? libraryId
-    : drainQueue[0] || embeddingQueueSummary.librariesQueue[0]?.libraryId;
-
-  const enrichmentScopedBooks = useMemo(() => {
-    if (libraryId) {
-      return booksForEnrichmentQueue;
-    }
-    if (!targetEnrichmentLibId) {
-      return [];
-    }
-    return booksForEnrichmentQueue.filter(
-      b => b.libraryId === targetEnrichmentLibId && b.canEnrichBook === true,
-    );
-  }, [libraryId, booksForEnrichmentQueue, targetEnrichmentLibId]);
-
-  const effectiveCanEditEnrichment = isReadingMode
-    ? embeddingQueueSummary.hasEnrichableBooks
-    : canEdit;
-
-  const handleEmbeddingComplete = useCallback(
-    (status?: EnrichmentTerminalStatus) => {
-      if (isReadingMode) {
-        void refetchShelf();
-      }
-      if (status === 'completed') {
-        setDrainQueue(prev => {
-          const remaining = prev.length > 1 ? prev.slice(1) : [];
-          if (remaining.length === 0) {
-            // Re-hydrate `getBookDetailsChunk`, re-run UMAP + AI themes, and persist clusterCoordinates
-            setReclusterTrigger(t => t + 1);
-          }
-          return remaining;
-        });
-      } else {
-        setDrainQueue([]);
-      }
-    },
-    [isReadingMode, refetchShelf],
-  );
-
-  const handleEmbeddingCancel = useCallback(() => {
-    setDrainQueue([]);
+  const handleAllEmbeddingsComplete = useCallback(() => {
+    // Re-hydrate `getBookDetailsChunk`, re-run UMAP + AI themes, and persist clusterCoordinates
+    setReclusterTrigger(t => t + 1);
   }, []);
 
-  const {
-    isBackfilling: isEmbeddingBackfilling,
-    progress: embeddingProgress,
-    inFlightCount: embeddingInFlightCount,
-    activeWave: embeddingActiveWave,
-    triggerBackfill: triggerEmbeddingBackfill,
-    cancelEnrichment: cancelEmbeddingEnrichment,
-  } = useBulkEnrichment({
-    books: enrichmentScopedBooks,
+  const enrichment = useVisualizerCollectionEnrichment({
+    books: booksForEnrichmentQueue,
     isBooksLoading: isBooksLoading || loading,
-    libraryId: targetEnrichmentLibId,
-    providerKey: 'embedding',
-    metadataField: 'embedding',
-    filterPredicate: filterMissingEmbeddingPredicate,
-    autoTrigger: isDrainingQueue,
-    autoReattach: true,
-    canEdit: Boolean(effectiveCanEditEnrichment && hasAiPlan),
-    successToastMessage: 'Semantic embeddings updated for your constellation!',
-    errorToastMessage: 'Could not generate semantic embeddings for some books.',
-    onComplete: handleEmbeddingComplete,
-    onCancel: handleEmbeddingCancel,
+    isReadingMode,
+    libraryId,
+    canEdit,
+    refetchShelf,
+    enrichment: EMBEDDING_ENRICHMENT_CONFIG,
+    onAllEnrichmentComplete: handleAllEmbeddingsComplete,
   });
 
-  const handleStartEmbeddingEnrichment = useCallback(() => {
-    if (!effectiveCanEditEnrichment || !hasAiPlan) {
-      return;
-    }
-    if (!isReadingMode) {
-      void triggerEmbeddingBackfill();
-      return;
-    }
-    const libIds = embeddingQueueSummary.librariesQueue.map(
-      entry => entry.libraryId,
-    );
-    if (libIds.length === 0) {
-      return;
-    }
-    if (libIds.length === 1 && libIds[0] === targetEnrichmentLibId) {
-      void triggerEmbeddingBackfill();
-      return;
-    }
-    setDrainQueue(libIds);
-  }, [
-    effectiveCanEditEnrichment,
-    hasAiPlan,
-    isReadingMode,
-    embeddingQueueSummary.librariesQueue,
-    targetEnrichmentLibId,
-    triggerEmbeddingBackfill,
-  ]);
+  const canRunAiEnrichment = Boolean(
+    (canEdit || isReadingMode) && enrichment.hasAiPlan,
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -975,16 +874,7 @@ export function useConstellationData(libraryId: string | undefined) {
     setIncludeWantToRead,
     readAndReadingCount,
     wantToReadCount,
-    // Action Banner / Enrichment props
-    canEditEnrichment: effectiveCanEditEnrichment,
-    hasAiPlan,
-    missingEmbeddingsCount:
-      isBooksLoading || loading ? 0 : embeddingQueueSummary.totalMissingCount,
-    isEmbeddingBackfilling,
-    embeddingProgress,
-    embeddingInFlightCount,
-    embeddingActiveWave,
-    handleStartEmbeddingEnrichment,
-    cancelEmbeddingEnrichment,
+    enrichment,
+    isOnline: enrichment.isOnline,
   };
 }

@@ -46,7 +46,7 @@ interface MutablePoolState {
 
 /**
  * Global Two-Tier Outbound Quota & Concurrency Governor with Isolated Execution Pools.
- * Partitions outbound concurrency across `FAST_DECISION` (`gemini-decision-1`),
+ * Partitions outbound concurrency across `FAST_DECISION` (`gemini-decision-2`),
  * `EXTERNAL_CATALOG` (Apple Books, Google Books, Open Library, PRH, Hardcover, Wikipedia),
  * and `GENERATIVE_AI` (`gemini-structured`, `gemini-embedding`) so slow catalog HTTP scrapes
  * never starve sub-300ms calibrated Decision evaluations.

@@ -1,7 +1,10 @@
 import type {
   BookDetails,
   CoverCandidate,
-  GeoLocationReference,
+  GeoMacroRegion,
+  GeoCoordinates,
+  GeoSublocation,
+  GeoCountrySetting,
   BookGeoMetadata,
   BookTemporalMetadata,
   EnrichmentTypeStatus,
@@ -99,7 +102,10 @@ export {computeReadingStateKey, resolveReadingStateKeyType};
 export type {
   BookDetails,
   CoverCandidate,
-  GeoLocationReference,
+  GeoMacroRegion,
+  GeoCoordinates,
+  GeoSublocation,
+  GeoCountrySetting,
   BookGeoMetadata,
   BookTemporalMetadata,
   EnrichmentTypeStatus,

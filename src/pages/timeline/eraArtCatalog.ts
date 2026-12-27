@@ -1828,23 +1828,40 @@ export function rankRegionsForBooks(
   };
 
   for (const book of books) {
-    const locations = book.geoMetadata?.locations;
-    if (locations && locations.length > 0) {
-      for (const loc of locations) {
-        if (loc.coordinates) {
-          const r = classifyCoordinatesToRegion(
-            loc.coordinates.lat,
-            loc.coordinates.lng,
-          );
-          scores[r] += 3;
-          continue;
+    const countries = book.geoMetadata?.countries;
+    if (countries && countries.length > 0) {
+      for (const country of countries) {
+        let mappedRegion: HistoricalRegionId;
+        switch (country.macroRegion) {
+          case 'Europe':
+            mappedRegion = 'europe';
+            break;
+          case 'North America':
+          case 'Latin America & Caribbean':
+            mappedRegion = 'americas';
+            break;
+          case 'East & Southeast Asia':
+          case 'Oceania':
+            mappedRegion = 'east_asia';
+            break;
+          case 'South & Central Asia':
+            mappedRegion = 'south_asia';
+            break;
+          case 'Middle East & North Africa':
+            mappedRegion = 'mena';
+            break;
+          case 'Sub-Saharan Africa':
+            mappedRegion = 'africa';
+            break;
+          case 'Polar & High Seas':
+          default:
+            mappedRegion = classifyCoordinatesToRegion(
+              country.coordinates.lat,
+              country.coordinates.lng,
+            );
+            break;
         }
-        const byName = classifyTextToRegion(
-          `${loc.name} ${loc.rationale || ''}`,
-        );
-        if (byName) {
-          scores[byName] += 2.5;
-        }
+        scores[mappedRegion] += 3;
       }
     }
 

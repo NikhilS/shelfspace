@@ -337,7 +337,7 @@ const LENS_BADGE_LABELS: Record<string, string> = {
 
 /**
  * Evaluates and re-orders candidate recommendations (Unread Shelf & Catalog Graph)
- * in a single `gemini-decision-1` forward pass using calibrated `score` (0..4)
+ * in a single `gemini-decision-2` forward pass using calibrated `score` (0..4)
  * and `choice` curatorial lens rubrics. Gracefully returns original order if unavailable.
  */
 export async function rerankCandidatesWithDecisions(

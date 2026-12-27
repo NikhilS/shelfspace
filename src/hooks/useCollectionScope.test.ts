@@ -22,7 +22,7 @@ describe('buildEnrichmentLibraryQueue (Reading Mode & Library Mode)', () => {
         id: 'a3',
         libraryId: 'lib-a',
         canEnrichBook: true,
-        geoMetadata: {isNonEarth: true, locations: []},
+        geoMetadata: {isNonEarth: true, countries: []},
       }),
       // Owned library A: unsupported -> EXCLUDED
       makeBook({

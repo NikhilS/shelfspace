@@ -12,25 +12,53 @@ export const bookStatusEnum = z.enum([
 export const ownershipStatusEnum = z.enum(['owned', 'unowned']);
 export type OwnershipStatus = z.infer<typeof ownershipStatusEnum>;
 
-export const geoLocationReferenceSchema = z
+export const geoMacroRegionEnum = z.enum([
+  'North America',
+  'Latin America & Caribbean',
+  'Europe',
+  'Middle East & North Africa',
+  'Sub-Saharan Africa',
+  'South & Central Asia',
+  'East & Southeast Asia',
+  'Oceania',
+  'Polar & High Seas',
+]);
+
+export type GeoMacroRegion = z.infer<typeof geoMacroRegionEnum>;
+
+export const geoCoordinatesSchema = z
   .object({
-    name: z.string().max(300),
-    adminLevel: z.enum(['city', 'state', 'country', 'region']).optional(),
-    rationale: z.string().max(2000).optional(),
-    coordinates: z
-      .object({
-        lat: z.number().min(-90).max(90),
-        lng: z.number().min(-180).max(180),
-      })
-      .strict()
-      .optional(),
+    lat: z.number().min(-90).max(90),
+    lng: z.number().min(-180).max(180),
+  })
+  .strict();
+
+export const geoSublocationSchema = z
+  .object({
+    name: z.string().min(1).max(200),
+    adminLevel: z.enum(['city', 'state', 'region']),
+    coordinates: geoCoordinatesSchema,
+    rationale: z.string().max(1000).optional(),
+  })
+  .strict();
+
+export const geoCountrySettingSchema = z
+  .object({
+    countryCode: z
+      .string()
+      .regex(/^[A-Z]{2}$/, 'countryCode must be a 2-letter uppercase ISO code'),
+    name: z.string().min(1).max(150),
+    macroRegion: geoMacroRegionEnum,
+    coordinates: geoCoordinatesSchema,
+    rationale: z.string().max(1000).optional(),
+    sublocations: z.array(geoSublocationSchema).max(12),
   })
   .strict();
 
 export const bookGeoMetadataSchema = z
   .object({
-    isNonEarth: z.boolean().optional(),
-    locations: z.array(geoLocationReferenceSchema).max(50).optional(),
+    isNonEarth: z.boolean(),
+    countries: z.array(geoCountrySettingSchema).max(15),
     lastSyncedAt: z.string().max(100).optional(),
   })
   .strict();
@@ -147,7 +175,9 @@ export {
   resolveReadingStateKeyType,
 } from '../lib/readingStateKey';
 
-export type GeoLocationReference = z.infer<typeof geoLocationReferenceSchema>;
+export type GeoCoordinates = z.infer<typeof geoCoordinatesSchema>;
+export type GeoSublocation = z.infer<typeof geoSublocationSchema>;
+export type GeoCountrySetting = z.infer<typeof geoCountrySettingSchema>;
 export type BookGeoMetadata = z.infer<typeof bookGeoMetadataSchema>;
 export type BookTemporalMetadata = z.infer<typeof bookTemporalMetadataSchema>;
 export type ClusterCoordinates = z.infer<typeof clusterCoordinatesSchema>;

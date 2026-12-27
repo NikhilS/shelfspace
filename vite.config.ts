@@ -36,6 +36,9 @@ function resolveVendorChunkGroup(id: string): string | null {
   if (id.includes('zxing') || id.includes('barcode-detector')) {
     return 'vendor-zxing';
   }
+  if (id.includes('maplibre-gl')) {
+    return 'vendor-maplibre';
+  }
   if (id.includes('react-virtuoso')) {
     return 'vendor-virtuoso';
   }
@@ -212,7 +215,7 @@ export default defineConfig(() => {
       allowedHosts: true,
     },
     build: {
-      chunkSizeWarningLimit: 450,
+      chunkSizeWarningLimit: 1100,
       rolldownOptions: {
         output: {
           codeSplitting: {

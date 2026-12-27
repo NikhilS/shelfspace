@@ -1,23 +1,21 @@
 import {useState, useMemo, useCallback, useEffect, useRef} from 'react';
 import {useParams, useSearchParams} from 'react-router-dom';
-import {BookOpen, SlidersHorizontal} from 'lucide-react';
-import {ChronicleSundialIllustration} from '../components/ui/empty-state-illustrations';
+import {BookOpen} from 'lucide-react';
 import {Button} from '../components/ui/button';
-import {
-  buildEnrichmentLibraryQueue,
-  useCollectionScope,
-} from '../hooks/useCollectionScope';
-import {useAppPermissions} from '../hooks/useAppPermissions';
-import {useOnlineStatus} from '../hooks/useOnlineStatus';
-import {
-  type EnrichmentTerminalStatus,
-  useBulkEnrichment,
-} from '../hooks/useBulkEnrichment';
-import {BulkEnrichmentBanner} from '../components/import/BulkEnrichmentBanner';
-import {BackToLibrary} from '../components/layout/BackToLibrary';
-import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
-import {VisualizerWorkspaceLayout} from '../components/visualizer/VisualizerWorkspaceLayout';
+import {ChronicleSundialIllustration} from '../components/ui/empty-state-illustrations';
 import {BookLoader} from '../components/ui/loader';
+import {VisualizerControlsSection} from '../components/visualizer/VisualizerControlsSection';
+import {VisualizerEnrichmentCard} from '../components/visualizer/VisualizerEnrichmentCard';
+import {
+  VisualizerPageHeader,
+  type VisualizerHeaderMetric,
+} from '../components/visualizer/VisualizerPageHeader';
+import {VisualizerWorkspaceLayout} from '../components/visualizer/VisualizerWorkspaceLayout';
+import {scrollToVisualizerControls} from '../components/visualizer/visualizerFilters';
+import {
+  useVisualizerData,
+  type VisualizerEnrichmentConfig,
+} from '../hooks/useVisualizerData';
 import {getTabPanelAriaProps} from '../lib/tablistA11y';
 import {type Book} from '../types';
 import {
@@ -41,7 +39,6 @@ import {
   filterTimelineBooks,
   parsePublicationYear,
   type TimelineMode,
-  type TimelineStatusFilter,
 } from './timeline/timelineMath';
 import {buildValleyGeometry} from './timeline/valleyGeometryBuilder';
 import {
@@ -53,13 +50,16 @@ import {type ValleyCameraSnapshot} from './timeline/valleyTypes';
 export {formatYear};
 
 const VALID_PRESETS = new Set<string>(PRESETS.map(p => p.id));
-const VALID_STATUSES = new Set<TimelineStatusFilter>([
-  'all',
-  'reading',
-  'finished',
-  'want_to_read',
-  'unread',
-]);
+const TIMELINE_CONTROLS_ID = 'timeline-controls-section';
+
+const TEMPORAL_ENRICHMENT_CONFIG: VisualizerEnrichmentConfig = {
+  canonicalType: 'temporal',
+  providerKey: 'temporal',
+  metadataField: 'temporal',
+  filterPredicate: (b: Book) => !b.temporalMetadata,
+  successToastMessage: 'Historical timeline mapping complete!',
+  errorToastMessage: 'Historical mapping failed',
+};
 
 function parseGroupingParam(raw: string | null): TimelineGroupingScale {
   if (raw === '1') {
@@ -78,21 +78,29 @@ export function TimelineView() {
   const {id: libraryId} = useParams<{id: string}>();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  // 1. Unified visualizer data, search/status filters, and temporal enrichment orchestration
   const {
     isReadingMode,
     books,
     isBooksLoading,
-    canEdit,
     includeWantToRead,
     setIncludeWantToRead,
     readAndReadingCount,
     wantToReadCount,
-    refetchShelf,
-  } = useCollectionScope(libraryId);
-  const {hasAiPlan} = useAppPermissions();
-  const isOnline = useOnlineStatus();
-  const [drainQueue, setDrainQueue] = useState<string[]>([]);
+    searchQuery,
+    setSearchQuery,
+    statusFilter,
+    setStatusFilter,
+    statusCounts,
+    activeCommonFilterCount,
+    resetCommonFilters,
+    enrichment,
+  } = useVisualizerData({
+    libraryId,
+    enrichment: TEMPORAL_ENRICHMENT_CONFIG,
+  });
 
+  // 2. Timeline-specific view & navigation state
   const [mode, setMode] = useState<TimelineMode>(() =>
     searchParams.get('mode') === 'published' ? 'published' : 'setting',
   );
@@ -127,15 +135,6 @@ export function TimelineView() {
     null,
   );
   const [isMobileDirectoryOpen, setIsMobileDirectoryOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState(
-    () => searchParams.get('q') ?? '',
-  );
-  const [statusFilter, setStatusFilter] = useState<TimelineStatusFilter>(() => {
-    const raw = searchParams.get('status');
-    return raw && VALID_STATUSES.has(raw as TimelineStatusFilter)
-      ? (raw as TimelineStatusFilter)
-      : 'all';
-  });
   const [isNonHistoricalCollapsed, setIsNonHistoricalCollapsed] =
     useState(true);
   const [artSeed, setArtSeed] = useState<number>(() =>
@@ -153,160 +152,48 @@ export function TimelineView() {
     useState<ValleyNavigationRequest | null>(null);
   const navNonceRef = useRef(0);
 
-  // Sync timeline filters and active era to URL search params cleanly
+  // Sync timeline-specific params functionally so common params (?q=, ?status=, ?wantToRead=) stay intact
   useEffect(() => {
     const nextMode = mode === 'setting' ? null : mode;
     const nextPreset = selectedPreset === 'all' ? null : selectedPreset;
     const nextZoom = groupingScale === 'adaptive' ? null : groupingScale;
     const nextEra =
       selectedClusterKey !== null ? String(selectedClusterKey) : null;
-    const nextStatus = statusFilter === 'all' ? null : statusFilter;
-    const nextQ = searchQuery.trim() ? searchQuery.trim() : null;
 
     if (
       searchParams.get('mode') === nextMode &&
       searchParams.get('preset') === nextPreset &&
       searchParams.get('zoom') === nextZoom &&
-      searchParams.get('era') === nextEra &&
-      searchParams.get('status') === nextStatus &&
-      searchParams.get('q') === nextQ
+      searchParams.get('era') === nextEra
     ) {
       return;
     }
 
-    const updated = new URLSearchParams(searchParams);
-    const apply = (k: string, v: string | null) => {
-      if (v) {
-        updated.set(k, v);
-      } else {
-        updated.delete(k);
-      }
-    };
-    apply('mode', nextMode);
-    apply('preset', nextPreset);
-    apply('zoom', nextZoom);
-    apply('era', nextEra);
-    apply('status', nextStatus);
-    apply('q', nextQ);
-    setSearchParams(updated, {replace: true});
+    setSearchParams(
+      prev => {
+        const updated = new URLSearchParams(prev);
+        const apply = (k: string, v: string | null) => {
+          if (v) {
+            updated.set(k, v);
+          } else {
+            updated.delete(k);
+          }
+        };
+        apply('mode', nextMode);
+        apply('preset', nextPreset);
+        apply('zoom', nextZoom);
+        apply('era', nextEra);
+        return updated;
+      },
+      {replace: true},
+    );
   }, [
     mode,
     selectedPreset,
     groupingScale,
     selectedClusterKey,
-    statusFilter,
-    searchQuery,
     searchParams,
     setSearchParams,
-  ]);
-
-  const filterTemporalPredicate = useCallback(
-    (b: Book) => !b.temporalMetadata,
-    [],
-  );
-
-  const temporalQueueSummary = useMemo(
-    () =>
-      buildEnrichmentLibraryQueue({
-        books,
-        isReadingMode,
-        libraryId,
-        canEdit,
-        canonicalType: 'temporal',
-        filterPredicate: filterTemporalPredicate,
-      }),
-    [books, isReadingMode, libraryId, canEdit, filterTemporalPredicate],
-  );
-
-  const isDrainingQueue = drainQueue.length > 0;
-  const targetEnrichmentLibId = libraryId
-    ? libraryId
-    : drainQueue[0] || temporalQueueSummary.librariesQueue[0]?.libraryId;
-
-  const enrichmentScopedBooks = useMemo(() => {
-    if (libraryId) {
-      return books;
-    }
-    if (!targetEnrichmentLibId) {
-      return [];
-    }
-    return books.filter(
-      b => b.libraryId === targetEnrichmentLibId && b.canEnrichBook === true,
-    );
-  }, [libraryId, books, targetEnrichmentLibId]);
-
-  const effectiveCanEditEnrichment = isReadingMode
-    ? temporalQueueSummary.hasEnrichableBooks
-    : canEdit;
-
-  const handleEnrichmentComplete = useCallback(
-    (status?: EnrichmentTerminalStatus) => {
-      if (isReadingMode) {
-        void refetchShelf();
-      }
-      if (status === 'completed') {
-        setDrainQueue(prev => (prev.length > 1 ? prev.slice(1) : []));
-      } else {
-        setDrainQueue([]);
-      }
-    },
-    [isReadingMode, refetchShelf],
-  );
-
-  const handleEnrichmentCancel = useCallback(() => {
-    setDrainQueue([]);
-  }, []);
-
-  const {
-    isBackfilling,
-    progress: backfillProgress,
-    inFlightCount,
-    activeWave,
-    triggerBackfill,
-    cancelEnrichment,
-  } = useBulkEnrichment({
-    books: enrichmentScopedBooks,
-    isBooksLoading,
-    libraryId: targetEnrichmentLibId,
-    providerKey: 'temporal',
-    metadataField: 'temporal',
-    filterPredicate: filterTemporalPredicate,
-    autoTrigger: isDrainingQueue,
-    autoReattach: true,
-    canEdit: Boolean(effectiveCanEditEnrichment && hasAiPlan),
-    successToastMessage: 'Historical timeline mapping complete!',
-    errorToastMessage: 'Historical mapping failed',
-    onComplete: handleEnrichmentComplete,
-    onCancel: handleEnrichmentCancel,
-  });
-
-  const handleStartEnrichment = useCallback(() => {
-    if (!effectiveCanEditEnrichment || !hasAiPlan || !isOnline) {
-      return;
-    }
-    if (!isReadingMode) {
-      void triggerBackfill();
-      return;
-    }
-    const libIds = temporalQueueSummary.librariesQueue.map(
-      entry => entry.libraryId,
-    );
-    if (libIds.length === 0) {
-      return;
-    }
-    if (libIds.length === 1 && libIds[0] === targetEnrichmentLibId) {
-      void triggerBackfill();
-      return;
-    }
-    setDrainQueue(libIds);
-  }, [
-    effectiveCanEditEnrichment,
-    hasAiPlan,
-    isOnline,
-    isReadingMode,
-    temporalQueueSummary.librariesQueue,
-    targetEnrichmentLibId,
-    triggerBackfill,
   ]);
 
   const handlePresetSelect = useCallback((presetId: string) => {
@@ -437,133 +324,75 @@ export function TimelineView() {
     setActiveSpanBridgeId(null);
   }, []);
 
-  const hasActiveFilter = Boolean(
-    searchQuery.trim() ||
-    statusFilter !== 'all' ||
-    selectedPreset !== 'all' ||
-    mode !== 'setting' ||
-    groupingScale !== 'adaptive',
-  );
-  const missingTemporalCount = isBooksLoading
-    ? 0
-    : temporalQueueSummary.totalMissingCount;
+  const activeFilterCount =
+    activeCommonFilterCount +
+    (selectedPreset !== 'all' ? 1 : 0) +
+    (mode !== 'setting' ? 1 : 0) +
+    (groupingScale !== 'adaptive' ? 1 : 0);
+  const hasActiveFilter = activeFilterCount > 0;
   const inspectorSheetOpen = Boolean(selectedCluster || isMobileDirectoryOpen);
 
-  const handleScrollToControls = useCallback(() => {
-    const el = document.getElementById('timeline-controls-section');
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({behavior: 'smooth', block: 'start'});
-    }
-  }, []);
-
   const handleClearFilters = useCallback(() => {
-    setSearchQuery('');
-    setStatusFilter('all');
+    resetCommonFilters();
     setSelectedPreset('all');
     setGroupingScale('adaptive');
     setMode('setting');
     setSelectedClusterKey(null);
     setHighlightedBookId(null);
     setActiveSpanBridgeId(null);
-  }, []);
+  }, [resetCommonFilters]);
+
+  const headerMetrics = useMemo<VisualizerHeaderMetric[]>(() => {
+    if (isBooksLoading || timelineStats.totalHistorical === 0) {
+      return [];
+    }
+    return [
+      {
+        id: 'historical-books',
+        value: timelineStats.totalHistorical,
+        label: mode === 'published' ? 'Published Books' : 'Historical Books',
+      },
+      {
+        id: 'year-range',
+        value: `${timelineStats.earliestYear !== null ? formatYear(timelineStats.earliestYear) : '—'} → ${timelineStats.latestYear !== null ? formatYear(timelineStats.latestYear) : '—'}`,
+        label: '',
+      },
+      {
+        id: 'era-count',
+        value: clusters.length,
+        label: clusters.length === 1 ? 'Era' : 'Eras',
+      },
+    ];
+  }, [isBooksLoading, timelineStats, mode, clusters.length]);
 
   return (
     <div
       className="flex-1 min-w-0 w-full max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 pt-3 sm:pt-4 pb-10"
       id="timeline-layout"
     >
-      {/* 1. Ultra-Compact Single-Strip Header so the Chronicle River Leads Immediately Above the Fold */}
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-          <BackToLibrary
-            libraryId={libraryId}
-            label={isReadingMode ? 'Back to Reading Room' : 'Back to Library'}
-            className="mb-0"
-          />
-          <span
-            aria-hidden="true"
-            className="text-outline-variant hidden sm:inline"
-          >
-            ·
-          </span>
-          <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-on-surface leading-tight text-balance">
-            Historical Timeline
-          </h1>
-          <span className="sr-only">
-            {isReadingMode
-              ? 'Follow your reading life through history—scroll south from ancient headwaters to the modern day along an illustrated chronicle river.'
-              : 'Follow your books through history—scroll south from ancient headwaters to the modern day along an illustrated chronicle river.'}
-          </span>
-        </div>
+      {/* 1. Shared Compact Single-Strip Header so the Chronicle River Leads Above the Fold */}
+      <VisualizerPageHeader
+        libraryId={libraryId}
+        isReadingMode={isReadingMode}
+        title="Historical Timeline"
+        srDescription={
+          isReadingMode
+            ? 'Follow your reading life through history—scroll south from ancient headwaters to the modern day along an illustrated chronicle river.'
+            : 'Follow your books through history—scroll south from ancient headwaters to the modern day along an illustrated chronicle river.'
+        }
+        metrics={headerMetrics}
+        includeWantToRead={includeWantToRead}
+        onToggleWantToRead={setIncludeWantToRead}
+        readAndReadingCount={readAndReadingCount}
+        wantToReadCount={wantToReadCount}
+        onJumpToFilters={() => scrollToVisualizerControls(TIMELINE_CONTROLS_ID)}
+        activeFilterCount={activeFilterCount}
+        isBackfilling={enrichment.isBackfilling}
+        missingCount={enrichment.missingCount}
+        canEditEnrichment={enrichment.canEdit}
+      />
 
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-          {!isBooksLoading && timelineStats.totalHistorical > 0 && (
-            <div className="hidden md:flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-on-surface-variant font-sans">
-              <span>
-                <strong className="font-mono tabular-nums text-on-surface font-semibold">
-                  {timelineStats.totalHistorical}
-                </strong>{' '}
-                {mode === 'published' ? 'Published Books' : 'Historical Books'}
-              </span>
-              <span aria-hidden="true" className="text-outline-variant">
-                ·
-              </span>
-              <span>
-                <strong className="font-mono tabular-nums text-on-surface font-semibold">
-                  {timelineStats.earliestYear !== null
-                    ? formatYear(timelineStats.earliestYear)
-                    : '—'}
-                </strong>{' '}
-                →{' '}
-                <strong className="font-mono tabular-nums text-on-surface font-semibold">
-                  {timelineStats.latestYear !== null
-                    ? formatYear(timelineStats.latestYear)
-                    : '—'}
-                </strong>
-              </span>
-              <span aria-hidden="true" className="text-outline-variant">
-                ·
-              </span>
-              <span>
-                <strong className="font-mono tabular-nums text-on-surface font-semibold">
-                  {clusters.length}
-                </strong>{' '}
-                {clusters.length === 1 ? 'Era' : 'Eras'}
-              </span>
-            </div>
-          )}
-
-          {isReadingMode && (
-            <ReadingScopeToggle
-              readAndReadingCount={readAndReadingCount}
-              wantToReadCount={wantToReadCount}
-              includeWantToRead={includeWantToRead}
-              onToggleWantToRead={setIncludeWantToRead}
-            />
-          )}
-
-          <button
-            type="button"
-            onClick={handleScrollToControls}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-sans font-medium transition-colors cursor-pointer ${
-              hasActiveFilter || isBackfilling
-                ? 'bg-surface-container border-tertiary/60 text-tertiary font-semibold'
-                : 'bg-surface border-outline-variant/60 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low'
-            }`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>
-              {isBackfilling
-                ? 'Mapping…'
-                : missingTemporalCount > 0 && !hasActiveFilter
-                  ? `Filters · ${missingTemporalCount} unmapped`
-                  : 'Filters'}
-            </span>
-          </button>
-        </div>
-      </div>
-
-      {/* 2. Pinned Valley Profile Scrubber + Vertical Scroll Chronicle River Workspace (Hero Focus) */}
+      {/* 2. Pinned Valley Profile Scrubber + Vertical Scroll Chronicle River Workspace */}
       <div
         {...getTabPanelAriaProps(
           TIMELINE_PRESET_TAB_PREFIX,
@@ -673,7 +502,7 @@ export function TimelineView() {
                       variant="outline"
                       size="sm"
                       onClick={handleClearFilters}
-                      className="rounded-lg"
+                      className="rounded-xl"
                     >
                       Reset Filters
                     </Button>
@@ -687,7 +516,7 @@ export function TimelineView() {
                         variant="outline"
                         size="sm"
                         onClick={() => handleModeChange('published')}
-                        className="gap-1.5 rounded-lg"
+                        className="gap-1.5 rounded-xl"
                       >
                         <BookOpen className="w-3.5 h-3.5" />
                         <span>
@@ -723,11 +552,11 @@ export function TimelineView() {
         />
       </div>
 
-      {/* 3. Below-the-Visual Controls: Filters, Mode, Presets, Search & Missing-Metadata Enrichment */}
-      <section
-        id="timeline-controls-section"
-        aria-label="Timeline filters and historical era mapping"
-        className="mt-8 space-y-4 scroll-mt-24"
+      {/* 3. Below-the-Visual Shared Controls Deck & Missing-Metadata Enrichment Card */}
+      <VisualizerControlsSection
+        id={TIMELINE_CONTROLS_ID}
+        ariaLabel="Timeline filters and historical era mapping"
+        className="mt-8"
       >
         <TimelinePresetControls
           mode={mode}
@@ -735,7 +564,9 @@ export function TimelineView() {
           groupingScale={groupingScale}
           searchQuery={searchQuery}
           statusFilter={statusFilter}
-          className="mb-0"
+          statusCounts={statusCounts}
+          activeFilterCount={activeFilterCount}
+          isReadingMode={isReadingMode}
           onModeChange={handleModeChange}
           onPresetSelect={handlePresetSelect}
           onGroupingChange={nextScale => {
@@ -746,30 +577,18 @@ export function TimelineView() {
           }}
           onSearchChange={setSearchQuery}
           onStatusFilterChange={setStatusFilter}
+          onResetFilters={handleClearFilters}
         />
 
-        <BulkEnrichmentBanner
-          isBackfilling={isBackfilling}
-          completed={backfillProgress.completed}
-          failed={backfillProgress.failed}
-          total={backfillProgress.total}
-          activeWave={activeWave}
+        <VisualizerEnrichmentCard
+          enrichment={enrichment}
           title="Scanning Literary Chronologies"
           description="Mapping historical eras..."
-          colorTheme="indigo"
-          className="mb-0"
-          inFlightCount={inFlightCount}
-          missingCount={missingTemporalCount}
+          accent="primary"
           missingLabel="historical eras"
           ctaButtonLabel="Map Historical Eras"
-          canEdit={effectiveCanEditEnrichment}
-          hasAiPlan={hasAiPlan}
-          requiresAiPlan={true}
-          isOnline={isOnline}
-          onStartEnrichment={handleStartEnrichment}
-          onCancel={() => void cancelEnrichment()}
         />
-      </section>
+      </VisualizerControlsSection>
 
       {!isBooksLoading && (
         <TimelineNonHistoricalAnnex

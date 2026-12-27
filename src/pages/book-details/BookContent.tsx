@@ -575,31 +575,49 @@ export function BookContent({
                       </div>
                     ) : (
                       <div className="divide-y divide-outline-variant/45">
-                        {book.geoMetadata.locations &&
-                        book.geoMetadata.locations.length > 0 ? (
-                          book.geoMetadata.locations.map((loc, idx) => (
+                        {book.geoMetadata.countries &&
+                        book.geoMetadata.countries.length > 0 ? (
+                          book.geoMetadata.countries.map(country => (
                             <div
-                              key={idx}
+                              key={country.countryCode}
                               className="py-2.5 first:pt-0 last:pb-0 flex flex-col justify-between"
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <span className="font-sans font-semibold text-xs sm:text-sm text-on-surface flex items-center gap-1.5 truncate">
                                   <MapPin className="w-3.5 h-3.5 text-tertiary shrink-0" />
-                                  {loc.name}
+                                  {country.name}
                                 </span>
                                 <Badge
                                   variant="outline"
                                   size="sm"
                                   className={`text-[10px] font-bold tracking-wider uppercase shrink-0 ${getAdminBadgeClass(
-                                    loc.adminLevel || '',
+                                    'country',
                                   )}`}
                                 >
-                                  {loc.adminLevel || 'place'}
+                                  {country.sublocations.length > 0
+                                    ? country.macroRegion
+                                    : 'Nationwide'}
                                 </Badge>
                               </div>
-                              {loc.rationale && (
+                              {country.sublocations.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1.5 pl-5">
+                                  {country.sublocations.map(sub => (
+                                    <Badge
+                                      key={`${country.countryCode}-${sub.name}`}
+                                      variant="outline"
+                                      size="sm"
+                                      className={`text-[10px] font-semibold tracking-wide ${getAdminBadgeClass(
+                                        sub.adminLevel,
+                                      )}`}
+                                    >
+                                      {sub.name}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              )}
+                              {country.rationale && (
                                 <p className="font-sans text-xs text-on-surface-variant mt-1 leading-relaxed line-clamp-2 pl-5">
-                                  {loc.rationale}
+                                  {country.rationale}
                                 </p>
                               )}
                             </div>

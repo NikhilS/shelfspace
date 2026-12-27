@@ -68,7 +68,6 @@ export {
   extractBookGeoMetadataBatch,
   extractBookSeriesBatch,
   extractBookTemporalMetadataBatch,
-  type ExtractedGeoLocation,
   formatCompactBookCatalog,
   gateSeriesCandidatesWithDecisions,
   generateAuthorBiosBatch,

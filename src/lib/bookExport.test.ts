@@ -53,7 +53,7 @@ const sampleBooks: Book[] = [
     },
     geoMetadata: {
       isNonEarth: true,
-      locations: [],
+      countries: [],
     },
   },
   {
@@ -82,12 +82,20 @@ const sampleBooks: Book[] = [
     },
     geoMetadata: {
       isNonEarth: false,
-      locations: [
+      countries: [
         {
-          name: 'Rome, Italy',
-          adminLevel: 'city',
-          coordinates: {lat: 41.9028, lng: 12.4964},
-          rationale: 'Primary civic setting.',
+          countryCode: 'IT',
+          name: 'Italy',
+          macroRegion: 'Europe',
+          coordinates: {lat: 41.8719, lng: 12.5674},
+          sublocations: [
+            {
+              name: 'Rome',
+              adminLevel: 'city',
+              coordinates: {lat: 41.9028, lng: 12.4964},
+              rationale: 'Primary civic setting.',
+            },
+          ],
         },
       ],
     },
@@ -252,11 +260,19 @@ describe('bookExport', () => {
     );
     expect(readingRoomParsed.books[1].ownershipStatus).toBe('unowned');
     expect(readingRoomParsed.books[1].library).toBeNull();
-    expect(readingRoomParsed.books[1].geoMetadata?.locations[0]).toEqual({
-      name: 'Rome, Italy',
-      adminLevel: 'city',
-      coordinates: {lat: 41.9028, lng: 12.4964},
-      rationale: 'Primary civic setting.',
+    expect(readingRoomParsed.books[1].geoMetadata?.countries[0]).toEqual({
+      countryCode: 'IT',
+      name: 'Italy',
+      macroRegion: 'Europe',
+      coordinates: {lat: 41.8719, lng: 12.5674},
+      sublocations: [
+        {
+          name: 'Rome',
+          adminLevel: 'city',
+          coordinates: {lat: 41.9028, lng: 12.4964},
+          rationale: 'Primary civic setting.',
+        },
+      ],
     });
   });
 

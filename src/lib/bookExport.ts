@@ -38,19 +38,31 @@ export interface ExportBookTemporalJson {
   rationale: string | null;
 }
 
-export interface ExportBookGeoLocationJson {
+export interface ExportBookGeoSublocationJson {
   name: string;
-  adminLevel?: 'city' | 'state' | 'country' | 'region';
-  coordinates?: {
+  adminLevel: 'city' | 'state' | 'region';
+  coordinates: {
     lat: number;
     lng: number;
   };
   rationale?: string;
 }
 
+export interface ExportBookGeoCountryJson {
+  countryCode: string;
+  name: string;
+  macroRegion: string;
+  coordinates: {
+    lat: number;
+    lng: number;
+  };
+  rationale?: string;
+  sublocations: ExportBookGeoSublocationJson[];
+}
+
 export interface ExportBookGeoJson {
   isNonEarth: boolean;
-  locations: ExportBookGeoLocationJson[];
+  countries: ExportBookGeoCountryJson[];
 }
 
 export interface ExportBookJsonRecord {
@@ -422,11 +434,18 @@ export function buildBooksCsv(
       if (book.geoMetadata.isNonEarth) {
         geographicSettings = 'Non-Earth / Secondary World';
       } else if (
-        book.geoMetadata.locations &&
-        book.geoMetadata.locations.length > 0
+        book.geoMetadata.countries &&
+        book.geoMetadata.countries.length > 0
       ) {
-        geographicSettings = book.geoMetadata.locations
-          .map(loc => loc.name)
+        geographicSettings = book.geoMetadata.countries
+          .map(country => {
+            const subs = (country.sublocations ?? [])
+              .map(sub => sub.name)
+              .filter(Boolean);
+            return subs.length > 0
+              ? `${country.name} (${subs.join(', ')})`
+              : country.name;
+          })
           .filter(Boolean)
           .join('; ');
       }
@@ -544,18 +563,24 @@ export function buildBooksJson(
     const geoMetadata: ExportBookGeoJson | null = book.geoMetadata
       ? {
           isNonEarth: Boolean(book.geoMetadata.isNonEarth),
-          locations: (book.geoMetadata.locations ?? []).map(loc => ({
-            name: loc.name,
-            ...(loc.adminLevel ? {adminLevel: loc.adminLevel} : {}),
-            ...(loc.coordinates
-              ? {
-                  coordinates: {
-                    lat: loc.coordinates.lat,
-                    lng: loc.coordinates.lng,
-                  },
-                }
-              : {}),
-            ...(loc.rationale ? {rationale: loc.rationale} : {}),
+          countries: (book.geoMetadata.countries ?? []).map(country => ({
+            countryCode: country.countryCode,
+            name: country.name,
+            macroRegion: country.macroRegion,
+            coordinates: {
+              lat: country.coordinates.lat,
+              lng: country.coordinates.lng,
+            },
+            ...(country.rationale ? {rationale: country.rationale} : {}),
+            sublocations: (country.sublocations ?? []).map(sub => ({
+              name: sub.name,
+              adminLevel: sub.adminLevel,
+              coordinates: {
+                lat: sub.coordinates.lat,
+                lng: sub.coordinates.lng,
+              },
+              ...(sub.rationale ? {rationale: sub.rationale} : {}),
+            })),
           })),
         }
       : null;

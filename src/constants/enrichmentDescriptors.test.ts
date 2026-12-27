@@ -75,7 +75,7 @@ describe('enrichmentDescriptors isomorphic manifest', () => {
       primaryGenre: 'Literary Fiction',
       coverUrl: 'https://example.com/cover.jpg',
       series: 'Calvino Classics #1',
-      geoMetadata: {isNonEarth: true, locations: []},
+      geoMetadata: {isNonEarth: true, countries: []},
       temporalMetadata: {startYear: 1275, eraName: 'High Middle Ages'},
       bookDetailsMetadata: {
         hasSynopsis: true,
@@ -120,7 +120,7 @@ describe('enrichmentDescriptors isomorphic manifest', () => {
     const coreCompleteBook = createSampleBook({
       coverUrl: 'https://example.com/cover.jpg',
       primaryGenre: 'History',
-      geoMetadata: {isNonEarth: true, locations: []},
+      geoMetadata: {isNonEarth: true, countries: []},
       temporalMetadata: {startYear: 1920, eraName: 'Interwar'},
       bookDetailsMetadata: {
         hasSynopsis: true,

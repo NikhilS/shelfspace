@@ -544,6 +544,33 @@ export const bookDocConverter = {
     } else {
       delete candidate.updatedAt;
     }
+    if (
+      candidate.geoMetadata &&
+      typeof candidate.geoMetadata === 'object' &&
+      'locations' in candidate.geoMetadata &&
+      !('countries' in candidate.geoMetadata)
+    ) {
+      delete candidate.geoMetadata;
+      if (
+        candidate.enrichmentStatus &&
+        typeof candidate.enrichmentStatus === 'object' &&
+        !Array.isArray(candidate.enrichmentStatus)
+      ) {
+        const nextStatus = {
+          ...(candidate.enrichmentStatus as Record<string, unknown>),
+        };
+        delete nextStatus.geo;
+        candidate.enrichmentStatus = nextStatus;
+      }
+      if (Array.isArray(candidate.missingFlags)) {
+        const existingFlags = candidate.missingFlags.filter(
+          (flag): flag is string => typeof flag === 'string',
+        );
+        if (!existingFlags.includes('geo')) {
+          candidate.missingFlags = [...existingFlags, 'geo'];
+        }
+      }
+    }
     augmentBookReadCandidateWithMissingIndexes(candidate, raw, options);
     for (const key of Object.keys(candidate)) {
       if (candidate[key] === undefined) {

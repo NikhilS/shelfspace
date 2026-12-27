@@ -6,10 +6,12 @@ import {
   TEMPORAL_CONFIDENCE_THRESHOLD,
 } from '../../../constants/enrichment';
 import {
-  GAZETTEER_ZONES,
-  getZoneCriteriaMap,
-  resolveGeoLocationsFromDecisions,
-} from '../../../constants/literaryGazetteer';
+  appendGeoStage1Questions,
+  appendGeoStage2Questions,
+  resolveGeoStage1Book,
+  resolveGeoStage2Book,
+  type Stage1BookGeoResolution,
+} from '../../../constants/geo';
 import {
   BOOK_TAXONOMY,
   type PrimaryGenreKey,
@@ -25,6 +27,7 @@ import type {
   DecisionChoiceAnswer,
   DecisionNoulAnswer,
 } from '../../../schemas/decisions';
+import type {GeoCountrySetting} from '../../../schemas/readingState';
 import type {SchedulePriority} from '../scheduler/providerQuotaScheduler';
 import {decideWithLimiter, handleGeminiError, isApiKeyError} from './client';
 import {serverLogger} from '../../logging/logger';
@@ -322,17 +325,10 @@ export async function classifyBooks(
   }
 }
 
-export interface ExtractedGeoLocation {
-  name: string;
-  adminLevel: 'city' | 'state' | 'country' | 'region';
-  rationale: string;
-  coordinates?: {lat: number; lng: number};
-}
-
 export interface BatchExtractedGeoBookResult {
   id: string;
   isNonEarth: boolean;
-  locations: ExtractedGeoLocation[];
+  countries: GeoCountrySetting[];
   confidence?: number;
 }
 
@@ -340,6 +336,13 @@ export interface BatchExtractedGeoResponse {
   enrichment: BatchExtractedGeoBookResult[];
 }
 
+/**
+ * Extracts hierarchical Earth settings (`Country -> Sublocations`) in two calibrated
+ * `gemini-decision-2` passes:
+ * - Stage 1: Evaluates `non_earth` and 10 balanced world sub-regions to identify 1..5 countries per book.
+ * - Stage 2: For matched countries that define sublocations, evaluates whether the work is specific
+ *   to cities/states/regions (vs. nationwide) and resolves 1..4 sublocations strictly within each country.
+ */
 export async function extractBookGeoMetadataBatch(
   books: Array<{id: string; title: string; author: string; synopsis?: string}>,
   options?: {
@@ -353,44 +356,19 @@ export async function extractBookGeoMetadataBatch(
   }
 
   try {
-    const questions: Record<string, Decisions.Question> = {};
+    const stage1Questions: Record<string, Decisions.Question> = {};
     books.forEach((book, idx) => {
-      const prefix = `b${idx}`;
-      questions[`${prefix}_non_earth`] = {
-        type: 'noul',
-        instructions: `Is Book #${idx} ("${book.title}" by ${book.author}) set ENTIRELY outside real-world Earth geography (e.g., fictional fantasy realms like Middle-earth/Westeros, off-world sci-fi planets/deep space, or abstract instructional/philosophical/technical treatises with no geographic setting)? Never count publisher headquarters or author residence.`,
-        criteria: {
-          true_description:
-            'Entirely non-Earth fictional universe, deep space, or abstract/timeless non-fiction without an earthly setting.',
-          false_description:
-            'Takes place in one or more real-world cities, states, regions, or countries on Earth.',
-        },
-      };
-
-      for (const zone of GAZETTEER_ZONES) {
-        questions[`${prefix}_z_${zone.id}_active`] = {
-          type: 'noul',
-          instructions: `Does a meaningful part of Book #${idx} ("${book.title}" by ${book.author}) take place in ${zone.label} (${zone.description})?`,
-          criteria: {
-            true_description: `Core plot, historical events, or biographical narrative of Book #${idx} occurs in ${zone.label}.`,
-            false_description: `Book #${idx} does not take place in ${zone.label}.`,
-          },
-        };
-        questions[`${prefix}_z_${zone.id}_place`] = {
-          type: 'choice',
-          instructions: `If Book #${idx} ("${book.title}" by ${book.author}) has settings in ${zone.label}, select the most specific matching city, state, region, or country (prefer city/region when central to the work, or country when nationwide).`,
-          criteria: getZoneCriteriaMap(zone.id),
-        };
-      }
+      appendGeoStage1Questions(stage1Questions, book, idx, `b${idx}`);
     });
 
-    const sharedInput = `You are an authoritative literary geographer determining real-world Earth narrative settings (never publisher cities or author residences unless the book itself takes place there).\n\nBooks to analyze:\n${formatCompactBookCatalog(books, 400)}`;
+    const catalogBlock = formatCompactBookCatalog(books, 400);
+    const stage1Input = `You are an authoritative literary geographer determining the real-world Earth countries (or modern national equivalents for historical empires) where each book's story or subject takes place. Never count publisher headquarters or author residences unless the book itself takes place there.\n\nBooks to analyze:\n${catalogBlock}`;
 
-    const answers = await decideWithLimiter(
+    const stage1Answers = await decideWithLimiter(
       {
-        input: sharedInput,
-        questions,
-        operation: 'gemini.extractBookGeoMetadataBatch',
+        input: stage1Input,
+        questions: stage1Questions,
+        operation: 'gemini.extractBookGeoMetadataBatch.stage1',
       },
       {
         priority: options?.priority ?? 'BATCH',
@@ -398,14 +376,54 @@ export async function extractBookGeoMetadataBatch(
       },
     );
 
-    const enrichment: BatchExtractedGeoBookResult[] = books.map((book, idx) =>
-      resolveGeoLocationsFromDecisions(
-        book.id,
-        book.title,
-        answers,
+    const stage1Resolutions: Stage1BookGeoResolution[] = books.map(
+      (book, idx) =>
+        resolveGeoStage1Book(
+          book.id,
+          idx,
+          book.title,
+          stage1Answers,
+          `b${idx}`,
+        ),
+    );
+
+    const stage2Questions: Record<string, Decisions.Question> = {};
+    let stage2PairCount = 0;
+    stage1Resolutions.forEach((res, idx) => {
+      if (res.isNonEarth || res.matchedCountries.length === 0) {
+        return;
+      }
+      stage2PairCount += appendGeoStage2Questions(
+        stage2Questions,
+        books[idx],
+        idx,
         `b${idx}`,
-        {includeConfidence: options?.includeConfidence},
-      ),
+        res.matchedCountries,
+      );
+    });
+
+    let stage2Answers: Record<string, DecisionAnswerPayload> = {};
+    if (stage2PairCount > 0 && !options?.signal?.aborted) {
+      const stage2Input = `You are an authoritative literary geographer refining each book's narrative settings within its already-identified countries. Distinguish works set broadly nationwide from works anchored in specific cities, states, provinces, or regions.\n\nBooks to analyze:\n${catalogBlock}`;
+
+      stage2Answers = await decideWithLimiter(
+        {
+          input: stage2Input,
+          questions: stage2Questions,
+          operation: 'gemini.extractBookGeoMetadataBatch.stage2',
+        },
+        {
+          priority: options?.priority ?? 'BATCH',
+          signal: options?.signal,
+        },
+      );
+    }
+
+    const enrichment: BatchExtractedGeoBookResult[] = stage1Resolutions.map(
+      (res, idx) =>
+        resolveGeoStage2Book(res, stage2Answers, `b${idx}`, {
+          includeConfidence: options?.includeConfidence,
+        }),
     );
 
     return {enrichment};

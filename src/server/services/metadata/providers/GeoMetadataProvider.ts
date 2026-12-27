@@ -1,6 +1,5 @@
 import {type z} from 'zod';
 import {GEO_CONFIDENCE_THRESHOLD} from '../../../../constants/enrichment';
-import {findGazetteerPlaceByName} from '../../../../constants/literaryGazetteer';
 import {
   bookGeoMetadataSchema,
   type BookGeoMetadata,
@@ -18,15 +17,8 @@ import {
 } from '../../../../types';
 import {
   type BatchExtractedGeoBookResult,
-  type ExtractedGeoLocation,
   extractBookGeoMetadataBatch,
 } from '../../gemini';
-import {
-  cacheGeocodesBulk,
-  geocodeLocation,
-  getCachedGeocode,
-  warmGeocodeCacheBulk,
-} from '../../geolocation';
 import {hydrateCatalogForResidualBooks} from '../bonusCatalogPatcher';
 import {runPluginStagesToRecord} from '../stageRunner';
 
@@ -248,50 +240,16 @@ export class GeoMetadataProvider implements MetadataPlugin<BookGeoMetadata | nul
         });
 
         if (geoResult && geoResult.enrichment) {
-          const unresolvedLocationNames: string[] = [];
+          const syncedAt = new Date().toISOString();
           for (const item of geoResult.enrichment) {
-            if (!item.isNonEarth && Array.isArray(item.locations)) {
-              for (const loc of item.locations.slice(0, 5)) {
-                if (
-                  loc?.name &&
-                  !loc.coordinates &&
-                  !findGazetteerPlaceByName(loc.name)
-                ) {
-                  unresolvedLocationNames.push(loc.name);
-                }
-              }
+            if (options?.signal?.aborted || !item.id) {
+              continue;
             }
-          }
-
-          if (unresolvedLocationNames.length > 0) {
-            await warmGeocodeCacheBulk(unresolvedLocationNames);
-          }
-
-          const pendingCacheEntries: Array<{
-            name: string;
-            coordinates: {lat: number; lng: number};
-          }> = [];
-
-          await Promise.all(
-            geoResult.enrichment.map(
-              async (item: BatchExtractedGeoBookResult) => {
-                if (options?.signal?.aborted || !item.id) {
-                  return;
-                }
-                const metadata = await this.processLocations(
-                  item,
-                  pendingCacheEntries,
-                );
-                evaluated.set(item.id, {
-                  metadata,
-                  confidence: item.confidence,
-                });
-              },
-            ),
-          );
-
-          if (pendingCacheEntries.length > 0) {
-            await cacheGeocodesBulk(pendingCacheEntries);
+            const metadata = this.buildGeoMetadata(item, syncedAt);
+            evaluated.set(item.id, {
+              metadata,
+              confidence: item.confidence,
+            });
           }
         }
       }),
@@ -300,91 +258,44 @@ export class GeoMetadataProvider implements MetadataPlugin<BookGeoMetadata | nul
     return evaluated;
   }
 
-  private async processLocations(
-    item: {
-      isNonEarth: boolean;
-      locations: ExtractedGeoLocation[] | undefined;
-    },
-    pendingCacheEntries?: Array<{
-      name: string;
-      coordinates: {lat: number; lng: number};
-    }>,
-  ): Promise<BookGeoMetadata> {
-    if (item.isNonEarth) {
+  private buildGeoMetadata(
+    item: BatchExtractedGeoBookResult,
+    lastSyncedAt: string,
+  ): BookGeoMetadata {
+    if (
+      item.isNonEarth ||
+      !Array.isArray(item.countries) ||
+      item.countries.length === 0
+    ) {
       return {
         isNonEarth: true,
-        locations: [],
-        lastSyncedAt: new Date().toISOString(),
+        countries: [],
+        lastSyncedAt,
       };
     }
 
-    const rawLocations = (item.locations || []).slice(0, 5);
-    const locationsWithCoords = await Promise.all(
-      rawLocations.map(async loc => {
-        const gazetteerCoords =
-          loc.coordinates ?? findGazetteerPlaceByName(loc.name)?.coordinates;
-
-        let coords: {lat: number; lng: number} | null | undefined =
-          gazetteerCoords;
-
-        if (!coords) {
-          const preCached = pendingCacheEntries
-            ? await getCachedGeocode(loc.name, {skipL2Read: true})
-            : undefined;
-          coords =
-            preCached ??
-            (await geocodeLocation(
-              loc.name,
-              pendingCacheEntries
-                ? {skipPersist: true, skipL2Read: true}
-                : undefined,
-            ));
-
-          if (coords && !preCached && pendingCacheEntries) {
-            pendingCacheEntries.push({name: loc.name, coordinates: coords});
-          }
-        }
-
-        if (!coords) {
-          const staticDict: Record<string, {lat: number; lng: number}> = {
-            'paris, france': {lat: 48.8566, lng: 2.3522},
-            'kyoto, japan': {lat: 35.0116, lng: 135.7681},
-            'delhi, india': {lat: 28.6139, lng: 77.209},
-            'kyiv, ukraine': {lat: 50.4501, lng: 30.5234},
-            'new york, ny, usa': {lat: 40.7128, lng: -74.006},
-            'london, uk': {lat: 51.5074, lng: -0.1278},
-            'karachi, pakistan': {lat: 24.8607, lng: 67.0011},
-            'bombay, india': {lat: 18.975, lng: 72.8258},
-            'mumbai, india': {lat: 18.975, lng: 72.8258},
-            'gettysburg, pa, usa': {lat: 39.8309, lng: -77.2311},
-            'rome, italy': {lat: 41.9028, lng: 12.4964},
-          };
-          const lowerKey = loc.name.toLowerCase().trim();
-          if (staticDict[lowerKey]) {
-            coords = staticDict[lowerKey];
-          } else {
-            for (const [key, val] of Object.entries(staticDict)) {
-              if (lowerKey.includes(key) || key.includes(lowerKey)) {
-                coords = val;
-                break;
-              }
-            }
-          }
-        }
-
-        return {
-          name: loc.name,
-          adminLevel: loc.adminLevel,
-          rationale: loc.rationale,
-          ...(coords ? {coordinates: coords} : {}),
-        };
-      }),
-    );
-
     return {
       isNonEarth: false,
-      locations: locationsWithCoords,
-      lastSyncedAt: new Date().toISOString(),
+      countries: item.countries.slice(0, 15).map(country => ({
+        countryCode: country.countryCode,
+        name: country.name,
+        macroRegion: country.macroRegion,
+        coordinates: {
+          lat: country.coordinates.lat,
+          lng: country.coordinates.lng,
+        },
+        ...(country.rationale ? {rationale: country.rationale} : {}),
+        sublocations: (country.sublocations || []).slice(0, 12).map(sub => ({
+          name: sub.name,
+          adminLevel: sub.adminLevel,
+          coordinates: {
+            lat: sub.coordinates.lat,
+            lng: sub.coordinates.lng,
+          },
+          ...(sub.rationale ? {rationale: sub.rationale} : {}),
+        })),
+      })),
+      lastSyncedAt,
     };
   }
 

@@ -45,8 +45,14 @@ export function ScrollToTop() {
       return undefined;
     }
 
-    // 1b. Preserve vertical scroll position when updating timeline query params (?era=, ?q=, etc.)
-    if (prevPathname === pathname && pathname.endsWith('/timeline')) {
+    // 1b. Preserve vertical scroll position when updating visualizer query params (?era=, ?q=, ?status=, etc.)
+    if (
+      prevPathname === pathname &&
+      (pathname.endsWith('/timeline') ||
+        pathname.endsWith('/map') ||
+        pathname.endsWith('/constellation') ||
+        pathname.endsWith('/constellations'))
+    ) {
       return undefined;
     }
 

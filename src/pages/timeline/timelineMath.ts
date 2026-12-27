@@ -4,6 +4,7 @@ import {
   resolveCanonicalEraForYearRange,
   type CanonicalTimelineEra,
 } from '../../constants/temporalCatalog';
+import {type VisualizerStatusFilter} from '../../components/visualizer/visualizerFilters';
 import {type Book} from '../../types';
 import {
   formatYear,
@@ -14,8 +15,7 @@ import {
 
 export type TimelineMode = 'setting' | 'published';
 
-export type TimelineStatusFilter =
-  'all' | 'reading' | 'finished' | 'want_to_read' | 'unread';
+export type TimelineStatusFilter = VisualizerStatusFilter;
 
 export interface TimelineStats {
   totalHistorical: number;

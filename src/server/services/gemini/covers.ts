@@ -23,7 +23,7 @@ export interface VerifyCoverImageDecisionResult {
 }
 
 /**
- * Evaluates a downloaded book cover image with `gemini-decision-1` multimodal `noul` questions
+ * Evaluates a downloaded book cover image with `gemini-decision-2` multimodal `noul` questions
  * to catch disguised "Image Not Available" graphics, blank publisher stock frames,
  * or covers belonging to a completely unrelated book.
  */

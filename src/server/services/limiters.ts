@@ -33,7 +33,7 @@ export const geminiEmbeddingLimiter = new ProviderQuotaScheduler({
 
 /**
  * First-class capacity-aware scheduler for Gemini Decisions API calls
- * (`gemini-decision-1` single-pass calibrated evaluations).
+ * (`gemini-decision-2` single-pass calibrated evaluations).
  * Runs in the dedicated `FAST_DECISION` pool so slow catalog HTTP scrapes
  * never delay Decision evaluations.
  */

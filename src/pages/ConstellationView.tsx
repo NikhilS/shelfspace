@@ -1,15 +1,20 @@
-import {Suspense, lazy, useMemo} from 'react';
+import {Suspense, lazy, useMemo, useState} from 'react';
 import {useParams, useNavigate} from 'react-router-dom';
 import {Plus} from 'lucide-react';
 import {CONSTELLATION_MIN_BOOKS} from '../constants/visualizerDescriptors';
 import {useConstellationData} from '../hooks/useConstellationData';
-import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {Button} from '../components/ui/button';
 import {ConstellationSkyIllustration} from '../components/ui/empty-state-illustrations';
 import {BookLoader} from '../components/ui/loader';
-import {BulkEnrichmentBanner} from '../components/import/BulkEnrichmentBanner';
-import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {ReadingScopeToggle} from '../components/book/ReadingScopeToggle';
+import {VisualizerEnrichmentCard} from '../components/visualizer/VisualizerEnrichmentCard';
+import {
+  VisualizerPageHeader,
+  type VisualizerHeaderMetric,
+} from '../components/visualizer/VisualizerPageHeader';
+import {scrollToVisualizerControls} from '../components/visualizer/visualizerFilters';
+
+const CONSTELLATION_CONTROLS_ID = 'constellation-controls-section';
 
 const ConstellationChart = lazy(() =>
   import('./constellation/ConstellationChart').then(m => ({
@@ -20,7 +25,8 @@ const ConstellationChart = lazy(() =>
 export function ConstellationView() {
   const {id: libraryId} = useParams<{id: string}>();
   const navigate = useNavigate();
-  const isOnline = useOnlineStatus();
+  const [activeFilterCount, setActiveFilterCount] = useState(0);
+
   const {
     loading,
     progress,
@@ -34,15 +40,8 @@ export function ConstellationView() {
     setIncludeWantToRead,
     readAndReadingCount,
     wantToReadCount,
-    canEditEnrichment,
-    hasAiPlan,
-    missingEmbeddingsCount,
-    isEmbeddingBackfilling,
-    embeddingProgress,
-    embeddingInFlightCount,
-    embeddingActiveWave,
-    handleStartEmbeddingEnrichment,
-    cancelEmbeddingEnrichment,
+    enrichment,
+    isOnline,
   } = useConstellationData(libraryId);
 
   const uniqueThemeCount = useMemo(() => {
@@ -58,27 +57,46 @@ export function ConstellationView() {
   const showBelowChartEnrichmentBanner =
     loading || plotData.length >= CONSTELLATION_MIN_BOOKS;
 
+  const headerMetrics = useMemo<VisualizerHeaderMetric[]>(() => {
+    if (loading || plotData.length < CONSTELLATION_MIN_BOOKS) {
+      return [];
+    }
+    return [
+      {
+        id: 'charted-books',
+        value: plotData.length,
+        label: 'Charted Books',
+      },
+      {
+        id: 'reading-themes',
+        value: uniqueThemeCount,
+        label: uniqueThemeCount === 1 ? 'Reading Theme' : 'Reading Themes',
+      },
+      ...(crossClusterBridges.length > 0
+        ? [
+            {
+              id: 'cross-theme-bridges',
+              value: crossClusterBridges.length,
+              label:
+                crossClusterBridges.length === 1
+                  ? 'Cross-Theme Bridge'
+                  : 'Cross-Theme Bridges',
+              accent: true,
+            },
+          ]
+        : []),
+    ];
+  }, [loading, plotData.length, uniqueThemeCount, crossClusterBridges.length]);
+
   const enrichmentBanner = (
-    <BulkEnrichmentBanner
-      isBackfilling={isEmbeddingBackfilling}
-      completed={embeddingProgress.completed}
-      failed={embeddingProgress.failed}
-      total={embeddingProgress.total}
-      activeWave={embeddingActiveWave}
+    <VisualizerEnrichmentCard
+      enrichment={enrichment}
       title="Indexing Semantic Constellations"
       description="Computing thematic embeddings for your books..."
       accent="tertiary"
       className={showBelowChartEnrichmentBanner ? 'mt-4' : 'mb-3'}
-      inFlightCount={embeddingInFlightCount}
-      missingCount={missingEmbeddingsCount}
       missingLabel="semantic embeddings"
       ctaButtonLabel="Analyze Missing Books"
-      canEdit={canEditEnrichment}
-      hasAiPlan={hasAiPlan}
-      requiresAiPlan={true}
-      isOnline={isOnline}
-      onStartEnrichment={handleStartEmbeddingEnrichment}
-      onCancel={() => void cancelEmbeddingEnrichment()}
     />
   );
 
@@ -87,60 +105,28 @@ export function ConstellationView() {
       className="flex-1 min-w-0 w-full max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 pt-3 sm:pt-4 pb-10"
       id="constellation-layout"
     >
-      {/* Compact Single-Strip Header so the Star Chart Dominates Above the Fold */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-          <BackToLibrary
-            libraryId={libraryId}
-            label={isReadingMode ? 'Back to Reading Room' : 'Back to Library'}
-            className="mb-0"
-          />
-          <span
-            aria-hidden="true"
-            className="text-outline-variant hidden sm:inline"
-          >
-            ·
-          </span>
-          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-on-surface leading-tight text-balance">
-            Thematic Constellations
-          </h1>
-        </div>
-
-        {/* Unboxed Archival Metrics Strip (Zero-Pill Discipline) */}
-        {!loading && plotData.length >= CONSTELLATION_MIN_BOOKS && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant font-sans">
-            <span>
-              <strong className="font-mono tabular-nums text-on-surface font-semibold">
-                {plotData.length}
-              </strong>{' '}
-              Charted Books
-            </span>
-            <span aria-hidden="true" className="text-outline-variant">
-              ·
-            </span>
-            <span>
-              <strong className="font-mono tabular-nums text-on-surface font-semibold">
-                {uniqueThemeCount}
-              </strong>{' '}
-              Reading {uniqueThemeCount === 1 ? 'Theme' : 'Themes'}
-            </span>
-            {crossClusterBridges.length > 0 && (
-              <>
-                <span aria-hidden="true" className="text-outline-variant">
-                  ·
-                </span>
-                <span>
-                  <strong className="font-mono tabular-nums text-tertiary font-semibold">
-                    {crossClusterBridges.length}
-                  </strong>{' '}
-                  Cross-Theme{' '}
-                  {crossClusterBridges.length === 1 ? 'Bridge' : 'Bridges'}
-                </span>
-              </>
-            )}
-          </div>
-        )}
-      </div>
+      {/* Shared Compact Single-Strip Header so the Star Chart Leads Above the Fold */}
+      <VisualizerPageHeader
+        libraryId={libraryId}
+        isReadingMode={isReadingMode}
+        title="Thematic Constellations"
+        srDescription={
+          isReadingMode
+            ? 'An open star chart of your reading life—books with kindred themes drift into loose constellations across the sky.'
+            : 'An open star chart of your library—books with kindred themes drift into loose constellations across the sky.'
+        }
+        metrics={headerMetrics}
+        onJumpToFilters={
+          !loading && plotData.length >= CONSTELLATION_MIN_BOOKS
+            ? () => scrollToVisualizerControls(CONSTELLATION_CONTROLS_ID)
+            : undefined
+        }
+        activeFilterCount={activeFilterCount}
+        isBackfilling={enrichment.isBackfilling}
+        missingCount={enrichment.missingCount}
+        canEditEnrichment={enrichment.canEdit}
+        className="mb-3"
+      />
 
       {/* Show missing embeddings banner up front only when fewer than 3 books are charted yet */}
       {!showBelowChartEnrichmentBanner && enrichmentBanner}
@@ -199,6 +185,8 @@ export function ConstellationView() {
             isOnline={isOnline}
             isRefreshing={loading}
             onRefreshMap={() => void handleRecluster()}
+            controlsSectionId={CONSTELLATION_CONTROLS_ID}
+            onActiveFilterCountChange={setActiveFilterCount}
             readingScopeControls={
               isReadingMode ? (
                 <ReadingScopeToggle
@@ -213,7 +201,7 @@ export function ConstellationView() {
         </Suspense>
       )}
 
-      {/* Below-the-Fold 2-State Action CTA / Live Progress Banner for Semantic Embeddings */}
+      {/* Below-the-Fold Shared Missing-Metadata / Live Progress Card for Semantic Embeddings */}
       {showBelowChartEnrichmentBanner && enrichmentBanner}
     </div>
   );

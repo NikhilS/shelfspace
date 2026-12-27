@@ -368,13 +368,19 @@ export async function resetMetadata(
 
     for (const doc of snapshot.docs) {
       const docId = doc.id || (doc.ref as {id?: string})?.id || 'reset_book';
+      const rawData = doc.data?.() || {};
       const parsedBook = bookDocConverter.fromFirestore(
         docId,
-        doc.data?.() || {},
+        rawData,
         `/libraries/${libraryId}/books/${docId}`,
         {skipSelfHeal: true},
       );
-      if (!doesStoredBookHaveResettableDetail(parsedBook, metadataType)) {
+      const hasRawLegacyGeo =
+        metadataType === 'geo' && Boolean(rawData.geoMetadata);
+      if (
+        !hasRawLegacyGeo &&
+        !doesStoredBookHaveResettableDetail(parsedBook, metadataType)
+      ) {
         continue;
       }
 

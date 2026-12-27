@@ -151,7 +151,7 @@ describe('Metadata Stage Runner, Plugin Specs & Enrichment Write Builder', () =>
       const geoSpec = getBuiltInMetadataPluginSpec(MetadataKey.GEO)!;
       const nonEarthGeo = geoSpec.toPersistencePatch({
         book,
-        value: {isNonEarth: true, locations: []},
+        value: {isNonEarth: true, countries: []},
         existingStatus: {},
         existingDetailsMeta: {},
         nowIso,

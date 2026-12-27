@@ -1,10 +1,13 @@
-import {useRef} from 'react';
+import {useMemo, useRef} from 'react';
 import {BookOpen, Compass, History} from 'lucide-react';
-import {SearchInput} from '../../components/ui/search-input';
 import {
   SegmentedControl,
   type SegmentedControlOption,
 } from '../../components/ui/segmented-control';
+import {
+  VisualizerFilterDeck,
+  type VisualizerDisplayGroup,
+} from '../../components/visualizer/VisualizerFilterDeck';
 import {type TimelineMode, type TimelineStatusFilter} from './timelineMath';
 import {
   formatYear,
@@ -65,17 +68,6 @@ const MODE_OPTIONS: ReadonlyArray<SegmentedControlOption<TimelineMode>> = [
   },
 ];
 
-const STATUS_OPTIONS: ReadonlyArray<{
-  value: TimelineStatusFilter;
-  label: string;
-}> = [
-  {value: 'all', label: 'All Statuses'},
-  {value: 'reading', label: 'Reading'},
-  {value: 'finished', label: 'Finished'},
-  {value: 'want_to_read', label: 'Want to Read'},
-  {value: 'unread', label: 'Unread'},
-];
-
 export interface TimelinePresetControlsProps {
   mode?: TimelineMode;
   selectedPreset: string;
@@ -83,6 +75,9 @@ export interface TimelinePresetControlsProps {
   zoomLevel?: 1 | 5 | 20;
   searchQuery?: string;
   statusFilter?: TimelineStatusFilter;
+  statusCounts?: Partial<Record<TimelineStatusFilter, number>>;
+  activeFilterCount?: number;
+  isReadingMode?: boolean;
   className?: string;
   onModeChange?: (mode: TimelineMode) => void;
   onPresetSelect: (presetId: string) => void;
@@ -90,6 +85,7 @@ export interface TimelinePresetControlsProps {
   onZoomChange?: (zoom: 1 | 5 | 20) => void;
   onSearchChange?: (query: string) => void;
   onStatusFilterChange?: (status: TimelineStatusFilter) => void;
+  onResetFilters?: () => void;
 }
 
 export function TimelinePresetControls({
@@ -99,63 +95,75 @@ export function TimelinePresetControls({
   zoomLevel,
   searchQuery = '',
   statusFilter = 'all',
-  className = 'mb-3',
+  statusCounts,
+  activeFilterCount = 0,
+  isReadingMode = false,
+  className = '',
   onModeChange,
   onPresetSelect,
   onGroupingChange,
   onZoomChange,
   onSearchChange,
   onStatusFilterChange,
+  onResetFilters,
 }: TimelinePresetControlsProps) {
   const activeScale: TimelineGroupingScale =
     groupingScale ??
     (zoomLevel === 5 ? '5' : zoomLevel === 20 ? '20' : 'adaptive');
 
-  const handleScaleChange = (nextScale: TimelineGroupingScale) => {
-    if (onGroupingChange) {
-      onGroupingChange(nextScale);
-      return;
-    }
-    if (onZoomChange) {
-      const mapped: 1 | 5 | 20 =
-        nextScale === '5' ? 5 : nextScale === '20' ? 20 : 1;
-      onZoomChange(mapped);
-    }
-  };
+  const displayGroups = useMemo<VisualizerDisplayGroup[]>(() => {
+    const handleScaleChange = (nextScale: TimelineGroupingScale) => {
+      if (onGroupingChange) {
+        onGroupingChange(nextScale);
+        return;
+      }
+      if (onZoomChange) {
+        const mapped: 1 | 5 | 20 =
+          nextScale === '5' ? 5 : nextScale === '20' ? 20 : 1;
+        onZoomChange(mapped);
+      }
+    };
 
-  return (
-    <div
-      className={`${className} bg-surface-container border border-outline-variant/60 rounded-2xl p-2.5 sm:p-3 flex flex-col gap-2.5`}
-    >
-      {/* Row 1: Chronology Axis + Era Focus + Grouping Granularity */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {onModeChange && (
-            <SegmentedControl<TimelineMode>
-              role="radiogroup"
-              ariaLabel="Timeline chronology axis"
-              layoutId="timeline-mode-pill"
-              value={mode}
-              onChange={onModeChange}
-              options={MODE_OPTIONS}
-            />
-          )}
-
-          <SegmentedControl<string>
-            ariaLabel="Timeline era focus"
-            tabPrefix={TIMELINE_PRESET_TAB_PREFIX}
-            panelId={TIMELINE_PRESET_PANEL_ID}
-            layoutId="timeline-preset-pill"
-            value={selectedPreset}
-            onChange={onPresetSelect}
-            options={PRESETS.map(p => ({
-              value: p.id,
-              label: p.label,
-              title: p.text,
-            }))}
+    const groups: VisualizerDisplayGroup[] = [];
+    if (onModeChange) {
+      groups.push({
+        id: 'timeline-mode',
+        label: 'Chronology Axis',
+        control: (
+          <SegmentedControl<TimelineMode>
+            role="radiogroup"
+            ariaLabel="Timeline chronology axis"
+            layoutId="timeline-mode-pill"
+            value={mode}
+            onChange={onModeChange}
+            options={MODE_OPTIONS}
           />
-        </div>
-
+        ),
+      });
+    }
+    groups.push({
+      id: 'timeline-preset',
+      label: 'Historical Window',
+      control: (
+        <SegmentedControl<string>
+          ariaLabel="Timeline era focus"
+          tabPrefix={TIMELINE_PRESET_TAB_PREFIX}
+          panelId={TIMELINE_PRESET_PANEL_ID}
+          layoutId="timeline-preset-pill"
+          value={selectedPreset}
+          onChange={onPresetSelect}
+          options={PRESETS.map(p => ({
+            value: p.id,
+            label: p.label,
+            title: p.text,
+          }))}
+        />
+      ),
+    });
+    groups.push({
+      id: 'timeline-scale',
+      label: 'Era Granularity',
+      control: (
         <SegmentedControl<TimelineGroupingScale>
           role="radiogroup"
           ariaLabel="Timeline grouping granularity"
@@ -164,47 +172,41 @@ export function TimelinePresetControls({
           onChange={handleScaleChange}
           options={GROUPING_OPTIONS}
         />
-      </div>
+      ),
+    });
+    return groups;
+  }, [
+    mode,
+    selectedPreset,
+    activeScale,
+    onModeChange,
+    onPresetSelect,
+    onGroupingChange,
+    onZoomChange,
+  ]);
 
-      {/* Row 2: Unified Search + Reading Status Lens */}
-      {(onSearchChange || onStatusFilterChange) && (
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-outline-variant/45">
-          {onSearchChange && (
-            <SearchInput
-              containerClassName="flex-1 sm:max-w-md"
-              inputClassName="h-8 text-xs sm:text-sm bg-surface border-outline-variant/60 rounded-lg"
-              value={searchQuery}
-              onValueChange={onSearchChange}
-              placeholder="Search era, title, author, or genre across the timeline..."
-              aria-label="Search timeline by era, title, author, or genre"
-            />
-          )}
-
-          {onStatusFilterChange && (
-            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar">
-              {STATUS_OPTIONS.map(option => {
-                const isActive = statusFilter === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={isActive}
-                    onClick={() => onStatusFilterChange(option.value)}
-                    className={`px-2.5 py-1 min-h-[32px] rounded-lg text-xs font-sans font-medium whitespace-nowrap shrink-0 transition-colors border cursor-pointer ${
-                      isActive
-                        ? 'bg-primary text-on-primary border-primary font-semibold'
-                        : 'bg-surface text-on-surface-variant border-outline-variant/55 hover:text-on-surface hover:bg-surface-container-low'
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
+  return (
+    <VisualizerFilterDeck
+      title="Filters & Chronology"
+      subtitle={
+        isReadingMode
+          ? 'Refine your reading life by historical period, publication year, or reading status.'
+          : 'Refine your library by historical period, publication year, or reading status.'
+      }
+      searchId="timeline-search"
+      searchQuery={searchQuery}
+      searchPlaceholder="Search era, title, author, or genre across the timeline..."
+      searchAriaLabel="Search timeline by era, title, author, or genre"
+      onSearchChange={onSearchChange}
+      statusFilter={statusFilter}
+      statusCounts={statusCounts}
+      statusAriaLabel="Filter timeline by reading status"
+      onStatusFilterChange={onStatusFilterChange}
+      displayGroups={displayGroups}
+      activeFilterCount={activeFilterCount}
+      onResetFilters={onResetFilters}
+      className={className}
+    />
   );
 }
 

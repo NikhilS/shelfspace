@@ -13,11 +13,20 @@ const sampleBooks: Book[] = [
     publishedDate: '1965',
     addedAt: '2026-01-01',
     geoMetadata: {
-      locations: [
+      isNonEarth: false,
+      countries: [
         {
-          name: 'Cairo',
-          coordinates: {lat: 30.04, lng: 31.23},
-          adminLevel: 'city',
+          countryCode: 'EG',
+          name: 'Egypt',
+          macroRegion: 'Middle East & North Africa',
+          coordinates: {lat: 26.8206, lng: 30.8025},
+          sublocations: [
+            {
+              name: 'Cairo',
+              coordinates: {lat: 30.04, lng: 31.23},
+              adminLevel: 'city',
+            },
+          ],
         },
       ],
     },
