@@ -5,7 +5,7 @@ import {
   isApiKeyError,
   handleGeminiError,
 } from './client';
-import type {SchedulePriority} from '../scheduler/providerQuotaScheduler';
+import type {SchedulePriority} from '../scheduler';
 import {serverLogger} from '../../logging/logger';
 
 export interface ClusterBookSample {
@@ -170,7 +170,11 @@ ${clusters
 export async function generateBookEmbeddings(
   texts: string[],
   onProgress?: (completed: number, total: number) => void,
-  options?: {priority?: SchedulePriority; signal?: AbortSignal},
+  options?: {
+    priority?: SchedulePriority;
+    tenantKey?: string;
+    signal?: AbortSignal;
+  },
 ): Promise<number[][]> {
   try {
     if (!texts || texts.length === 0) {
@@ -197,6 +201,7 @@ export async function generateBookEmbeddings(
             if (!promise) {
               promise = geminiEmbeddingProvider.embedText(normalizedKey, {
                 priority,
+                tenantKey: options?.tenantKey,
                 signal: options?.signal,
               });
               inFlightByText.set(normalizedKey, promise);

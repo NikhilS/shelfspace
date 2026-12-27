@@ -17,7 +17,8 @@ import {
   scheduleLibraryHeroEvolution,
   libraryMetadataCache,
 } from '../library';
-import {mergeOnCreateUpdateMaps, metadataRegistry} from '../metadata';
+import {ALL_ENRICHMENT_KINDS} from '../../../constants/enrichment';
+import {requiresAiPlanForEnrichment} from '../../../constants/enrichmentDescriptors';
 import {
   bookDetailsDocConverter,
   bookDocConverter,
@@ -29,15 +30,12 @@ import {
   bookTombstoneConverter,
   clearBookTombstoneInBatch,
 } from './bookTombstoneLedger';
-import {getCloudTasksConfig} from '../enrichment-job-coordinator';
+import type {EnrichmentJobSnapshot} from '../enrichment-job-coordinator';
 import {
   assertSafeDocId,
   fetchExistingBookDataForSnapshot,
 } from './bookWriteIds';
-import {
-  persistBackgroundOnCreateUpdates,
-  type BatchInputOperation,
-} from './bookBatchBackgroundPersist';
+
 import {
   buildReadingStateUpsertPayload,
   getReadingStatesCollection,
@@ -69,6 +67,7 @@ export async function batchUpsert(
   updated: number;
   deleted: number;
   createdBooks?: Book[];
+  enrichmentJob?: EnrichmentJobSnapshot;
 }> {
   const libraryId = assertSafeDocId(input.libraryId, 'libraryId');
 
@@ -76,244 +75,7 @@ export async function batchUpsert(
   const libraryRef = db.collection('libraries').doc(libraryId);
 
   const ops: NormalizedBatchOperation[] = [];
-  let deferredBackgroundPersistence: (() => void) | undefined;
-  let shouldEnqueueCloudRunSlowEnrichment = false;
-  const isCloudTasksMode = Boolean(getCloudTasksConfig());
-
-  if (input.enrichOnCreate && input.operations && input.operations.length > 0) {
-    const booksToEnrich: Array<{
-      id: string;
-      title: string;
-      author: string;
-      isbn?: string;
-      [key: string]: unknown;
-    }> = [];
-    const opById = new Map<string, BatchInputOperation>();
-
-    input.operations.forEach((op, idx) => {
-      if (
-        (op.type === 'create' || (op.type === 'set' && !op.merge)) &&
-        op.data &&
-        typeof op.data.title === 'string'
-      ) {
-        const tempId =
-          op.bookId ||
-          op.data.id ||
-          libraryRef.collection('books').doc().id ||
-          `temp_${idx}`;
-        op.bookId = tempId;
-        opById.set(tempId, op);
-        booksToEnrich.push({
-          ...op.data,
-          id: tempId,
-          title: op.data.title,
-          author:
-            typeof op.data.author === 'string'
-              ? op.data.author
-              : 'Unknown Author',
-        });
-      }
-    });
-
-    if (booksToEnrich.length > 0) {
-      const supportsSplitTiers =
-        typeof metadataRegistry.enrichBooksOnCreateFastTier === 'function' &&
-        typeof metadataRegistry.enrichBooksOnCreateSlowTier === 'function';
-
-      if (supportsSplitTiers) {
-        const FAST_SYNC_BUDGET_MS = booksToEnrich.length <= 30 ? 2500 : 0;
-        const fastPromise = metadataRegistry.enrichBooksOnCreateFastTier(
-          booksToEnrich,
-          {
-            allowAiFallback: options?.allowAiFallback,
-            priority: FAST_SYNC_BUDGET_MS > 0 ? 'INTERACTIVE' : 'BATCH',
-          },
-        );
-
-        let fastSyncCompleted = false;
-        let resolvedFastState:
-          | Awaited<
-              ReturnType<typeof metadataRegistry.enrichBooksOnCreateFastTier>
-            >
-          | undefined;
-
-        if (FAST_SYNC_BUDGET_MS > 0) {
-          let timerId: ReturnType<typeof setTimeout> | undefined;
-          try {
-            const raceResult = await Promise.race([
-              fastPromise.then(fastState => ({
-                status: 'done' as const,
-                fastState,
-              })),
-              new Promise<{status: 'timeout'}>(resolve => {
-                timerId = setTimeout(
-                  () => resolve({status: 'timeout'}),
-                  FAST_SYNC_BUDGET_MS,
-                );
-              }),
-            ]);
-            if (raceResult.status === 'done') {
-              fastSyncCompleted = true;
-              resolvedFastState = raceResult.fastState;
-              for (const [
-                tempId,
-                patch,
-              ] of resolvedFastState.updatesByBookId.entries()) {
-                const targetOp = opById.get(tempId);
-                if (
-                  targetOp &&
-                  targetOp.data &&
-                  Object.keys(patch).length > 0
-                ) {
-                  targetOp.data = {
-                    ...targetOp.data,
-                    ...patch,
-                  };
-                }
-              }
-            }
-          } catch (err) {
-            fastSyncCompleted = true;
-            serverLogger.warn(
-              {err},
-              '[BookWriteService] Fast-tier enrichOnCreate encountered partial error, continuing with base payload:',
-            );
-          } finally {
-            if (timerId !== undefined) {
-              clearTimeout(timerId);
-            }
-          }
-        }
-
-        if (isCloudTasksMode) {
-          shouldEnqueueCloudRunSlowEnrichment = true;
-        } else {
-          const backgroundUpdatesPromise: Promise<
-            Map<string, Record<string, unknown>>
-          > =
-            fastSyncCompleted && resolvedFastState
-              ? metadataRegistry.enrichBooksOnCreateSlowTier(
-                  resolvedFastState,
-                  {
-                    allowAiFallback: options?.allowAiFallback,
-                    priority: 'BATCH',
-                  },
-                )
-              : fastPromise.then(async fastState => {
-                  const slowDelta =
-                    await metadataRegistry.enrichBooksOnCreateSlowTier(
-                      fastState,
-                      {
-                        allowAiFallback: options?.allowAiFallback,
-                        priority: 'BATCH',
-                      },
-                    );
-                  return fastSyncCompleted
-                    ? slowDelta
-                    : mergeOnCreateUpdateMaps(
-                        fastState.updatesByBookId,
-                        slowDelta,
-                      );
-                });
-
-          backgroundUpdatesPromise.catch(() => undefined);
-
-          deferredBackgroundPersistence = () => {
-            void backgroundUpdatesPromise
-              .then(enrichedMap =>
-                persistBackgroundOnCreateUpdates({
-                  db,
-                  libraryId,
-                  userId,
-                  enrichedMap,
-                  opById,
-                }),
-              )
-              .catch(err => {
-                serverLogger.warn(
-                  {err},
-                  '[BookWriteService] Background enrichOnCreate failed:',
-                );
-              });
-          };
-        }
-      } else {
-        const enrichmentPromise = metadataRegistry.enrichBooksOnCreate(
-          booksToEnrich,
-          {allowAiFallback: options?.allowAiFallback},
-        );
-        const SYNC_BUDGET_MS = booksToEnrich.length <= 2 ? 2500 : 0;
-        let syncCompleted = false;
-
-        if (SYNC_BUDGET_MS > 0) {
-          let timerId: ReturnType<typeof setTimeout> | undefined;
-          try {
-            const raceResult = await Promise.race([
-              enrichmentPromise.then(map => ({status: 'done' as const, map})),
-              new Promise<{status: 'timeout'}>(resolve => {
-                timerId = setTimeout(
-                  () => resolve({status: 'timeout'}),
-                  SYNC_BUDGET_MS,
-                );
-              }),
-            ]);
-            if (raceResult.status === 'done') {
-              syncCompleted = true;
-              for (const [tempId, patch] of raceResult.map.entries()) {
-                const targetOp = opById.get(tempId);
-                if (
-                  targetOp &&
-                  targetOp.data &&
-                  Object.keys(patch).length > 0
-                ) {
-                  targetOp.data = {
-                    ...targetOp.data,
-                    ...patch,
-                  };
-                }
-              }
-            }
-          } catch (err) {
-            syncCompleted = true;
-            serverLogger.warn(
-              {err},
-              '[BookWriteService] Server-side enrichOnCreate encountered partial error, continuing with base payload:',
-            );
-          } finally {
-            if (timerId !== undefined) {
-              clearTimeout(timerId);
-            }
-          }
-        }
-
-        if (!syncCompleted) {
-          if (isCloudTasksMode) {
-            shouldEnqueueCloudRunSlowEnrichment = true;
-          } else {
-            enrichmentPromise.catch(() => undefined);
-            deferredBackgroundPersistence = () => {
-              void enrichmentPromise
-                .then(enrichedMap =>
-                  persistBackgroundOnCreateUpdates({
-                    db,
-                    libraryId,
-                    userId,
-                    enrichedMap,
-                    opById,
-                  }),
-                )
-                .catch(err => {
-                  serverLogger.warn(
-                    {err},
-                    '[BookWriteService] Background enrichOnCreate failed:',
-                  );
-                });
-            };
-          }
-        }
-      }
-    }
-  }
+  const shouldLaunchPostCreateEnrichment = Boolean(input.enrichOnCreate);
 
   if (input.operations && input.operations.length > 0) {
     const resolvedOps = input.operations.map(op => {
@@ -981,57 +743,36 @@ export async function batchUpsert(
 
   const netCountDelta = addedCount - deletedCount;
 
-  if (shouldEnqueueCloudRunSlowEnrichment && createdBookOps.length > 0) {
+  let launchedEnrichmentJob: EnrichmentJobSnapshot | undefined;
+  if (shouldLaunchPostCreateEnrichment && createdBookOps.length > 0) {
     const createdIds = createdBookOps.map(op => op.bookId);
-    const missingGenreIds = createdBookOps
-      .filter(
-        op =>
-          typeof op.coreData?.primaryGenre !== 'string' ||
-          !op.coreData.primaryGenre.trim(),
-      )
-      .map(op => op.bookId);
-    try {
-      const {enrichmentJobCoordinator} =
-        await import('../enrichment-job-coordinator');
-      if (missingGenreIds.length > 0) {
-        await enrichmentJobCoordinator.startJob(
+    const allowAi = options?.allowAiFallback !== false;
+    const permittedKinds = ALL_ENRICHMENT_KINDS.filter(
+      kind => allowAi || !requiresAiPlanForEnrichment(kind),
+    );
+    if (permittedKinds.length > 0) {
+      try {
+        const {enrichmentJobCoordinator} =
+          await import('../enrichment-job-coordinator');
+        launchedEnrichmentJob = await enrichmentJobCoordinator.startJob(
           userId || 'system',
           undefined,
           {
             libraryId,
-            enrichmentType: 'genre',
-            bookIds: missingGenreIds,
-            overwrite: false,
-            allowAiFallback: options?.allowAiFallback,
-          },
-          {skipAccessCheck: true},
-        );
-      }
-      if (
-        options?.allowAiFallback !== false &&
-        Boolean(process.env.GEMINI_API_KEY)
-      ) {
-        await enrichmentJobCoordinator.startJob(
-          userId || 'system',
-          undefined,
-          {
-            libraryId,
-            enrichmentType: 'embedding',
+            enrichmentTypes: permittedKinds,
             bookIds: createdIds,
             overwrite: false,
             allowAiFallback: options?.allowAiFallback,
           },
           {skipAccessCheck: true},
         );
+      } catch (err) {
+        serverLogger.warn(
+          {err},
+          '[BookWriteService] Failed to launch post-create DAG enrichment job:',
+        );
       }
-    } catch (err) {
-      serverLogger.warn(
-        {err},
-        '[BookWriteService] Failed to enqueue Cloud Run post-create enrichment job:',
-      );
     }
-  } else if (deferredBackgroundPersistence) {
-    deferredBackgroundPersistence();
   }
 
   if (netCountDelta !== 0) {
@@ -1106,5 +847,6 @@ export async function batchUpsert(
     updated: updatedCount,
     deleted: deletedCount,
     ...(createdBooks.length > 0 ? {createdBooks} : {}),
+    ...(launchedEnrichmentJob ? {enrichmentJob: launchedEnrichmentJob} : {}),
   };
 }

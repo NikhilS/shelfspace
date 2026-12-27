@@ -146,8 +146,8 @@ export function useShelfCare(libraryId: string | undefined) {
         void utilsRef.current.book.list.invalidate({libraryId});
         toast.info(
           result.clearedCount === 1
-            ? 'Cleared 1 placeholder book cover so it can be backfilled.'
-            : `Cleared ${result.clearedCount} placeholder book covers so they can be backfilled.`,
+            ? 'Cleared 1 placeholder cover so a real cover can be found.'
+            : `Cleared ${result.clearedCount} placeholder covers so real covers can be found.`,
         );
       })
       .catch(err => {
@@ -422,7 +422,7 @@ export function useShelfCare(libraryId: string | undefined) {
       void utilsRef.current.library.list?.invalidate();
       void utilsRef.current.readingTracker?.getShelf?.invalidate?.();
       void utilsRef.current.readingTracker?.getUnreadLibraryBooks?.invalidate?.();
-      toast.success('Duplicate records merged into surviving edition');
+      toast.success('Combined duplicate copies into one book');
     } catch (error) {
       toast.error('Failed to merge duplicate books');
       console.error('Failed to merge duplicate books:', error);

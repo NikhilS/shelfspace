@@ -174,11 +174,6 @@ export function GenreSelect({
           >
             Primary Genre
           </Label>
-          {primaryGenre && (
-            <span className="font-body-xs text-body-xs text-on-surface-variant">
-              Standardized taxonomy
-            </span>
-          )}
         </div>
         <Select
           value={selectValue || 'none'}

@@ -5,7 +5,7 @@ import {
   normalizeText,
 } from '../../../../lib/utils';
 import {mapLegacyGenreToTaxonomy} from '../../../../constants/taxonomy';
-import {ProviderQuotaScheduler} from '../../scheduler/providerQuotaScheduler';
+import {getUpstreamThrottler} from '../../scheduler';
 import {
   type CatalogQuery,
   type CatalogSourceProvider,
@@ -89,14 +89,7 @@ export class GoogleBooksProvider implements CatalogSourceProvider {
     batchWave: 1,
   };
 
-  readonly scheduler = new ProviderQuotaScheduler({
-    providerId: 'google-books',
-    maxConcurrent: 3,
-    minSpacingMs: 200,
-    maxRequestsPerMinute: 60,
-    burstCapacity: 8,
-    defaultCooldownMs: 15_000,
-  });
+  readonly scheduler = getUpstreamThrottler('google-books');
 
   isAvailable(): boolean {
     return true;

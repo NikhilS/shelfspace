@@ -28,8 +28,9 @@ import {
   type CloudTasksConfig,
   type EnrichmentWorkerTaskPayload,
 } from './services/enrichment-job-coordinator';
-import * as enrichmentServiceModule from './services/enrichmentService';
+import {buildValidStoredBookFixture} from '../schemas/schemaCompliance';
 import * as adminModule from './services/firebaseAdmin';
+import {enrichmentOrchestrator} from './services/metadata';
 import {createFakeFirestore, type FakeFirestore} from './testing/fakeFirestore';
 
 interface RunningServer {
@@ -199,37 +200,50 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
     const lifecycle = createRuntimeLifecycle({initialState: 'booting'});
     const coordinator = new EnrichmentJobCoordinatorService('worker-drain-1');
 
-    // Keep enrichment wave pending until AbortSignal fires on SIGTERM drain
-    vi.spyOn(enrichmentServiceModule, 'getPipelineStages').mockReturnValue([
-      {
-        stageIndex: 0,
-        id: 'geo-stage',
-        tier: 'catalog',
-        microBatchSize: 2,
-        progressStage: 'fetching_ai',
-      },
-    ]);
-    vi.spyOn(
-      enrichmentServiceModule,
-      'triggerBatchEnrichment',
-    ).mockImplementation(
-      async (_uid, _email, _input, opts) =>
+    // Seed books for lib-drain and hold enrichmentOrchestrator.run open until SIGTERM AbortSignal fires
+    fake.seedDoc(
+      'libraries/lib-drain/books/b1',
+      buildValidStoredBookFixture({id: 'b1', title: 'Book 1', author: 'A'}),
+    );
+    fake.seedDoc(
+      'libraries/lib-drain/books/b2',
+      buildValidStoredBookFixture({id: 'b2', title: 'Book 2', author: 'B'}),
+    );
+    vi.spyOn(enrichmentOrchestrator, 'run').mockImplementation(
+      async params =>
         new Promise(resolve => {
-          const onAbort = () => {
+          const finish = () =>
             resolve({
-              status: 'success',
-              enrichmentType: 'geo',
-              processedCount: 0,
-              results: [],
+              plan: {
+                requestedKinds: params.requestedKinds,
+                effectiveKinds: params.requestedKinds,
+                stages: [],
+                tasksByBookId: new Map(),
+                totalTasks: 2,
+                targetBookIds: ['b1', 'b2'],
+                skippedSatisfiedBookIds: [],
+              },
+              books: params.books,
+              taskCounters: {
+                totalTasks: 2,
+                settledTasks: 0,
+                enrichedTasks: 0,
+                notApplicableTasks: 0,
+                unresolvedTasks: 0,
+                failedTasks: 0,
+              },
+              dagStages: [],
+              settledTaskKeys: [],
+              completedBookIds: [],
+              previewPatches: [],
+              checkpointed: false,
+              aborted: true,
             });
-          };
-          if (opts?.callbacks?.signal?.aborted) {
-            onAbort();
+          if (params.signal?.aborted) {
+            finish();
             return;
           }
-          opts?.callbacks?.signal?.addEventListener('abort', onAbort, {
-            once: true,
-          });
+          params.signal?.addEventListener('abort', finish, {once: true});
         }),
     );
 
@@ -279,7 +293,7 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
       'editor@example.com',
       {
         libraryId: 'lib-drain',
-        enrichmentType: 'geo',
+        enrichmentTypes: ['geo'],
         bookIds: ['b1', 'b2'],
       },
       {skipAccessCheck: true},
@@ -361,36 +375,107 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
       },
     });
 
-    vi.spyOn(enrichmentServiceModule, 'getPipelineStages').mockReturnValue([
-      {
-        stageIndex: 0,
-        id: 'genre-stage',
-        tier: 'catalog',
-        microBatchSize: 1,
-        progressStage: 'fetching_catalog',
-      },
-    ]);
+    fake.seedDoc(
+      'libraries/lib-mode-a/books/b1',
+      buildValidStoredBookFixture({id: 'b1', title: 'Book 1', author: 'A'}),
+    );
+    fake.seedDoc(
+      'libraries/lib-mode-a/books/b2',
+      buildValidStoredBookFixture({id: 'b2', title: 'Book 2', author: 'B'}),
+    );
+    fake.seedDoc(
+      'libraries/lib-local-mac/books/b-local-1',
+      buildValidStoredBookFixture({
+        id: 'b-local-1',
+        title: 'Local Book',
+        author: 'A',
+      }),
+    );
     let processedBatches = 0;
-    vi.spyOn(
-      enrichmentServiceModule,
-      'triggerBatchEnrichment',
-    ).mockImplementation(async (_uid, _email, input, opts) => {
+    vi.spyOn(enrichmentOrchestrator, 'run').mockImplementation(async params => {
       processedBatches++;
-      // Small delay so a 15ms maxRunMs budget triggers continuation after batch 1
-      await new Promise<void>(resolve => {
-        setTimeout(resolve, 25);
-      });
-      for (const id of input.bookIds) {
-        opts?.callbacks?.onBookProgress?.({
-          bookId: id,
-          stage: 'completed',
+      const unsettledBooks = params.books.filter(
+        b => !params.settledTaskKeys?.has(`${b.id}:genre`),
+      );
+      const firstBook = unsettledBooks[0];
+      const shouldCheckpoint =
+        typeof params.maxRunMs === 'number' &&
+        params.maxRunMs <= 50 &&
+        unsettledBooks.length > 1;
+      const booksProcessedNow = shouldCheckpoint
+        ? firstBook
+          ? [firstBook]
+          : []
+        : unsettledBooks;
+      const newlySettled = booksProcessedNow.map(b => `${b.id}:genre`);
+      const allSettled = [
+        ...Array.from(params.settledTaskKeys ?? []),
+        ...newlySettled,
+      ];
+      const taskCounters = {
+        totalTasks: params.books.length,
+        settledTasks: allSettled.length,
+        enrichedTasks: allSettled.length,
+        notApplicableTasks: 0,
+        unresolvedTasks: 0,
+        failedTasks: 0,
+      };
+      const dagStages = [
+        {
+          stageIndex: 0,
+          kinds: ['genre' as const],
+          status: shouldCheckpoint
+            ? ('running' as const)
+            : ('completed' as const),
+          totalTasks: params.books.length,
+          settledTasks: allSettled.length,
+          enrichedTasks: allSettled.length,
+        },
+      ];
+      if (booksProcessedNow.length > 0) {
+        await params.onBatchCommitted?.({
+          report: {
+            stageIndex: 0,
+            kind: 'genre',
+            processedCount: booksProcessedNow.length,
+            notApplicableCount: 0,
+            unresolvedCount: 0,
+            failedCount: 0,
+            previewPatches: booksProcessedNow.map(b => ({
+              id: b.id,
+              primaryGenre: 'Fiction',
+            })),
+            bookUpdates: booksProcessedNow.map(b => ({
+              bookId: b.id,
+              kind: 'genre',
+              outcome: 'enriched',
+            })),
+          },
+          newlySettledTaskKeys: newlySettled,
+          newlyCompletedBookIds: booksProcessedNow.map(b => b.id),
+          taskCounters,
+          dagStages,
+          backpressure: [],
         });
       }
       return {
-        status: 'success',
-        enrichmentType: input.enrichmentType || 'genre',
-        processedCount: input.bookIds.length,
-        results: input.bookIds.map(id => ({id})),
+        plan: {
+          requestedKinds: ['genre'],
+          effectiveKinds: ['genre'],
+          stages: [],
+          tasksByBookId: new Map(),
+          totalTasks: params.books.length,
+          targetBookIds: params.books.map(b => b.id),
+          skippedSatisfiedBookIds: [],
+        },
+        books: params.books,
+        taskCounters,
+        dagStages,
+        settledTaskKeys: allSettled,
+        completedBookIds: allSettled.map(k => k.split(':')[0]),
+        previewPatches: [],
+        checkpointed: shouldCheckpoint,
+        aborted: false,
       };
     });
 
@@ -439,7 +524,7 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
       'editor@example.com',
       {
         libraryId: 'lib-mode-a',
-        enrichmentType: 'genre',
+        enrichmentTypes: ['genre'],
         bookIds: ['b1', 'b2'],
       },
       {skipAccessCheck: true},
@@ -560,7 +645,7 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
       'editor@example.com',
       {
         libraryId: 'lib-local-mac',
-        enrichmentType: 'genre',
+        enrichmentTypes: ['genre'],
         bookIds: ['b-local-1'],
       },
       {skipAccessCheck: true},

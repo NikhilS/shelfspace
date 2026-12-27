@@ -25,6 +25,7 @@ import {getTabPanelAriaProps} from '../lib/tablistA11y';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {toTitleCase} from '../lib/utils';
 import {useAuth} from '../stores/authStore';
+import {enrichmentLiveStore} from '../stores/enrichmentLiveStore';
 import type {
   BookDetails,
   StageBookInputItem,
@@ -385,6 +386,9 @@ export function StagingView() {
           libraryName: library?.name,
           bookCountDelta: 1,
         });
+      }
+      if (res.promotedBooks.length > 0) {
+        enrichmentLiveStore.notifyServerStartedJob(libraryId);
       }
 
       const approvedSet = new Set(res.approvedIds);

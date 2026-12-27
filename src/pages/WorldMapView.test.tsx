@@ -1,7 +1,8 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {act, render, screen, fireEvent, waitFor} from '@testing-library/react';
-import {WorldMapView} from './WorldMapView';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
+import {enrichmentLiveStore} from '../stores/enrichmentLiveStore';
+import {WorldMapView} from './WorldMapView';
 
 // Mock Auth
 vi.mock('../stores/authStore', () => ({
@@ -68,7 +69,20 @@ vi.mock('../lib/trpc', () => ({
           failedCount: 0,
         }),
       },
-      startJob: {mutate: vi.fn()},
+      startJob: {
+        mutate: vi.fn().mockResolvedValue({
+          jobId: 'job-wm-1',
+          libraryId: 'lib-1',
+          status: 'running',
+          enrichmentTypes: ['geo'],
+          totalBooks: 1,
+          completedBooks: 0,
+          failedBooks: 0,
+          overwrite: false,
+          startedAt: Date.now(),
+          updatedAt: Date.now(),
+        }),
+      },
       getJobStatus: {query: vi.fn().mockResolvedValue(null)},
       cancelJob: {mutate: vi.fn()},
     },
@@ -130,6 +144,7 @@ vi.mock('../hooks/useLibraryData', () => ({
 describe('WorldMap Component Suite', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    enrichmentLiveStore.resetForTesting();
     mockUseLibraryData.mockReturnValue({
       books: mockBooks,
       isBooksLoading: false,
@@ -271,10 +286,10 @@ describe('WorldMap Component Suite', () => {
       await Promise.resolve();
     });
     await waitFor(() => {
-      expect(trpcVanilla.enrichment.trigger.mutate).toHaveBeenCalledWith(
+      expect(trpcVanilla.enrichment.startJob.mutate).toHaveBeenCalledWith(
         expect.objectContaining({
           libraryId: 'lib-1',
-          enrichmentType: 'geo',
+          enrichmentTypes: ['geo'],
           bookIds: ['b3'],
         }),
       );

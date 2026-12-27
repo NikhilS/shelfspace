@@ -1,8 +1,4 @@
-import {
-  ProviderQuotaScheduler,
-  type SchedulePriority,
-} from '../../scheduler/providerQuotaScheduler';
-import {globalProviderGovernor} from '../../scheduler/globalProviderGovernor';
+import {getUpstreamThrottler, type SchedulePriority} from '../../scheduler';
 import {fetchWithProviderTimeout} from '../types';
 
 export function sanitizeAuthorName(rawAuthor: string): string[] {
@@ -42,19 +38,12 @@ export function sanitizeAuthorName(rawAuthor: string): string[] {
 
 export class WikipediaProvider {
   private static instance: WikipediaProvider;
-  readonly scheduler = new ProviderQuotaScheduler({
-    providerId: 'wikipedia',
-    maxConcurrent: 3,
-    minSpacingMs: 200,
-    maxRequestsPerMinute: 60,
-    burstCapacity: 6,
-    defaultCooldownMs: 10_000,
-  });
+  readonly scheduler = getUpstreamThrottler('wikipedia');
 
   private readonly bioCache = new Map<string, string>();
 
-  constructor() {
-    globalProviderGovernor.registerProvider(this.scheduler);
+  clearCacheForTesting(): void {
+    this.bioCache.clear();
   }
 
   static getInstance(): WikipediaProvider {
@@ -122,6 +111,7 @@ export class WikipediaProvider {
     authorName: string,
     options?: {
       priority?: SchedulePriority;
+      tenantKey?: string;
       maxWaitMs?: number;
       signal?: AbortSignal;
     },
@@ -132,12 +122,21 @@ export class WikipediaProvider {
     }
 
     const priority = options?.priority ?? 'BATCH';
-    const maxWaitMs = options?.maxWaitMs ?? 4500;
+    const maxWaitMs =
+      options?.maxWaitMs ?? (priority === 'INTERACTIVE' ? 4500 : undefined);
 
     for (const candidate of candidates) {
       try {
+        if (this.scheduler.inspectCapacity(priority).status === 'COOLDOWN') {
+          return null;
+        }
         const bio = await this.scheduler.schedule(
-          {priority, maxWaitMs, signal: options?.signal},
+          {
+            priority,
+            tenantKey: options?.tenantKey,
+            ...(typeof maxWaitMs === 'number' ? {maxWaitMs} : {}),
+            signal: options?.signal,
+          },
           () => this.fetchSingleCandidate(candidate, options?.signal),
         );
         if (bio) {

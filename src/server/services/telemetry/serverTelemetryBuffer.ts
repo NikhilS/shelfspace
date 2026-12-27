@@ -2,12 +2,10 @@ import {
   attachSchedulerTelemetryRecorder,
   type CapacitySnapshot,
   type ExecutionPool,
-  type SchedulePriority,
-} from '../scheduler/providerQuotaScheduler';
-import {
   globalProviderGovernor,
   type PoolTelemetrySnapshot,
-} from '../scheduler/globalProviderGovernor';
+  type SchedulePriority,
+} from '../scheduler';
 import {
   type ActiveEnrichmentJobLeaseSummary,
   enrichmentJobCoordinator,

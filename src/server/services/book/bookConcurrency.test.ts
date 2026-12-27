@@ -7,7 +7,6 @@ import {
 } from '../../testing/fakeFirestore';
 import * as adminModule from '../firebaseAdmin';
 import {libraryMetadataCache} from '../library/libraryMetadataCache';
-import {metadataRegistry} from '../metadata';
 import {stageBooks, listStagedBooks, approveStagedBooks} from '../staging';
 import {addDismissedRecommendation} from '../userService';
 import {batchUpsert} from './bookBatchUpsert';
@@ -38,18 +37,6 @@ describe('Phase 0 Firestore Concurrency & Transactional Integrity', () => {
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     });
-
-    vi.spyOn(metadataRegistry, 'enrichBooksOnCreateFastTier').mockResolvedValue(
-      {
-        workingBooks: [],
-        updatesByBookId: new Map(),
-        standaloneSeriesBookIds: new Set(),
-        lowConfidenceGenreBookIds: new Set(),
-      },
-    );
-    vi.spyOn(metadataRegistry, 'enrichBooksOnCreateSlowTier').mockResolvedValue(
-      new Map(),
-    );
   });
 
   it('createBook uses batch.create so duplicate bookIds fail with CONFLICT instead of double-incrementing bookCount', async () => {

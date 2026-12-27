@@ -150,7 +150,7 @@ describe('ShelfCareView', () => {
     );
 
     expect(await screen.findByText('Shelf Care')).toBeInTheDocument();
-    expect(screen.getByText('Complete Book Details')).toBeInTheDocument();
+    expect(screen.getByText('Fill In Missing Details')).toBeInTheDocument();
     expect(getByTestId('shelf-care-tab-maintenance')).toHaveTextContent(
       'Reset Details',
     );
@@ -250,7 +250,7 @@ describe('ShelfCareView', () => {
     );
 
     expect(await screen.findByText('Shelf Care')).toBeInTheDocument();
-    expect(screen.getByText('Complete Book Details')).toBeInTheDocument();
+    expect(screen.getByText('Fill In Missing Details')).toBeInTheDocument();
     expect(trpcVanilla.enrichment.startJob.mutate).not.toHaveBeenCalled();
   });
 });

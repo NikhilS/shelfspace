@@ -6,14 +6,13 @@ import {
 import {validateFirestoreWritePayload} from '../../../schemas/common';
 import type {
   BonusCatalogFields,
-  CanonicalEnrichmentType,
-  CoreBookData,
+  EnrichableBook,
+  EnrichmentKind,
   MetadataPersistencePatch,
 } from '../../../types';
 import {computeBookMissingFlags, computePrimaryGenreLower} from '../book';
-import type {PerBookProgressUpdate} from '../enrichmentService';
+import type {AbstractEnrichmentProvider} from './abstractEnrichmentProvider';
 import {applyNonDestructiveBonusCatalogPatch} from './bonusCatalogPatcher';
-import type {MetadataPluginSpec} from './pluginSpecs';
 
 export interface PendingEnrichmentWriteOperation {
   bookId: string;
@@ -24,12 +23,19 @@ export interface PendingEnrichmentWriteOperation {
   documentPath: string;
 }
 
+export interface PerBookBatchCommitUpdate {
+  bookId: string;
+  kind: EnrichmentKind;
+  outcome: 'enriched' | 'not_applicable' | 'unresolved' | 'failed';
+  winningProviders?: Record<string, string>;
+  updatedFields?: string[];
+  error?: string;
+}
+
 export interface EnrichmentWriteCollectorParams {
   libraryId: string;
-  statusKey: CanonicalEnrichmentType;
-  providerLabel: string;
+  provider: AbstractEnrichmentProvider;
   allowAiFallback?: boolean;
-  pluginSpec: MetadataPluginSpec;
   booksCollection: FirebaseFirestore.CollectionReference;
   detailsCollection: FirebaseFirestore.CollectionReference;
   nowIso: string;
@@ -37,27 +43,32 @@ export interface EnrichmentWriteCollectorParams {
 
 export interface EnrichmentWriteCollector {
   pendingWrites: PendingEnrichmentWriteOperation[];
-  pendingProgressUpdates: PerBookProgressUpdate[];
+  pendingProgressUpdates: PerBookBatchCommitUpdate[];
   results: Array<Record<string, unknown>>;
   getProcessedCount: () => number;
   getPrunedCount: () => number;
+  applyRawDocMutations: (
+    rawDocsById: Map<string, Record<string, unknown>>,
+  ) => void;
   commitResolvedBook: (params: {
-    bookData: CoreBookData;
+    bookData: EnrichableBook;
     rawDoc: Record<string, unknown>;
     value: unknown;
     winningProvider?: string;
     bonusCatalog?: BonusCatalogFields;
+    isNotApplicableValue?: boolean;
   }) => void;
-  commitPrunedBook: (params: {
-    bookData: CoreBookData;
+  commitNotApplicableBook: (params: {
+    bookData: EnrichableBook;
     rawDoc: Record<string, unknown>;
     bonusCatalog?: BonusCatalogFields;
   }) => void;
   commitUnresolvedBook: (params: {
-    bookData: CoreBookData;
+    bookData: EnrichableBook;
     rawDoc: Record<string, unknown>;
     bonusCatalog?: BonusCatalogFields;
   }) => void;
+  commitFailedBook: (params: {bookId: string; error: string}) => void;
 }
 
 export function isNonEmptyMetadataValue(value: unknown): boolean {
@@ -78,7 +89,10 @@ function buildDotNotationEnrichmentUpdate(params: {
   rawDoc: Record<string, unknown>;
   existingStatus: Record<string, unknown>;
   existingDetailsMeta: Record<string, unknown>;
-}): Record<string, unknown> {
+}): {
+  dotUpdate: Record<string, unknown>;
+  nextRawDoc: Record<string, unknown>;
+} {
   const {bookUpdate, rawDoc, existingStatus, existingDetailsMeta} = params;
   const incomingStatus = isPlainRecord(bookUpdate.enrichmentStatus)
     ? bookUpdate.enrichmentStatus
@@ -111,7 +125,7 @@ function buildDotNotationEnrichmentUpdate(params: {
   }
 
   // Emit only changed or explicitly set map keys using dot-notation so
-  // concurrent enrichment jobs never clobber sibling dimensions.
+  // concurrent enrichment dimensions never clobber sibling status keys.
   if (incomingStatus) {
     for (const [k, v] of Object.entries(incomingStatus)) {
       if (v !== undefined && existingStatus[k] !== v) {
@@ -131,13 +145,16 @@ function buildDotNotationEnrichmentUpdate(params: {
   const nextGenreLower = computePrimaryGenreLower(mergedBookState.primaryGenre);
   if (nextGenreLower) {
     out.primaryGenreLower = nextGenreLower;
+    mergedBookState.primaryGenreLower = nextGenreLower;
   }
-  out.missingFlags = computeBookMissingFlags(
+  const nextMissingFlags = computeBookMissingFlags(
     mergedBookState,
     nextDetailsMetaMap,
   );
+  out.missingFlags = nextMissingFlags;
+  mergedBookState.missingFlags = nextMissingFlags;
   out.updatedAt = FieldValue.serverTimestamp();
-  return out;
+  return {dotUpdate: out, nextRawDoc: mergedBookState};
 }
 
 function isFirestoreNotFoundError(err: unknown): boolean {
@@ -166,62 +183,65 @@ export function createEnrichmentWriteCollector(
 ): EnrichmentWriteCollector {
   const {
     libraryId,
-    statusKey,
-    providerLabel,
+    provider,
     allowAiFallback,
-    pluginSpec,
     booksCollection,
     detailsCollection,
     nowIso,
   } = params;
+  const statusKey = provider.kind;
+  const providerLabel = provider.label;
 
   const pendingWrites: PendingEnrichmentWriteOperation[] = [];
-  const pendingProgressUpdates: PerBookProgressUpdate[] = [];
+  const pendingProgressUpdates: PerBookBatchCommitUpdate[] = [];
   const results: Array<Record<string, unknown>> = [];
+  const mutatedRawDocs = new Map<string, Record<string, unknown>>();
   let processedCount = 0;
   let prunedCount = 0;
 
   function commitResolvedBook(bookParams: {
-    bookData: CoreBookData;
+    bookData: EnrichableBook;
     rawDoc: Record<string, unknown>;
     value: unknown;
     winningProvider?: string;
     bonusCatalog?: BonusCatalogFields;
+    isNotApplicableValue?: boolean;
   }): void {
-    const {bookData, rawDoc, value, winningProvider, bonusCatalog} = bookParams;
+    const {
+      bookData,
+      rawDoc,
+      value,
+      winningProvider,
+      bonusCatalog,
+      isNotApplicableValue,
+    } = bookParams;
     const bookId = bookData.id;
     const bookRef = booksCollection.doc(bookId);
     const detailRef = detailsCollection.doc(bookId);
     const bookDocPath = `/libraries/${libraryId}/books/${bookId}`;
     const detailDocPath = `/libraries/${libraryId}/bookDetails/${bookId}`;
 
-    const existingStatus =
-      rawDoc.enrichmentStatus && typeof rawDoc.enrichmentStatus === 'object'
-        ? {...(rawDoc.enrichmentStatus as Record<string, unknown>)}
-        : {};
-    const existingDetailsMeta =
-      rawDoc.bookDetailsMetadata &&
-      typeof rawDoc.bookDetailsMetadata === 'object'
-        ? {...(rawDoc.bookDetailsMetadata as Record<string, unknown>)}
-        : {};
+    const existingStatus = isPlainRecord(rawDoc.enrichmentStatus)
+      ? {...rawDoc.enrichmentStatus}
+      : {};
+    const existingDetailsMeta = isPlainRecord(rawDoc.bookDetailsMetadata)
+      ? {...rawDoc.bookDetailsMetadata}
+      : {};
 
-    let validatedValue: unknown = value;
-    if (pluginSpec.outputSchema) {
-      const parsedOutput = pluginSpec.outputSchema.safeParse(value);
-      if (!parsedOutput.success) {
-        pendingProgressUpdates.push({
-          bookId,
-          stage: 'failed',
-          error: parsedOutput.error.message,
-        });
-        return;
-      }
-      validatedValue = parsedOutput.data;
+    const parsedOutput = provider.outputSchema.safeParse(value);
+    if (!parsedOutput.success) {
+      pendingProgressUpdates.push({
+        bookId,
+        kind: statusKey,
+        outcome: 'failed',
+        error: parsedOutput.error.message,
+      });
+      return;
     }
 
-    const basePatch = pluginSpec.toPersistencePatch({
+    const basePatch = provider.toPersistencePatch({
       book: bookData,
-      value: validatedValue,
+      value: parsedOutput.data,
       existingStatus,
       existingDetailsMeta,
       nowIso,
@@ -238,12 +258,13 @@ export function createEnrichmentWriteCollector(
       nowIso,
     });
 
-    const enrichedBookUpdate = buildDotNotationEnrichmentUpdate({
+    const {dotUpdate, nextRawDoc} = buildDotNotationEnrichmentUpdate({
       bookUpdate: patch.bookUpdate,
       rawDoc,
       existingStatus,
       existingDetailsMeta,
     });
+    mutatedRawDocs.set(bookId, nextRawDoc);
 
     pendingWrites.push({
       bookId,
@@ -251,7 +272,7 @@ export function createEnrichmentWriteCollector(
       ref: bookRef,
       targetEntity: 'StoredBookDoc',
       documentPath: bookDocPath,
-      data: enrichedBookUpdate,
+      data: dotUpdate,
     });
 
     if (patch.detailsUpdate) {
@@ -268,19 +289,33 @@ export function createEnrichmentWriteCollector(
       });
     }
 
+    if (isNotApplicableValue) {
+      prunedCount++;
+      results.push(patch.resultPreview);
+      pendingProgressUpdates.push({
+        bookId,
+        kind: statusKey,
+        outcome: 'not_applicable',
+        ...(bonusUpdatedFields.length > 0
+          ? {updatedFields: bonusUpdatedFields}
+          : {}),
+      });
+      return;
+    }
+
     processedCount++;
     results.push(patch.resultPreview);
-
     pendingProgressUpdates.push({
       bookId,
-      stage: 'completed',
+      kind: statusKey,
+      outcome: 'enriched',
       winningProviders: {[statusKey]: winningProvider || providerLabel},
       updatedFields: [statusKey, ...bonusUpdatedFields],
     });
   }
 
-  function commitPrunedBook(bookParams: {
-    bookData: CoreBookData;
+  function commitNotApplicableBook(bookParams: {
+    bookData: EnrichableBook;
     rawDoc: Record<string, unknown>;
     bonusCatalog?: BonusCatalogFields;
   }): void {
@@ -291,15 +326,12 @@ export function createEnrichmentWriteCollector(
     const bookDocPath = `/libraries/${libraryId}/books/${bookId}`;
     const detailDocPath = `/libraries/${libraryId}/bookDetails/${bookId}`;
 
-    const existingStatus =
-      rawDoc.enrichmentStatus && typeof rawDoc.enrichmentStatus === 'object'
-        ? {...(rawDoc.enrichmentStatus as Record<string, unknown>)}
-        : {};
-    const existingDetailsMeta =
-      rawDoc.bookDetailsMetadata &&
-      typeof rawDoc.bookDetailsMetadata === 'object'
-        ? {...(rawDoc.bookDetailsMetadata as Record<string, unknown>)}
-        : {};
+    const existingStatus = isPlainRecord(rawDoc.enrichmentStatus)
+      ? {...rawDoc.enrichmentStatus}
+      : {};
+    const existingDetailsMeta = isPlainRecord(rawDoc.bookDetailsMetadata)
+      ? {...rawDoc.bookDetailsMetadata}
+      : {};
 
     const basePrunedPatch: MetadataPersistencePatch = {
       bookUpdate: {
@@ -308,10 +340,16 @@ export function createEnrichmentWriteCollector(
           [statusKey]: 'unsupported',
         },
       },
-      resultPreview: {id: bookId},
+      resultPreview: {
+        id: bookId,
+        enrichmentStatus: {
+          ...existingStatus,
+          [statusKey]: 'unsupported',
+        },
+      },
     };
 
-    const {patch} = applyNonDestructiveBonusCatalogPatch({
+    const {patch, bonusUpdatedFields} = applyNonDestructiveBonusCatalogPatch({
       rawDoc,
       book: bookData,
       primaryStatusKey: statusKey,
@@ -322,12 +360,13 @@ export function createEnrichmentWriteCollector(
       nowIso,
     });
 
-    const prunedBookUpdate = buildDotNotationEnrichmentUpdate({
+    const {dotUpdate, nextRawDoc} = buildDotNotationEnrichmentUpdate({
       bookUpdate: patch.bookUpdate,
       rawDoc,
       existingStatus,
       existingDetailsMeta,
     });
+    mutatedRawDocs.set(bookId, nextRawDoc);
 
     pendingWrites.push({
       bookId,
@@ -335,7 +374,7 @@ export function createEnrichmentWriteCollector(
       ref: bookRef,
       targetEntity: 'StoredBookDoc',
       documentPath: bookDocPath,
-      data: prunedBookUpdate,
+      data: dotUpdate,
     });
 
     if (patch.detailsUpdate) {
@@ -352,15 +391,22 @@ export function createEnrichmentWriteCollector(
       });
     }
 
+    if (bonusUpdatedFields.length > 0) {
+      results.push(patch.resultPreview);
+    }
     prunedCount++;
     pendingProgressUpdates.push({
       bookId,
-      stage: 'skipped',
+      kind: statusKey,
+      outcome: 'not_applicable',
+      ...(bonusUpdatedFields.length > 0
+        ? {updatedFields: bonusUpdatedFields}
+        : {}),
     });
   }
 
   function commitUnresolvedBook(bookParams: {
-    bookData: CoreBookData;
+    bookData: EnrichableBook;
     rawDoc: Record<string, unknown>;
     bonusCatalog?: BonusCatalogFields;
   }): void {
@@ -371,18 +417,15 @@ export function createEnrichmentWriteCollector(
     const bookDocPath = `/libraries/${libraryId}/books/${bookId}`;
     const detailDocPath = `/libraries/${libraryId}/bookDetails/${bookId}`;
 
-    const existingStatus =
-      rawDoc.enrichmentStatus && typeof rawDoc.enrichmentStatus === 'object'
-        ? {...(rawDoc.enrichmentStatus as Record<string, unknown>)}
-        : {};
-    const existingDetailsMeta =
-      rawDoc.bookDetailsMetadata &&
-      typeof rawDoc.bookDetailsMetadata === 'object'
-        ? {...(rawDoc.bookDetailsMetadata as Record<string, unknown>)}
-        : {};
+    const existingStatus = isPlainRecord(rawDoc.enrichmentStatus)
+      ? {...rawDoc.enrichmentStatus}
+      : {};
+    const existingDetailsMeta = isPlainRecord(rawDoc.bookDetailsMetadata)
+      ? {...rawDoc.bookDetailsMetadata}
+      : {};
 
     const skippedAiFallback =
-      pluginSpec.supportsHybridAiFallback && allowAiFallback === false;
+      provider.supportsHybridAiFallback && allowAiFallback === false;
 
     const baseBookUpdate: Record<string, unknown> = skippedAiFallback
       ? {}
@@ -393,7 +436,7 @@ export function createEnrichmentWriteCollector(
           },
         };
 
-    const {patch} = applyNonDestructiveBonusCatalogPatch({
+    const {patch, bonusUpdatedFields} = applyNonDestructiveBonusCatalogPatch({
       rawDoc,
       book: bookData,
       primaryStatusKey: statusKey,
@@ -408,19 +451,20 @@ export function createEnrichmentWriteCollector(
     });
 
     if (Object.keys(patch.bookUpdate).length > 0) {
-      const unresolvedBookUpdate = buildDotNotationEnrichmentUpdate({
+      const {dotUpdate, nextRawDoc} = buildDotNotationEnrichmentUpdate({
         bookUpdate: patch.bookUpdate,
         rawDoc,
         existingStatus,
         existingDetailsMeta,
       });
+      mutatedRawDocs.set(bookId, nextRawDoc);
       pendingWrites.push({
         bookId,
         type: 'update',
         ref: bookRef,
         targetEntity: 'StoredBookDoc',
         documentPath: bookDocPath,
-        data: unresolvedBookUpdate,
+        data: dotUpdate,
       });
     }
 
@@ -438,10 +482,34 @@ export function createEnrichmentWriteCollector(
       });
     }
 
+    if (bonusUpdatedFields.length > 0) {
+      results.push(patch.resultPreview);
+    }
     pendingProgressUpdates.push({
       bookId,
-      stage: 'skipped',
+      kind: statusKey,
+      outcome: 'unresolved',
+      ...(bonusUpdatedFields.length > 0
+        ? {updatedFields: bonusUpdatedFields}
+        : {}),
     });
+  }
+
+  function commitFailedBook(bookParams: {bookId: string; error: string}): void {
+    pendingProgressUpdates.push({
+      bookId: bookParams.bookId,
+      kind: statusKey,
+      outcome: 'failed',
+      error: bookParams.error,
+    });
+  }
+
+  function applyRawDocMutations(
+    rawDocsById: Map<string, Record<string, unknown>>,
+  ): void {
+    for (const [bookId, nextRaw] of mutatedRawDocs.entries()) {
+      rawDocsById.set(bookId, nextRaw);
+    }
   }
 
   return {
@@ -450,9 +518,11 @@ export function createEnrichmentWriteCollector(
     results,
     getProcessedCount: () => processedCount,
     getPrunedCount: () => prunedCount,
+    applyRawDocMutations,
     commitResolvedBook,
-    commitPrunedBook,
+    commitNotApplicableBook,
     commitUnresolvedBook,
+    commitFailedBook,
   };
 }
 

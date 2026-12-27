@@ -1,274 +1,254 @@
 import {z} from 'zod';
 import {computeBookSearchTokens} from '../../../../lib/duplicateDetection';
 import {
-  type EnrichmentStageContext,
-  type CoreBookData,
-  type EnrichmentPipelineStage,
-  type MetadataBulkFetchOptions,
+  type BonusCatalogFields,
+  type EnrichableBook,
   MetadataKey,
   type MetadataPersistenceContext,
   type MetadataPersistencePatch,
-  type MetadataPlugin,
-  type StageBookOutcome,
+  type ProviderBookOutcome,
 } from '../../../../types';
+import {serverLogger} from '../../../logging/logger';
 import {
   extractBookSeriesBatch,
   gateSeriesCandidatesWithDecisions,
 } from '../../gemini';
+import {
+  CATALOG_WAVE_1_UPSTREAM_IDS,
+  geminiDecisionLimiter,
+  geminiLimiter,
+  getUpstreamThrottler,
+} from '../../scheduler';
+import {
+  AbstractEnrichmentProvider,
+  type EnrichmentProviderContext,
+} from '../abstractEnrichmentProvider';
 import {hydrateCatalogForResidualBooks} from '../bonusCatalogPatcher';
-import {runPluginStagesToRecord} from '../stageRunner';
-import {serverLogger} from '../../../logging/logger';
 
-const seriesPluginOutputSchema: z.ZodType<string | null> = z
-  .string()
-  .nullable();
+const seriesOutputSchema: z.ZodType<string> = z.string().trim().min(1).max(300);
 
-function extractExistingSynopsis(book?: CoreBookData): string | undefined {
-  if (!book) {
-    return undefined;
-  }
-  const raw = book.synopsis;
-  return typeof raw === 'string' && raw.trim().length > 0
-    ? raw.trim()
+function extractSynopsisText(book: EnrichableBook): string | undefined {
+  return typeof book.synopsis === 'string' && book.synopsis.trim().length > 0
+    ? book.synopsis.trim()
     : undefined;
 }
 
-export class SeriesMetadataProvider implements MetadataPlugin<string | null> {
-  readonly statusKey = 'series' as const;
-  readonly needsSynopsis = true;
-  readonly supportsHybridAiFallback = true;
-  readonly outputSchema = seriesPluginOutputSchema;
-
-  readonly stages: ReadonlyArray<EnrichmentPipelineStage<string | null>> = [
-    {
-      id: 'series-decision-gate',
-      tier: 'decision',
-      execute: async ({
-        books,
-        options,
-      }: EnrichmentStageContext<string | null>): Promise<
-        Map<string, StageBookOutcome<string | null>>
-      > => {
-        const outcomes = new Map<string, StageBookOutcome<string | null>>();
-        if (books.length === 0 || options?.signal?.aborted) {
-          return outcomes;
-        }
-
-        const canUseDecisionGate =
-          options?.allowAiFallback !== false &&
-          Boolean(process.env.GEMINI_API_KEY);
-
-        if (!canUseDecisionGate) {
-          for (const book of books) {
-            outcomes.set(book.id, {status: 'escalate'});
-          }
-          return outcomes;
-        }
-
-        const CHUNK_SIZE = 15;
-        const chunks: CoreBookData[][] = [];
-        for (let i = 0; i < books.length; i += CHUNK_SIZE) {
-          chunks.push(books.slice(i, i + CHUNK_SIZE));
-        }
-
-        await Promise.all(
-          chunks.map(async chunk => {
-            if (options?.signal?.aborted) {
-              return;
-            }
-            const passedIds = await gateSeriesCandidatesWithDecisions(
-              chunk.map(b => ({
-                id: b.id,
-                title: b.title,
-                author: b.author || 'Unknown Author',
-                synopsis: extractExistingSynopsis(b),
-              })),
-              {
-                priority: 'BATCH',
-                signal: options?.signal,
-              },
-            );
-
-            for (const book of chunk) {
-              if (passedIds.has(book.id)) {
-                outcomes.set(book.id, {status: 'escalate'});
-              } else {
-                outcomes.set(book.id, {
-                  status: 'pruned',
-                  reason: 'standalone_decision_gate',
-                });
-              }
-            }
-          }),
-        );
-
-        return outcomes;
-      },
-    },
-    {
-      id: 'series-catalog',
-      tier: 'catalog',
-      execute: async ({
-        books,
-        options,
-      }: EnrichmentStageContext<string | null>): Promise<
-        Map<string, StageBookOutcome<string | null>>
-      > => {
-        const outcomes = new Map<string, StageBookOutcome<string | null>>();
-        if (books.length === 0 || options?.signal?.aborted) {
-          return outcomes;
-        }
-
-        const catalogMap = await hydrateCatalogForResidualBooks(books, {
-          signal: options?.signal,
-          verifyCovers: false,
-          preferField: 'series',
-        });
-
-        const canEscalateToGenerative =
-          options?.allowAiFallback !== false &&
-          Boolean(process.env.GEMINI_API_KEY);
-
-        for (const book of books) {
-          const catalogHit = catalogMap.get(book.id);
-          const catalogSeries = catalogHit?.details?.series?.trim();
-
-          if (catalogSeries) {
-            outcomes.set(book.id, {
-              status: 'resolved',
-              value: catalogSeries,
-              winningProvider: catalogHit?.bonusCatalog?.winningProvider,
-              ...(catalogHit?.bonusCatalog
-                ? {bonusCatalog: catalogHit.bonusCatalog}
-                : {}),
-            });
-          } else if (canEscalateToGenerative && book.title) {
-            const hydratedSynopsis = catalogHit?.details?.synopsis?.trim();
-            outcomes.set(book.id, {
-              status: 'escalate',
-              ...(hydratedSynopsis && !extractExistingSynopsis(book)
-                ? {enrichedBook: {synopsis: hydratedSynopsis}}
-                : {}),
-              ...(catalogHit?.bonusCatalog
-                ? {bonusCatalog: catalogHit.bonusCatalog}
-                : {}),
-            });
-          }
-        }
-
-        return outcomes;
-      },
-    },
-    {
-      id: 'series-generative-fallback',
-      tier: 'generative',
-      execute: async ({
-        books,
-        options,
-      }: EnrichmentStageContext<string | null>): Promise<
-        Map<string, StageBookOutcome<string | null>>
-      > => {
-        const outcomes = new Map<string, StageBookOutcome<string | null>>();
-        if (
-          books.length === 0 ||
-          options?.signal?.aborted ||
-          options?.allowAiFallback === false ||
-          !process.env.GEMINI_API_KEY
-        ) {
-          return outcomes;
-        }
-
-        const CHUNK_SIZE = 10;
-        const chunks: CoreBookData[][] = [];
-        for (let i = 0; i < books.length; i += CHUNK_SIZE) {
-          chunks.push(books.slice(i, i + CHUNK_SIZE));
-        }
-
-        await Promise.all(
-          chunks.map(async chunk => {
-            if (options?.signal?.aborted) {
-              return;
-            }
-            try {
-              const aiSeriesMap = await extractBookSeriesBatch(
-                chunk.map(b => ({
-                  id: b.id,
-                  title: b.title,
-                  author: b.author || 'Unknown Author',
-                  synopsis: extractExistingSynopsis(b),
-                })),
-                {
-                  priority: 'BATCH',
-                  signal: options?.signal,
-                  skipStandaloneGate: true,
-                },
-              );
-
-              if (aiSeriesMap && typeof aiSeriesMap === 'object') {
-                for (const book of chunk) {
-                  const seriesVal = aiSeriesMap[book.id];
-                  if (typeof seriesVal === 'string' && seriesVal.trim()) {
-                    outcomes.set(book.id, {
-                      status: 'resolved',
-                      value: seriesVal.trim(),
-                      winningProvider: 'gemini_generative',
-                    });
-                  } else if (seriesVal === null) {
-                    outcomes.set(book.id, {
-                      status: 'pruned',
-                      reason: 'standalone_generative',
-                    });
-                  }
-                }
-              }
-            } catch (err) {
-              if ((err as Error)?.name !== 'AbortError') {
-                serverLogger.warn(
-                  {err},
-                  'SeriesMetadataProvider Gemini fallback failed for chunk:',
-                );
-              }
-            }
-          }),
-        );
-
-        return outcomes;
-      },
-    },
+export class SeriesMetadataProvider extends AbstractEnrichmentProvider<string> {
+  readonly kind = 'series' as const;
+  readonly metadataKey = MetadataKey.SERIES;
+  readonly label = 'Decisions + Catalog + AI';
+  readonly maxBatchSize = 15;
+  readonly requiresAiPlan = false;
+  override readonly supportsHybridAiFallback = true;
+  readonly outputSchema = seriesOutputSchema;
+  readonly throttlers = [
+    geminiDecisionLimiter,
+    ...CATALOG_WAVE_1_UPSTREAM_IDS.map(id => getUpstreamThrottler(id)),
+    geminiLimiter,
   ];
+  protected override readonly throttlerGateMode = 'any' as const;
 
-  getKey(): MetadataKey {
-    return MetadataKey.SERIES;
+  isSatisfied(book: EnrichableBook): boolean {
+    const status = book.enrichmentStatus?.series;
+    return Boolean(
+      (typeof book.series === 'string' && book.series.trim().length > 0) ||
+      status === 'completed' ||
+      status === 'unsupported',
+    );
   }
 
-  async fetch(
-    book: CoreBookData,
-    options?: MetadataBulkFetchOptions,
-  ): Promise<string | null> {
-    const batchRes = await this.bulkFetch([book], options);
-    return batchRes[book.id] ?? null;
+  applyToBook(
+    book: EnrichableBook,
+    outcome: ProviderBookOutcome<string>,
+  ): EnrichableBook {
+    const withBonus = this.applyBonusCatalogToBook(
+      book,
+      'bonusCatalog' in outcome ? outcome.bonusCatalog : undefined,
+    );
+    if (outcome.status === 'enriched') {
+      return {
+        ...withBonus,
+        series: outcome.value,
+        enrichmentStatus: {
+          ...(withBonus.enrichmentStatus ?? {}),
+          series: 'completed',
+        },
+      };
+    }
+    if (outcome.status === 'not_applicable') {
+      return {
+        ...withBonus,
+        enrichmentStatus: {
+          ...(withBonus.enrichmentStatus ?? {}),
+          series: 'unsupported',
+        },
+      };
+    }
+    return withBonus;
   }
 
-  async bulkFetch(
-    books: CoreBookData[],
-    options?: MetadataBulkFetchOptions,
-  ): Promise<Record<string, string | null>> {
-    return runPluginStagesToRecord(this.stages, books, options, {
-      hasDefaultUnresolvedValue: true,
-      defaultUnresolvedValue: null,
-    });
+  protected async executeBatch(
+    books: readonly EnrichableBook[],
+    context: EnrichmentProviderContext,
+  ): Promise<Map<string, ProviderBookOutcome<string>>> {
+    const outcomes = new Map<string, ProviderBookOutcome<string>>();
+    const priority = context.priority ?? 'BATCH';
+    const canUseAi = this.canUseAi(context);
+
+    let candidatesForCatalog: EnrichableBook[] = [...books];
+
+    if (canUseAi) {
+      const passedIds = await gateSeriesCandidatesWithDecisions(
+        books.map(b => ({
+          id: b.id,
+          title: b.title,
+          author: b.author || 'Unknown Author',
+          synopsis: extractSynopsisText(b),
+        })),
+        {
+          priority,
+          tenantKey: context.tenantKey,
+          signal: context.signal,
+        },
+      );
+
+      candidatesForCatalog = [];
+      for (const book of books) {
+        if (passedIds.has(book.id)) {
+          candidatesForCatalog.push(book);
+        } else {
+          outcomes.set(book.id, {
+            status: 'not_applicable',
+            reason: 'standalone_decision_gate',
+          });
+        }
+      }
+    }
+
+    if (candidatesForCatalog.length === 0 || context.signal?.aborted) {
+      return outcomes;
+    }
+
+    const catalogMap = await hydrateCatalogForResidualBooks(
+      candidatesForCatalog,
+      {
+        priority,
+        tenantKey: context.tenantKey,
+        signal: context.signal,
+        verifyCovers: false,
+        preferField: 'series',
+      },
+    );
+
+    const residualForGenerative: EnrichableBook[] = [];
+    const bonusByBookId = new Map<string, BonusCatalogFields>();
+
+    for (const book of candidatesForCatalog) {
+      const catalogHit = catalogMap.get(book.id);
+      if (catalogHit?.bonusCatalog) {
+        bonusByBookId.set(book.id, catalogHit.bonusCatalog);
+      }
+      const catalogSeries = catalogHit?.details?.series?.trim();
+      if (catalogSeries) {
+        outcomes.set(book.id, {
+          status: 'enriched',
+          value: catalogSeries,
+          source: catalogHit?.bonusCatalog?.winningProvider || 'Catalog',
+          ...(catalogHit?.bonusCatalog
+            ? {bonusCatalog: catalogHit.bonusCatalog}
+            : {}),
+        });
+      } else if (canUseAi && book.title && book.title.trim()) {
+        const hydratedSynopsis = catalogHit?.details?.synopsis?.trim();
+        residualForGenerative.push(
+          hydratedSynopsis && !extractSynopsisText(book)
+            ? {...book, synopsis: hydratedSynopsis}
+            : book,
+        );
+      } else {
+        outcomes.set(book.id, {
+          status: 'unresolved',
+          reason: canUseAi ? 'missing_title' : 'catalog_only_unresolved',
+          ...(catalogHit?.bonusCatalog
+            ? {bonusCatalog: catalogHit.bonusCatalog}
+            : {}),
+        });
+      }
+    }
+
+    if (
+      residualForGenerative.length > 0 &&
+      !context.signal?.aborted &&
+      canUseAi
+    ) {
+      try {
+        const aiSeriesMap = await extractBookSeriesBatch(
+          residualForGenerative.map(b => ({
+            id: b.id,
+            title: b.title,
+            author: b.author || 'Unknown Author',
+            synopsis: extractSynopsisText(b),
+          })),
+          {
+            priority,
+            tenantKey: context.tenantKey,
+            signal: context.signal,
+            skipStandaloneGate: true,
+          },
+        );
+
+        for (const book of residualForGenerative) {
+          const bonus = bonusByBookId.get(book.id);
+          const seriesVal = aiSeriesMap?.[book.id];
+          if (typeof seriesVal === 'string' && seriesVal.trim()) {
+            outcomes.set(book.id, {
+              status: 'enriched',
+              value: seriesVal.trim(),
+              source: 'gemini_generative',
+              ...(bonus ? {bonusCatalog: bonus} : {}),
+            });
+          } else {
+            outcomes.set(book.id, {
+              status: 'not_applicable',
+              reason: 'standalone_generative',
+              ...(bonus ? {bonusCatalog: bonus} : {}),
+            });
+          }
+        }
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') {
+          throw err;
+        }
+        serverLogger.warn(
+          {err},
+          'SeriesMetadataProvider Gemini fallback failed:',
+        );
+        for (const book of residualForGenerative) {
+          const bonus = bonusByBookId.get(book.id);
+          if (!outcomes.has(book.id)) {
+            outcomes.set(book.id, {
+              status: 'unresolved',
+              reason: 'ai_fallback_error',
+              ...(bonus ? {bonusCatalog: bonus} : {}),
+            });
+          }
+        }
+      }
+    }
+
+    return outcomes;
   }
 
   toPersistencePatch({
     book,
     value,
     existingStatus,
-  }: MetadataPersistenceContext<string | null>): MetadataPersistencePatch {
+  }: MetadataPersistenceContext<string>): MetadataPersistencePatch {
     const updatedSearchTokens = computeBookSearchTokens({
       title: book.title,
       author: book.author,
       isbn: book.isbn,
-      series: typeof value === 'string' ? value : undefined,
+      series: value,
     });
     return {
       bookUpdate: {
@@ -286,13 +266,5 @@ export class SeriesMetadataProvider implements MetadataPlugin<string | null> {
         series: value,
       },
     };
-  }
-
-  shouldFetchOnCreate(): boolean {
-    return false;
-  }
-
-  isAvailable(): boolean {
-    return true;
   }
 }

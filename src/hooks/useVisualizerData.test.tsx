@@ -10,14 +10,17 @@ import {
   scrollToVisualizerControls,
 } from '../components/visualizer/visualizerFilters';
 import type {Book} from '../types';
+import type {LibraryEnrichmentState} from '../stores/enrichmentLiveStore';
 import type {CollectionScopeResult} from './useCollectionScope';
 import type * as CollectionScopeModule from './useCollectionScope';
-import type {UseBulkEnrichmentOptions} from './useBulkEnrichment';
+import type {useLibraryEnrichment} from './useLibraryEnrichment';
 import {
   useVisualizerCollectionEnrichment,
   useVisualizerData,
   type VisualizerEnrichmentConfig,
 } from './useVisualizerData';
+
+type UseLibraryEnrichmentReturn = ReturnType<typeof useLibraryEnrichment>;
 
 const mockUseCollectionScope = vi.hoisted(() =>
   vi.fn<(libraryId: string | undefined) => CollectionScopeResult>(),
@@ -26,17 +29,8 @@ const mockUseAppPermissions = vi.hoisted(() =>
   vi.fn<() => {hasAiPlan: boolean}>(),
 );
 const mockUseOnlineStatus = vi.hoisted(() => vi.fn<() => boolean>());
-const mockUseBulkEnrichment = vi.hoisted(() =>
-  vi.fn<
-    (options: UseBulkEnrichmentOptions) => {
-      isBackfilling: boolean;
-      progress: {completed: number; failed: number; total: number};
-      inFlightCount: number;
-      activeWave: null;
-      triggerBackfill: () => Promise<void>;
-      cancelEnrichment: () => Promise<void>;
-    }
-  >(),
+const mockUseLibraryEnrichment = vi.hoisted(() =>
+  vi.fn<(libraryId: string | undefined) => UseLibraryEnrichmentReturn>(),
 );
 
 vi.mock('./useCollectionScope', async importOriginal => {
@@ -56,9 +50,9 @@ vi.mock('./useOnlineStatus', () => ({
   useOnlineStatus: () => mockUseOnlineStatus(),
 }));
 
-vi.mock('./useBulkEnrichment', () => ({
-  useBulkEnrichment: (options: UseBulkEnrichmentOptions) =>
-    mockUseBulkEnrichment(options),
+vi.mock('./useLibraryEnrichment', () => ({
+  useLibraryEnrichment: (libraryId: string | undefined) =>
+    mockUseLibraryEnrichment(libraryId),
 }));
 
 const GEO_CONFIG: VisualizerEnrichmentConfig = {
@@ -131,23 +125,82 @@ describe('visualizerFilters pure helpers', () => {
   });
 });
 
+function makeLiveState(
+  libraryId: string,
+  overrides: Partial<LibraryEnrichmentState> = {},
+): LibraryEnrichmentState {
+  return {
+    libraryId,
+    jobId: null,
+    status: 'idle',
+    isRunning: false,
+    isCancelling: false,
+    isVisible: false,
+    enrichmentTypes: [],
+    headlineLabel: 'Places',
+    metrics: {
+      percent: 0,
+      fraction: 0,
+      isIndeterminate: false,
+      totalTasks: 0,
+      settledTasks: 0,
+      enrichedTasks: 0,
+      neutralTasks: 0,
+      failedTasks: 0,
+      totalBooks: 0,
+      settledBooks: 0,
+      updatedBooks: 0,
+      checkedBooks: 0,
+      failedBooks: 0,
+    },
+    stages: [],
+    activeStage: null,
+    etaSeconds: null,
+    etaText: null,
+    backpressure: [],
+    backpressureNotice: null,
+    lockedBookCount: 0,
+    skippedLockedBookIds: [],
+    startedAt: 0,
+    updatedAt: 0,
+    ...overrides,
+  };
+}
+
 describe('useVisualizerData & useVisualizerCollectionEnrichment', () => {
-  const triggerBackfill = vi.fn<() => Promise<void>>().mockResolvedValue();
-  const cancelEnrichment = vi.fn<() => Promise<void>>().mockResolvedValue();
+  const startEnrichment = vi
+    .fn<UseLibraryEnrichmentReturn['startEnrichment']>()
+    .mockResolvedValue({
+      jobId: 'job-1',
+      libraryId: 'lib-1',
+      status: 'running',
+      enrichmentTypes: ['geo'],
+      totalBooks: 2,
+      completedBooks: 0,
+      failedBooks: 0,
+      overwrite: false,
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+  const triggerEnrichment =
+    vi.fn<UseLibraryEnrichmentReturn['triggerEnrichment']>();
+  const cancelEnrichment = vi
+    .fn<UseLibraryEnrichmentReturn['cancelEnrichment']>()
+    .mockResolvedValue(null);
+  const dismissBanner = vi.fn<() => void>();
   const refetchShelf = vi.fn<() => Promise<void>>().mockResolvedValue();
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockUseAppPermissions.mockReturnValue({hasAiPlan: true});
     mockUseOnlineStatus.mockReturnValue(true);
-    mockUseBulkEnrichment.mockReturnValue({
-      isBackfilling: false,
-      progress: {completed: 0, failed: 0, total: 0},
-      inFlightCount: 0,
-      activeWave: null,
-      triggerBackfill,
+    mockUseLibraryEnrichment.mockImplementation(libraryId => ({
+      ...makeLiveState(libraryId || ''),
+      startEnrichment,
+      triggerEnrichment,
       cancelEnrichment,
-    });
+      dismissBanner,
+    }));
     mockUseCollectionScope.mockReturnValue({
       mode: 'library',
       isReadingMode: false,
@@ -222,14 +275,9 @@ describe('useVisualizerData & useVisualizerCollectionEnrichment', () => {
     expect(result.current.data.enrichment.missingCount).toBe(2);
     expect(result.current.data.enrichment.totalBookCount).toBe(3);
 
-    // Zero mount-time autoTrigger writes
-    expect(mockUseBulkEnrichment).toHaveBeenCalledWith(
-      expect.objectContaining({
-        libraryId: 'lib-1',
-        autoTrigger: false,
-        autoReattach: true,
-      }),
-    );
+    // Zero mount-time startEnrichment writes
+    expect(mockUseLibraryEnrichment).toHaveBeenCalledWith('lib-1');
+    expect(startEnrichment).not.toHaveBeenCalled();
 
     act(() => {
       result.current.data.resetCommonFilters();
@@ -241,29 +289,30 @@ describe('useVisualizerData & useVisualizerCollectionEnrichment', () => {
     // Sibling page-specific URL parameter (`genre=Adventure`) stays intact
     expect(result.current.search).toBe('?genre=Adventure');
 
-    // Triggering enrichment in library mode starts backfill directly
+    // Triggering enrichment in library mode starts DAG job directly on missing IDs
     act(() => {
       result.current.data.enrichment.start();
     });
-    expect(triggerBackfill).toHaveBeenCalledTimes(1);
+    expect(startEnrichment).toHaveBeenCalledWith({
+      enrichmentTypes: ['geo'],
+      bookIds: ['b2', 'b3'],
+      overwrite: false,
+    });
   });
 
   it('drains multiple enrichable libraries sequentially in Reading Mode and fires onAllEnrichmentComplete at the end', () => {
-    let latestOnComplete: ((status?: 'completed' | 'failed') => void) | null =
-      null;
-    mockUseBulkEnrichment.mockImplementation(
-      (opts: {onComplete?: (status?: 'completed' | 'failed') => void}) => {
-        latestOnComplete = opts.onComplete ?? null;
-        return {
-          isBackfilling: false,
-          progress: {completed: 0, failed: 0, total: 0},
-          inFlightCount: 0,
-          activeWave: null,
-          triggerBackfill,
-          cancelEnrichment,
-        };
-      },
-    );
+    const stateByLib = new Map<string, LibraryEnrichmentState>([
+      ['lib-a', makeLiveState('lib-a')],
+      ['lib-b', makeLiveState('lib-b')],
+    ]);
+
+    mockUseLibraryEnrichment.mockImplementation(libraryId => ({
+      ...(stateByLib.get(libraryId || '') ?? makeLiveState(libraryId || '')),
+      startEnrichment,
+      triggerEnrichment,
+      cancelEnrichment,
+      dismissBanner,
+    }));
 
     const onAllEnrichmentComplete = vi.fn();
     const readingBooks: Book[] = [
@@ -293,7 +342,7 @@ describe('useVisualizerData & useVisualizerCollectionEnrichment', () => {
       },
     ];
 
-    const {result} = renderHook(() =>
+    const {result, rerender} = renderHook(() =>
       useVisualizerCollectionEnrichment({
         books: readingBooks,
         isBooksLoading: false,
@@ -316,30 +365,50 @@ describe('useVisualizerData & useVisualizerCollectionEnrichment', () => {
       result.current.start();
     });
 
-    expect(mockUseBulkEnrichment).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        libraryId: 'lib-a',
-        autoTrigger: true,
-      }),
-    );
+    expect(startEnrichment).toHaveBeenLastCalledWith({
+      enrichmentTypes: ['geo'],
+      bookIds: ['r1'],
+      overwrite: false,
+    });
 
     // Completing lib-a advances queue to lib-b without firing final callback yet
+    stateByLib.set(
+      'lib-a',
+      makeLiveState('lib-a', {
+        jobId: 'job-a',
+        status: 'completed',
+        isRunning: false,
+        isVisible: true,
+        metrics: {
+          ...makeLiveState('lib-a').metrics,
+          updatedBooks: 1,
+        },
+      }),
+    );
     act(() => {
-      latestOnComplete?.('completed');
+      rerender();
     });
 
     expect(refetchShelf).toHaveBeenCalledTimes(1);
     expect(onAllEnrichmentComplete).not.toHaveBeenCalled();
-    expect(mockUseBulkEnrichment).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        libraryId: 'lib-b',
-        autoTrigger: true,
-      }),
-    );
+    expect(startEnrichment).toHaveBeenLastCalledWith({
+      enrichmentTypes: ['geo'],
+      bookIds: ['r2'],
+      overwrite: false,
+    });
 
     // Completing lib-b finishes the queue and invokes onAllEnrichmentComplete
+    stateByLib.set(
+      'lib-b',
+      makeLiveState('lib-b', {
+        jobId: 'job-b',
+        status: 'completed',
+        isRunning: false,
+        isVisible: true,
+      }),
+    );
     act(() => {
-      latestOnComplete?.('completed');
+      rerender();
     });
 
     expect(refetchShelf).toHaveBeenCalledTimes(2);

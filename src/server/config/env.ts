@@ -45,6 +45,7 @@ const optionalPositiveInt = z.preprocess(
 
 const runtimeEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).optional(),
+  ENABLE_LIVE_RELOAD: optionalTrimmedString,
   PORT: optionalPort,
   HOST: optionalTrimmedString,
   K_SERVICE: optionalTrimmedString,
@@ -100,6 +101,7 @@ export interface ValidatedRuntimeEnv {
   nodeEnv: 'development' | 'production' | 'test';
   isProd: boolean;
   isCloudRun: boolean;
+  enableLiveReload: boolean;
   port: number;
   host: string;
   appUrl?: string;
@@ -139,6 +141,10 @@ export function validateRuntimeEnv(
   const nodeEnv = data.NODE_ENV ?? 'development';
   const isProd = nodeEnv === 'production';
   const isCloudRun = Boolean(data.K_SERVICE);
+  const enableLiveReload =
+    !isProd &&
+    !isCloudRun &&
+    (data.ENABLE_LIVE_RELOAD === '1' || data.ENABLE_LIVE_RELOAD === 'true');
   const port = data.PORT ?? 3000;
   const host = data.HOST ?? (isCloudRun ? '0.0.0.0' : '127.0.0.1');
 
@@ -168,6 +174,7 @@ export function validateRuntimeEnv(
     nodeEnv,
     isProd,
     isCloudRun,
+    enableLiveReload,
     port,
     host,
     appUrl: data.APP_URL,

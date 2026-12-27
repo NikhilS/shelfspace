@@ -147,8 +147,9 @@ export function resolveBuildInfo(
     const commitShort = runGit(['rev-parse', '--short', 'HEAD'], cwd);
     const headCommitIso = runGit(['show', '-s', '--format=%cI', 'HEAD'], cwd);
     const porcelain =
-      runGit(['status', '--porcelain'], cwd, {preserveLeadingSpace: true}) ??
-      '';
+      runGit(['--no-optional-locks', 'status', '--porcelain'], cwd, {
+        preserveLeadingSpace: true,
+      }) ?? '';
     const isDirty = porcelain.length > 0;
 
     let lastChangedMs = parseIsoMs(headCommitIso);

@@ -70,7 +70,7 @@ Observability must be automatic across new features, zero-cost (`0 KB` UI bundle
    - `createDiagnosticsTrpcLink` sits on **both** `trpcClient` and `trpcVanilla` and parses `Server-Timing` headers in `customFetch` when `isDiagnosticsSinkActive()` is true (`null` pointer check when off).
 3. **Local-First Cache & Sharded IndexedDB Persister (`src/lib/queryClient.ts`, `src/lib/idbQueryShardPersister.ts`, `src/stores/entityCacheStore.ts`):**
    - Tracks Phase 1/Phase 2 `bookish-cache-v3` shard hydration, debounced shard flushes, and `zustand/middleware` `devtools` (`enabled: import.meta.env.DEV`) on `useEntityCacheStore`.
-4. **Web Workers & SSE Streams (`src/lib/umapWorkerAdapter.ts`, `src/lib/duplicateDetectionWorker.ts`, `src/lib/bulkEnrichmentSync.ts`):**
+4. **Web Workers & SSE Streams (`src/lib/umapWorkerAdapter.ts`, `src/lib/duplicateDetectionWorker.ts`, `src/lib/enrichmentSseClient.ts`):**
    - Emits `worker:span` (`umap`, `duplicate-detection`) and `sse:event` (`/api/enrichment/stream`) spans without hook-level ESLint exemptions.
 
 ---

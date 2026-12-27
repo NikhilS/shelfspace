@@ -78,14 +78,14 @@ export function ShelfCareView() {
   }
 
   return (
-    <div className="layout-page-content pb-24 lg:pb-8">
-      <div className="layout-header mb-6">
+    <div className="layout-page-content pb-[max(6.5rem,calc(5.5rem+env(safe-area-inset-bottom,0px)))] lg:pb-8">
+      <div className="layout-header mb-4 sm:mb-6">
         <div>
-          <BackToLibrary libraryId={libraryId} className="mb-2" />
-          <h1 className="layout-header-title">Shelf Care</h1>
-          <p className="layout-header-subtitle">
-            Keep your shelves in great shape—fill in missing book details, merge
-            duplicate copies, or reset details to start fresh.
+          <BackToLibrary libraryId={libraryId} className="mb-1.5 sm:mb-2" />
+          <h1 className="layout-header-title text-balance">Shelf Care</h1>
+          <p className="layout-header-subtitle text-pretty">
+            Keep your shelves in great shape—fill in missing book details,
+            combine duplicate copies, or reset details to start fresh.
           </p>
         </div>
       </div>
@@ -94,52 +94,72 @@ export function ShelfCareView() {
         <InlineNoticeBanner
           variant="offline"
           testId="shelf-care-offline-notice"
-          className="mb-6"
+          className="mb-4 sm:mb-6"
         >
           You&apos;re offline. Finding duplicates, filling in book details, and
           resetting details require an internet connection.
         </InlineNoticeBanner>
       )}
 
-      {/* 3-Tab Curator Workspace Bar */}
-      <div className="mb-6 border-b border-outline-variant/30 pb-3">
+      {/* 3-Tab Curator Workspace Bar (fits 360px+ mobile viewports cleanly) */}
+      <div className="mb-4 sm:mb-6 border-b border-outline-variant/30 pb-2.5 sm:pb-3">
         <SegmentedControl<ShelfCareTab>
           ariaLabel="Shelf Care Workspace Tabs"
           tabPrefix={SHELF_CARE_TAB_PREFIX}
           layoutId="shelf-care-tab-pill"
           size="md"
+          className="w-full sm:w-auto"
+          itemClassName="flex-1 sm:flex-initial px-2 sm:px-3.5"
           value={activeTab}
           onChange={setActiveTab}
           options={[
             {
               value: 'enrichment',
               label: 'Missing Details',
-              icon: <LibraryBig className="w-4 h-4 shrink-0" />,
+              icon: (
+                <LibraryBig className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 hidden xs:inline-block sm:inline-block" />
+              ),
               testId: 'shelf-care-tab-enrichment',
               badge: (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono bg-surface-container-high text-on-surface-variant">
-                  {incompleteCount > 0
-                    ? `${incompleteCount} incomplete`
-                    : 'Complete'}
+                <span className="inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-md text-[11px] sm:text-xs font-mono tabular-nums bg-surface-container-high text-on-surface-variant">
+                  {incompleteCount > 0 ? (
+                    <>
+                      <span>{incompleteCount}</span>
+                      <span className="sr-only sm:not-sr-only">
+                        {' '}
+                        incomplete
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2
+                        className="w-3 h-3 text-success sm:hidden"
+                        aria-hidden="true"
+                      />
+                      <span className="sr-only sm:not-sr-only">Complete</span>
+                    </>
+                  )}
                 </span>
               ),
             },
             {
               value: 'duplicates',
               label: 'Duplicates',
-              icon: <Layers className="w-4 h-4 shrink-0" />,
+              icon: (
+                <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 hidden sm:inline-block" />
+              ),
               testId: 'shelf-care-tab-duplicates',
               badge: isCheckingDuplicates ? (
                 <span
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-mono bg-primary/10 text-primary"
+                  className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md text-[11px] sm:text-xs font-mono bg-primary/10 text-primary"
                   data-testid="tab-duplicates-scanning"
                 >
                   <Loader2 className="w-3 h-3 animate-spin" />
-                  Scanning
+                  <span className="sr-only sm:not-sr-only">Scanning</span>
                 </span>
               ) : (
                 <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-mono ${
+                  className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md text-[11px] sm:text-xs font-mono tabular-nums ${
                     duplicates.length > 0
                       ? 'bg-warning/15 text-warning'
                       : 'bg-success/15 text-success'
@@ -148,15 +168,25 @@ export function ShelfCareView() {
                   {duplicates.length === 0 && (
                     <CheckCircle2 className="w-3 h-3" />
                   )}
-                  {duplicates.length}{' '}
-                  {duplicates.length === 1 ? 'group' : 'groups'}
+                  <span>{duplicates.length}</span>
+                  <span className="sr-only sm:not-sr-only">
+                    {' '}
+                    {duplicates.length === 1 ? 'group' : 'groups'}
+                  </span>
                 </span>
               ),
             },
             {
               value: 'maintenance',
-              label: 'Reset Details',
-              icon: <RotateCcw className="w-4 h-4 shrink-0" />,
+              label: (
+                <>
+                  <span>Reset</span>
+                  <span className="sr-only sm:not-sr-only">&nbsp;Details</span>
+                </>
+              ),
+              icon: (
+                <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 hidden sm:inline-block" />
+              ),
               testId: 'shelf-care-tab-maintenance',
             },
           ]}

@@ -1,4 +1,5 @@
 import type {ViteDevServer} from 'vite';
+import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
 import {
@@ -32,14 +33,16 @@ async function startServer() {
   const PORT = runtimeEnv.port;
   const HOST = runtimeEnv.host;
   const isProd = runtimeEnv.isProd;
+  const enableLiveReload = !isProd && runtimeEnv.enableLiveReload;
   const serverBootId = Date.now().toString(36);
   const lifecycle = createRuntimeLifecycle({initialState: 'booting'});
 
   serverLogger.info(
-    `[server] Booting book(ish) server (mode=${isProd ? 'production' : 'development'}, bootId=${serverBootId}, node=${process.version}, pid=${process.pid}, host=${HOST}, port=${PORT})`,
+    `[server] Booting book(ish) server (mode=${isProd ? 'production' : 'development'}, liveReload=${enableLiveReload ? 'on' : 'off'}, bootId=${serverBootId}, node=${process.version}, pid=${process.pid}, host=${HOST}, port=${PORT})`,
   );
 
   const app = createApiApp({isProd, lifecycle});
+  const httpServer = http.createServer(app);
 
   // Vite middleware for development (lazy-memoized and warmed after port binds so TCP/health probes succeed immediately)
   let viteServerPromise: Promise<ViteDevServer> | null = null;
@@ -47,16 +50,39 @@ async function startServer() {
     if (!viteServerPromise) {
       viteServerPromise = import('vite').then(
         async ({createServer: createViteServer}) => {
-          const vite = await createViteServer({
-            server: {
-              middlewareMode: true,
-              hmr: false,
-              watch: null,
-              allowedHosts: true,
-            },
-            appType: 'custom',
-            root: process.cwd(),
-          });
+          const vite = await createViteServer(
+            enableLiveReload
+              ? {
+                  configLoader: 'native',
+                  server: {
+                    middlewareMode: true,
+                    ws: {server: httpServer},
+                    hmr: true,
+                    watch: {
+                      ignored: [
+                        '**/dist/**',
+                        '**/build/**',
+                        '**/playwright-report/**',
+                        '**/test-results/**',
+                        '**/.git/**',
+                      ],
+                    },
+                    allowedHosts: true,
+                  },
+                  appType: 'custom',
+                  root: process.cwd(),
+                }
+              : {
+                  server: {
+                    middlewareMode: true,
+                    hmr: false,
+                    watch: null,
+                    allowedHosts: true,
+                  },
+                  appType: 'custom',
+                  root: process.cwd(),
+                },
+          );
 
           // Pre-warm index.html, Tailwind v4 CSS, and the main entry graph after Vite initializes
           // so the first browser visit after a dev-server restart never stalls on cold compilation.
@@ -178,11 +204,13 @@ async function startServer() {
             template,
             getPublicRuntimeConfigFromEnv(process.env),
           );
-          // Stamp the dev entry module URL per server boot so mobile HTTP caches never reuse stale entry graphs
-          template = template.replace(
-            'src="/src/main.tsx"',
-            `src="/src/main.tsx?b=${serverBootId}"`,
-          );
+          // Stamp the dev entry module URL per server boot when HMR is disabled so mobile caches never reuse stale graphs
+          if (!enableLiveReload) {
+            template = template.replace(
+              'src="/src/main.tsx"',
+              `src="/src/main.tsx?b=${serverBootId}"`,
+            );
+          }
           if (typeof req.query._cb === 'string' && req.query._cb.length > 0) {
             res.setHeader('Clear-Site-Data', '"cache"');
           }
@@ -213,7 +241,6 @@ async function startServer() {
     });
   }
 
-  let activeServer: ReturnType<typeof app.listen> | null = null;
   let shuttingDown = false;
 
   const shutdownGracefully = (signal: 'SIGTERM' | 'SIGINT') => {
@@ -226,7 +253,7 @@ async function startServer() {
     );
     void lifecycle.beginDrain({
       reason: signal.toLowerCase(),
-      server: activeServer,
+      server: httpServer,
       timeoutMs: 7_500,
       releaseLeases: async () => {
         const modules = await getDefaultBackendModules().catch(() => null);
@@ -237,6 +264,12 @@ async function startServer() {
           await viteServerPromise
             .then(vite => vite.close())
             .catch(() => undefined);
+        }
+        if (
+          enableLiveReload &&
+          typeof httpServer.closeAllConnections === 'function'
+        ) {
+          httpServer.closeAllConnections();
         }
       },
       exitProcess: code => {
@@ -249,60 +282,60 @@ async function startServer() {
   process.once('SIGINT', () => shutdownGracefully('SIGINT'));
 
   const listenWithRetry = (retries = 20, delay = 500) => {
-    const server = app
-      .listen(PORT, HOST, () => {
-        activeServer = server;
-        serverLogger.info(`[server] Listening on http://${HOST}:${PORT}`);
+    const onError = (err: NodeJS.ErrnoException) => {
+      if (err.code === 'EADDRINUSE' && retries > 0 && !shuttingDown) {
+        serverLogger.warn(
+          `[server] Port ${PORT} in use, retrying in ${delay}ms... (${retries} retries left)`,
+        );
+        setTimeout(() => {
+          listenWithRetry(retries - 1, delay);
+        }, delay);
+      } else {
+        serverLogger.error(
+          {err},
+          `[server] Failed to bind to ${HOST}:${PORT}:`,
+        );
+        process.exit(1);
+      }
+    };
 
-        // Warm backend modules right after bind and flip /api/ready -> 200 once initialized
-        setImmediate(() => {
-          const warmBackend = () => {
-            void getDefaultBackendModules()
-              .then(() => {
-                lifecycle.markReady();
-                serverLogger.info(
-                  '[server] Backend modules ready (/api/ready=200)',
-                );
-              })
-              .catch(err => {
-                serverLogger.error(
-                  {err},
-                  '[server] Error pre-warming backend modules:',
-                );
-              });
-          };
-          if (!isProd) {
-            void getViteServer()
-              .catch(err => {
-                serverLogger.error(
-                  {err},
-                  '[server] Error initializing Vite server:',
-                );
-              })
-              .finally(warmBackend);
-          } else {
-            warmBackend();
-          }
-        });
-      })
-      .on('error', (err: NodeJS.ErrnoException) => {
-        if (err.code === 'EADDRINUSE' && retries > 0 && !shuttingDown) {
-          serverLogger.warn(
-            `[server] Port ${PORT} in use, retrying in ${delay}ms... (${retries} retries left)`,
-          );
-          setTimeout(() => {
-            listenWithRetry(retries - 1, delay);
-          }, delay);
+    httpServer.once('error', onError);
+    httpServer.listen(PORT, HOST, () => {
+      httpServer.off('error', onError);
+      serverLogger.info(`[server] Listening on http://${HOST}:${PORT}`);
+
+      // Warm backend modules right after bind and flip /api/ready -> 200 once initialized
+      setImmediate(() => {
+        const warmBackend = () => {
+          void getDefaultBackendModules()
+            .then(() => {
+              lifecycle.markReady();
+              serverLogger.info(
+                '[server] Backend modules ready (/api/ready=200)',
+              );
+            })
+            .catch(err => {
+              serverLogger.error(
+                {err},
+                '[server] Error pre-warming backend modules:',
+              );
+            });
+        };
+        if (!isProd) {
+          void getViteServer()
+            .catch(err => {
+              serverLogger.error(
+                {err},
+                '[server] Error initializing Vite server:',
+              );
+            })
+            .finally(warmBackend);
         } else {
-          serverLogger.error(
-            {err},
-            `[server] Failed to bind to ${HOST}:${PORT}:`,
-          );
-          process.exit(1);
+          warmBackend();
         }
       });
-    activeServer = server;
-    return server;
+    });
+    return httpServer;
   };
 
   listenWithRetry();

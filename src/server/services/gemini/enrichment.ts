@@ -1,15 +1,4 @@
 export {
-  type CoalescedDecisionBookInput,
-  type CoalescedDecisionRunOptions,
-  type CoalescedGenreAndSeriesGateResult,
-  createGenreDecisionContributor,
-  createSeriesGateDecisionContributor,
-  type DecisionQuestionContributor,
-  evaluateGenreAndSeriesGateCoalesced,
-  runCoalescedDecisionsBatch,
-  type SeriesGateDecisionResult,
-} from './coalescedDecisions';
-export {
   type AdjudicatedDuplicateGroupResult,
   adjudicateDuplicateGroups,
   appendGenreDecisionQuestions,

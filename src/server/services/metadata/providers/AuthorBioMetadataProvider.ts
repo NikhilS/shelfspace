@@ -1,199 +1,229 @@
 import {FieldValue} from 'firebase-admin/firestore';
 import {z} from 'zod';
 import {
-  type EnrichmentStageContext,
-  type CoreBookData,
-  type EnrichmentPipelineStage,
-  type MetadataBulkFetchOptions,
+  type EnrichableBook,
   MetadataKey,
   type MetadataPersistenceContext,
   type MetadataPersistencePatch,
-  type MetadataPlugin,
-  type StageBookOutcome,
+  type ProviderBookOutcome,
 } from '../../../../types';
+import {serverLogger} from '../../../logging/logger';
 import {wikipediaProvider} from '../../catalog';
 import {generateAuthorBiosBatch} from '../../gemini';
-import {runPluginStagesToRecord} from '../stageRunner';
-import {serverLogger} from '../../../logging/logger';
+import {geminiLimiter, wikipediaThrottler} from '../../scheduler';
+import {
+  AbstractEnrichmentProvider,
+  type EnrichmentProviderContext,
+} from '../abstractEnrichmentProvider';
 
-const authorBioPluginOutputSchema: z.ZodType<string | null> = z
+const authorBioOutputSchema: z.ZodType<string> = z
   .string()
-  .nullable();
+  .trim()
+  .min(1)
+  .max(50000);
 
-export class AuthorBioMetadataProvider implements MetadataPlugin<
-  string | null
-> {
-  readonly statusKey = 'authorBio' as const;
-  readonly needsSynopsis = false;
-  readonly supportsHybridAiFallback = true;
-  readonly outputSchema = authorBioPluginOutputSchema;
+function normalizeAuthorLookupKey(rawAuthor?: string): string {
+  const cleaned = (rawAuthor || '').trim().toLowerCase();
+  if (
+    !cleaned ||
+    cleaned === 'unknown' ||
+    cleaned === 'unknown author' ||
+    cleaned === 'anonymous' ||
+    cleaned === 'n/a'
+  ) {
+    return '';
+  }
+  return cleaned;
+}
 
-  readonly stages: ReadonlyArray<EnrichmentPipelineStage<string | null>> = [
-    {
-      id: 'author-bio-catalog',
-      tier: 'catalog',
-      execute: async ({
-        books,
-        options,
-      }: EnrichmentStageContext<string | null>): Promise<
-        Map<string, StageBookOutcome<string | null>>
-      > => {
-        const outcomes = new Map<string, StageBookOutcome<string | null>>();
-        if (books.length === 0 || options?.signal?.aborted) {
-          return outcomes;
+export class AuthorBioMetadataProvider extends AbstractEnrichmentProvider<string> {
+  readonly kind = 'authorBio' as const;
+  readonly metadataKey = MetadataKey.AUTHOR_BIO;
+  readonly label = 'Wikipedia + Gemini AI';
+  readonly maxBatchSize = 15;
+  readonly requiresAiPlan = false;
+  override readonly supportsHybridAiFallback = true;
+  readonly outputSchema = authorBioOutputSchema;
+  readonly throttlers = [wikipediaThrottler, geminiLimiter];
+  protected override readonly throttlerGateMode = 'any' as const;
+
+  isSatisfied(book: EnrichableBook): boolean {
+    const status = book.enrichmentStatus?.authorBio;
+    return Boolean(
+      (typeof book.authorBio === 'string' &&
+        book.authorBio.trim().length > 0) ||
+      book.bookDetailsMetadata?.hasAuthorBio ||
+      status === 'completed' ||
+      status === 'unsupported',
+    );
+  }
+
+  applyToBook(
+    book: EnrichableBook,
+    outcome: ProviderBookOutcome<string>,
+  ): EnrichableBook {
+    if (outcome.status === 'enriched') {
+      return {
+        ...book,
+        authorBio: outcome.value,
+        bookDetailsMetadata: {
+          ...(book.bookDetailsMetadata ?? {}),
+          hasAuthorBio: true,
+        },
+        enrichmentStatus: {
+          ...(book.enrichmentStatus ?? {}),
+          authorBio: 'completed',
+        },
+      };
+    }
+    if (outcome.status === 'not_applicable') {
+      return {
+        ...book,
+        enrichmentStatus: {
+          ...(book.enrichmentStatus ?? {}),
+          authorBio: 'unsupported',
+        },
+      };
+    }
+    return book;
+  }
+
+  protected async executeBatch(
+    books: readonly EnrichableBook[],
+    context: EnrichmentProviderContext,
+  ): Promise<Map<string, ProviderBookOutcome<string>>> {
+    const outcomes = new Map<string, ProviderBookOutcome<string>>();
+    const priority = context.priority ?? 'BATCH';
+    const inFlightByAuthor = new Map<string, Promise<string | null>>();
+    const residualForAi: EnrichableBook[] = [];
+
+    await Promise.all(
+      books.map(async book => {
+        if (context.signal?.aborted) {
+          return;
+        }
+        const authorKey = normalizeAuthorLookupKey(book.author);
+        if (!authorKey) {
+          outcomes.set(book.id, {
+            status: 'not_applicable',
+            reason: 'unknown_author',
+          });
+          return;
         }
 
-        const inFlightByAuthor = new Map<string, Promise<string | null>>();
-        const canEscalateToGenerative =
-          options?.allowAiFallback !== false &&
-          Boolean(process.env.GEMINI_API_KEY);
-
-        await Promise.all(
-          books.map(async book => {
-            if (options?.signal?.aborted) {
-              return;
-            }
-            const cleanAuthor = (book.author || '').trim().toLowerCase();
-            if (!cleanAuthor || cleanAuthor === 'unknown author') {
-              return;
-            }
-            let promise = inFlightByAuthor.get(cleanAuthor);
-            if (!promise) {
-              promise = this.fetchFromWikipedia(book, options);
-              inFlightByAuthor.set(cleanAuthor, promise);
-            }
-            const bio = await promise;
-            if (bio && bio.trim()) {
-              outcomes.set(book.id, {
-                status: 'resolved',
-                value: bio,
-                winningProvider: 'Wikipedia',
-              });
-            } else if (canEscalateToGenerative) {
-              outcomes.set(book.id, {status: 'escalate'});
-            }
-          }),
-        );
-
-        return outcomes;
-      },
-    },
-    {
-      id: 'author-bio-generative-fallback',
-      tier: 'generative',
-      execute: async ({
-        books,
-        options,
-      }: EnrichmentStageContext<string | null>): Promise<
-        Map<string, StageBookOutcome<string | null>>
-      > => {
-        const outcomes = new Map<string, StageBookOutcome<string | null>>();
-        if (
-          books.length === 0 ||
-          options?.signal?.aborted ||
-          options?.allowAiFallback === false ||
-          !process.env.GEMINI_API_KEY
-        ) {
-          return outcomes;
-        }
-
-        const CHUNK_SIZE = 10;
-        const chunks: Array<
-          Array<{id: string; title: string; author: string}>
-        > = [];
-        for (let i = 0; i < books.length; i += CHUNK_SIZE) {
-          chunks.push(
-            books.slice(i, i + CHUNK_SIZE).map(b => ({
-              id: b.id,
-              title: b.title,
-              author: b.author,
-            })),
-          );
-        }
-
-        await Promise.all(
-          chunks.map(async chunk => {
-            if (options?.signal?.aborted) {
-              return;
-            }
-            try {
-              const aiBios = await generateAuthorBiosBatch(chunk, {
-                priority: 'BATCH',
-                signal: options?.signal,
-              });
-              if (aiBios && typeof aiBios === 'object') {
-                for (const [id, bio] of Object.entries(aiBios)) {
-                  if (bio && bio.trim()) {
-                    outcomes.set(id, {
-                      status: 'resolved',
-                      value: bio.trim(),
-                      winningProvider: 'gemini_generative',
-                    });
-                  }
-                }
-              }
-            } catch (err) {
+        let promise = inFlightByAuthor.get(authorKey);
+        if (!promise) {
+          promise = wikipediaProvider
+            .fetchAuthorBio(book.author, {
+              priority,
+              tenantKey: context.tenantKey,
+              signal: context.signal,
+            })
+            .catch(err => {
               if ((err as Error)?.name !== 'AbortError') {
-                serverLogger.warn(
+                serverLogger.error(
                   {err},
-                  'AuthorBioMetadataProvider Gemini fallback failed:',
+                  `AuthorBioMetadataProvider Wikipedia lookup failed for "${book.author}":`,
                 );
               }
+              return null;
+            });
+          inFlightByAuthor.set(authorKey, promise);
+        }
+
+        const bio = await promise;
+        if (typeof bio === 'string' && bio.trim()) {
+          outcomes.set(book.id, {
+            status: 'enriched',
+            value: bio.trim(),
+            source: 'Wikipedia',
+          });
+        } else {
+          residualForAi.push(book);
+        }
+      }),
+    );
+
+    if (
+      residualForAi.length > 0 &&
+      !context.signal?.aborted &&
+      this.canUseAi(context)
+    ) {
+      // Deduplicate AI requests by normalized author within the batch as well
+      const representativeByAuthor = new Map<string, EnrichableBook>();
+      const booksByAuthor = new Map<string, EnrichableBook[]>();
+      for (const book of residualForAi) {
+        const key = normalizeAuthorLookupKey(book.author);
+        if (!representativeByAuthor.has(key)) {
+          representativeByAuthor.set(key, book);
+        }
+        const list = booksByAuthor.get(key) ?? [];
+        list.push(book);
+        booksByAuthor.set(key, list);
+      }
+
+      try {
+        const representatives = Array.from(representativeByAuthor.values());
+        const aiBios = await generateAuthorBiosBatch(
+          representatives.map(b => ({
+            id: b.id,
+            title: b.title,
+            author: b.author,
+          })),
+          {
+            priority,
+            tenantKey: context.tenantKey,
+            signal: context.signal,
+          },
+        );
+
+        for (const [authorKey, rep] of representativeByAuthor.entries()) {
+          const matchingBooks = booksByAuthor.get(authorKey) ?? [];
+          const resolvedBio = aiBios?.[rep.id];
+          for (const b of matchingBooks) {
+            if (typeof resolvedBio === 'string' && resolvedBio.trim()) {
+              outcomes.set(b.id, {
+                status: 'enriched',
+                value: resolvedBio.trim(),
+                source: 'gemini_generative',
+              });
+            } else {
+              outcomes.set(b.id, {
+                status: 'unresolved',
+                reason: 'no_author_bio_found',
+              });
             }
-          }),
+          }
+        }
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') {
+          throw err;
+        }
+        serverLogger.warn(
+          {err},
+          'AuthorBioMetadataProvider Gemini fallback failed:',
         );
-
-        return outcomes;
-      },
-    },
-  ];
-
-  getKey(): MetadataKey {
-    return MetadataKey.AUTHOR_BIO;
-  }
-
-  private async fetchFromWikipedia(
-    book: CoreBookData,
-    options?: MetadataBulkFetchOptions,
-  ): Promise<string | null> {
-    if (options?.signal?.aborted) {
-      return null;
-    }
-    try {
-      if (!book.author || book.author === 'Unknown Author') {
-        return null;
+        for (const b of residualForAi) {
+          if (!outcomes.has(b.id)) {
+            outcomes.set(b.id, {
+              status: 'unresolved',
+              reason: 'ai_fallback_error',
+            });
+          }
+        }
       }
-
-      return await wikipediaProvider.fetchAuthorBio(book.author, {
-        priority: 'BATCH',
-        signal: options?.signal,
-      });
-    } catch (error) {
-      if ((error as Error)?.name !== 'AbortError') {
-        serverLogger.error(
-          {err: error},
-          `AuthorBioMetadataProvider failed for "${book.author}":`,
-        );
+    } else {
+      for (const b of residualForAi) {
+        outcomes.set(b.id, {
+          status: 'unresolved',
+          reason: this.canUseAi(context)
+            ? 'no_author_bio_found'
+            : 'wikipedia_only_unresolved',
+        });
       }
-      return null;
     }
-  }
 
-  async fetch(
-    book: CoreBookData,
-    options?: MetadataBulkFetchOptions,
-  ): Promise<string | null> {
-    return this.fetchFromWikipedia(book, options);
-  }
-
-  async bulkFetch(
-    books: CoreBookData[],
-    options?: MetadataBulkFetchOptions,
-  ): Promise<Record<string, string | null>> {
-    return runPluginStagesToRecord(this.stages, books, options, {
-      hasDefaultUnresolvedValue: true,
-      defaultUnresolvedValue: null,
-    });
+    return outcomes;
   }
 
   toPersistencePatch({
@@ -201,7 +231,7 @@ export class AuthorBioMetadataProvider implements MetadataPlugin<
     value,
     existingStatus,
     existingDetailsMeta,
-  }: MetadataPersistenceContext<string | null>): MetadataPersistencePatch {
+  }: MetadataPersistenceContext<string>): MetadataPersistencePatch {
     const nextDetailsMeta = {
       ...existingDetailsMeta,
       hasAuthorBio: true,
@@ -223,13 +253,5 @@ export class AuthorBioMetadataProvider implements MetadataPlugin<
         bookDetailsMetadata: nextDetailsMeta,
       },
     };
-  }
-
-  shouldFetchOnCreate(): boolean {
-    return false;
-  }
-
-  isAvailable(): boolean {
-    return true;
   }
 }

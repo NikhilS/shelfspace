@@ -34,10 +34,6 @@ vi.mock('../../auth/permissions', () => ({
   assertLibraryAccess: vi.fn(),
 }));
 
-vi.mock('../../services/enrichmentService', () => ({
-  triggerBatchEnrichment: vi.fn(),
-}));
-
 describe('libraryRouter', () => {
   const mockCtx: SecurityContext = {
     req: {} as SecurityContext['req'],

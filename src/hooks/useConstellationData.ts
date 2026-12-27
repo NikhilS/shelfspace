@@ -73,8 +73,8 @@ const EMBEDDING_ENRICHMENT_CONFIG: VisualizerEnrichmentConfig = {
   metadataField: 'embedding',
   filterPredicate: (b: Book) =>
     !b.embedding?.length && b.bookDetailsMetadata?.hasEmbedding !== true,
-  successToastMessage: 'Semantic embeddings updated for your constellation!',
-  errorToastMessage: 'Could not generate semantic embeddings for some books.',
+  successToastMessage: 'Reading themes updated for your constellation!',
+  errorToastMessage: 'Could not map themes for some books.',
 };
 
 export function useConstellationData(libraryId: string | undefined) {
@@ -612,11 +612,11 @@ export function useConstellationData(libraryId: string | undefined) {
         }
 
         // Mount is strictly read-only: NEVER trigger `enrichment.trigger` on mount!
-        // Missing embeddings are surfaced via the 2-state BulkEnrichmentBanner CTA.
+        // Missing embeddings are surfaced via the 2-state EnrichmentStatusCard CTA.
         if (embeddedBooks.length < 3) {
           setPlotData([]);
           setProgress(
-            'At least 3 semantically indexed books are needed to chart constellations. Use the banner above to analyze missing books.',
+            'At least 3 books with mapped themes are needed to chart constellations. Use the banner above to map missing books.',
           );
           setLoading(false);
           return;

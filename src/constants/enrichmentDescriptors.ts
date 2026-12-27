@@ -1,4 +1,12 @@
-import {type Book, type CanonicalEnrichmentType, MetadataKey} from '../types';
+import {
+  type Book,
+  type CanonicalEnrichmentType,
+  type EnrichableBook,
+  MetadataKey,
+} from '../types';
+
+export type BookDetailCellState =
+  'filled' | 'not_applicable' | 'failed' | 'missing';
 
 export interface EnrichmentDescriptor {
   readonly key: MetadataKey;
@@ -7,7 +15,8 @@ export interface EnrichmentDescriptor {
   readonly providerLabel: string;
   readonly requiresAiPlan: boolean;
   readonly isCatalogPrimary: boolean;
-  isPresent(book: Book): boolean;
+  hasValue(book: Book | EnrichableBook): boolean;
+  isPresent(book: Book | EnrichableBook): boolean;
 }
 
 export const ENRICHMENT_DESCRIPTORS: readonly EnrichmentDescriptor[] = [
@@ -15,15 +24,20 @@ export const ENRICHMENT_DESCRIPTORS: readonly EnrichmentDescriptor[] = [
     key: MetadataKey.GEO,
     statusKey: 'geo',
     label: 'Settings & Places',
-    providerLabel: 'Gemini Decisions + Catalog',
+    providerLabel: 'Gemini AI',
     requiresAiPlan: true,
     isCatalogPrimary: false,
-    isPresent(book: Book): boolean {
-      const status = book.enrichmentStatus || {};
+    hasValue(book: Book | EnrichableBook): boolean {
       return Boolean(
         book.geoMetadata?.isNonEarth ||
         (Array.isArray(book.geoMetadata?.countries) &&
-          book.geoMetadata.countries.length > 0) ||
+          book.geoMetadata.countries.length > 0),
+      );
+    },
+    isPresent(book: Book | EnrichableBook): boolean {
+      const status = book.enrichmentStatus || {};
+      return Boolean(
+        this.hasValue(book) ||
         status.geo === 'completed' ||
         status.geo === 'unsupported',
       );
@@ -33,10 +47,18 @@ export const ENRICHMENT_DESCRIPTORS: readonly EnrichmentDescriptor[] = [
     key: MetadataKey.TEMPORAL,
     statusKey: 'temporal',
     label: 'Historical Eras',
-    providerLabel: 'Gemini Decisions + Catalog',
+    providerLabel: 'Gemini AI',
     requiresAiPlan: true,
     isCatalogPrimary: false,
-    isPresent(book: Book): boolean {
+    hasValue(book: Book | EnrichableBook): boolean {
+      return Boolean(
+        book.temporalMetadata &&
+        !book.temporalMetadata.isNonHistorical &&
+        (book.temporalMetadata.startYear !== undefined ||
+          Boolean(book.temporalMetadata.eraName)),
+      );
+    },
+    isPresent(book: Book | EnrichableBook): boolean {
       const status = book.enrichmentStatus || {};
       return Boolean(
         (book.temporalMetadata &&
@@ -53,13 +75,16 @@ export const ENRICHMENT_DESCRIPTORS: readonly EnrichmentDescriptor[] = [
     key: MetadataKey.GENRE,
     statusKey: 'genre',
     label: 'Genres',
-    providerLabel: 'Gemini Decisions + Catalog',
+    providerLabel: 'Gemini AI',
     requiresAiPlan: true,
     isCatalogPrimary: false,
-    isPresent(book: Book): boolean {
+    hasValue(book: Book | EnrichableBook): boolean {
+      return Boolean(book.primaryGenre && book.primaryGenre.trim().length > 0);
+    },
+    isPresent(book: Book | EnrichableBook): boolean {
       const status = book.enrichmentStatus || {};
       return Boolean(
-        (book.primaryGenre && book.primaryGenre.trim().length > 0) ||
+        this.hasValue(book) ||
         status.genre === 'completed' ||
         status.genre === 'unsupported',
       );
@@ -69,13 +94,16 @@ export const ENRICHMENT_DESCRIPTORS: readonly EnrichmentDescriptor[] = [
     key: MetadataKey.SERIES,
     statusKey: 'series',
     label: 'Series',
-    providerLabel: 'Decisions + Catalog + AI',
+    providerLabel: 'Book catalogs & Gemini AI',
     requiresAiPlan: false,
     isCatalogPrimary: true,
-    isPresent(book: Book): boolean {
+    hasValue(book: Book | EnrichableBook): boolean {
+      return Boolean(book.series && book.series.trim().length > 0);
+    },
+    isPresent(book: Book | EnrichableBook): boolean {
       const status = book.enrichmentStatus || {};
       return Boolean(
-        (book.series && book.series.trim().length > 0) ||
+        this.hasValue(book) ||
         status.series === 'completed' ||
         status.series === 'unsupported',
       );
@@ -85,13 +113,20 @@ export const ENRICHMENT_DESCRIPTORS: readonly EnrichmentDescriptor[] = [
     key: MetadataKey.SYNOPSIS,
     statusKey: 'synopsis',
     label: 'Summaries',
-    providerLabel: 'Catalog + Gemini AI',
+    providerLabel: 'Book catalogs & Gemini AI',
     requiresAiPlan: false,
     isCatalogPrimary: true,
-    isPresent(book: Book): boolean {
+    hasValue(book: Book | EnrichableBook): boolean {
+      return Boolean(
+        (typeof book.synopsis === 'string' &&
+          book.synopsis.trim().length > 0) ||
+        book.bookDetailsMetadata?.hasSynopsis,
+      );
+    },
+    isPresent(book: Book | EnrichableBook): boolean {
       const status = book.enrichmentStatus || {};
       return Boolean(
-        book.bookDetailsMetadata?.hasSynopsis ||
+        this.hasValue(book) ||
         status.synopsis === 'completed' ||
         status.synopsis === 'unsupported',
       );
@@ -101,13 +136,20 @@ export const ENRICHMENT_DESCRIPTORS: readonly EnrichmentDescriptor[] = [
     key: MetadataKey.AUTHOR_BIO,
     statusKey: 'authorBio',
     label: 'Author Bios',
-    providerLabel: 'Wikipedia + Gemini AI',
+    providerLabel: 'Wikipedia & Gemini AI',
     requiresAiPlan: false,
     isCatalogPrimary: true,
-    isPresent(book: Book): boolean {
+    hasValue(book: Book | EnrichableBook): boolean {
+      return Boolean(
+        (typeof book.authorBio === 'string' &&
+          book.authorBio.trim().length > 0) ||
+        book.bookDetailsMetadata?.hasAuthorBio,
+      );
+    },
+    isPresent(book: Book | EnrichableBook): boolean {
       const status = book.enrichmentStatus || {};
       return Boolean(
-        book.bookDetailsMetadata?.hasAuthorBio ||
+        this.hasValue(book) ||
         status.authorBio === 'completed' ||
         status.authorBio === 'unsupported',
       );
@@ -116,15 +158,19 @@ export const ENRICHMENT_DESCRIPTORS: readonly EnrichmentDescriptor[] = [
   {
     key: MetadataKey.EMBEDDING,
     statusKey: 'embedding',
-    label: 'Embeddings',
-    providerLabel: 'Gemini Embeddings',
+    label: 'Theme Map',
+    providerLabel: 'Gemini AI',
     requiresAiPlan: true,
     isCatalogPrimary: false,
-    isPresent(book: Book): boolean {
+    hasValue(book: Book | EnrichableBook): boolean {
+      return Boolean(
+        book.embedding?.length || book.bookDetailsMetadata?.hasEmbedding,
+      );
+    },
+    isPresent(book: Book | EnrichableBook): boolean {
       const status = book.enrichmentStatus || {};
       return Boolean(
-        book.embedding?.length ||
-        book.bookDetailsMetadata?.hasEmbedding ||
+        this.hasValue(book) ||
         status.embedding === 'completed' ||
         status.embedding === 'unsupported',
       );
@@ -134,14 +180,16 @@ export const ENRICHMENT_DESCRIPTORS: readonly EnrichmentDescriptor[] = [
     key: MetadataKey.COVER_IMAGE,
     statusKey: 'coverImage',
     label: 'Cover Art',
-    providerLabel: 'Multi-Source Catalog',
+    providerLabel: 'Public book catalogs',
     requiresAiPlan: false,
     isCatalogPrimary: true,
-    isPresent(book: Book): boolean {
+    hasValue(book: Book | EnrichableBook): boolean {
+      return Boolean(book.coverUrl || book.coverUrlRaw);
+    },
+    isPresent(book: Book | EnrichableBook): boolean {
       const status = book.enrichmentStatus || {};
       return Boolean(
-        book.coverUrl ||
-        book.coverUrlRaw ||
+        this.hasValue(book) ||
         status.coverImage === 'completed' ||
         status.coverImage === 'unsupported',
       );
@@ -187,6 +235,34 @@ export function isEnrichmentMetadataPresent(
 }
 
 /**
+ * Resolves the granular UI display state of a detail for a single book in Shelf Care:
+ * - `'filled'`: real data is stored on the book
+ * - `'not_applicable'`: checked previously with no match or marked non-applicable (e.g. standalone book with no series, non-historical book)
+ * - `'failed'`: last attempt failed and can be retried
+ * - `'missing'`: not checked or filled yet
+ */
+export function getBookEnrichmentCellState(
+  book: Book,
+  key: MetadataKey,
+): BookDetailCellState {
+  const descriptor = DESCRIPTOR_BY_TOKEN.get(key);
+  if (descriptor) {
+    if (descriptor.hasValue(book)) {
+      return 'filled';
+    }
+    const rawStatus = book.enrichmentStatus?.[descriptor.statusKey];
+    if (descriptor.isPresent(book)) {
+      return 'not_applicable';
+    }
+    if (rawStatus === 'failed') {
+      return 'failed';
+    }
+    return 'missing';
+  }
+  return isEnrichmentMetadataPresent(book, key) ? 'filled' : 'missing';
+}
+
+/**
  * Core enrichment dimensions checked by Shelf Care's missing-metadata badge counter.
  */
 export const SHELF_CARE_COMPLETENESS_KEYS: readonly MetadataKey[] = [
@@ -229,8 +305,8 @@ export const ENRICHMENT_PROVIDER_DISPLAY_NAMES: Readonly<
   crossref: 'Crossref',
   gemini_structured: 'Gemini AI',
   gemini_generative: 'Gemini AI',
-  gemini_decisions: 'Gemini Decisions',
-  gemini_embedding: 'Gemini Embeddings',
+  gemini_decisions: 'Gemini AI',
+  gemini_embedding: 'Gemini AI',
 };
 
 export function formatEnrichmentProviderName(rawId: string): string {

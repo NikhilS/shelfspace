@@ -191,9 +191,7 @@ describe('SuspenseFallbackRouter', () => {
       expect(
         screen.getByTestId('workbench-form-skeleton-shelf-care'),
       ).toBeInTheDocument();
-      expect(
-        screen.getByText('Shelf Care & Metadata Audit'),
-      ).toBeInTheDocument();
+      expect(screen.getByText('Shelf Care')).toBeInTheDocument();
     });
 
     it('renders dedicated skeletons for /reading/* sub-routes', () => {

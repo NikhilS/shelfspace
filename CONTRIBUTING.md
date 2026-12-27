@@ -89,18 +89,17 @@ We follow the [Google TypeScript Style Guide](https://google.github.io/styleguid
 ## 4. How to Extend the Platform (Plugin Recipes)
 
 ### Recipe A: Adding a Metadata Enrichment Plugin
-Enrichments (such as Genre, Temporal, Geo, Synopsis, Author Bio, Cover Image, Series, or Embeddings) are driven by declarative descriptors and `MetadataRegistry` — **no switch statements in `src/server/services/enrichmentService.ts` or `ManualEnrichmentSection`**.
+Enrichments (such as Genre, Temporal, Geo, Synopsis, Author Bio, Cover Image, Series, or Embeddings) are driven by declarative descriptors, `AbstractEnrichmentProvider<Output>`, and `GLOBAL_ENRICHMENT_DAG` — **no per-field switch statements in `src/server/services/metadata/enrichmentOrchestrator.ts` or `ManualEnrichmentSection`**.
 
 1. **Add the Key & Descriptor**:
-   - Add the enum member to `MetadataKey` in `src/types/metadata.ts` and status field (if persisted) in `src/schemas/book.ts`.
-   - Append an `EnrichmentDescriptor` entry to `ENRICHMENT_DESCRIPTORS` in `src/constants/enrichmentDescriptors.ts` (defining `key`, `statusKey`, `aliases`, `label`, `description`, `requiresAiPlan`, `isCatalogPrimary`, and `providerLabel`).
-2. **Implement `MetadataPlugin<Output>`**:
-   - Create `src/server/services/metadata/providers/<Name>MetadataProvider.ts` implementing `MetadataPlugin<Output>` (or `MetadataProvider<Output>` plus a persistence entry in `src/server/services/metadata/pluginSpecs.ts`).
-   - Validate all Firestore patches via `toPersistencePatch` returning `{bookUpdate, detailsUpdate?, resultPreview}`.
-3. **Register & Test**:
-   - Register the provider in `MetadataRegistry.ensureDefaultsRegistered()` (`src/server/services/metadata/registry.ts`) and export it explicitly from `src/server/services/metadata/index.ts`.
-   - Add co-located unit tests in `src/server/services/metadata/providers/<Name>MetadataProvider.test.ts`.
-   - Shelf Care's `ManualEnrichmentSection`, `src/server/trpc/routers/enrichment.ts`, and `src/server/services/enrichmentService.ts` will automatically pick up the new flow!
+   - Add the dimension to `CanonicalEnrichmentType` / `MetadataKey` in `src/types/metadata.ts` and status field (if persisted) in `src/schemas/book.ts` and `src/schemas/enrichmentJob.ts`.
+   - Append an `EnrichmentDescriptor` entry to `ENRICHMENT_DESCRIPTORS` in `src/constants/enrichmentDescriptors.ts` (defining `key`, `statusKey`, `aliases`, `label`, `description`, `requiresAiPlan`, `isCatalogPrimary`, `stageIndex`, `dependsOn`, and `providerLabel`).
+2. **Extend `AbstractEnrichmentProvider<Output>`**:
+   - Create `src/server/services/metadata/providers/<Name>MetadataProvider.ts` extending `AbstractEnrichmentProvider<Output>` (`src/server/services/metadata/abstractEnrichmentProvider.ts`) with explicit `maxBatchSize`, `throttlers` (from `src/server/services/scheduler/`), `outputSchema`, `isSatisfied`, `applyToBook`, `toPersistencePatch`, and `enrichBatch`.
+3. **Register in the Registry & DAG**:
+   - Register the provider in `MetadataRegistry` (`src/server/services/metadata/registry.ts`), add its stage node and `dependsOn` prerequisites to `GLOBAL_ENRICHMENT_DAG` (`src/server/services/metadata/enrichmentDag.ts`), and export it explicitly from `src/server/services/metadata/index.ts`.
+   - Add unit tests in `src/server/services/metadata/metadataProviders.test.ts` (or co-located `<Name>MetadataProvider.test.ts`).
+   - Shelf Care's `ManualEnrichmentSection`, `<EnrichmentStatusCard />` (`src/components/enrichment/EnrichmentStatusCard.tsx`), `src/server/trpc/routers/enrichment.ts`, and `src/server/services/metadata/enrichmentOrchestrator.ts` will automatically pick up the new dimension!
 
 ### Recipe B: Adding an External Catalog Source Provider
 Federated ISBN, title/author, and cover lookups are orchestrated by `CatalogOrchestrator` over `CatalogSourceProvider` plugins and exposed through `src/server/trpc/routers/catalog.ts`.

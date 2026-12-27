@@ -1,61 +1,72 @@
 import {EventEmitter} from 'node:events';
-import type {
-  CanonicalEnrichmentType,
-  StoredEnrichmentJobDoc,
-} from '../../../schemas/enrichmentJob';
+import type {StoredEnrichmentJobDoc} from '../../../schemas/enrichmentJob';
+import type {EnrichmentKind} from '../../../types';
 import {getAdminDb} from '../firebaseAdmin';
 import {verifyLibraryAccess} from '../library';
+import {compileEnrichmentDag} from '../metadata';
+import {globalProviderGovernor} from '../scheduler';
 import {
   type CloudTasksConfig,
   type CloudTasksDispatcher,
   defaultCloudTasksDispatcher,
   getCloudTasksConfig,
 } from './cloudTasksDispatcher';
-import {runEnrichmentJobWaveLoop, type WaveLoopExitReason} from './jobRunner';
+import {runEnrichmentDagJobLoop} from './jobRunner';
 import {
   buildJobSnapshot,
   type ClaimedExpiredJobResult,
   computeUnfinishedBookIdsForJob,
   enrichmentJobConverter,
-  mergeQueuedJobsList,
+  isLegacyPreCutoverJobDoc,
   persistJobSnapshotToFirestore,
   type PersistJobResult,
   readLatestStoredJob,
+  readRecentRunningStoredJobs,
   releaseJobLeaseForHandoff,
   serializeJobTx,
   storedDocToSnapshot,
   tryClaimExpiredRemoteJob,
-  tryMergeBooksIntoHealthyRemoteJob,
 } from './jobStore';
 import {
-  type ActiveEnrichmentWave,
   type BookJobTelemetryEntry,
   type EnrichmentJobSnapshot,
   type EnrichmentSseEvent,
   type InternalJobState,
   JOB_LEASE_TTL_MS,
-  type QueuedEnrichmentJobSpec,
+  type JobLoopExitReason,
 } from './jobTypes';
-import {serverLogger} from '../../logging/logger';
 
 export interface ActiveEnrichmentJobLeaseSummary {
   jobId: string;
   libraryId: string;
-  enrichmentType: CanonicalEnrichmentType;
+  enrichmentTypes: EnrichmentKind[];
   completedBooks: number;
   totalBooks: number;
-  pendingCount: number;
-  activeWave?: ActiveEnrichmentWave;
+  lockedCount: number;
+  stageIndex: number;
   leaseOwnerId: string;
   leaseExpiresAtMs: number;
 }
 
-function generateWorkerId(): string {
-  const randomSuffix = Math.random()
-    .toString(36)
-    .replace(/[^a-zA-Z0-9]/g, '')
-    .slice(0, 8);
-  return `worker_${process.pid}_${randomSuffix || '0'}`;
+export interface StartMultiKindEnrichmentInput {
+  libraryId: string;
+  enrichmentTypes: readonly EnrichmentKind[];
+  bookIds: readonly string[];
+  overwrite?: boolean;
+  customGenres?: string[];
+  allowAiFallback?: boolean;
+}
+
+export interface RunEnrichmentAndWaitResult {
+  status: 'success';
+  jobId: string;
+  enrichmentTypes: EnrichmentKind[];
+  processedCount: number;
+  checkedCount: number;
+  failedCount: number;
+  skippedLockedBookIds: string[];
+  results: Array<Record<string, unknown>>;
+  snapshot: EnrichmentJobSnapshot;
 }
 
 export interface WorkerTaskExecutionResult {
@@ -73,8 +84,20 @@ export interface WorkerTaskExecutionResult {
   continuationCount?: number;
 }
 
+function generateWorkerId(): string {
+  const randomSuffix = Math.random()
+    .toString(36)
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .slice(0, 8);
+  return `worker_${process.pid}_${randomSuffix || '0'}`;
+}
+
 export class EnrichmentJobCoordinatorService {
-  private readonly jobsByLibrary = new Map<string, InternalJobState>();
+  private readonly activeJobsByLibrary = new Map<
+    string,
+    Map<string, InternalJobState>
+  >();
+  private readonly latestJobByLibrary = new Map<string, InternalJobState>();
   private readonly emitter = new EventEmitter();
   private taskDispatcher: CloudTasksDispatcher = defaultCloudTasksDispatcher;
 
@@ -94,28 +117,127 @@ export class EnrichmentJobCoordinatorService {
     this.emitter.emit(`library:${libraryId}`, event);
   }
 
+  private registerActiveJob(job: InternalJobState): void {
+    let bucket = this.activeJobsByLibrary.get(job.libraryId);
+    if (!bucket) {
+      bucket = new Map<string, InternalJobState>();
+      this.activeJobsByLibrary.set(job.libraryId, bucket);
+    }
+    bucket.set(job.jobId, job);
+    this.latestJobByLibrary.set(job.libraryId, job);
+  }
+
+  private unregisterActiveJob(job: InternalJobState): void {
+    const bucket = this.activeJobsByLibrary.get(job.libraryId);
+    if (bucket) {
+      if (bucket.get(job.jobId) === job) {
+        bucket.delete(job.jobId);
+      }
+      if (bucket.size === 0) {
+        this.activeJobsByLibrary.delete(job.libraryId);
+      }
+    }
+  }
+
+  private isJobActiveLocally(job: InternalJobState): boolean {
+    return this.activeJobsByLibrary.get(job.libraryId)?.get(job.jobId) === job;
+  }
+
+  private getPrimaryActiveLocalJob(
+    libraryId: string,
+  ): InternalJobState | undefined {
+    const bucket = this.activeJobsByLibrary.get(libraryId);
+    if (!bucket || bucket.size === 0) {
+      return undefined;
+    }
+    let newest: InternalJobState | undefined;
+    for (const candidate of bucket.values()) {
+      if (candidate.status === 'running' && !candidate.fenced) {
+        if (!newest || candidate.startedAt >= newest.startedAt) {
+          newest = candidate;
+        }
+      }
+    }
+    return newest;
+  }
+
+  getLockedBookIdsForLibrary(libraryId: string): ReadonlySet<string> {
+    const locked = new Set<string>();
+    const bucket = this.activeJobsByLibrary.get(libraryId);
+    if (!bucket) {
+      return locked;
+    }
+    for (const job of bucket.values()) {
+      if (job.status === 'running' && !job.fenced && !job.cancelRequested) {
+        for (const bookId of job.lockedBookIds) {
+          locked.add(bookId);
+        }
+      }
+    }
+    return locked;
+  }
+
+  private async collectAllLockedBookIds(
+    libraryId: string,
+    allowUnleased: boolean,
+  ): Promise<{
+    lockedIds: Set<string>;
+    activeRemoteJob?: StoredEnrichmentJobDoc;
+  }> {
+    const lockedIds = new Set<string>(
+      this.getLockedBookIdsForLibrary(libraryId),
+    );
+    const localIds = new Set<string>(
+      Array.from(this.activeJobsByLibrary.get(libraryId)?.keys() ?? []),
+    );
+
+    const remoteRunning = await readRecentRunningStoredJobs(libraryId, {
+      allowUnleased,
+    });
+    let activeRemoteJob: StoredEnrichmentJobDoc | undefined;
+    for (const doc of remoteRunning) {
+      if (doc.id && localIds.has(doc.id)) {
+        continue;
+      }
+      if (!activeRemoteJob) {
+        activeRemoteJob = doc;
+      }
+      const remoteLocks =
+        doc.lockedBookIds && doc.lockedBookIds.length > 0
+          ? doc.lockedBookIds
+          : (doc.pendingBookIds ?? []);
+      for (const id of remoteLocks) {
+        lockedIds.add(id);
+      }
+    }
+
+    return {lockedIds, activeRemoteJob};
+  }
+
   private markJobCancelledInMemory(job: InternalJobState): void {
     job.cancelRequested = true;
     job.status = 'cancelled';
-    job.pendingQueue = [];
-    job.queuedJobs = [];
-    job.activeWave = undefined;
+    job.lockedBookIds.clear();
+    job.backpressure = [];
     job.abortController.abort();
     job.updatedAt = Date.now();
     job.completedAt = job.updatedAt;
 
     for (const [bookId, entry] of job.perBookStates.entries()) {
-      if (
-        entry.stage === 'queued' ||
-        entry.stage === 'evaluating_decisions' ||
-        entry.stage === 'fetching_catalog' ||
-        entry.stage === 'fetching_ai'
-      ) {
+      if (entry.stage === 'queued' || entry.stage === 'running') {
         job.completedBookIds.add(bookId);
         job.perBookStates.set(bookId, {
           ...entry,
-          stage: 'skipped',
+          stage: 'unchanged',
+          locked: false,
+          activeKinds: undefined,
           updatedAt: job.updatedAt,
+        });
+      } else if (entry.locked) {
+        job.perBookStates.set(bookId, {
+          ...entry,
+          locked: false,
+          activeKinds: undefined,
         });
       }
     }
@@ -123,11 +245,12 @@ export class EnrichmentJobCoordinatorService {
 
   private markJobFencedInMemory(job: InternalJobState): void {
     job.fenced = true;
-    job.pendingQueue = [];
-    job.queuedJobs = [];
+    job.lockedBookIds.clear();
+    job.backpressure = [];
     job.abortController.abort();
-    if (this.jobsByLibrary.get(job.libraryId) === job) {
-      this.jobsByLibrary.delete(job.libraryId);
+    this.unregisterActiveJob(job);
+    if (this.latestJobByLibrary.get(job.libraryId) === job) {
+      this.latestJobByLibrary.delete(job.libraryId);
     }
   }
 
@@ -143,11 +266,11 @@ export class EnrichmentJobCoordinatorService {
     const res = await persistJobSnapshotToFirestore(snapshot, {
       ownerUid: job.uid,
       ownerEmail: job.userEmail,
-      knownBookIds: job.bookIds,
       pendingBookIds: computeUnfinishedBookIdsForJob(job),
       completedBookIds: Array.from(job.completedBookIds),
+      lockedBookIds: Array.from(job.lockedBookIds),
       overwriteBookIds: Array.from(job.overwriteBookIds),
-      queuedJobs: job.queuedJobs,
+      settledTaskKeys: Array.from(job.settledTaskKeys),
       customGenres: job.customGenres,
       allowAiFallback: job.allowAiFallback,
       verifyLeaseOwnerId: options?.unleased ? undefined : this.workerId,
@@ -184,17 +307,23 @@ export class EnrichmentJobCoordinatorService {
       uid: claimed.claimedDoc.ownerUid || fallbackOwnerUid,
       userEmail: claimed.claimedDoc.ownerEmail,
       libraryId,
-      enrichmentType: claimed.claimedDoc.enrichmentType,
+      enrichmentTypes: [...claimed.claimedDoc.enrichmentTypes],
       status: 'running',
       bookIds: claimed.orderedBookIds,
       totalBooksBaseline: claimed.claimedDoc.totalBooks,
       completedBooksBaseline: claimed.completedBooksBaseline,
+      checkedBooksBaseline: claimed.checkedBooksBaseline,
       failedBooksBaseline: claimed.failedBooksBaseline,
-      skippedBooksBaseline: claimed.skippedBooksBaseline,
       completedBookIds: new Set(claimed.completedBookIds),
+      lockedBookIds: new Set(claimed.unfinishedBookIds),
       overwriteBookIds: new Set(claimed.overwriteBookIds),
-      pendingQueue: [...claimed.unfinishedBookIds],
-      queuedJobs: [...claimed.queuedJobs],
+      settledTaskKeys: new Set(claimed.settledTaskKeys),
+      taskCounters: {...claimed.taskCounters},
+      dagStages: claimed.claimedDoc.dagStages.map(s => ({
+        ...s,
+        kinds: [...s.kinds],
+      })),
+      backpressure: [],
       overwrite: claimed.claimedDoc.overwrite,
       cancelRequested: false,
       fenced: false,
@@ -208,7 +337,6 @@ export class EnrichmentJobCoordinatorService {
       allowAiFallback: claimed.claimedDoc.allowAiFallback,
       startedAt: claimed.claimedDoc.startedAt,
       updatedAt: claimed.claimedDoc.updatedAtMs,
-      activeWave: claimed.claimedDoc.activeWave,
       perBookStates,
       accumulatedResults: [],
       abortController: new AbortController(),
@@ -262,25 +390,21 @@ export class EnrichmentJobCoordinatorService {
       now,
     );
 
-    this.jobsByLibrary.set(libraryId, resumedJob);
+    this.registerActiveJob(resumedJob);
     const snapshot = buildJobSnapshot(resumedJob);
     this.emitLibraryEvent(libraryId, {
       type: 'job:snapshot',
       payload: snapshot,
     });
-    void this.runJobLoop(resumedJob);
+    resumedJob.completionPromise = this.launchJobLoop(resumedJob);
     return resumedJob;
   }
 
-  /**
-   * Explicitly attempts to claim and resume an expired remote worker lease for `libraryId`.
-   * Kept separate from read-only `getJobStatus` so viewer status polls never mutate leases.
-   */
   async claimExpiredJob(
     libraryId: string,
   ): Promise<EnrichmentJobSnapshot | null> {
-    const localJob = this.jobsByLibrary.get(libraryId);
-    if (localJob && localJob.status === 'running' && !localJob.fenced) {
+    const localJob = this.getPrimaryActiveLocalJob(libraryId);
+    if (localJob) {
       return buildJobSnapshot(localJob);
     }
     const storedJob = await readLatestStoredJob(libraryId);
@@ -311,12 +435,10 @@ export class EnrichmentJobCoordinatorService {
           lastDeliveredVersion,
           event.payload.updatedAt,
         );
-        if (typeof event.payload.commitSeq === 'number') {
-          lastDeliveredCommitSeq = Math.max(
-            lastDeliveredCommitSeq,
-            event.payload.commitSeq,
-          );
-        }
+        lastDeliveredCommitSeq = Math.max(
+          lastDeliveredCommitSeq,
+          event.payload.commitSeq,
+        );
       } else if (event.type === 'batch:committed') {
         lastDeliveredCommitSeq = Math.max(
           lastDeliveredCommitSeq,
@@ -338,23 +460,27 @@ export class EnrichmentJobCoordinatorService {
         .orderBy('startedAt', 'desc')
         .limit(1);
 
-      // Keep Firestore onSnapshot active for cross-replica leases (multi-instance Cloud Run),
-      // skipping duplicate delivery only when THIS worker instance owns the active job locally.
       unsubscribeFirestore = jobsQuery.onSnapshot(
         snap => {
           if (snap.empty || snap.docs.length === 0) {
             return;
           }
-          const localJob = this.jobsByLibrary.get(libraryId);
           const docSnap = snap.docs[0];
-          if (localJob && localJob.jobId === docSnap.id && !localJob.fenced) {
+          const localActive = this.activeJobsByLibrary
+            .get(libraryId)
+            ?.get(docSnap.id);
+          if (localActive && !localActive.fenced) {
             return;
           }
           try {
+            const raw = docSnap.data() || {};
+            if (isLegacyPreCutoverJobDoc(raw)) {
+              return;
+            }
             const parsed = enrichmentJobConverter.fromFirestore(
               libraryId,
               docSnap.id,
-              docSnap.data() || {},
+              raw,
             );
             const parsedSeq = parsed.commitSeq ?? 0;
             if (
@@ -386,7 +512,7 @@ export class EnrichmentJobCoordinatorService {
           }
         },
         () => {
-          // Quietly detach Firestore listener if unavailable in local test sandbox
+          // Quietly detach Firestore listener if unavailable in test sandbox
         },
       );
     } catch {
@@ -399,70 +525,53 @@ export class EnrichmentJobCoordinatorService {
     };
   }
 
-  /**
-   * Read-only lookup of the latest enrichment job snapshot for a library.
-   * Never mutates Firestore or claims expired leases (safe for viewer polls & SSE boot).
-   */
   async getJobStatus(libraryId: string): Promise<EnrichmentJobSnapshot | null> {
-    const localJob = this.jobsByLibrary.get(libraryId);
-    if (localJob && localJob.status === 'running' && !localJob.fenced) {
-      return buildJobSnapshot(localJob);
+    const activeLocal = this.getPrimaryActiveLocalJob(libraryId);
+    if (activeLocal) {
+      const mergedLocks = Array.from(
+        this.getLockedBookIdsForLibrary(libraryId),
+      );
+      const snap = buildJobSnapshot(activeLocal);
+      snap.lockedBookIds = mergedLocks;
+      return snap;
     }
 
     const storedJob = await readLatestStoredJob(libraryId);
+    const latestLocal = this.latestJobByLibrary.get(libraryId);
     if (storedJob) {
       if (
-        localJob &&
-        !localJob.fenced &&
-        localJob.jobId === storedJob.id &&
-        localJob.updatedAt >= storedJob.updatedAtMs
+        latestLocal &&
+        !latestLocal.fenced &&
+        latestLocal.jobId === storedJob.id &&
+        latestLocal.updatedAt >= storedJob.updatedAtMs
       ) {
-        return buildJobSnapshot(localJob);
+        return buildJobSnapshot(latestLocal);
       }
       return storedDocToSnapshot(storedJob);
     }
 
-    if (!localJob || localJob.fenced) {
+    if (!latestLocal || latestLocal.fenced) {
       return null;
     }
-    return buildJobSnapshot(localJob);
+    return buildJobSnapshot(latestLocal);
   }
 
-  async startOrJoinJob(
+  private async prepareAndLaunchJob(
     uid: string,
     userEmail: string | undefined,
-    input: {
-      libraryId: string;
-      enrichmentType: CanonicalEnrichmentType;
-      bookIds: string[];
-      overwrite?: boolean;
-      customGenres?: string[];
-      allowAiFallback?: boolean;
-    },
-    options?: {skipAccessCheck?: boolean},
-  ): Promise<EnrichmentJobSnapshot> {
-    return this.startJob(uid, userEmail, input, options);
-  }
-
-  async startJob(
-    uid: string,
-    userEmail: string | undefined,
-    input: {
-      libraryId: string;
-      enrichmentType: CanonicalEnrichmentType;
-      bookIds: string[];
-      overwrite?: boolean;
-      customGenres?: string[];
-      allowAiFallback?: boolean;
-    },
+    input: StartMultiKindEnrichmentInput,
     options?: {
       skipAccessCheck?: boolean;
-      initialQueuedJobs?: QueuedEnrichmentJobSpec[];
+      forceInProcess?: boolean;
     },
-  ): Promise<EnrichmentJobSnapshot> {
+  ): Promise<{
+    job: InternalJobState | null;
+    snapshot: EnrichmentJobSnapshot;
+    skippedLockedBookIds: string[];
+  }> {
     const {
       libraryId,
-      enrichmentType,
+      enrichmentTypes,
       bookIds,
       overwrite = false,
       customGenres,
@@ -473,208 +582,114 @@ export class EnrichmentJobCoordinatorService {
       await verifyLibraryAccess(uid, userEmail, libraryId, 'editor');
     }
 
+    const cleanKinds = Array.from(new Set(enrichmentTypes));
     const cleanBookIds = Array.from(
       new Set((bookIds || []).map(id => String(id).trim()).filter(Boolean)),
     );
 
-    const cloudTasksConfig = this.getActiveCloudTasksConfig();
-    let activeLocalJob = this.jobsByLibrary.get(libraryId);
-    if (
-      !activeLocalJob ||
-      activeLocalJob.status !== 'running' ||
-      activeLocalJob.fenced
-    ) {
-      const remoteJob = await readLatestStoredJob(libraryId);
+    const cloudTasksConfig = options?.forceInProcess
+      ? null
+      : this.getActiveCloudTasksConfig();
+
+    // Opportunistically claim any expired crashed worker lease in in-process mode
+    // before evaluating locks so dead worker locks self-heal immediately.
+    if (!cloudTasksConfig && !this.getPrimaryActiveLocalJob(libraryId)) {
+      const latestStored = await readLatestStoredJob(libraryId);
       if (
-        remoteJob &&
-        remoteJob.status === 'running' &&
-        !remoteJob.cancelRequested &&
-        remoteJob.id
+        latestStored &&
+        latestStored.status === 'running' &&
+        !latestStored.cancelRequested &&
+        typeof latestStored.leaseExpiresAtMs === 'number' &&
+        latestStored.leaseExpiresAtMs > 0 &&
+        latestStored.leaseExpiresAtMs <= Date.now()
       ) {
-        if (remoteJob.enrichmentType !== enrichmentType) {
-          // Queue different-dimension work behind healthy (or Mode A unleased/expired) remote job
-          const wasExpiredBeforeMerge =
-            typeof remoteJob.leaseExpiresAtMs === 'number' &&
-            remoteJob.leaseExpiresAtMs > 0 &&
-            remoteJob.leaseExpiresAtMs <= Date.now();
-          const queuedRemote = await tryMergeBooksIntoHealthyRemoteJob(
-            libraryId,
-            remoteJob.id,
-            [],
-            {
-              allowUnleased: Boolean(cloudTasksConfig),
-              allowExpired: Boolean(cloudTasksConfig),
-              queueDifferentDimension: {
-                enrichmentType,
-                bookIds: cleanBookIds,
-                ...(overwrite ? {overwrite: true} : {}),
-                ...(customGenres ? {customGenres} : {}),
-                ...(allowAiFallback !== undefined ? {allowAiFallback} : {}),
-              },
-            },
-          );
-          if (queuedRemote) {
-            if (cloudTasksConfig && wasExpiredBeforeMerge) {
-              await this.taskDispatcher.dispatchEnrichmentTask(
-                {libraryId, jobId: remoteJob.id, continuationCount: 0},
-                cloudTasksConfig,
-              );
-            }
-            return storedDocToSnapshot(queuedRemote);
-          }
-
-          if (cloudTasksConfig) {
-            await this.taskDispatcher.dispatchEnrichmentTask(
-              {libraryId, jobId: remoteJob.id, continuationCount: 0},
-              cloudTasksConfig,
-            );
-            return storedDocToSnapshot(remoteJob);
-          }
-
-          // Expired remote lease (local/in-process mode): claim it and queue new dimension behind it
-          const resumed = await this.maybeClaimAndResumeStoredJob(
-            libraryId,
-            remoteJob,
-          );
-          if (resumed && 'abortController' in resumed) {
-            activeLocalJob = resumed;
-          }
-        } else {
-          const wasExpiredBeforeMerge =
-            typeof remoteJob.leaseExpiresAtMs === 'number' &&
-            remoteJob.leaseExpiresAtMs > 0 &&
-            remoteJob.leaseExpiresAtMs <= Date.now();
-          const mergedHealthyRemote = await tryMergeBooksIntoHealthyRemoteJob(
-            libraryId,
-            remoteJob.id,
-            cleanBookIds,
-            {
-              overwrite,
-              allowAiFallback,
-              allowUnleased: Boolean(cloudTasksConfig),
-              allowExpired: Boolean(cloudTasksConfig),
-            },
-          );
-          if (mergedHealthyRemote) {
-            if (cloudTasksConfig && wasExpiredBeforeMerge) {
-              await this.taskDispatcher.dispatchEnrichmentTask(
-                {libraryId, jobId: remoteJob.id, continuationCount: 0},
-                cloudTasksConfig,
-              );
-            }
-            return storedDocToSnapshot(mergedHealthyRemote);
-          }
-
-          if (cloudTasksConfig) {
-            await this.taskDispatcher.dispatchEnrichmentTask(
-              {libraryId, jobId: remoteJob.id, continuationCount: 0},
-              cloudTasksConfig,
-            );
-            return storedDocToSnapshot(remoteJob);
-          }
-
-          const resumed = await this.maybeClaimAndResumeStoredJob(
-            libraryId,
-            remoteJob,
-          );
-          if (resumed) {
-            if ('abortController' in resumed) {
-              activeLocalJob = resumed;
-            } else {
-              return resumed;
-            }
-          }
-        }
+        await this.maybeClaimAndResumeStoredJob(libraryId, latestStored);
       }
     }
 
-    if (
-      activeLocalJob &&
-      activeLocalJob.status === 'running' &&
-      !activeLocalJob.fenced
-    ) {
-      if (activeLocalJob.enrichmentType === enrichmentType) {
-        if (allowAiFallback !== undefined) {
-          activeLocalJob.allowAiFallback = allowAiFallback;
-        }
-        const now = Date.now();
-        activeLocalJob.leaseExpiresAtMs = now + JOB_LEASE_TTL_MS;
-        const knownPending = new Set(activeLocalJob.pendingQueue);
-        const knownBookIds = new Set(activeLocalJob.bookIds);
-        for (const id of cleanBookIds) {
-          // Scope overwrite strictly to the newly merged IDs rather than flipping job-wide overwrite
-          if (overwrite) {
-            activeLocalJob.overwriteBookIds.add(id);
-          }
-          if (
-            !activeLocalJob.completedBookIds.has(id) &&
-            !activeLocalJob.perBookStates.has(id)
-          ) {
-            if (!knownBookIds.has(id)) {
-              knownBookIds.add(id);
-              activeLocalJob.bookIds.push(id);
-            }
-            if (!knownPending.has(id)) {
-              knownPending.add(id);
-              activeLocalJob.pendingQueue.push(id);
-            }
-            activeLocalJob.perBookStates.set(id, {
-              bookId: id,
-              stage: 'queued',
-              updatedAt: now,
-            });
-          }
-        }
-        activeLocalJob.totalBooksBaseline = Math.max(
-          activeLocalJob.totalBooksBaseline,
-          activeLocalJob.bookIds.length,
-        );
-        activeLocalJob.updatedAt = now;
-        const snapshot = buildJobSnapshot(activeLocalJob);
-        const targetLocalJob = activeLocalJob;
-        await serializeJobTx(targetLocalJob, () =>
-          this.persistJobState(targetLocalJob, snapshot),
-        );
-        this.emitLibraryEvent(libraryId, {
-          type: 'job:snapshot',
-          payload: snapshot,
-        });
-        return snapshot;
+    const {lockedIds, activeRemoteJob} = await this.collectAllLockedBookIds(
+      libraryId,
+      Boolean(cloudTasksConfig),
+    );
+
+    const unlockedBookIds: string[] = [];
+    const skippedLockedBookIds: string[] = [];
+    for (const id of cleanBookIds) {
+      if (lockedIds.has(id)) {
+        skippedLockedBookIds.push(id);
       } else {
-        // Queue multi-dimension job sequentially behind the active library job
-        activeLocalJob.queuedJobs = mergeQueuedJobsList(
-          activeLocalJob.queuedJobs,
-          [
-            {
-              enrichmentType,
-              bookIds: cleanBookIds,
-              ...(overwrite ? {overwrite: true} : {}),
-              ...(customGenres ? {customGenres} : {}),
-              ...(allowAiFallback !== undefined ? {allowAiFallback} : {}),
-            },
-          ],
-        );
-        activeLocalJob.updatedAt = Date.now();
-        const snapshot = buildJobSnapshot(activeLocalJob);
-        const targetLocalJob = activeLocalJob;
-        await serializeJobTx(targetLocalJob, () =>
-          this.persistJobState(targetLocalJob, snapshot),
-        );
-        this.emitLibraryEvent(libraryId, {
-          type: 'job:snapshot',
-          payload: snapshot,
-        });
-        return snapshot;
+        unlockedBookIds.push(id);
       }
+    }
+
+    if (unlockedBookIds.length === 0 && skippedLockedBookIds.length > 0) {
+      const activeLocal = this.getPrimaryActiveLocalJob(libraryId);
+      const baseSnapshot = activeLocal
+        ? buildJobSnapshot(activeLocal)
+        : activeRemoteJob
+          ? storedDocToSnapshot(activeRemoteJob)
+          : {
+              jobId: `locked_${libraryId}_${Date.now()}`,
+              libraryId,
+              status: 'running' as const,
+              enrichmentTypes: cleanKinds,
+              totalBooks: 0,
+              completedBooks: 0,
+              checkedBooks: 0,
+              failedBooks: 0,
+              settledBooks: 0,
+              taskCounters: {
+                totalTasks: 0,
+                settledTasks: 0,
+                enrichedTasks: 0,
+                notApplicableTasks: 0,
+                unresolvedTasks: 0,
+                failedTasks: 0,
+              },
+              dagStages: [],
+              lockedBookIds: Array.from(lockedIds),
+              backpressure: [],
+              overwrite,
+              commitSeq: 0,
+              stageIndex: 0,
+              startedAt: Date.now(),
+              updatedAt: Date.now(),
+              perBookStates: {},
+              providerTelemetry: globalProviderGovernor.getTelemetrySummary(),
+              results: [],
+            };
+
+      return {
+        job: null,
+        snapshot: {
+          ...baseSnapshot,
+          skippedLockedBookIds,
+        },
+        skippedLockedBookIds,
+      };
     }
 
     const now = Date.now();
     const jobId = `job_${libraryId}_${now}_${Math.random().toString(36).slice(2, 7)}`;
+    const compiledInitialStages = compileEnrichmentDag(cleanKinds);
+    const initialDagStages = compiledInitialStages.map(stage => ({
+      stageIndex: stage.stageIndex,
+      kinds: [...stage.kinds],
+      status:
+        unlockedBookIds.length === 0
+          ? ('completed' as const)
+          : ('pending' as const),
+      totalTasks: 0,
+      settledTasks: 0,
+      enrichedTasks: 0,
+    }));
+
     const perBookStates = new Map<string, BookJobTelemetryEntry>();
-    for (const id of cleanBookIds) {
+    for (const id of unlockedBookIds) {
       perBookStates.set(id, {
         bookId: id,
         stage: 'queued',
+        locked: true,
         updatedAt: now,
       });
     }
@@ -684,17 +699,27 @@ export class EnrichmentJobCoordinatorService {
       uid,
       userEmail,
       libraryId,
-      enrichmentType,
-      status: cleanBookIds.length > 0 ? 'running' : 'completed',
-      bookIds: [...cleanBookIds],
-      totalBooksBaseline: cleanBookIds.length,
+      enrichmentTypes: cleanKinds,
+      status: unlockedBookIds.length > 0 ? 'running' : 'completed',
+      bookIds: [...unlockedBookIds],
+      totalBooksBaseline: unlockedBookIds.length,
       completedBooksBaseline: 0,
+      checkedBooksBaseline: 0,
       failedBooksBaseline: 0,
-      skippedBooksBaseline: 0,
       completedBookIds: new Set<string>(),
-      overwriteBookIds: new Set<string>(overwrite ? cleanBookIds : []),
-      pendingQueue: [...cleanBookIds],
-      queuedJobs: mergeQueuedJobsList([], options?.initialQueuedJobs),
+      lockedBookIds: new Set<string>(unlockedBookIds),
+      overwriteBookIds: new Set<string>(overwrite ? unlockedBookIds : []),
+      settledTaskKeys: new Set<string>(),
+      taskCounters: {
+        totalTasks: 0,
+        settledTasks: 0,
+        enrichedTasks: 0,
+        notApplicableTasks: 0,
+        unresolvedTasks: 0,
+        failedTasks: 0,
+      },
+      dagStages: initialDagStages,
+      backpressure: [],
       overwrite,
       cancelRequested: false,
       fenced: false,
@@ -706,16 +731,14 @@ export class EnrichmentJobCoordinatorService {
       allowAiFallback,
       startedAt: now,
       updatedAt: now,
-      completedAt: cleanBookIds.length === 0 ? now : undefined,
+      completedAt: unlockedBookIds.length === 0 ? now : undefined,
       perBookStates,
       accumulatedResults: [],
       abortController: new AbortController(),
       txChain: Promise.resolve(),
     };
 
-    if (cleanBookIds.length > 0 && cloudTasksConfig) {
-      // Mode A (Cloud Run Scale-to-Zero): persist unleased running job doc and dispatch
-      // an OIDC-authenticated Cloud Task to execute waves synchronously on a worker request.
+    if (unlockedBookIds.length > 0 && cloudTasksConfig) {
       newJob.leaseOwnerId = '';
       newJob.leaseExpiresAtMs = 0;
       const initialSnapshot = buildJobSnapshot(newJob);
@@ -726,28 +749,114 @@ export class EnrichmentJobCoordinatorService {
         {libraryId, jobId, continuationCount: 0},
         cloudTasksConfig,
       );
+      const returnSnap: EnrichmentJobSnapshot = {
+        ...initialSnapshot,
+        ...(skippedLockedBookIds.length > 0 ? {skippedLockedBookIds} : {}),
+      };
       this.emitLibraryEvent(libraryId, {
         type: 'job:snapshot',
-        payload: initialSnapshot,
+        payload: returnSnap,
       });
-      return initialSnapshot;
+      return {
+        job: null,
+        snapshot: returnSnap,
+        skippedLockedBookIds,
+      };
     }
 
-    if (cleanBookIds.length > 0) {
-      this.jobsByLibrary.set(libraryId, newJob);
+    if (unlockedBookIds.length > 0) {
+      this.registerActiveJob(newJob);
+    } else {
+      this.latestJobByLibrary.set(libraryId, newJob);
     }
+
     const initialSnapshot = buildJobSnapshot(newJob);
     await this.persistJobState(newJob, initialSnapshot);
+    const returnSnap: EnrichmentJobSnapshot = {
+      ...initialSnapshot,
+      ...(skippedLockedBookIds.length > 0 ? {skippedLockedBookIds} : {}),
+    };
     this.emitLibraryEvent(libraryId, {
       type: 'job:snapshot',
-      payload: initialSnapshot,
+      payload: returnSnap,
     });
 
-    if (cleanBookIds.length > 0) {
-      void this.runJobLoop(newJob);
+    if (unlockedBookIds.length > 0) {
+      newJob.completionPromise = this.launchJobLoop(newJob);
     }
 
-    return initialSnapshot;
+    return {
+      job: newJob,
+      snapshot: returnSnap,
+      skippedLockedBookIds,
+    };
+  }
+
+  async startJob(
+    uid: string,
+    userEmail: string | undefined,
+    input: StartMultiKindEnrichmentInput,
+    options?: {skipAccessCheck?: boolean},
+  ): Promise<EnrichmentJobSnapshot> {
+    const {snapshot} = await this.prepareAndLaunchJob(
+      uid,
+      userEmail,
+      input,
+      options,
+    );
+    return snapshot;
+  }
+
+  /**
+   * Executes a multi-kind DAG enrichment synchronously through the exact same
+   * per-book lock registry, `/jobs` ledger, and SSE broadcaster as `startJob`,
+   * resolving once the launched job reaches a terminal state.
+   */
+  async runAndWait(
+    uid: string,
+    userEmail: string | undefined,
+    input: StartMultiKindEnrichmentInput,
+    options?: {skipAccessCheck?: boolean},
+  ): Promise<RunEnrichmentAndWaitResult> {
+    const {job, snapshot, skippedLockedBookIds} =
+      await this.prepareAndLaunchJob(uid, userEmail, input, {
+        ...options,
+        forceInProcess: true,
+      });
+
+    if (!job) {
+      return {
+        status: 'success',
+        jobId: snapshot.jobId,
+        enrichmentTypes: [...input.enrichmentTypes],
+        processedCount: 0,
+        checkedCount: 0,
+        failedCount: 0,
+        skippedLockedBookIds,
+        results: [],
+        snapshot,
+      };
+    }
+
+    if (job.completionPromise) {
+      await job.completionPromise;
+    }
+
+    const finalSnapshot = buildJobSnapshot(job);
+    return {
+      status: 'success',
+      jobId: job.jobId,
+      enrichmentTypes: [...job.enrichmentTypes],
+      processedCount: finalSnapshot.completedBooks,
+      checkedCount: finalSnapshot.checkedBooks,
+      failedCount: finalSnapshot.failedBooks,
+      skippedLockedBookIds,
+      results: [...job.accumulatedResults],
+      snapshot: {
+        ...finalSnapshot,
+        ...(skippedLockedBookIds.length > 0 ? {skippedLockedBookIds} : {}),
+      },
+    };
   }
 
   async cancelJob(
@@ -776,33 +885,50 @@ export class EnrichmentJobCoordinatorService {
       await verifyLibraryAccess(uid, userEmail, libraryId, 'editor');
     }
 
-    const job = this.jobsByLibrary.get(libraryId);
-    if (job && !job.fenced && (!jobId || job.jobId === jobId)) {
-      if (job.status === 'running' || job.status === 'cancelling') {
-        this.markJobCancelledInMemory(job);
-        if (this.jobsByLibrary.get(libraryId) === job) {
-          this.jobsByLibrary.delete(libraryId);
+    const bucket = this.activeJobsByLibrary.get(libraryId);
+    const matchingLocalJobs: InternalJobState[] = [];
+    if (bucket) {
+      for (const candidate of bucket.values()) {
+        if (!candidate.fenced && (!jobId || candidate.jobId === jobId)) {
+          matchingLocalJobs.push(candidate);
         }
-        const snapshot = buildJobSnapshot(job);
-        await persistJobSnapshotToFirestore(snapshot, {
-          ownerUid: job.uid,
-          ownerEmail: job.userEmail,
-          completedBookIds: Array.from(job.completedBookIds),
-          incrementCommitSeq: true,
-          allowCancelOverride: true,
-        });
-        this.emitLibraryEvent(libraryId, {
-          type: 'job:completed',
-          payload: snapshot,
-        });
-        return snapshot;
       }
-      return buildJobSnapshot(job);
+    }
+
+    if (matchingLocalJobs.length > 0) {
+      let lastSnapshot: EnrichmentJobSnapshot | null = null;
+      for (const job of matchingLocalJobs) {
+        if (job.status === 'running' || job.status === 'cancelling') {
+          this.markJobCancelledInMemory(job);
+          this.unregisterActiveJob(job);
+          const snapshot = buildJobSnapshot(job);
+          await persistJobSnapshotToFirestore(snapshot, {
+            ownerUid: job.uid,
+            ownerEmail: job.userEmail,
+            completedBookIds: Array.from(job.completedBookIds),
+            lockedBookIds: [],
+            settledTaskKeys: Array.from(job.settledTaskKeys),
+            incrementCommitSeq: true,
+            allowCancelOverride: true,
+          });
+          this.emitLibraryEvent(libraryId, {
+            type: 'job:completed',
+            payload: snapshot,
+          });
+          lastSnapshot = snapshot;
+        } else {
+          lastSnapshot = buildJobSnapshot(job);
+        }
+      }
+      return lastSnapshot;
     }
 
     const remoteJob = await readLatestStoredJob(libraryId);
     if (!remoteJob) {
-      return null;
+      const latestLocal = this.latestJobByLibrary.get(libraryId);
+      return latestLocal && !latestLocal.fenced
+        ? buildJobSnapshot(latestLocal)
+        : null;
     }
     if (jobId && remoteJob.id && remoteJob.id !== jobId) {
       return storedDocToSnapshot(remoteJob);
@@ -815,17 +941,23 @@ export class EnrichmentJobCoordinatorService {
         jobId: targetJobId,
         status: 'cancelled',
         cancelRequested: true,
+        lockedBookIds: [],
+        backpressure: [],
         leaseOwnerId: undefined,
         leaseExpiresAtMs: undefined,
-        activeWave: undefined,
         updatedAt: now,
         completedAt: now,
       };
       await persistJobSnapshotToFirestore(cancelledSnapshot, {
         ownerUid: remoteJob.ownerUid,
         ownerEmail: remoteJob.ownerEmail,
+        lockedBookIds: [],
         incrementCommitSeq: true,
         allowCancelOverride: true,
+      });
+      this.emitLibraryEvent(libraryId, {
+        type: 'job:completed',
+        payload: cancelledSnapshot,
       });
       return cancelledSnapshot;
     }
@@ -834,57 +966,61 @@ export class EnrichmentJobCoordinatorService {
 
   getActiveJobLeases(): ActiveEnrichmentJobLeaseSummary[] {
     const summaries: ActiveEnrichmentJobLeaseSummary[] = [];
-    for (const job of this.jobsByLibrary.values()) {
-      if (job.fenced || job.status !== 'running') {
-        continue;
+    for (const bucket of this.activeJobsByLibrary.values()) {
+      for (const job of bucket.values()) {
+        if (job.fenced || job.status !== 'running') {
+          continue;
+        }
+        const snapshot = buildJobSnapshot(job);
+        summaries.push({
+          jobId: job.jobId,
+          libraryId: job.libraryId,
+          enrichmentTypes: [...job.enrichmentTypes],
+          completedBooks: snapshot.completedBooks,
+          totalBooks: snapshot.totalBooks,
+          lockedCount: job.lockedBookIds.size,
+          stageIndex: job.stageIndex,
+          leaseOwnerId: job.leaseOwnerId,
+          leaseExpiresAtMs: job.leaseExpiresAtMs,
+        });
       }
-      const snapshot = buildJobSnapshot(job);
-      summaries.push({
-        jobId: job.jobId,
-        libraryId: job.libraryId,
-        enrichmentType: job.enrichmentType,
-        completedBooks: snapshot.completedBooks,
-        totalBooks: snapshot.totalBooks,
-        pendingCount: job.pendingQueue.length,
-        ...(job.activeWave ? {activeWave: job.activeWave} : {}),
-        leaseOwnerId: job.leaseOwnerId,
-        leaseExpiresAtMs: job.leaseExpiresAtMs,
-      });
     }
     return summaries;
   }
 
   getTrackedLibraryCountForTesting(): number {
-    return this.jobsByLibrary.size;
+    return this.activeJobsByLibrary.size;
   }
 
   clearLocalJobsForTesting(): void {
-    for (const job of this.jobsByLibrary.values()) {
-      job.fenced = true;
-      job.abortController.abort();
+    for (const bucket of this.activeJobsByLibrary.values()) {
+      for (const job of bucket.values()) {
+        job.fenced = true;
+        job.lockedBookIds.clear();
+        job.abortController.abort();
+      }
     }
-    this.jobsByLibrary.clear();
+    this.activeJobsByLibrary.clear();
+    this.latestJobByLibrary.clear();
   }
 
-  /**
-   * Aborts all locally running enrichment waves during `SIGTERM` drain and
-   * transactionally releases their Firestore job leases (`leaseExpiresAtMs: 0`,
-   * keeping `status: 'running'`) so another instance or Cloud Tasks retry resumes
-   * immediately without waiting for TTL expiration.
-   */
   async releaseActiveLeasesForShutdown(): Promise<{
     releasedJobIds: string[];
   }> {
-    const activeJobs = Array.from(this.jobsByLibrary.values()).filter(
-      job => !job.fenced && job.status === 'running',
-    );
+    const activeJobs: InternalJobState[] = [];
+    for (const bucket of this.activeJobsByLibrary.values()) {
+      for (const job of bucket.values()) {
+        if (!job.fenced && job.status === 'running') {
+          activeJobs.push(job);
+        }
+      }
+    }
+
     for (const job of activeJobs) {
       job.draining = true;
       job.stopReason = 'draining';
       job.abortController.abort();
-      if (this.jobsByLibrary.get(job.libraryId) === job) {
-        this.jobsByLibrary.delete(job.libraryId);
-      }
+      this.unregisterActiveJob(job);
     }
 
     const releasedJobIds: string[] = [];
@@ -902,11 +1038,6 @@ export class EnrichmentJobCoordinatorService {
     return {releasedJobIds};
   }
 
-  /**
-   * Executes a Mode A Cloud Tasks worker invocation synchronously within the HTTP request
-   * lifecycle so Cloud Run allocates full CPU under `--cpu-throttling --min-instances=0`.
-   * Handles ~20-minute continuation chaining and `503` SIGTERM drain retries cleanly.
-   */
   async executeDispatchedWorkerTask(params: {
     libraryId: string;
     jobId: string;
@@ -929,10 +1060,14 @@ export class EnrichmentJobCoordinatorService {
     if (!snap.exists) {
       return {outcome: 'noop_terminal', jobId, libraryId};
     }
+    const raw = snap.data() || {};
+    if (isLegacyPreCutoverJobDoc(raw)) {
+      return {outcome: 'noop_terminal', jobId, libraryId};
+    }
     const stored = enrichmentJobConverter.fromFirestore(
       libraryId,
       snap.id,
-      snap.data() || {},
+      raw,
     );
     if (stored.status !== 'running' || stored.cancelRequested) {
       return {outcome: 'noop_terminal', jobId, libraryId};
@@ -978,19 +1113,17 @@ export class EnrichmentJobCoordinatorService {
       now,
     );
 
-    this.jobsByLibrary.set(libraryId, workerJob);
+    this.registerActiveJob(workerJob);
     const cloudTasksConfig = this.getActiveCloudTasksConfig();
     const effectiveMaxRunMs =
       params.maxRunMs ?? cloudTasksConfig?.maxRunMs ?? 20 * 60 * 1000;
 
-    const exitReason = await this.runJobLoop(workerJob, {
+    const exitReason = await this.launchJobLoop(workerJob, {
       maxRunMs: effectiveMaxRunMs,
     });
 
     if (exitReason === 'draining' || workerJob.draining || isDraining?.()) {
-      if (this.jobsByLibrary.get(libraryId) === workerJob) {
-        this.jobsByLibrary.delete(libraryId);
-      }
+      this.unregisterActiveJob(workerJob);
       await serializeJobTx(workerJob, () =>
         releaseJobLeaseForHandoff(workerJob, this.workerId),
       );
@@ -998,9 +1131,7 @@ export class EnrichmentJobCoordinatorService {
     }
 
     if (exitReason === 'time_budget') {
-      if (this.jobsByLibrary.get(libraryId) === workerJob) {
-        this.jobsByLibrary.delete(libraryId);
-      }
+      this.unregisterActiveJob(workerJob);
       await serializeJobTx(workerJob, () =>
         releaseJobLeaseForHandoff(workerJob, this.workerId),
       );
@@ -1022,53 +1153,23 @@ export class EnrichmentJobCoordinatorService {
     return {outcome: exitReason, jobId, libraryId};
   }
 
-  private async runJobLoop(
+  private async launchJobLoop(
     job: InternalJobState,
     options?: {maxRunMs?: number},
-  ): Promise<WaveLoopExitReason> {
-    return runEnrichmentJobWaveLoop(job, {
+  ): Promise<JobLoopExitReason> {
+    return runEnrichmentDagJobLoop(job, {
       workerId: this.workerId,
       maxRunMs: options?.maxRunMs,
-      isCurrentActiveJob: candidate =>
-        this.jobsByLibrary.get(candidate.libraryId) === candidate,
+      isJobActiveLocally: candidate => this.isJobActiveLocally(candidate),
       emitLibraryEvent: (libraryId, event) =>
         this.emitLibraryEvent(libraryId, event),
       markJobFencedInMemory: candidate => this.markJobFencedInMemory(candidate),
       markJobCancelledInMemory: candidate =>
         this.markJobCancelledInMemory(candidate),
-      persistJobState: (candidate, snapshot, options) =>
-        this.persistJobState(candidate, snapshot, options),
-      onJobTerminal: async (finishedJob, nextQueued) => {
-        if (this.jobsByLibrary.get(finishedJob.libraryId) === finishedJob) {
-          this.jobsByLibrary.delete(finishedJob.libraryId);
-        }
-        if (nextQueued.length > 0 && finishedJob.status !== 'cancelled') {
-          const [nextSpec, ...rest] = nextQueued;
-          try {
-            await this.startJob(
-              finishedJob.uid,
-              finishedJob.userEmail,
-              {
-                libraryId: finishedJob.libraryId,
-                enrichmentType: nextSpec.enrichmentType,
-                bookIds: nextSpec.bookIds,
-                overwrite: nextSpec.overwrite ?? false,
-                customGenres: nextSpec.customGenres,
-                allowAiFallback:
-                  nextSpec.allowAiFallback ?? finishedJob.allowAiFallback,
-              },
-              {
-                skipAccessCheck: true,
-                initialQueuedJobs: rest,
-              },
-            );
-          } catch (err) {
-            serverLogger.error(
-              {err},
-              `[EnrichmentJobCoordinator] Failed to drain queued ${nextSpec.enrichmentType} job for ${finishedJob.libraryId}:`,
-            );
-          }
-        }
+      persistJobState: (candidate, snapshot, persistOptions) =>
+        this.persistJobState(candidate, snapshot, persistOptions),
+      onJobTerminal: finishedJob => {
+        this.unregisterActiveJob(finishedJob);
       },
     });
   }

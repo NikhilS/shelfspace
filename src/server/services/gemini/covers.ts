@@ -1,6 +1,6 @@
 import {type Decisions} from '@google/genai';
 import type {DecisionNoulAnswer} from '../../../schemas/decisions';
-import type {SchedulePriority} from '../scheduler/providerQuotaScheduler';
+import type {SchedulePriority} from '../scheduler';
 import {
   decideWithLimiter,
   geminiDecisionProvider,

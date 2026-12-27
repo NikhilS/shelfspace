@@ -5,7 +5,7 @@ import {
   normalizeText,
 } from '../../../../lib/utils';
 import {mapLegacyGenreToTaxonomy} from '../../../../constants/taxonomy';
-import {ProviderQuotaScheduler} from '../../scheduler/providerQuotaScheduler';
+import {getUpstreamThrottler} from '../../scheduler';
 import {
   type CatalogQuery,
   type CatalogSourceProvider,
@@ -79,14 +79,7 @@ export class AppleBooksProvider implements CatalogSourceProvider {
     batchWave: 1,
   };
 
-  readonly scheduler = new ProviderQuotaScheduler({
-    providerId: 'apple-books',
-    maxConcurrent: 2,
-    minSpacingMs: 600,
-    maxRequestsPerMinute: 20,
-    burstCapacity: 4,
-    defaultCooldownMs: 20_000,
-  });
+  readonly scheduler = getUpstreamThrottler('apple-books');
 
   isAvailable(): boolean {
     return true;

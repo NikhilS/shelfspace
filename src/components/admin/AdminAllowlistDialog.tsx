@@ -192,9 +192,9 @@ export function AdminAllowlistDialog({
             <div>
               <h3 className="section-heading text-base">Authorized Users</h3>
               <p className="text-xs text-on-surface-variant mt-1">
-                Grant global access directly by email. Standard readers default
-                to public catalog metadata only; enable the AI Plan to grant
-                Gemini-powered features.
+                Grant access directly by email. Standard readers get public book
+                catalog details by default; turn on the AI Plan to unlock Gemini
+                features.
               </p>
             </div>
 
@@ -287,7 +287,7 @@ export function AdminAllowlistDialog({
                               <Sparkles className="w-3 h-3" />
                               {hasAi
                                 ? 'AI Plan Enabled'
-                                : 'Catalog Only (AI Off)'}
+                                : 'Shelf Only (AI Off)'}
                             </span>
                           </div>
                         </div>

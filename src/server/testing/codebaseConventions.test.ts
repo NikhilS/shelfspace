@@ -64,6 +64,7 @@ const HARDCODED_HEX_COLOR_REGEX =
 const BARREL_PACKAGES = [
   'src/types',
   'src/components/book/hero-styles',
+  'src/components/enrichment',
   'src/lib/clustering',
   'src/lib/reading-status-cache',
   'src/server/auth',
@@ -76,6 +77,7 @@ const BARREL_PACKAGES = [
   'src/server/services/oauth',
   'src/server/services/reading-tracker',
   'src/server/services/recommendations',
+  'src/server/services/scheduler',
   'src/server/services/staging',
 ];
 
@@ -310,7 +312,7 @@ describe('codebaseConventions', () => {
     expect(violations).toEqual([]);
   });
 
-  it('enforces barrel encapsulation for all 15 barrel packages from external production files', () => {
+  it('enforces barrel encapsulation for all 17 barrel packages from external production files', () => {
     const violations: string[] = [];
     for (const {relPath, sf} of getProdTsSourceFiles()) {
       const fileDir = path.posix.dirname(relPath);
@@ -644,5 +646,158 @@ describe('codebaseConventions', () => {
       });
     }
     expect(violations).toEqual([]);
+  });
+
+  it('permanently forbids all 13 deleted legacy enrichment files and retired enrichment symbols across src/', () => {
+    const retiredFiles = [
+      'src/server/services/limiters.ts',
+      'src/server/services/enrichmentService.ts',
+      'src/server/services/metadata/pluginSpecs.ts',
+      'src/server/services/metadata/stageRunner.ts',
+      'src/server/services/metadata/utils.ts',
+      'src/server/services/gemini/coalescedDecisions.ts',
+      'src/server/services/book/bookBatchBackgroundPersist.ts',
+      'src/hooks/useBulkEnrichment.ts',
+      'src/lib/bulkEnrichmentHelpers.ts',
+      'src/lib/bulkEnrichmentSync.ts',
+      'src/components/import/BulkEnrichmentBanner.tsx',
+      'src/components/import/EnrichmentNotifyButton.tsx',
+      'src/pages/library/ActiveLibraryEnrichmentBanner.tsx',
+    ];
+    for (const rel of retiredFiles) {
+      expect(fs.existsSync(path.join(REPO_ROOT, rel))).toBe(false);
+    }
+
+    const retiredIdentifierRegex =
+      /\b(?:useBulkEnrichment|BulkEnrichmentBanner|ActiveLibraryEnrichmentBanner|enrichmentService|coalescedDecisions|pluginSpecs|stageRunner|bookBatchBackgroundPersist|bulkEnrichmentHelpers|bulkEnrichmentSync)\b/;
+    const violations: string[] = [];
+    for (const filePath of walkFiles(SRC_ROOT)) {
+      const relPath = toPosixRelative(filePath);
+      if (
+        !/\.(ts|tsx)$/.test(relPath) ||
+        relPath === 'src/server/testing/codebaseConventions.test.ts'
+      ) {
+        continue;
+      }
+      const lines = fs.readFileSync(filePath, 'utf8').split('\n');
+      lines.forEach((line, index) => {
+        if (retiredIdentifierRegex.test(line)) {
+          violations.push(`${relPath}:${index + 1}`);
+        }
+      });
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('enforces AbstractEnrichmentProvider inheritance on all metadata providers and unidirectional 6-layer enrichment imports', () => {
+    const providersDir = path.join(
+      SRC_ROOT,
+      'server/services/metadata/providers',
+    );
+    const providerFiles = fs
+      .readdirSync(providersDir)
+      .filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts'));
+    expect(providerFiles).toHaveLength(8);
+
+    const inheritanceViolations: string[] = [];
+    for (const fileName of providerFiles) {
+      const full = path.join(providersDir, fileName);
+      const text = fs.readFileSync(full, 'utf8');
+      const sf = ts.createSourceFile(full, text, ts.ScriptTarget.Latest, true);
+      let foundProviderClass = false;
+      for (const stmt of sf.statements) {
+        if (
+          ts.isClassDeclaration(stmt) &&
+          stmt.name?.text.endsWith('MetadataProvider')
+        ) {
+          foundProviderClass = true;
+          const extendsClause = stmt.heritageClauses?.find(
+            c => c.token === ts.SyntaxKind.ExtendsKeyword,
+          );
+          const baseName = extendsClause?.types[0]?.expression.getText(sf);
+          if (baseName !== 'AbstractEnrichmentProvider') {
+            inheritanceViolations.push(
+              `${fileName}: expected extends AbstractEnrichmentProvider, got ${baseName ?? 'none'}`,
+            );
+          }
+        }
+      }
+      if (!foundProviderClass) {
+        inheritanceViolations.push(
+          `${fileName}: missing *MetadataProvider class`,
+        );
+      }
+    }
+    expect(inheritanceViolations).toEqual([]);
+
+    // Unidirectional 6-layer DAG boundary checks
+    const layerViolations: string[] = [];
+    for (const {relPath, sf} of getProdTsSourceFiles()) {
+      const fileDir = path.posix.dirname(relPath);
+      const isLayer0 =
+        relPath.startsWith('src/types/') ||
+        relPath.startsWith('src/constants/') ||
+        relPath.startsWith('src/schemas/') ||
+        relPath === 'src/lib/enrichmentProgress.ts';
+      const isLayer1 =
+        relPath.startsWith('src/server/services/scheduler/') ||
+        relPath.startsWith('src/server/services/catalog/') ||
+        relPath.startsWith('src/server/services/gemini/');
+      const isLayer2 =
+        relPath ===
+          'src/server/services/metadata/abstractEnrichmentProvider.ts' ||
+        relPath.startsWith('src/server/services/metadata/providers/');
+
+      if (!isLayer0 && !isLayer1 && !isLayer2) {
+        continue;
+      }
+
+      for (const stmt of sf.statements) {
+        if (
+          !ts.isImportDeclaration(stmt) ||
+          !ts.isStringLiteral(stmt.moduleSpecifier)
+        ) {
+          continue;
+        }
+        const spec = stmt.moduleSpecifier.text;
+        if (!spec.startsWith('.')) {
+          continue;
+        }
+        const resolved = path.posix.normalize(path.posix.join(fileDir, spec));
+
+        if (
+          isLayer0 &&
+          (resolved.startsWith('src/server') ||
+            resolved.startsWith('src/stores') ||
+            resolved.startsWith('src/hooks') ||
+            resolved.startsWith('src/components') ||
+            resolved.startsWith('src/pages'))
+        ) {
+          layerViolations.push(`Layer 0 violation: ${relPath} -> ${resolved}`);
+        }
+
+        if (
+          isLayer1 &&
+          (resolved.includes('enrichmentOrchestrator') ||
+            resolved.startsWith(
+              'src/server/services/enrichment-job-coordinator',
+            ))
+        ) {
+          layerViolations.push(`Layer 1 violation: ${relPath} -> ${resolved}`);
+        }
+
+        if (
+          isLayer2 &&
+          (resolved.includes('enrichmentOrchestrator') ||
+            resolved.includes('enrichmentDag') ||
+            resolved.startsWith(
+              'src/server/services/enrichment-job-coordinator',
+            ))
+        ) {
+          layerViolations.push(`Layer 2 violation: ${relPath} -> ${resolved}`);
+        }
+      }
+    }
+    expect(layerViolations).toEqual([]);
   });
 });

@@ -134,7 +134,7 @@ describe('DuplicateSection', () => {
     ).toHaveTextContent('96% Match • Exact ISBN');
 
     const deleteButtons = screen.getAllByRole('button', {
-      name: /Delete This Duplicate/i,
+      name: /Remove Copy/i,
     });
     expect(deleteButtons).toHaveLength(2);
     expect(deleteButtons[0]).not.toBeDisabled();
@@ -143,7 +143,7 @@ describe('DuplicateSection', () => {
     fireEvent.click(deleteButtons[0]);
     expect(handleDelete).toHaveBeenCalledWith('b1');
 
-    fireEvent.click(screen.getByRole('button', {name: /Mark as Unique/i}));
+    fireEvent.click(screen.getByRole('button', {name: /Keep Both/i}));
     expect(handleAllowDuplicateGroup).toHaveBeenCalledWith(SAMPLE_GROUP);
 
     fireEvent.click(screen.getByTestId('open-merge-modal-btn-0'));
@@ -156,5 +156,57 @@ describe('DuplicateSection', () => {
       duplicateBookIds: ['b2'],
       mergedUpdates: {title: 'Dune'},
     });
+  });
+
+  it('renders stacked mobile duplicate cards with 2-up Combine Copies and Keep Both buttons on <768px viewports', () => {
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: (query: string) => ({
+        matches: query.includes('max-width: 767px'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }),
+    });
+
+    try {
+      render(
+        <DuplicateSection
+          libraryId="lib-1"
+          duplicates={[SAMPLE_GROUP]}
+          duplicateGroupsWithMeta={[
+            {
+              groupKey: 'g1',
+              books: SAMPLE_GROUP,
+              confidence: 96,
+              reason: 'Exact ISBN',
+              preferredSurvivorId: 'b1',
+            },
+          ]}
+          processingIds={new Set()}
+          handleAllowDuplicateGroup={handleAllowDuplicateGroup}
+          handleDelete={handleDelete}
+          handleMergeDuplicates={handleMergeDuplicates}
+        />,
+      );
+
+      expect(screen.getByTestId('duplicates-mobile-list')).toBeInTheDocument();
+      expect(screen.queryByRole('table')).toBeNull();
+
+      fireEvent.click(screen.getByTestId('open-merge-modal-btn-0'));
+      expect(
+        screen.getByTestId('mock-duplicate-merge-modal'),
+      ).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, 'matchMedia', {
+        writable: true,
+        value: originalMatchMedia,
+      });
+    }
   });
 });

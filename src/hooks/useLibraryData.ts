@@ -3,7 +3,7 @@ import {type Library, type Book} from '../types';
 import {toast} from 'sonner';
 import {trpc, trpcVanilla} from '../lib/trpc';
 import {getFirestoreTime} from '../lib/utils';
-import {drainSyncChangesPages} from '../lib/bulkEnrichmentSync';
+import {drainSyncChangesPages} from '../lib/enrichmentSseClient';
 import {markLibraryVisited} from '../components/layout/SuspenseFallbackRouter';
 import {
   selectLibraryBooks,

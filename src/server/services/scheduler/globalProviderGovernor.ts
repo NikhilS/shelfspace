@@ -204,6 +204,10 @@ export class GlobalProviderGovernor implements GlobalConcurrencyGovernor {
     this.notifyListeners();
   }
 
+  notifyStateChange(): void {
+    this.notifyListeners();
+  }
+
   inspectAllProviders(
     priority: SchedulePriority = 'BATCH',
   ): CapacitySnapshot[] {

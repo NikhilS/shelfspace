@@ -43,53 +43,54 @@ const RESETTABLE_METADATA_OPTIONS: ReadonlyArray<{
     label: 'Primary Genre & Subgenres',
     shortLabel: 'Genres',
     description:
-      'Removes the standardized primary genre, subgenres, and custom genre flags across all books.',
+      'Clears primary genres and subgenres across all books on this shelf.',
   },
   {
     id: 'geo',
     label: 'Settings & Places',
     shortLabel: 'Settings & Places',
     description:
-      'Removes extracted geographical locations and map settings across all books.',
+      'Clears story places and map pins across all books on this shelf.',
   },
   {
     id: 'temporal',
     label: 'Historical Eras',
     shortLabel: 'Historical Eras',
     description:
-      'Removes narrative time periods and historical eras across all books.',
+      'Clears story time periods and historical eras across all books on this shelf.',
   },
   {
     id: 'synopsis',
-    label: 'Summaries & Synopses',
+    label: 'Summaries',
     shortLabel: 'Summaries',
-    description: 'Removes summaries across all books.',
+    description: 'Clears book summaries across all books on this shelf.',
   },
   {
     id: 'authorBio',
     label: 'Author Biographies',
     shortLabel: 'Author Bios',
-    description: 'Removes biographical author notes across all books.',
+    description: 'Clears author biographies across all books on this shelf.',
   },
   {
     id: 'series',
     label: 'Series Info',
     shortLabel: 'Series Info',
-    description: 'Removes series names and volume numbers across all books.',
+    description:
+      'Clears series names and book numbers across all books on this shelf.',
   },
   {
     id: 'coverImage',
-    label: 'Cover Art Images',
+    label: 'Cover Art',
     shortLabel: 'Cover Art',
     description:
-      'Removes cover image links across all books so you can fetch fresh high-resolution covers.',
+      'Clears cover images across all books on this shelf so you can look up fresh covers.',
   },
   {
     id: 'embedding',
-    label: 'Visual Clusters & Themes',
-    shortLabel: 'Visual Clusters',
+    label: 'Theme Map & Constellations',
+    shortLabel: 'Theme Map',
     description:
-      'Removes similarity vectors and constellation map coordinates across all books.',
+      'Clears theme connections and constellation chart positions across all books on this shelf.',
   },
 ];
 
@@ -186,18 +187,18 @@ export function ResetMetadataSection({
 
   return (
     <div className="bg-surface-container-low border border-outline-variant/30 rounded-2xl overflow-hidden shadow-xs flex flex-col">
-      <div className="p-6 border-b border-outline-variant/30">
-        <h3 className="font-display text-xl font-semibold text-on-surface text-balance">
+      <div className="p-4 sm:p-6 border-b border-outline-variant/30">
+        <h3 className="font-display text-lg sm:text-xl font-semibold text-on-surface text-balance">
           Reset Book Details
         </h3>
-        <p className="text-sm text-on-surface-variant font-sans mt-0.5 leading-relaxed max-w-[68ch]">
+        <p className="text-xs sm:text-sm text-on-surface-variant font-sans mt-1 leading-relaxed max-w-[68ch] text-pretty">
           Clear a specific detail—like covers, genres, series info, or
           summaries—across every book on this shelf when you want to start
           fresh.
         </p>
       </div>
 
-      <div className="p-6 flex flex-col md:flex-row items-start md:items-center gap-6 justify-between">
+      <div className="p-4 sm:p-6 flex flex-col md:flex-row items-stretch md:items-center gap-4 sm:gap-6 justify-between">
         <div className="flex-1 w-full">
           <label
             htmlFor="reset-metadata-select"
@@ -219,7 +220,7 @@ export function ResetMetadataSection({
           >
             <SelectTrigger
               id="reset-metadata-select"
-              className="w-full max-w-md bg-surface-container text-sm border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface h-10"
+              className="w-full md:max-w-md bg-surface-container text-sm border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface min-h-[42px] [@media(pointer:coarse)]:min-h-[44px]"
             >
               <SelectValue />
             </SelectTrigger>
@@ -242,8 +243,8 @@ export function ResetMetadataSection({
             >
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-warning" />
               <span>
-                <strong>AI Plan required to re-enrich:</strong> Your account
-                does not have an active AI Plan, so clearing{' '}
+                <strong>AI Plan required to refill:</strong> Your account does
+                not have an active AI Plan, so clearing{' '}
                 {currentOption.shortLabel} cannot be automatically refilled
                 afterward.
               </span>
@@ -265,14 +266,17 @@ export function ResetMetadataSection({
           )}
         </div>
 
-        <span title={offlineTitle} className="inline-flex shrink-0">
+        <span
+          title={offlineTitle}
+          className="inline-flex w-full md:w-auto shrink-0"
+        >
           <Button
             id="open-reset-metadata-dialog-btn"
             variant="destructive"
             onClick={() => setIsDialogOpen(true)}
             disabled={isTriggerDisabled}
             title={offlineTitle}
-            className="shrink-0 gap-2 rounded-lg whitespace-nowrap mt-2 md:mt-0"
+            className="w-full md:w-auto min-h-[42px] md:min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] shrink-0 gap-2 rounded-lg whitespace-nowrap"
           >
             {isResetting ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -318,18 +322,18 @@ export function ResetMetadataSection({
                 </p>
                 <p className="text-xs text-on-surface-variant">
                   {isAiOnlyWithoutPlan
-                    ? 'Warning: Your account does not have an active AI Plan. Once cleared, this AI-only category cannot be automatically re-enriched unless an administrator enables an AI Plan.'
-                    : 'This cannot be undone automatically, though you can fill these details back in from the Missing Details tab afterwards.'}
+                    ? 'Warning: Your account does not have an active AI Plan. Once cleared, this detail cannot be filled in automatically unless an administrator turns on an AI Plan.'
+                    : 'This action cannot be undone automatically, though you can fill these details back in from the Missing Details tab anytime.'}
                 </p>
               </div>
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="gap-2 sm:gap-0 mt-4">
+          <DialogFooter className="gap-2 sm:gap-0 mt-4 pb-[max(0.25rem,env(safe-area-inset-bottom,0px))]">
             <Button
               variant="outline"
               onClick={() => setIsDialogOpen(false)}
               disabled={isResetting}
-              className="rounded-lg whitespace-nowrap shrink-0"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] rounded-lg whitespace-nowrap shrink-0"
             >
               Cancel
             </Button>
@@ -338,7 +342,7 @@ export function ResetMetadataSection({
               onClick={handleConfirmReset}
               disabled={!isOnline || isResetting}
               title={offlineTitle}
-              className="gap-2 rounded-lg whitespace-nowrap shrink-0"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] gap-2 rounded-lg whitespace-nowrap shrink-0"
             >
               {isResetting && <Loader2 className="w-4 h-4 animate-spin" />}
               {actionButtonText}

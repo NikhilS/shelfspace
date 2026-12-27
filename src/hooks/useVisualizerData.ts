@@ -1,30 +1,27 @@
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useSearchParams} from 'react-router-dom';
+import {toast} from 'sonner';
 import {
   computeReadingStatusCounts,
   parseVisualizerStatusFilter,
   type VisualizerStatusFilter,
 } from '../components/visualizer/visualizerFilters';
 import type {CanonicalEnrichmentType} from '../schemas/enrichmentJob';
+import type {LibraryEnrichmentState} from '../stores/enrichmentLiveStore';
 import type {Book} from '../types';
 import {useAppPermissions} from './useAppPermissions';
-import {
-  type ActiveEnrichmentWave,
-  type BulkEnrichmentProgress,
-  type EnrichmentTerminalStatus,
-  useBulkEnrichment,
-} from './useBulkEnrichment';
 import {
   buildEnrichmentLibraryQueue,
   type CollectionScopeResult,
   useCollectionScope,
 } from './useCollectionScope';
+import {useLibraryEnrichment} from './useLibraryEnrichment';
 import {useOnlineStatus} from './useOnlineStatus';
 
 export interface VisualizerEnrichmentConfig {
   canonicalType: CanonicalEnrichmentType;
-  providerKey: 'geo' | 'temporal' | 'embedding' | 'metadata' | 'covers';
-  metadataField: 'geo' | 'temporal' | 'embedding' | 'synopsis' | 'covers';
+  providerKey?: 'geo' | 'temporal' | 'embedding' | 'metadata' | 'covers';
+  metadataField?: 'geo' | 'temporal' | 'embedding' | 'synopsis' | 'covers';
   filterPredicate: (book: Book) => boolean;
   successToastMessage: string;
   errorToastMessage: string;
@@ -32,9 +29,12 @@ export interface VisualizerEnrichmentConfig {
 
 export interface VisualizerEnrichmentState {
   isBackfilling: boolean;
-  progress: BulkEnrichmentProgress;
-  inFlightCount: number;
-  activeWave: ActiveEnrichmentWave | null;
+  progress: {
+    completed: number;
+    failed: number;
+    total: number;
+  };
+  liveState: LibraryEnrichmentState;
   missingCount: number;
   totalBookCount: number;
   canEdit: boolean;
@@ -42,6 +42,7 @@ export interface VisualizerEnrichmentState {
   isOnline: boolean;
   start: () => void;
   cancel: () => void;
+  dismiss: () => void;
 }
 
 export interface UseVisualizerCollectionEnrichmentParams {
@@ -56,7 +57,7 @@ export interface UseVisualizerCollectionEnrichmentParams {
 }
 
 /**
- * Shared enrichment queue, multi-library drain orchestration, and live progress state
+ * Shared enrichment queue, multi-library drain orchestration, and live DAG progress state
  * across all exploratory data visualizations (World Map, Timeline, Constellations).
  * Enforces zero mount-time enrichment writes while supporting safe multi-library draining in Reading Mode.
  */
@@ -73,11 +74,11 @@ export function useVisualizerCollectionEnrichment({
   const {hasAiPlan} = useAppPermissions();
   const isOnline = useOnlineStatus();
   const [drainQueue, setDrainQueue] = useState<string[]>([]);
+  const handledTerminalJobsRef = useRef<Set<string>>(new Set());
+  const launchedDrainLibRef = useRef<string | null>(null);
 
   const {
     canonicalType,
-    providerKey,
-    metadataField,
     filterPredicate,
     successToastMessage,
     errorToastMessage,
@@ -96,7 +97,6 @@ export function useVisualizerCollectionEnrichment({
     [books, isReadingMode, libraryId, canEdit, canonicalType, filterPredicate],
   );
 
-  const isDrainingQueue = drainQueue.length > 0;
   const targetEnrichmentLibId = libraryId
     ? libraryId
     : drainQueue[0] || queueSummary.librariesQueue[0]?.libraryId;
@@ -113,63 +113,126 @@ export function useVisualizerCollectionEnrichment({
     );
   }, [libraryId, books, targetEnrichmentLibId]);
 
+  const missingBooksInActiveLib = useMemo(
+    () => enrichmentScopedBooks.filter(filterPredicate),
+    [enrichmentScopedBooks, filterPredicate],
+  );
+
   const effectiveCanEditEnrichment = isReadingMode
     ? queueSummary.hasEnrichableBooks
     : canEdit;
 
-  const handleEnrichmentComplete = useCallback(
-    (status?: EnrichmentTerminalStatus) => {
-      if (isReadingMode) {
-        void refetchShelf();
+  const liveEnrichment = useLibraryEnrichment(targetEnrichmentLibId);
+
+  const triggerTargetLibraryJob = useCallback(
+    async (targetLib: string, targetBookIds: string[]) => {
+      if (!targetLib || targetBookIds.length === 0) {
+        return;
       }
-      if (status === 'completed') {
-        setDrainQueue(prev => {
-          const remaining = prev.length > 1 ? prev.slice(1) : [];
-          if (remaining.length === 0) {
-            onAllEnrichmentComplete?.();
-          }
-          return remaining;
+      try {
+        await liveEnrichment.startEnrichment({
+          enrichmentTypes: [canonicalType],
+          bookIds: targetBookIds,
+          overwrite: false,
         });
-      } else {
-        setDrainQueue([]);
+      } catch {
+        toast.error(errorToastMessage);
       }
     },
-    [isReadingMode, refetchShelf, onAllEnrichmentComplete],
+    [canonicalType, errorToastMessage, liveEnrichment],
   );
 
-  const handleEnrichmentCancel = useCallback(() => {
-    setDrainQueue([]);
-  }, []);
+  // Auto-advance multi-library drain queue in Reading Mode
+  useEffect(() => {
+    const activeDrainLib = drainQueue[0];
+    if (
+      !activeDrainLib ||
+      activeDrainLib !== targetEnrichmentLibId ||
+      liveEnrichment.isRunning ||
+      launchedDrainLibRef.current === activeDrainLib
+    ) {
+      return;
+    }
+    const targetEntry = queueSummary.librariesQueue.find(
+      entry => entry.libraryId === activeDrainLib,
+    );
+    const ids = targetEntry
+      ? targetEntry.books.map(b => b.id)
+      : missingBooksInActiveLib.map(b => b.id);
+    if (ids.length === 0) {
+      setDrainQueue(prev => prev.slice(1));
+      return;
+    }
+    launchedDrainLibRef.current = activeDrainLib;
+    void triggerTargetLibraryJob(activeDrainLib, ids);
+  }, [
+    drainQueue,
+    liveEnrichment.isRunning,
+    missingBooksInActiveLib,
+    queueSummary.librariesQueue,
+    targetEnrichmentLibId,
+    triggerTargetLibraryJob,
+  ]);
 
-  const {
-    isBackfilling,
-    progress,
-    inFlightCount,
-    activeWave,
-    triggerBackfill,
-    cancelEnrichment,
-  } = useBulkEnrichment({
-    books: enrichmentScopedBooks,
-    isBooksLoading,
-    libraryId: targetEnrichmentLibId,
-    providerKey,
-    metadataField,
-    filterPredicate,
-    autoTrigger: isDrainingQueue,
-    autoReattach: true,
-    canEdit: Boolean(effectiveCanEditEnrichment && hasAiPlan),
-    successToastMessage,
+  // Handle terminal completion notifications and Reading Mode queue advancement
+  useEffect(() => {
+    const jobId = liveEnrichment.jobId;
+    const status = liveEnrichment.status;
+    if (
+      !jobId ||
+      (status !== 'completed' && status !== 'failed' && status !== 'cancelled')
+    ) {
+      return;
+    }
+    if (handledTerminalJobsRef.current.has(jobId)) {
+      return;
+    }
+    handledTerminalJobsRef.current.add(jobId);
+    launchedDrainLibRef.current = null;
+
+    if (isReadingMode) {
+      void refetchShelf();
+    }
+
+    if (status === 'completed') {
+      if (drainQueue.length <= 1) {
+        if (liveEnrichment.metrics.updatedBooks > 0) {
+          toast.success(successToastMessage);
+        }
+        onAllEnrichmentComplete?.();
+      }
+      if (drainQueue.length > 0) {
+        setDrainQueue(prev => (prev.length > 1 ? prev.slice(1) : []));
+      }
+    } else if (status === 'failed') {
+      setDrainQueue([]);
+      toast.error(errorToastMessage);
+    } else {
+      setDrainQueue([]);
+    }
+  }, [
+    drainQueue.length,
     errorToastMessage,
-    onComplete: handleEnrichmentComplete,
-    onCancel: handleEnrichmentCancel,
-  });
+    isReadingMode,
+    liveEnrichment.jobId,
+    liveEnrichment.metrics.updatedBooks,
+    liveEnrichment.status,
+    onAllEnrichmentComplete,
+    refetchShelf,
+    successToastMessage,
+  ]);
 
   const start = useCallback(() => {
     if (!effectiveCanEditEnrichment || !hasAiPlan || !isOnline) {
       return;
     }
     if (!isReadingMode) {
-      void triggerBackfill();
+      if (targetEnrichmentLibId && missingBooksInActiveLib.length > 0) {
+        void triggerTargetLibraryJob(
+          targetEnrichmentLibId,
+          missingBooksInActiveLib.map(b => b.id),
+        );
+      }
       return;
     }
     const libIds = queueSummary.librariesQueue.map(entry => entry.libraryId);
@@ -177,31 +240,45 @@ export function useVisualizerCollectionEnrichment({
       return;
     }
     if (libIds.length === 1 && libIds[0] === targetEnrichmentLibId) {
-      void triggerBackfill();
+      void triggerTargetLibraryJob(
+        targetEnrichmentLibId,
+        queueSummary.librariesQueue[0].books.map(b => b.id),
+      );
       return;
     }
+    launchedDrainLibRef.current = null;
     setDrainQueue(libIds);
   }, [
     effectiveCanEditEnrichment,
     hasAiPlan,
     isOnline,
     isReadingMode,
+    missingBooksInActiveLib,
     queueSummary.librariesQueue,
     targetEnrichmentLibId,
-    triggerBackfill,
+    triggerTargetLibraryJob,
   ]);
 
   const cancel = useCallback(() => {
-    void cancelEnrichment();
-  }, [cancelEnrichment]);
+    setDrainQueue([]);
+    launchedDrainLibRef.current = null;
+    void liveEnrichment.cancelEnrichment();
+  }, [liveEnrichment]);
+
+  const dismiss = useCallback(() => {
+    liveEnrichment.dismissBanner();
+  }, [liveEnrichment]);
 
   const missingCount = isBooksLoading ? 0 : queueSummary.totalMissingCount;
 
   return {
-    isBackfilling,
-    progress,
-    inFlightCount,
-    activeWave,
+    isBackfilling: liveEnrichment.isRunning,
+    progress: {
+      completed: liveEnrichment.metrics.updatedBooks,
+      failed: liveEnrichment.metrics.failedBooks,
+      total: liveEnrichment.metrics.totalBooks,
+    },
+    liveState: liveEnrichment,
     missingCount,
     totalBookCount: isBooksLoading ? 0 : books.length,
     canEdit: effectiveCanEditEnrichment,
@@ -209,6 +286,7 @@ export function useVisualizerCollectionEnrichment({
     isOnline,
     start,
     cancel,
+    dismiss,
   };
 }
 
@@ -265,46 +343,54 @@ export function useVisualizerData({
 
     setSearchParams(
       prev => {
-        const updated = new URLSearchParams(prev);
+        const next = new URLSearchParams(prev);
         if (nextQ) {
-          updated.set('q', nextQ);
+          next.set('q', nextQ);
         } else {
-          updated.delete('q');
+          next.delete('q');
         }
         if (nextStatus) {
-          updated.set('status', nextStatus);
+          next.set('status', nextStatus);
         } else {
-          updated.delete('status');
+          next.delete('status');
         }
-        return updated;
+        return next;
       },
       {replace: true},
     );
   }, [searchQuery, statusFilter, searchParams, setSearchParams]);
-
-  const enrichment = useVisualizerCollectionEnrichment({
-    books: scope.books,
-    isBooksLoading: scope.isBooksLoading,
-    isReadingMode: scope.isReadingMode,
-    libraryId,
-    canEdit: scope.canEdit,
-    refetchShelf: scope.refetchShelf,
-    enrichment: enrichmentConfig,
-    onAllEnrichmentComplete,
-  });
 
   const statusCounts = useMemo(
     () => computeReadingStatusCounts(scope.books),
     [scope.books],
   );
 
-  const activeCommonFilterCount =
-    (searchQuery.trim().length > 0 ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0);
+  const activeCommonFilterCount = useMemo(() => {
+    let count = 0;
+    if (searchQuery.trim().length > 0) {
+      count++;
+    }
+    if (statusFilter !== 'all') {
+      count++;
+    }
+    return count;
+  }, [searchQuery, statusFilter]);
 
   const resetCommonFilters = useCallback(() => {
     setSearchQuery('');
     setStatusFilter('all');
   }, []);
+
+  const enrichment = useVisualizerCollectionEnrichment({
+    books: scope.books,
+    isBooksLoading: scope.isBooksLoading,
+    isReadingMode: scope.isReadingMode,
+    libraryId: scope.libraryId,
+    canEdit: scope.canEdit,
+    refetchShelf: scope.refetchShelf,
+    enrichment: enrichmentConfig,
+    onAllEnrichmentComplete,
+  });
 
   return {
     ...scope,

@@ -6,8 +6,12 @@ export type ExecutionPool =
 export type ProviderCapacityStatus =
   'READY' | 'DELAYED' | 'EXHAUSTED' | 'COOLDOWN';
 
+export type CapacityBottleneckReason =
+  'rpm_tokens' | 'concurrency' | 'spacing' | 'http_429_cooldown';
+
 export interface QuotaConfig {
   providerId: string;
+  displayName?: string;
   maxConcurrent: number;
   minSpacingMs: number;
   maxRequestsPerMinute: number;
@@ -19,11 +23,15 @@ export interface QuotaConfig {
 
 export interface CapacitySnapshot {
   providerId: string;
+  displayName: string;
   status: ProviderCapacityStatus;
+  reason?: CapacityBottleneckReason;
   availableTokens: number;
   activeCount: number;
+  maxConcurrent: number;
   interactiveQueueDepth: number;
   batchQueueDepth: number;
+  activeTenantCount: number;
   estimatedWaitMs: number;
   cooldownRemainingMs: number;
 }
@@ -31,18 +39,28 @@ export interface CapacitySnapshot {
 export interface ScheduleTaskOptions {
   id?: string;
   priority?: SchedulePriority;
+  tenantKey?: string;
   maxWaitMs?: number;
   signal?: AbortSignal;
 }
 
 interface QueuedJob<T> {
   fn: () => Promise<T>;
+  tenantKey: string;
   options: Required<Pick<ScheduleTaskOptions, 'priority'>> &
     ScheduleTaskOptions;
   enqueuedAt: number;
   deadlineAt: number | null;
   retryCount: number;
   resolve: (value: T | PromiseLike<T>) => void;
+  reject: (reason?: unknown) => void;
+  abortListener?: () => void;
+}
+
+interface CapacityWaiter {
+  priority: SchedulePriority;
+  signal?: AbortSignal;
+  resolve: (snapshot: CapacitySnapshot) => void;
   reject: (reason?: unknown) => void;
   abortListener?: () => void;
 }
@@ -66,6 +84,7 @@ export interface GlobalConcurrencyGovernor {
   acquireSlot(priority: SchedulePriority, pool?: ExecutionPool): void;
   releaseSlot(priority: SchedulePriority, pool?: ExecutionPool): void;
   recordSkippedProvider(providerId: string): void;
+  notifyStateChange?(): void;
 }
 
 export interface SchedulerTelemetryEvent {
@@ -96,16 +115,25 @@ export function attachSchedulerTelemetryRecorder(
   attachedTelemetryRecorder = recorder;
 }
 
+const DEFAULT_TENANT_KEY = 'default';
+
+function createAbortError(): Error {
+  const abortErr = new Error('The operation was aborted.');
+  abortErr.name = 'AbortError';
+  return abortErr;
+}
+
 /**
  * Capacity-aware token-bucket scheduler with dual-lane priority queueing
- * (INTERACTIVE preempts BATCH), continuous sliding token replenishment,
- * deadline eviction, automatic HTTP 429 / Retry-After cooldown circuit breaking,
- * and coordinated two-tier (Local + Global) concurrency enforcement.
+ * (`INTERACTIVE` preempts `BATCH`), Deficit Round-Robin multi-tenant `BATCH` fairness,
+ * continuous sliding token replenishment, pull-based `awaitCapacity` backpressure,
+ * and automatic HTTP 429 / Retry-After exponential circuit breaking.
  */
 export class ProviderQuotaScheduler {
   readonly providerId: string;
+  readonly displayName: string;
   readonly executionPool: ExecutionPool;
-  private readonly maxConcurrent: number;
+  readonly maxConcurrent: number;
   private readonly minSpacingMs: number;
   private readonly maxRequestsPerMinute: number;
   private readonly burstCapacity: number;
@@ -121,12 +149,17 @@ export class ProviderQuotaScheduler {
   private consecutiveRateLimits = 0;
 
   private readonly interactiveQueue: Array<QueuedJob<unknown>> = [];
-  private readonly batchQueue: Array<QueuedJob<unknown>> = [];
+  private readonly batchBuckets = new Map<string, Array<QueuedJob<unknown>>>();
+  private readonly batchTenantRing: string[] = [];
+  private totalBatchQueued = 0;
+  private readonly capacityWaiters = new Set<CapacityWaiter>();
+  private readonly stateListeners = new Set<() => void>();
   private drainTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly retryTimers = new Set<ReturnType<typeof setTimeout>>();
 
   constructor(config: QuotaConfig) {
     this.providerId = config.providerId;
+    this.displayName = config.displayName ?? config.providerId;
     this.executionPool = config.executionPool ?? 'EXTERNAL_CATALOG';
     this.maxConcurrent = Math.max(1, config.maxConcurrent);
     this.minSpacingMs = Math.max(0, config.minSpacingMs);
@@ -151,6 +184,76 @@ export class ProviderQuotaScheduler {
     }
   }
 
+  subscribeState(listener: () => void): () => void {
+    this.stateListeners.add(listener);
+    return () => {
+      this.stateListeners.delete(listener);
+    };
+  }
+
+  private emitStateChange(): void {
+    for (const listener of this.stateListeners) {
+      try {
+        listener();
+      } catch {
+        // Isolate observer callbacks
+      }
+    }
+    attachedGlobalGovernor?.notifyStateChange?.();
+  }
+
+  private normalizeTenantKey(raw?: string): string {
+    const trimmed = raw?.trim();
+    return trimmed && trimmed.length > 0 ? trimmed : DEFAULT_TENANT_KEY;
+  }
+
+  private enqueueBatchJob(job: QueuedJob<unknown>, front = false): void {
+    const key = job.tenantKey;
+    let bucket = this.batchBuckets.get(key);
+    const wasEmpty = !bucket || bucket.length === 0;
+    if (!bucket) {
+      bucket = [];
+      this.batchBuckets.set(key, bucket);
+    }
+    if (front) {
+      bucket.unshift(job);
+    } else {
+      bucket.push(job);
+    }
+    this.totalBatchQueued++;
+    if (wasEmpty && !this.batchTenantRing.includes(key)) {
+      this.batchTenantRing.push(key);
+    }
+  }
+
+  private dequeueNextBatchJob(): QueuedJob<unknown> | undefined {
+    while (this.batchTenantRing.length > 0) {
+      const tenantKey = this.batchTenantRing.shift();
+      if (!tenantKey) {
+        continue;
+      }
+      const bucket = this.batchBuckets.get(tenantKey);
+      if (!bucket || bucket.length === 0) {
+        this.batchBuckets.delete(tenantKey);
+        continue;
+      }
+      const job = bucket.shift();
+      if (!job) {
+        this.batchBuckets.delete(tenantKey);
+        continue;
+      }
+      this.totalBatchQueued = Math.max(0, this.totalBatchQueued - 1);
+      if (bucket.length > 0) {
+        this.batchTenantRing.push(tenantKey);
+      } else {
+        this.batchBuckets.delete(tenantKey);
+      }
+      return job;
+    }
+    this.totalBatchQueued = 0;
+    return undefined;
+  }
+
   private refillTokens(now = Date.now()): void {
     const elapsed = Math.max(0, now - this.lastRefillTimestamp);
     if (elapsed > 0) {
@@ -166,8 +269,8 @@ export class ProviderQuotaScheduler {
   }
 
   /**
-   * Computes a real-time capacity and wait-time snapshot for a given priority lane
-   * BEFORE committing to schedule a task.
+   * Computes a real-time capacity, bottleneck reason, and wait-time snapshot
+   * for a given priority lane BEFORE committing to schedule or pull a batch.
    */
   inspectCapacity(
     priority: SchedulePriority = 'INTERACTIVE',
@@ -180,7 +283,7 @@ export class ProviderQuotaScheduler {
     const jobsAhead =
       priority === 'INTERACTIVE'
         ? this.interactiveQueue.length
-        : this.interactiveQueue.length + this.batchQueue.length;
+        : this.interactiveQueue.length + this.totalBatchQueued;
 
     const concurrencyOverflow = Math.max(
       0,
@@ -195,31 +298,161 @@ export class ProviderQuotaScheduler {
       (jobsAhead + (concurrencyOverflow > 0 ? concurrencyOverflow : 0)) *
       Math.max(this.minSpacingMs, 150);
 
+    const totalSpacingOrConcurrencyMs = spacingWaitMs + queueSpacingMs;
     const estimatedWaitMs = Math.max(
       cooldownRemainingMs,
       tokenWaitMs,
-      spacingWaitMs + queueSpacingMs,
+      totalSpacingOrConcurrencyMs,
     );
 
     let status: ProviderCapacityStatus = 'READY';
+    let reason: CapacityBottleneckReason | undefined;
+
     if (cooldownRemainingMs > 0) {
       status = 'COOLDOWN';
+      reason = 'http_429_cooldown';
     } else if (this.tokens < 1 && tokenWaitMs > 2500) {
       status = 'EXHAUSTED';
+      reason = 'rpm_tokens';
     } else if (estimatedWaitMs > 0) {
       status = 'DELAYED';
+      if (tokenWaitMs >= totalSpacingOrConcurrencyMs && tokenWaitMs > 0) {
+        reason = 'rpm_tokens';
+      } else if (
+        this.activeCount >= this.maxConcurrent ||
+        concurrencyOverflow > 0
+      ) {
+        reason = 'concurrency';
+      } else {
+        reason = 'spacing';
+      }
     }
 
     return {
       providerId: this.providerId,
+      displayName: this.displayName,
       status,
+      ...(reason ? {reason} : {}),
       availableTokens: Number(this.tokens.toFixed(2)),
       activeCount: this.activeCount,
+      maxConcurrent: this.maxConcurrent,
       interactiveQueueDepth: this.interactiveQueue.length,
-      batchQueueDepth: this.batchQueue.length,
+      batchQueueDepth: this.totalBatchQueued,
+      activeTenantCount: this.batchBuckets.size,
       estimatedWaitMs,
       cooldownRemainingMs,
     };
+  }
+
+  private hasImmediateDispatchCapacity(
+    priority: SchedulePriority,
+    now = Date.now(),
+  ): boolean {
+    this.refillTokens(now);
+    if (this.cooldownUntil > now) {
+      return false;
+    }
+    if (this.activeCount >= this.maxConcurrent) {
+      return false;
+    }
+    if (this.tokens < 1) {
+      return false;
+    }
+    if (this.nextSpacingAvailableAt > now) {
+      return false;
+    }
+    if (
+      attachedGlobalGovernor &&
+      !attachedGlobalGovernor.canAcquireSlot(priority, this.executionPool)
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Pull-based backpressure gate: resolves once this throttler is out of cooldown
+   * and has an available concurrency slot, token, and spacing window, without
+   * pre-stuffing pending closures into the execution queue.
+   */
+  async awaitCapacity(options?: {
+    priority?: SchedulePriority;
+    signal?: AbortSignal;
+  }): Promise<CapacitySnapshot> {
+    const priority = options?.priority ?? 'BATCH';
+    const signal = options?.signal;
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
+    const now = Date.now();
+    if (this.hasImmediateDispatchCapacity(priority, now)) {
+      return this.inspectCapacity(priority);
+    }
+
+    return new Promise<CapacitySnapshot>((resolve, reject) => {
+      const waiter: CapacityWaiter = {
+        priority,
+        signal,
+        resolve,
+        reject,
+      };
+      if (signal) {
+        const onAbort = () => {
+          this.capacityWaiters.delete(waiter);
+          reject(createAbortError());
+        };
+        waiter.abortListener = onAbort;
+        signal.addEventListener('abort', onAbort, {once: true});
+      }
+      this.capacityWaiters.add(waiter);
+      this.ensureWakeTimerScheduled();
+    });
+  }
+
+  private flushReadyCapacityWaiters(now = Date.now()): void {
+    if (this.capacityWaiters.size === 0) {
+      return;
+    }
+    for (const waiter of Array.from(this.capacityWaiters)) {
+      if (waiter.signal?.aborted) {
+        this.cleanupWaiter(waiter);
+        this.capacityWaiters.delete(waiter);
+        waiter.reject(createAbortError());
+        continue;
+      }
+      if (this.hasImmediateDispatchCapacity(waiter.priority, now)) {
+        this.cleanupWaiter(waiter);
+        this.capacityWaiters.delete(waiter);
+        waiter.resolve(this.inspectCapacity(waiter.priority));
+      }
+    }
+  }
+
+  private cleanupWaiter(waiter: CapacityWaiter): void {
+    if (waiter.abortListener && waiter.signal) {
+      waiter.signal.removeEventListener('abort', waiter.abortListener);
+      waiter.abortListener = undefined;
+    }
+  }
+
+  private ensureWakeTimerScheduled(): void {
+    if (this.drainTimer !== null) {
+      return;
+    }
+    const now = Date.now();
+    this.refillTokens(now);
+    let waitMs = 50;
+    if (this.cooldownUntil > now) {
+      waitMs = this.cooldownUntil - now;
+    } else if (this.tokens < 1) {
+      waitMs = Math.max(
+        10,
+        Math.ceil((1 - this.tokens) / this.refillRatePerMs),
+      );
+    } else if (this.nextSpacingAvailableAt > now) {
+      waitMs = this.nextSpacingAvailableAt - now;
+    }
+    this.scheduleDrainTimer(waitMs);
   }
 
   /**
@@ -235,6 +468,7 @@ export class ProviderQuotaScheduler {
     this.cooldownUntil = Math.max(this.cooldownUntil, now + computedCooldown);
     this.tokens = 0;
     this.lastRefillTimestamp = now;
+    this.emitStateChange();
   }
 
   private attachQueueAbortListener(job: QueuedJob<unknown>): void {
@@ -246,16 +480,14 @@ export class ProviderQuotaScheduler {
     const onAbort = () => {
       this.removeJobFromQueues(job);
       this.cleanupJobListeners(job);
-      const abortErr = new Error('The operation was aborted.');
-      abortErr.name = 'AbortError';
-      job.reject(abortErr);
+      job.reject(createAbortError());
     };
     job.abortListener = onAbort;
     signal.addEventListener('abort', onAbort, {once: true});
   }
 
   /**
-   * Schedules a task with priority queueing, optional maxWaitMs deadline, and AbortSignal support.
+   * Schedules a task with priority queueing, multi-tenant fairness, optional maxWaitMs deadline, and AbortSignal support.
    */
   schedule<T>(fn: () => Promise<T>): Promise<T>;
   schedule<T>(options: ScheduleTaskOptions, fn: () => Promise<T>): Promise<T>;
@@ -272,6 +504,7 @@ export class ProviderQuotaScheduler {
       );
     }
     const priority: SchedulePriority = rawOptions.priority ?? 'INTERACTIVE';
+    const tenantKey = this.normalizeTenantKey(rawOptions.tenantKey);
 
     if (attachedGlobalGovernor) {
       attachedGlobalGovernor.registerScheduler(this);
@@ -280,8 +513,6 @@ export class ProviderQuotaScheduler {
     const now = Date.now();
     const snapshot = this.inspectCapacity(priority);
 
-    // If caller specified a strict maxWaitMs budget and our estimated wait exceeds it,
-    // fail fast with ProviderSkippedError so the orchestrator can skip immediately.
     if (
       typeof rawOptions.maxWaitMs === 'number' &&
       rawOptions.maxWaitMs >= 0 &&
@@ -299,14 +530,13 @@ export class ProviderQuotaScheduler {
     }
 
     if (rawOptions.signal?.aborted) {
-      const abortErr = new Error('The operation was aborted.');
-      abortErr.name = 'AbortError';
-      return Promise.reject(abortErr);
+      return Promise.reject(createAbortError());
     }
 
     return new Promise<T>((resolve, reject) => {
       const job: QueuedJob<unknown> = {
-        fn: fn,
+        fn,
+        tenantKey,
         options: {
           ...rawOptions,
           priority,
@@ -326,7 +556,7 @@ export class ProviderQuotaScheduler {
       if (priority === 'INTERACTIVE') {
         this.interactiveQueue.push(job);
       } else {
-        this.batchQueue.push(job);
+        this.enqueueBatchJob(job, false);
       }
 
       this.drain();
@@ -337,10 +567,22 @@ export class ProviderQuotaScheduler {
     const idxInteractive = this.interactiveQueue.indexOf(target);
     if (idxInteractive !== -1) {
       this.interactiveQueue.splice(idxInteractive, 1);
+      return;
     }
-    const idxBatch = this.batchQueue.indexOf(target);
-    if (idxBatch !== -1) {
-      this.batchQueue.splice(idxBatch, 1);
+    const bucket = this.batchBuckets.get(target.tenantKey);
+    if (bucket) {
+      const idx = bucket.indexOf(target);
+      if (idx !== -1) {
+        bucket.splice(idx, 1);
+        this.totalBatchQueued = Math.max(0, this.totalBatchQueued - 1);
+        if (bucket.length === 0) {
+          this.batchBuckets.delete(target.tenantKey);
+          const ringIdx = this.batchTenantRing.indexOf(target.tenantKey);
+          if (ringIdx !== -1) {
+            this.batchTenantRing.splice(ringIdx, 1);
+          }
+        }
+      }
     }
   }
 
@@ -352,17 +594,20 @@ export class ProviderQuotaScheduler {
   }
 
   private evictExpiredJobs(now = Date.now()): void {
-    const evictFrom = (queue: Array<QueuedJob<unknown>>) => {
+    const evictFromSlice = (
+      queue: Array<QueuedJob<unknown>>,
+      onRemoved?: () => void,
+    ) => {
       for (let i = queue.length - 1; i >= 0; i--) {
         const job = queue[i];
         if (job.options.signal?.aborted) {
           queue.splice(i, 1);
+          onRemoved?.();
           this.cleanupJobListeners(job);
-          const abortErr = new Error('The operation was aborted.');
-          abortErr.name = 'AbortError';
-          job.reject(abortErr);
+          job.reject(createAbortError());
         } else if (job.deadlineAt !== null && now > job.deadlineAt) {
           queue.splice(i, 1);
+          onRemoved?.();
           this.cleanupJobListeners(job);
           attachedGlobalGovernor?.recordSkippedProvider(this.providerId);
           job.reject(
@@ -376,8 +621,20 @@ export class ProviderQuotaScheduler {
       }
     };
 
-    evictFrom(this.interactiveQueue);
-    evictFrom(this.batchQueue);
+    evictFromSlice(this.interactiveQueue);
+
+    for (const [tenantKey, bucket] of Array.from(this.batchBuckets.entries())) {
+      evictFromSlice(bucket, () => {
+        this.totalBatchQueued = Math.max(0, this.totalBatchQueued - 1);
+      });
+      if (bucket.length === 0) {
+        this.batchBuckets.delete(tenantKey);
+        const ringIdx = this.batchTenantRing.indexOf(tenantKey);
+        if (ringIdx !== -1) {
+          this.batchTenantRing.splice(ringIdx, 1);
+        }
+      }
+    }
   }
 
   drain(): void {
@@ -390,7 +647,7 @@ export class ProviderQuotaScheduler {
     this.refillTokens(now);
     this.evictExpiredJobs(now);
 
-    while (this.interactiveQueue.length > 0 || this.batchQueue.length > 0) {
+    while (this.interactiveQueue.length > 0 || this.totalBatchQueued > 0) {
       if (this.activeCount >= this.maxConcurrent) {
         return;
       }
@@ -398,13 +655,11 @@ export class ProviderQuotaScheduler {
       const currentNow = Date.now();
       this.refillTokens(currentNow);
 
-      // Check cooldown gate
       if (this.cooldownUntil > currentNow) {
         this.scheduleDrainTimer(this.cooldownUntil - currentNow);
         return;
       }
 
-      // Check token availability
       if (this.tokens < 1) {
         const msToOneToken = Math.max(
           10,
@@ -414,19 +669,16 @@ export class ProviderQuotaScheduler {
         return;
       }
 
-      // Check minimum spacing between dispatches
       if (this.nextSpacingAvailableAt > currentNow) {
         this.scheduleDrainTimer(this.nextSpacingAvailableAt - currentNow);
         return;
       }
 
-      // Determine candidate priority lane
       const hasInteractive = this.interactiveQueue.length > 0;
       const candidatePriority: SchedulePriority = hasInteractive
         ? 'INTERACTIVE'
         : 'BATCH';
 
-      // Check global outbound concurrency gate if governor is attached
       if (
         attachedGlobalGovernor &&
         !attachedGlobalGovernor.canAcquireSlot(
@@ -440,9 +692,9 @@ export class ProviderQuotaScheduler {
 
       const nextJob = hasInteractive
         ? this.interactiveQueue.shift()
-        : this.batchQueue.shift();
+        : this.dequeueNextBatchJob();
       if (!nextJob) {
-        return;
+        break;
       }
 
       this.cleanupJobListeners(nextJob);
@@ -455,6 +707,11 @@ export class ProviderQuotaScheduler {
       this.nextSpacingAvailableAt = Date.now() + this.minSpacingMs;
 
       void this.executeJob(nextJob);
+    }
+
+    this.flushReadyCapacityWaiters(Date.now());
+    if (this.capacityWaiters.size > 0) {
+      this.ensureWakeTimerScheduled();
     }
   }
 
@@ -637,16 +894,14 @@ export class ProviderQuotaScheduler {
           this.retryTimers.delete(retryTimer);
           this.cleanupJobListeners(job);
           if (signal?.aborted) {
-            const abortErr = new Error('The operation was aborted.');
-            abortErr.name = 'AbortError';
-            job.reject(abortErr);
+            job.reject(createAbortError());
             return;
           }
           this.attachQueueAbortListener(job);
           if (job.options.priority === 'INTERACTIVE') {
             this.interactiveQueue.unshift(job);
           } else {
-            this.batchQueue.unshift(job);
+            this.enqueueBatchJob(job, true);
           }
           this.drain();
         }, retryBackoffMs);
@@ -664,9 +919,7 @@ export class ProviderQuotaScheduler {
             clearTimeout(retryTimer);
             this.retryTimers.delete(retryTimer);
             this.cleanupJobListeners(job);
-            const abortErr = new Error('The operation was aborted.');
-            abortErr.name = 'AbortError';
-            job.reject(abortErr);
+            job.reject(createAbortError());
           };
           job.abortListener = onRetryAbort;
           signal.addEventListener('abort', onRetryAbort, {once: true});
@@ -677,6 +930,25 @@ export class ProviderQuotaScheduler {
 
       this.drain();
     }
+  }
+
+  /** Resets tokens, cooldowns, and timers cleanly between isolated unit tests. */
+  resetForTesting(): void {
+    this.stop();
+    this.tokens = this.burstCapacity;
+    this.lastRefillTimestamp = Date.now();
+    this.activeCount = 0;
+    this.nextSpacingAvailableAt = 0;
+    this.cooldownUntil = 0;
+    this.consecutiveRateLimits = 0;
+    this.interactiveQueue.length = 0;
+    this.batchBuckets.clear();
+    this.batchTenantRing.length = 0;
+    this.totalBatchQueued = 0;
+    for (const waiter of this.capacityWaiters) {
+      this.cleanupWaiter(waiter);
+    }
+    this.capacityWaiters.clear();
   }
 
   stop(): void {

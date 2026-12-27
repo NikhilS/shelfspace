@@ -483,7 +483,7 @@ describe('Gemini Decisions API (gemini-decision-2) parity & invariant suite', ()
       const cacheBulkSpy = vi.spyOn(geolocationMod, 'cacheGeocodesBulk');
 
       const provider = new GeoMetadataProvider();
-      const bulkResult = await provider.bulkFetch([
+      const outcomes = await provider.enrichBatch([
         {
           id: 'around-world',
           title: 'Around the World in Eighty Days',
@@ -510,7 +510,12 @@ describe('Gemini Decisions API (gemini-decision-2) parity & invariant suite', ()
       expect(geocodeSpy).not.toHaveBeenCalled();
       expect(cacheBulkSpy).not.toHaveBeenCalled();
 
-      const aroundWorld = bulkResult['around-world']!;
+      const aroundWorldOutcome = outcomes.get('around-world')!;
+      expect(aroundWorldOutcome.status).toBe('enriched');
+      const aroundWorld =
+        aroundWorldOutcome.status === 'enriched'
+          ? aroundWorldOutcome.value
+          : undefined!;
       expect(aroundWorld.isNonEarth).toBe(false);
       expect(aroundWorld.countries.map(c => c.countryCode)).toEqual([
         'GB',
@@ -526,13 +531,23 @@ describe('Gemini Decisions API (gemini-decision-2) parity & invariant suite', ()
       ]);
 
       // Nationwide book keeps country entry with empty sublocations (no hallucinated capital!)
-      const indiaHistory = bulkResult['india-after-gandhi']!;
+      const indiaHistoryOutcome = outcomes.get('india-after-gandhi')!;
+      expect(indiaHistoryOutcome.status).toBe('enriched');
+      const indiaHistory =
+        indiaHistoryOutcome.status === 'enriched'
+          ? indiaHistoryOutcome.value
+          : undefined!;
       expect(indiaHistory.isNonEarth).toBe(false);
       expect(indiaHistory.countries).toHaveLength(1);
       expect(indiaHistory.countries[0].countryCode).toBe('IN');
       expect(indiaHistory.countries[0].sublocations).toEqual([]);
 
-      const dune = bulkResult.dune!;
+      const duneOutcome = outcomes.get('dune')!;
+      expect(duneOutcome.status).toBe('not_applicable');
+      const dune =
+        duneOutcome.status === 'not_applicable'
+          ? duneOutcome.value!
+          : undefined!;
       expect(dune.isNonEarth).toBe(true);
       expect(dune.countries).toEqual([]);
 

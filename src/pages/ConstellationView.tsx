@@ -91,12 +91,12 @@ export function ConstellationView() {
   const enrichmentBanner = (
     <VisualizerEnrichmentCard
       enrichment={enrichment}
-      title="Indexing Semantic Constellations"
-      description="Computing thematic embeddings for your books..."
+      title="Mapping Reading Themes"
+      description="Connecting books with kindred themes…"
       accent="tertiary"
       className={showBelowChartEnrichmentBanner ? 'mt-4' : 'mb-3'}
-      missingLabel="semantic embeddings"
-      ctaButtonLabel="Analyze Missing Books"
+      missingLabel="theme connections"
+      ctaButtonLabel="Map Missing Books"
     />
   );
 

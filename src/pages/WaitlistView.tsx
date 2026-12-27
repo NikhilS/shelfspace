@@ -193,8 +193,8 @@ export function WaitlistView({
                   </p>
                 ) : (
                   <p className="font-sans text-sm sm:text-base text-on-surface-variant leading-relaxed">
-                    We are rolling out access in small cohorts to preserve
-                    catalog quality and dedicated Gemini AI compute.
+                    We&apos;re inviting readers in small groups to keep shelves
+                    fast and thoughtful.
                   </p>
                 )}
               </div>
@@ -309,8 +309,8 @@ export function WaitlistView({
                   A calm home for your shelves and reading life.
                 </h1>
                 <p className="font-sans text-sm sm:text-base text-on-surface-variant leading-relaxed">
-                  We are steadily admitting readers and collectors to ensure
-                  optimal AI metadata enrichment and community focus.
+                  We&apos;re inviting readers gradually so every shelf feels
+                  fast, warm, and well cared for.
                 </p>
               </div>
 

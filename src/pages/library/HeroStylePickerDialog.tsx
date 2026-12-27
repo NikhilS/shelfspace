@@ -707,7 +707,7 @@ const HERO_STYLE_CATEGORIES: ReadonlyArray<{
   {
     id: 'architectural',
     label: 'Architectural Shelves',
-    description: 'Tactile rails, spine rows, and stacked volumes',
+    description: 'Tactile rails, spine rows, and stacked editions',
     styles: ['vitsoe_rail', 'collector_spines', 'ideal_stacks'],
   },
   {

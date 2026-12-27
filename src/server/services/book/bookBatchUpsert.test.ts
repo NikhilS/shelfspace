@@ -1,7 +1,6 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import * as adminModule from '../firebaseAdmin';
 import {libraryMetadataCache} from '../library/libraryMetadataCache';
-import {metadataRegistry} from '../metadata';
 import {
   createFakeFirestore,
   type FakeFirestore,
@@ -188,27 +187,64 @@ describe('batchUpsert', () => {
     });
   });
 
-  it('applies fast-tier enrichOnCreate updates synchronously and persists slow-tier updates in background', async () => {
-    const fastSpy = vi
-      .spyOn(metadataRegistry, 'enrichBooksOnCreateFastTier')
+  it('commits created books immediately and launches a durable post-create multi-kind DAG enrichment job', async () => {
+    const {enrichmentJobCoordinator} =
+      await import('../enrichment-job-coordinator');
+    const mockSnapshot = {
+      jobId: 'job-create-1',
+      libraryId: 'lib-1',
+      status: 'running' as const,
+      enrichmentTypes: [
+        'synopsis',
+        'coverImage',
+        'authorBio',
+        'series',
+        'genre',
+        'temporal',
+        'geo',
+        'embedding',
+      ] as const,
+      totalBooks: 1,
+      completedBooks: 0,
+      checkedBooks: 0,
+      failedBooks: 0,
+      settledBooks: 0,
+      taskCounters: {
+        totalTasks: 8,
+        settledTasks: 0,
+        enrichedTasks: 0,
+        notApplicableTasks: 0,
+        unresolvedTasks: 0,
+        failedTasks: 0,
+      },
+      dagStages: [],
+      lockedBookIds: ['enrich-1'],
+      backpressure: [],
+      overwrite: false,
+      commitSeq: 0,
+      stageIndex: 0,
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      perBookStates: {},
+      providerTelemetry: {
+        activeProviders: [],
+        delayedProviders: [],
+        cooldownProviders: [],
+        exhaustedProviders: [],
+        skippedProviders: [],
+        totalActiveRequests: 0,
+        totalQueuedRequests: 0,
+        totalInFlight: 0,
+        maxGlobalConcurrent: 8,
+      },
+      results: [],
+    };
+    const startJobSpy = vi
+      .spyOn(enrichmentJobCoordinator, 'startJob')
       .mockResolvedValue({
-        workingBooks: [
-          {id: 'enrich-1', title: 'Dune', author: 'Frank Herbert'},
-        ],
-        updatesByBookId: new Map<string, Record<string, unknown>>([
-          ['enrich-1', {primaryGenre: 'Science Fiction'}],
-        ]),
-        standaloneSeriesBookIds: new Set(),
-        lowConfidenceGenreBookIds: new Set(),
+        ...mockSnapshot,
+        enrichmentTypes: [...mockSnapshot.enrichmentTypes],
       });
-
-    const slowSpy = vi
-      .spyOn(metadataRegistry, 'enrichBooksOnCreateSlowTier')
-      .mockResolvedValue(
-        new Map<string, Record<string, unknown>>([
-          ['enrich-1', {synopsis: 'Background enriched synopsis.'}],
-        ]),
-      );
 
     const res = await batchUpsert('user-1', {
       libraryId: 'lib-1',
@@ -226,20 +262,30 @@ describe('batchUpsert', () => {
     });
 
     expect(res.added).toBe(1);
-    expect(fastSpy).toHaveBeenCalledTimes(1);
-    expect(
-      fake.inspectDoc('libraries/lib-1/books/enrich-1')?.primaryGenre,
-    ).toBe('Science Fiction');
-
-    // Allow deferred background slow-tier persistence microtasks to flush
-    await new Promise<void>(resolve => {
-      setTimeout(resolve, 25);
-    });
-
-    expect(slowSpy).toHaveBeenCalledTimes(1);
-    expect(
-      fake.inspectDoc('libraries/lib-1/bookDetails/enrich-1')?.synopsis,
-    ).toBe('Background enriched synopsis.');
+    expect(fake.inspectDoc('libraries/lib-1/books/enrich-1')?.title).toBe(
+      'Dune',
+    );
+    expect(startJobSpy).toHaveBeenCalledWith(
+      'user-1',
+      undefined,
+      expect.objectContaining({
+        libraryId: 'lib-1',
+        bookIds: ['enrich-1'],
+        overwrite: false,
+        enrichmentTypes: [
+          'synopsis',
+          'coverImage',
+          'authorBio',
+          'series',
+          'genre',
+          'temporal',
+          'geo',
+          'embedding',
+        ],
+      }),
+      {skipAccessCheck: true},
+    );
+    expect(res.enrichmentJob?.jobId).toBe('job-create-1');
   });
 
   it('supports legacy input.books format with upsert/create/update/delete actions', async () => {

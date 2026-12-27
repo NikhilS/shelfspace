@@ -11,10 +11,13 @@ import {
 import {libraryProcedure, router} from '../trpc';
 
 function assertEnrichmentAiPlanAccess(
-  enrichmentType: string,
+  enrichmentTypes: readonly string[],
   allowAiFallback: boolean,
 ): void {
-  if (!allowAiFallback && requiresAiPlanForEnrichment(enrichmentType)) {
+  if (
+    !allowAiFallback &&
+    enrichmentTypes.some(type => requiresAiPlanForEnrichment(type))
+  ) {
     throw new TRPCError({
       code: 'FORBIDDEN',
       message:
@@ -27,17 +30,16 @@ export const enrichmentRouter = router({
   trigger: libraryProcedure('editor')
     .input(enrichmentTriggerSchema)
     .mutation(async ({ctx, input}) => {
-      const enrichmentType = input.enrichmentType;
       const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
-      assertEnrichmentAiPlanAccess(enrichmentType, allowAiFallback);
-      const {triggerBatchEnrichment} =
-        await import('../../services/enrichmentService');
-      return await triggerBatchEnrichment(
+      assertEnrichmentAiPlanAccess(input.enrichmentTypes, allowAiFallback);
+      const {enrichmentJobCoordinator} =
+        await import('../../services/enrichment-job-coordinator');
+      return await enrichmentJobCoordinator.runAndWait(
         ctx.user.uid,
         ctx.user.email,
         {
           libraryId: input.libraryId,
-          enrichmentType,
+          enrichmentTypes: input.enrichmentTypes,
           bookIds: input.bookIds,
           overwrite: input.overwrite ?? false,
           customGenres: input.customGenres,
@@ -50,9 +52,8 @@ export const enrichmentRouter = router({
   startJob: libraryProcedure('editor')
     .input(enrichmentStartJobSchema)
     .mutation(async ({ctx, input}) => {
-      const enrichmentType = input.enrichmentType;
       const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
-      assertEnrichmentAiPlanAccess(enrichmentType, allowAiFallback);
+      assertEnrichmentAiPlanAccess(input.enrichmentTypes, allowAiFallback);
       const {enrichmentJobCoordinator} =
         await import('../../services/enrichment-job-coordinator');
       return await enrichmentJobCoordinator.startJob(
@@ -60,7 +61,7 @@ export const enrichmentRouter = router({
         ctx.user.email,
         {
           libraryId: input.libraryId,
-          enrichmentType,
+          enrichmentTypes: input.enrichmentTypes,
           bookIds: input.bookIds,
           overwrite: input.overwrite ?? false,
           customGenres: input.customGenres,

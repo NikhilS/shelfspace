@@ -1,9 +1,10 @@
 import type React from 'react';
 import {Link} from 'react-router-dom';
 import {cn, toTitleCase} from '../../lib/utils';
+import type {CoverSurfaceId} from '../../stores/coverTransitionStore';
 import {ArchivalCoverImage} from '../book/ArchivalCoverImage';
 import {SharedCoverFrame} from '../book/SharedCoverFrame';
-import type {CoverSurfaceId} from '../../stores/coverTransitionStore';
+import {BookEnrichmentIndicator} from '../enrichment';
 
 export interface CompactBookRowProps {
   title: string;
@@ -101,6 +102,14 @@ export function CompactBookRow({
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
               {leadingIndicator}
+              {sharedCover?.libraryId && sharedCover?.bookId && (
+                <BookEnrichmentIndicator
+                  libraryId={sharedCover.libraryId}
+                  bookId={sharedCover.bookId}
+                  variant="cover-pill"
+                  className="shrink-0"
+                />
+              )}
               <h4
                 className={cn(
                   'font-display text-sm font-semibold text-on-surface leading-snug line-clamp-1 transition-colors',

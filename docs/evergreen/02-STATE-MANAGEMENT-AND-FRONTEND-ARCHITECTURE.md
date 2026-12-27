@@ -95,7 +95,7 @@ When applying mutations (toggling reading status, adding/editing/deleting a book
    - Bulk selection toolbar actions (`src/hooks/useSelection.ts`)
    - Quick-add & full-page search/track flows (`src/components/book/QuickAddBookDialog.tsx`, `src/pages/AddBookView.tsx`, `src/pages/add-book/useAddBooks.ts`)
    - Interactive triage flows (`src/pages/read-swipe/useReadSwipeSession.ts`)
-   - Shelf Care duplicate deletes/merges, cover audits, bulk enrichment deltas & detail resets (`src/pages/shelf-care/useShelfCare.ts`, `src/hooks/useBulkEnrichment.ts`, `src/pages/shelf-care/ResetMetadataSection.tsx`)
+   - Shelf Care duplicate deletes/merges, cover audits, multi-kind DAG enrichment deltas & detail resets (`src/pages/shelf-care/useShelfCare.ts`, `src/stores/enrichmentLiveStore.ts`, `src/hooks/useLibraryEnrichment.ts`, `src/hooks/useBookEnrichmentState.ts`, `src/pages/shelf-care/ResetMetadataSection.tsx`)
 
 ---
 
@@ -174,7 +174,7 @@ To support multi-thousand-volume libraries without sacrificing first-paint speed
 4. **Incremental Warm Delta Sync (`book.syncChanges`, Composite Cursors & `commitSyncChangesDelta`):**
    - Once a library's initial catalog is cached in memory or hydrated from its `library:<id>` IndexedDB shard, `useLibraryData` extends `book.list` freshness to 60 minutes and reconciles collaborator/cross-device changes via `trpcVanilla.book.syncChanges.query({ libraryId, sinceUpdatedAtMs, knownCount })` (throttled to 45s per library), downloading only `.select(...)`-projected modified `books` documents, Timestamp-filtered `readingStates` deltas (`updatedAt > cutoff`, forwarding `startedAt`/`finishedAt`), and durable `/libraries/{libraryId}/tombstones` deletions (`<= 3` Firestore queries when unchanged or single-edited; `0` spurious `activeBookIds` scans).
    - **Composite Timestamp+DocID Pagination (`(updatedAt, __name__)`):** When more than 500 books change (including bulk imports sharing an identical Firestore sub-millisecond `Timestamp`), `book.syncChanges` paginates via a composite cursor (`cursorUpdatedAtSeconds`, `cursorUpdatedAtNanos`, `cursorDocId`) using `orderBy('updatedAt', 'asc').orderBy(FieldPath.documentId(), 'asc').startAfter(...)`, and client callers (`drainSyncChangesPages`) drain all pages while `hasMore === true` before advancing their local watermark—preventing boundary drops, duplicates, or infinite cursor loops.
-   - `useLibraryData`, `useBulkEnrichment` (triggered on SSE `batch:committed` wakeups), and `useShelfCare` all apply `book.syncChanges` payloads through the single shared `commitSyncChangesDelta` reconciler (`src/lib/reading-status-cache/syncChangesDelta.ts`) so `useEntityCacheStore`, `book.list`, `book.get`, `library.list`, `library.get`, and reading-shelf projections stay 100% consistent.
+   - `useLibraryData`, `enrichmentLiveStore` (triggered on SSE `batch:committed` wakeups), and `useShelfCare` all apply `book.syncChanges` payloads through the single shared `commitSyncChangesDelta` reconciler (`src/lib/reading-status-cache/syncChangesDelta.ts`) so `useEntityCacheStore`, `book.list`, `book.get`, `library.list`, `library.get`, and reading-shelf projections stay 100% consistent.
 5. **Global Instant Search (`Cmd+K` Command Palette):**
    - `CommandPaletteDialog` queries warm `useEntityCacheStore` (`librariesById` + `booksByKey`) synchronously at `0ms` for books, shelves, and actions, falling back after a `220ms` debounce to `trpcVanilla.readingTracker.searchUnified.query` only when online and local hits are sparse (`< 5`).
 

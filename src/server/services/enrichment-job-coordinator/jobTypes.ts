@@ -1,11 +1,15 @@
-import type {EnrichmentTier} from '../../../constants/enrichment';
-import type {CanonicalEnrichmentType} from '../../../schemas/enrichmentJob';
-import type {PerBookJobStage} from '../enrichmentService';
-import type {ProviderTelemetrySummary} from '../scheduler/globalProviderGovernor';
+import type {
+  EnrichmentBookStage,
+  EnrichmentTaskCounters,
+  ProviderBackpressureSummary,
+  StoredDagStageTelemetry,
+} from '../../../schemas/enrichmentJob';
+import type {EnrichmentKind} from '../../../types';
+import type {ProviderTelemetrySummary} from '../scheduler';
 
 export const JOB_LEASE_TTL_MS = 45_000;
 export const JOB_HEARTBEAT_INTERVAL_MS = 15_000;
-export const SSE_PROGRESS_THROTTLE_MS = 300;
+export const JOB_TELEMETRY_INTERVAL_MS = 1_000;
 export const SSE_TELEMETRY_DEBOUNCE_MS = 300;
 
 export type EnrichmentJobStatus =
@@ -13,49 +17,41 @@ export type EnrichmentJobStatus =
 
 export interface BookJobTelemetryEntry {
   bookId: string;
-  stage: PerBookJobStage;
+  stage: EnrichmentBookStage;
+  locked?: boolean;
+  activeKinds?: EnrichmentKind[];
+  completedKinds?: EnrichmentKind[];
   winningProviders?: Record<string, string>;
   updatedFields?: string[];
   error?: string;
   updatedAt: number;
 }
 
-export interface ActiveEnrichmentWave {
-  waveNumber: number;
-  totalWaves: number;
-  tier: EnrichmentTier;
-  remainingInWave: number;
-}
-
-export interface QueuedEnrichmentJobSpec {
-  enrichmentType: CanonicalEnrichmentType;
-  bookIds: string[];
-  overwrite?: boolean;
-  customGenres?: string[];
-  allowAiFallback?: boolean;
-}
-
 export interface EnrichmentJobSnapshot {
   jobId: string;
   libraryId: string;
   status: EnrichmentJobStatus;
-  enrichmentType: CanonicalEnrichmentType;
+  enrichmentTypes: EnrichmentKind[];
   totalBooks: number;
   completedBooks: number;
+  checkedBooks: number;
   failedBooks: number;
-  skippedBooks: number;
+  settledBooks: number;
+  taskCounters: EnrichmentTaskCounters;
+  dagStages: StoredDagStageTelemetry[];
+  lockedBookIds: string[];
+  skippedLockedBookIds?: string[];
+  backpressure: ProviderBackpressureSummary[];
   overwrite: boolean;
   cancelRequested?: boolean;
-  commitSeq?: number;
-  stageIndex?: number;
+  commitSeq: number;
+  stageIndex: number;
   lastError?: string;
-  queuedCount?: number;
   leaseOwnerId?: string;
   leaseExpiresAtMs?: number;
   startedAt: number;
   updatedAt: number;
   completedAt?: number;
-  activeWave?: ActiveEnrichmentWave;
   perBookStates: Record<string, BookJobTelemetryEntry>;
   providerTelemetry: ProviderTelemetrySummary;
   results: Array<Record<string, unknown>>;
@@ -64,38 +60,33 @@ export interface EnrichmentJobSnapshot {
 export type EnrichmentSseEvent =
   | {type: 'job:snapshot'; payload: EnrichmentJobSnapshot}
   | {
-      type: 'book:progress';
-      payload: {
-        jobId: string;
-        libraryId: string;
-        book: BookJobTelemetryEntry;
-        completedBooks: number;
-        failedBooks: number;
-        skippedBooks: number;
-        totalBooks: number;
-      };
-    }
-  | {
-      type: 'provider:telemetry';
-      payload: {
-        jobId: string;
-        libraryId: string;
-        telemetry: ProviderTelemetrySummary;
-      };
-    }
-  | {
       type: 'batch:committed';
       payload: {
         jobId: string;
         libraryId: string;
-        enrichmentType: CanonicalEnrichmentType;
+        kind: EnrichmentKind;
+        stageIndex: number;
         commitSeq: number;
-        results: Array<Record<string, unknown>>;
-        completedBooks: number;
-        failedBooks: number;
-        skippedBooks: number;
+        previewPatches: Array<Record<string, unknown>>;
+        releasedBookIds: string[];
+        bookUpdates: BookJobTelemetryEntry[];
         totalBooks: number;
-        activeWave?: ActiveEnrichmentWave;
+        completedBooks: number;
+        checkedBooks: number;
+        failedBooks: number;
+        settledBooks: number;
+        taskCounters: EnrichmentTaskCounters;
+        dagStages: StoredDagStageTelemetry[];
+        backpressure: ProviderBackpressureSummary[];
+      };
+    }
+  | {
+      type: 'job:telemetry';
+      payload: {
+        jobId: string;
+        libraryId: string;
+        backpressure: ProviderBackpressureSummary[];
+        providerTelemetry: ProviderTelemetrySummary;
       };
     }
   | {
@@ -103,22 +94,28 @@ export type EnrichmentSseEvent =
       payload: EnrichmentJobSnapshot;
     };
 
+export type JobLoopExitReason =
+  'completed' | 'cancelled' | 'failed' | 'fenced' | 'draining' | 'time_budget';
+
 export interface InternalJobState {
   jobId: string;
   uid: string;
   userEmail?: string;
   libraryId: string;
-  enrichmentType: CanonicalEnrichmentType;
+  enrichmentTypes: EnrichmentKind[];
   status: EnrichmentJobStatus;
   bookIds: string[];
   totalBooksBaseline: number;
   completedBooksBaseline: number;
+  checkedBooksBaseline: number;
   failedBooksBaseline: number;
-  skippedBooksBaseline: number;
   completedBookIds: Set<string>;
+  lockedBookIds: Set<string>;
   overwriteBookIds: Set<string>;
-  pendingQueue: string[];
-  queuedJobs: QueuedEnrichmentJobSpec[];
+  settledTaskKeys: Set<string>;
+  taskCounters: EnrichmentTaskCounters;
+  dagStages: StoredDagStageTelemetry[];
+  backpressure: ProviderBackpressureSummary[];
   overwrite: boolean;
   cancelRequested: boolean;
   fenced: boolean;
@@ -134,9 +131,9 @@ export interface InternalJobState {
   startedAt: number;
   updatedAt: number;
   completedAt?: number;
-  activeWave?: ActiveEnrichmentWave;
   perBookStates: Map<string, BookJobTelemetryEntry>;
   accumulatedResults: Array<Record<string, unknown>>;
   abortController: AbortController;
   txChain: Promise<unknown>;
+  completionPromise?: Promise<JobLoopExitReason>;
 }

@@ -8,7 +8,6 @@ import {catalogOrchestrator} from '../catalog';
 import * as adminModule from '../firebaseAdmin';
 import {deleteLibrary} from '../library/libraryCrudService';
 import {libraryMetadataCache} from '../library/libraryMetadataCache';
-import {metadataRegistry} from '../metadata';
 import {
   stageBooks,
   updateStagedBook,
@@ -58,17 +57,6 @@ describe('StagingService', () => {
       skippedProviders: [],
       respondedProviders: [],
     });
-    vi.spyOn(metadataRegistry, 'enrichBooksOnCreateFastTier').mockResolvedValue(
-      {
-        workingBooks: [],
-        updatesByBookId: new Map(),
-        standaloneSeriesBookIds: new Set(),
-        lowConfidenceGenreBookIds: new Set(),
-      },
-    );
-    vi.spyOn(metadataRegistry, 'enrichBooksOnCreateSlowTier').mockResolvedValue(
-      new Map(),
-    );
   });
 
   it('auto-enriches ISBN-only drafts from catalogs, flags duplicates against live shelf and pending peers, and enforces sourceExternalId idempotency', async () => {

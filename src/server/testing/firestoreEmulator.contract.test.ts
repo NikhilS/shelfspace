@@ -343,12 +343,32 @@ describe.runIf(HAS_EMULATOR)(
       const jobRef = libRef.collection('jobs').doc('job-ttl-1');
       await jobRef.set(
         enrichmentJobConverter.toFirestoreWrite(libId, 'job-ttl-1', {
-          enrichmentType: 'genre',
+          enrichmentTypes: ['genre'],
           status: 'completed',
           totalBooks: 1,
           completedBooks: 1,
+          checkedBooks: 0,
           failedBooks: 0,
-          skippedBooks: 0,
+          settledBooks: 1,
+          taskCounters: {
+            totalTasks: 1,
+            settledTasks: 1,
+            enrichedTasks: 1,
+            notApplicableTasks: 0,
+            unresolvedTasks: 0,
+            failedTasks: 0,
+          },
+          dagStages: [
+            {
+              stageIndex: 0,
+              kinds: ['genre'],
+              status: 'completed',
+              totalTasks: 1,
+              settledTasks: 1,
+              enrichedTasks: 1,
+            },
+          ],
+          lockedBookIds: [],
           overwrite: false,
           startedAt: nowMs,
           completedAt: nowMs,
@@ -356,6 +376,161 @@ describe.runIf(HAS_EMULATOR)(
         }),
       );
       expect((await jobRef.get()).data()?.expiresAt).toBeInstanceOf(Timestamp);
+    });
+
+    it('executes transactional lease takeover, zombie worker write fencing, and settledTaskKeys continuation on real Firestore Emulator', async () => {
+      const {
+        JOB_LEASE_TTL_MS,
+        persistJobSnapshotToFirestore,
+        tryClaimExpiredRemoteJob,
+      } = await import('../services/enrichment-job-coordinator');
+      const {globalProviderGovernor} = await import('../services/scheduler');
+
+      const libId = `${runNamespace}_lease_takeover`;
+      const jobId = 'job-emu-crash-1';
+      const nowMs = Date.now();
+      await db.collection('libraries').doc(libId).set({
+        name: 'Lease Takeover Emulator Shelf',
+        ownerId: 'u-emu',
+        bookCount: 2,
+      });
+
+      // Worker 1 persists Stage 0 completion, then crashes (leaseExpiresAtMs in the past)
+      await persistJobSnapshotToFirestore(
+        {
+          jobId,
+          libraryId: libId,
+          status: 'running',
+          enrichmentTypes: ['synopsis', 'genre'],
+          totalBooks: 2,
+          completedBooks: 0,
+          checkedBooks: 0,
+          failedBooks: 0,
+          settledBooks: 0,
+          taskCounters: {
+            totalTasks: 4,
+            settledTasks: 2,
+            enrichedTasks: 2,
+            notApplicableTasks: 0,
+            unresolvedTasks: 0,
+            failedTasks: 0,
+          },
+          dagStages: [
+            {
+              stageIndex: 0,
+              kinds: ['synopsis'],
+              status: 'completed',
+              totalTasks: 2,
+              settledTasks: 2,
+              enrichedTasks: 2,
+            },
+            {
+              stageIndex: 1,
+              kinds: ['genre'],
+              status: 'running',
+              totalTasks: 2,
+              settledTasks: 0,
+              enrichedTasks: 0,
+            },
+          ],
+          lockedBookIds: ['b1', 'b2'],
+          backpressure: [],
+          overwrite: false,
+          leaseOwnerId: 'worker-crashed-1',
+          leaseExpiresAtMs: nowMs - 15_000,
+          commitSeq: 1,
+          stageIndex: 1,
+          startedAt: nowMs - 45_000,
+          updatedAt: nowMs - 15_000,
+          perBookStates: {
+            b1: {
+              bookId: 'b1',
+              stage: 'running',
+              locked: true,
+              updatedAt: nowMs,
+            },
+            b2: {
+              bookId: 'b2',
+              stage: 'running',
+              locked: true,
+              updatedAt: nowMs,
+            },
+          },
+          providerTelemetry:
+            globalProviderGovernor.getTelemetrySummary('BATCH'),
+          results: [],
+        },
+        {
+          pendingBookIds: ['b1', 'b2'],
+          completedBookIds: [],
+          settledTaskKeys: ['b1:synopsis', 'b2:synopsis'],
+        },
+      );
+
+      // Concurrent takeover race after lease TTL expires: strictly ONE worker wins the transaction!
+      const afterLeaseExpiryMs = Date.now() + JOB_LEASE_TTL_MS + 1_000;
+      const [claim2, claim3] = await Promise.all([
+        tryClaimExpiredRemoteJob(libId, jobId, 'worker-2', afterLeaseExpiryMs),
+        tryClaimExpiredRemoteJob(libId, jobId, 'worker-3', afterLeaseExpiryMs),
+      ]);
+      const winners = [claim2, claim3].filter(Boolean);
+      expect(winners).toHaveLength(1);
+      const winningOwner = winners[0]!.claimedDoc.leaseOwnerId!;
+      expect(['worker-2', 'worker-3']).toContain(winningOwner);
+      expect(winners[0]!.settledTaskKeys).toEqual([
+        'b1:synopsis',
+        'b2:synopsis',
+      ]);
+
+      // Zombie write from crashed Worker 1 is fenced by Firestore transaction!
+      const fenced = await persistJobSnapshotToFirestore(
+        {
+          jobId,
+          libraryId: libId,
+          status: 'failed',
+          enrichmentTypes: ['synopsis', 'genre'],
+          totalBooks: 2,
+          completedBooks: 0,
+          checkedBooks: 0,
+          failedBooks: 2,
+          settledBooks: 2,
+          taskCounters: {
+            totalTasks: 4,
+            settledTasks: 4,
+            enrichedTasks: 2,
+            notApplicableTasks: 0,
+            unresolvedTasks: 0,
+            failedTasks: 2,
+          },
+          dagStages: [],
+          lockedBookIds: [],
+          backpressure: [],
+          overwrite: false,
+          commitSeq: 2,
+          stageIndex: 1,
+          leaseOwnerId: 'worker-crashed-1',
+          leaseExpiresAtMs: nowMs + 30_000,
+          startedAt: nowMs - 45_000,
+          updatedAt: nowMs,
+          perBookStates: {},
+          providerTelemetry:
+            globalProviderGovernor.getTelemetrySummary('BATCH'),
+          results: [],
+        },
+        {verifyLeaseOwnerId: 'worker-crashed-1'},
+      );
+      expect(fenced.fenced).toBe(true);
+
+      const finalDoc = (
+        await db
+          .collection('libraries')
+          .doc(libId)
+          .collection('jobs')
+          .doc(jobId)
+          .get()
+      ).data();
+      expect(finalDoc?.leaseOwnerId).toBe(winningOwner);
+      expect(finalDoc?.status).toBe('running');
     });
 
     it('drains 550 books sharing an identical sub-ms Timestamp across the 500-doc syncChanges page boundary with zero drops or loops', async () => {

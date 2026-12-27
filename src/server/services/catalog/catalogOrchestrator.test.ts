@@ -1,8 +1,5 @@
-import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {
-  ProviderQuotaScheduler,
-  ProviderSkippedError,
-} from '../scheduler/providerQuotaScheduler';
+import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
+import {ProviderQuotaScheduler, ProviderSkippedError} from '../scheduler';
 import {CatalogOrchestrator} from './catalogOrchestrator';
 import type {CatalogSourceProvider, ProviderBookHit} from './types';
 
@@ -45,6 +42,10 @@ function createMockProvider(
 describe('ProviderQuotaScheduler & CatalogOrchestrator', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe('ProviderQuotaScheduler', () => {
@@ -528,6 +529,112 @@ describe('ProviderQuotaScheduler & CatalogOrchestrator', () => {
       );
       expect(merged?.fieldSources?.coverImage).toBe('British Library Curated');
       expect(merged?.series).toBe('Chronicles of Carlingford #0');
+    });
+
+    it('never silently drops healthy BATCH providers when throttler queue wait exceeds 4.5s (regression test)', async () => {
+      vi.useFakeTimers();
+      const pacedScheduler = new ProviderQuotaScheduler({
+        providerId: 'apple-books',
+        displayName: 'Apple Books',
+        maxConcurrent: 1,
+        minSpacingMs: 3_000,
+        maxRequestsPerMinute: 20,
+        burstCapacity: 3,
+      });
+
+      const appleProvider = createMockProvider({
+        id: 'apple-books',
+        name: 'Apple Books',
+        scheduler: pacedScheduler,
+        searchByIsbn: vi.fn<CatalogSourceProvider['searchByIsbn']>(
+          async (isbn: string) => ({
+            providerId: 'apple-books',
+            providerName: 'Apple Books',
+            title: `Book ${isbn}`,
+            author: 'Author',
+            isbn,
+            synopsis:
+              'Full catalog synopsis delivered after patient throttler pacing beyond the retired 4.5s batch cutoff.',
+          }),
+        ),
+      });
+
+      const orchestrator = new CatalogOrchestrator([appleProvider]);
+
+      // Launch 3 concurrent BATCH ISBN lookups: lookup #3 waits 6,000ms (> 4,500ms)!
+      const p1 = orchestrator.searchByIsbn('9780140449136', {
+        priority: 'BATCH',
+        verifyCovers: false,
+      });
+      const p2 = orchestrator.searchByIsbn('9780140449266', {
+        priority: 'BATCH',
+        verifyCovers: false,
+      });
+      const p3 = orchestrator.searchByIsbn('9780140449181', {
+        priority: 'BATCH',
+        verifyCovers: false,
+      });
+
+      await vi.advanceTimersByTimeAsync(7_500);
+      const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+
+      expect(r1?.title).toBe('Book 9780140449136');
+      expect(r2?.title).toBe('Book 9780140449266');
+      expect(r3?.title).toBe('Book 9780140449181');
+      expect(appleProvider.searchByIsbn).toHaveBeenCalledTimes(3);
+      pacedScheduler.stop();
+    });
+
+    it('coalesces concurrent Stage 0 ISBN and query lookups across Synopsis and CoverImage into 1 upstream HTTP call per vendor', async () => {
+      let resolveVendor!: (hit: ProviderBookHit) => void;
+      const searchByIsbnSpy = vi.fn(
+        () =>
+          new Promise<ProviderBookHit>(resolve => {
+            resolveVendor = resolve;
+          }),
+      );
+
+      const googleProvider = createMockProvider({
+        id: 'google-books',
+        name: 'Google Books',
+        searchByIsbn: searchByIsbnSpy,
+      });
+      const orchestrator = new CatalogOrchestrator([googleProvider]);
+
+      // Simulate Stage 0 SynopsisMetadataProvider + CoverImageMetadataProvider querying the same ISBN concurrently
+      const synopsisLookup = orchestrator.searchByIsbn('978-0-441-17271-9', {
+        priority: 'BATCH',
+        verifyCovers: false,
+      });
+      const coverLookup = orchestrator.fetchCoverCandidates(
+        {isbn: '9780441172719', title: 'Dune', author: 'Frank Herbert'},
+        {priority: 'BATCH', verifyCovers: false},
+      );
+
+      await Promise.resolve();
+      expect(searchByIsbnSpy).toHaveBeenCalledTimes(1);
+
+      resolveVendor({
+        providerId: 'google-books',
+        providerName: 'Google Books',
+        title: 'Dune',
+        author: 'Frank Herbert',
+        isbn: '9780441172719',
+        synopsis:
+          'Set on the desert planet Arrakis, Dune follows Paul Atreides across ecology, prophecy, and empire.',
+        coverUrl: 'https://books.google.com/books/content?id=dune&zoom=2',
+        coverResolutionTier: 'high',
+      });
+
+      const [mergedBook, coverResult] = await Promise.all([
+        synopsisLookup,
+        coverLookup,
+      ]);
+      expect(searchByIsbnSpy).toHaveBeenCalledTimes(1);
+      expect(mergedBook?.synopsis).toContain('Arrakis');
+      expect(coverResult.candidates[0]?.url).toBe(
+        'https://books.google.com/books/content?id=dune&zoom=2',
+      );
     });
   });
 });

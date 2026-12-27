@@ -661,7 +661,7 @@ export function WorkbenchFormSkeleton({
   const showRealHeader = Boolean(isWarm && cachedLibrary);
   const title =
     variant === 'shelf-care'
-      ? 'Shelf Care & Metadata Audit'
+      ? 'Shelf Care'
       : variant === 'staging'
         ? 'Staging Queue'
         : 'Add Books';

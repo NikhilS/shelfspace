@@ -13,6 +13,7 @@ import {
   setLibraryPendingStagedCountInCaches,
 } from '../../lib/reading-status-cache';
 import {useAuth} from '../../stores/authStore';
+import {enrichmentLiveStore} from '../../stores/enrichmentLiveStore';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 
 const MAX_CONCURRENT_IMAGE_UPLOADS = 3;
@@ -330,6 +331,13 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
           },
           bookCountDelta: 1,
         });
+      }
+
+      if (!isReadingMode && effectiveLibraryId && batchRes.enrichmentJob) {
+        enrichmentLiveStore.notifyServerStartedJob(
+          effectiveLibraryId,
+          batchRes.enrichmentJob,
+        );
       }
 
       triggerHaptics(20);

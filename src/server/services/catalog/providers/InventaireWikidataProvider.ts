@@ -4,7 +4,7 @@ import {
   normalizeIsbn,
   normalizeText,
 } from '../../../../lib/utils';
-import {ProviderQuotaScheduler} from '../../scheduler/providerQuotaScheduler';
+import {getUpstreamThrottler} from '../../scheduler';
 import {
   type CatalogQuery,
   type CatalogSourceProvider,
@@ -66,14 +66,7 @@ export class InventaireWikidataProvider implements CatalogSourceProvider {
     structuredSeries: true,
   };
 
-  readonly scheduler = new ProviderQuotaScheduler({
-    providerId: 'inventaire-wikidata',
-    maxConcurrent: 2,
-    minSpacingMs: 350,
-    maxRequestsPerMinute: 30,
-    burstCapacity: 4,
-    defaultCooldownMs: 15_000,
-  });
+  readonly scheduler = getUpstreamThrottler('inventaire-wikidata');
 
   isAvailable(): boolean {
     return true;

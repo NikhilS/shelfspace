@@ -5,26 +5,25 @@ import {
   validateFirestoreWritePayload,
 } from '../../../schemas/common';
 import {
+  type EnrichmentTaskCounters,
   storedEnrichmentJobDocSchema,
-  type CanonicalEnrichmentType,
   type StoredEnrichmentJobDoc,
 } from '../../../schemas/enrichmentJob';
+import {serverLogger} from '../../logging/logger';
 import {normalizeFirestoreTimestamp} from '../book';
 import {getAdminDb} from '../firebaseAdmin';
-import {globalProviderGovernor} from '../scheduler/globalProviderGovernor';
+import {globalProviderGovernor} from '../scheduler';
 import {
   type BookJobTelemetryEntry,
   type EnrichmentJobSnapshot,
   type InternalJobState,
   JOB_LEASE_TTL_MS,
-  type QueuedEnrichmentJobSpec,
 } from './jobTypes';
-import {serverLogger} from '../../logging/logger';
 
 const MAX_PERSISTED_BOOK_STATES = 500;
 const MAX_PERSISTED_BOOK_ID_ARRAY = 5000;
-const MAX_QUEUED_JOBS = 16;
-export const ENRICHMENT_JOB_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const MAX_PERSISTED_SETTLED_TASK_KEYS = 20000;
+export const ENRICHMENT_JOB_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 function toFirestoreTtlTimestamp(ms: number): unknown {
   const timestampCtor = (
@@ -37,125 +36,25 @@ function toFirestoreTtlTimestamp(ms: number): unknown {
 }
 
 export function isTerminalBookStage(stage: string): boolean {
-  return stage === 'completed' || stage === 'skipped' || stage === 'failed';
+  return stage === 'completed' || stage === 'unchanged' || stage === 'failed';
 }
 
 function countTerminalBookStages(
   states: Record<string, BookJobTelemetryEntry>,
-): {completed: number; failed: number; skipped: number} {
+): {completed: number; checked: number; failed: number} {
   let completed = 0;
+  let checked = 0;
   let failed = 0;
-  let skipped = 0;
   for (const entry of Object.values(states)) {
     if (entry.stage === 'completed') {
       completed++;
+    } else if (entry.stage === 'unchanged') {
+      checked++;
     } else if (entry.stage === 'failed') {
       failed++;
-    } else if (entry.stage === 'skipped') {
-      skipped++;
     }
   }
-  return {completed, failed, skipped};
-}
-
-export function mergeQueuedJobsList(
-  existing: readonly QueuedEnrichmentJobSpec[] | undefined,
-  incoming: readonly QueuedEnrichmentJobSpec[] | undefined,
-): QueuedEnrichmentJobSpec[] {
-  const byType = new Map<CanonicalEnrichmentType, QueuedEnrichmentJobSpec>();
-  const addSpec = (spec: QueuedEnrichmentJobSpec) => {
-    const cleanIds = Array.from(
-      new Set(
-        (spec.bookIds || []).map(id => String(id).trim()).filter(Boolean),
-      ),
-    ).slice(0, MAX_PERSISTED_BOOK_ID_ARRAY);
-    if (cleanIds.length === 0) {
-      return;
-    }
-    const prev = byType.get(spec.enrichmentType);
-    if (!prev) {
-      byType.set(spec.enrichmentType, {
-        enrichmentType: spec.enrichmentType,
-        bookIds: cleanIds,
-        ...(spec.overwrite ? {overwrite: true} : {}),
-        ...(spec.customGenres && spec.customGenres.length > 0
-          ? {customGenres: spec.customGenres.slice(0, 100)}
-          : {}),
-        ...(spec.allowAiFallback !== undefined
-          ? {allowAiFallback: spec.allowAiFallback}
-          : {}),
-      });
-    } else {
-      const mergedIds = Array.from(
-        new Set([...prev.bookIds, ...cleanIds]),
-      ).slice(0, MAX_PERSISTED_BOOK_ID_ARRAY);
-      byType.set(spec.enrichmentType, {
-        ...prev,
-        bookIds: mergedIds,
-        ...(prev.overwrite || spec.overwrite ? {overwrite: true} : {}),
-        ...(spec.allowAiFallback !== undefined
-          ? {allowAiFallback: spec.allowAiFallback}
-          : {}),
-      });
-    }
-  };
-
-  for (const spec of existing ?? []) {
-    addSpec(spec);
-  }
-  for (const spec of incoming ?? []) {
-    addSpec(spec);
-  }
-
-  return Array.from(byType.values()).slice(0, MAX_QUEUED_JOBS);
-}
-
-function absorbRemotePendingBookIds(
-  job: InternalJobState,
-  stored: StoredEnrichmentJobDoc,
-  nowMs: number,
-): string[] {
-  const absorbed: string[] = [];
-  if (stored.overwriteBookIds && stored.overwriteBookIds.length > 0) {
-    for (const id of stored.overwriteBookIds) {
-      job.overwriteBookIds.add(id);
-    }
-  }
-  if (stored.queuedJobs && stored.queuedJobs.length > 0) {
-    job.queuedJobs = mergeQueuedJobsList(job.queuedJobs, stored.queuedJobs);
-  }
-  if (!stored.pendingBookIds || stored.pendingBookIds.length === 0) {
-    return absorbed;
-  }
-  const knownPending = new Set(job.pendingQueue);
-  const knownBookIds = new Set(job.bookIds);
-  for (const id of stored.pendingBookIds) {
-    const existingState = job.perBookStates.get(id);
-    const alreadyDone =
-      job.completedBookIds.has(id) ||
-      (existingState !== undefined && isTerminalBookStage(existingState.stage));
-    // Only absorb genuinely new IDs merged by a remote replica (not already in this worker's active wave)
-    if (!alreadyDone && !knownBookIds.has(id) && !knownPending.has(id)) {
-      knownPending.add(id);
-      knownBookIds.add(id);
-      job.bookIds.push(id);
-      job.pendingQueue.push(id);
-      absorbed.push(id);
-      if (!existingState) {
-        job.perBookStates.set(id, {
-          bookId: id,
-          stage: 'queued',
-          updatedAt: nowMs,
-        });
-      }
-    }
-  }
-  job.totalBooksBaseline = Math.max(
-    job.totalBooksBaseline,
-    stored.totalBooks,
-    job.bookIds.length,
-  );
-  return absorbed;
+  return {completed, checked, failed};
 }
 
 function trimPerBookStatesForFirestore(
@@ -172,6 +71,14 @@ function trimPerBookStatesForFirestore(
     bounded[bookId] = entry;
   }
   return bounded;
+}
+
+export function isLegacyPreCutoverJobDoc(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') {
+    return true;
+  }
+  const rec = raw as Record<string, unknown>;
+  return !Array.isArray(rec.enrichmentTypes);
 }
 
 export const enrichmentJobConverter = {
@@ -191,13 +98,15 @@ export const enrichmentJobConverter = {
     const boundedCompleted = input.completedBookIds
       ? input.completedBookIds.slice(0, MAX_PERSISTED_BOOK_ID_ARRAY)
       : undefined;
+    const boundedLocked = input.lockedBookIds
+      ? input.lockedBookIds.slice(0, MAX_PERSISTED_BOOK_ID_ARRAY)
+      : undefined;
     const boundedOverwriteIds = input.overwriteBookIds
       ? input.overwriteBookIds.slice(0, MAX_PERSISTED_BOOK_ID_ARRAY)
       : undefined;
-    const boundedQueuedJobs =
-      input.queuedJobs && input.queuedJobs.length > 0
-        ? input.queuedJobs.slice(0, MAX_QUEUED_JOBS)
-        : undefined;
+    const boundedSettledTaskKeys = input.settledTaskKeys
+      ? input.settledTaskKeys.slice(0, MAX_PERSISTED_SETTLED_TASK_KEYS)
+      : undefined;
 
     const payload: StoredEnrichmentJobDoc = {
       id: jobId,
@@ -208,12 +117,25 @@ export const enrichmentJobConverter = {
       ...(input.leaseExpiresAtMs !== undefined
         ? {leaseExpiresAtMs: input.leaseExpiresAtMs}
         : {}),
-      enrichmentType: input.enrichmentType,
+      enrichmentTypes: input.enrichmentTypes,
       status: input.status,
       totalBooks: input.totalBooks,
       completedBooks: input.completedBooks,
+      ...(input.checkedBooks !== undefined
+        ? {checkedBooks: input.checkedBooks}
+        : {}),
       failedBooks: input.failedBooks,
-      skippedBooks: input.skippedBooks,
+      ...(input.settledBooks !== undefined
+        ? {settledBooks: input.settledBooks}
+        : {}),
+      taskCounters: {...input.taskCounters},
+      dagStages: input.dagStages.map(s => ({...s, kinds: [...s.kinds]})),
+      ...(boundedLocked && boundedLocked.length > 0
+        ? {lockedBookIds: boundedLocked}
+        : {}),
+      ...(input.backpressure && input.backpressure.length > 0
+        ? {backpressure: input.backpressure.map(b => ({...b}))}
+        : {}),
       overwrite: input.overwrite,
       cancelRequested: Boolean(input.cancelRequested),
       ...(input.commitSeq !== undefined ? {commitSeq: input.commitSeq} : {}),
@@ -226,14 +148,15 @@ export const enrichmentJobConverter = {
       ...(boundedOverwriteIds && boundedOverwriteIds.length > 0
         ? {overwriteBookIds: boundedOverwriteIds}
         : {}),
-      ...(boundedQueuedJobs ? {queuedJobs: boundedQueuedJobs} : {}),
+      ...(boundedSettledTaskKeys && boundedSettledTaskKeys.length > 0
+        ? {settledTaskKeys: boundedSettledTaskKeys}
+        : {}),
       ...(input.customGenres && input.customGenres.length > 0
         ? {customGenres: input.customGenres.slice(0, 100)}
         : {}),
       ...(input.allowAiFallback !== undefined
         ? {allowAiFallback: input.allowAiFallback}
         : {}),
-      ...(input.activeWave ? {activeWave: {...input.activeWave}} : {}),
       ...(boundedStates ? {perBookStates: boundedStates} : {}),
       startedAt: input.startedAt,
       ...(input.completedAt !== undefined
@@ -279,15 +202,6 @@ export const enrichmentJobConverter = {
     } else {
       delete candidate.expiresAt;
     }
-    if (
-      Object.prototype.hasOwnProperty.call(raw, 'leaseOwnerInstanceId') &&
-      typeof raw.leaseOwnerInstanceId === 'string'
-    ) {
-      if (!candidate.leaseOwnerId) {
-        candidate.leaseOwnerId = raw.leaseOwnerInstanceId;
-      }
-      delete candidate.leaseOwnerInstanceId;
-    }
     for (const key of Object.keys(candidate)) {
       if (candidate[key] === undefined) {
         delete candidate[key];
@@ -309,23 +223,29 @@ export const enrichmentJobConverter = {
 export function storedDocToSnapshot(
   doc: StoredEnrichmentJobDoc,
 ): EnrichmentJobSnapshot {
+  const checkedBooks = doc.checkedBooks ?? 0;
+  const settledBooks =
+    doc.settledBooks ?? doc.completedBooks + checkedBooks + doc.failedBooks;
   return {
     jobId: doc.id || 'unknown_job',
     libraryId: doc.libraryId,
     status: doc.status,
-    enrichmentType: doc.enrichmentType,
+    enrichmentTypes: [...doc.enrichmentTypes],
     totalBooks: doc.totalBooks,
     completedBooks: doc.completedBooks,
+    checkedBooks,
     failedBooks: doc.failedBooks,
-    skippedBooks: doc.skippedBooks,
+    settledBooks,
+    taskCounters: {...doc.taskCounters},
+    dagStages: doc.dagStages.map(s => ({...s, kinds: [...s.kinds]})),
+    lockedBookIds:
+      doc.status === 'running' ? [...(doc.lockedBookIds ?? [])] : [],
+    backpressure: (doc.backpressure ?? []).map(b => ({...b})),
     overwrite: doc.overwrite,
     cancelRequested: Boolean(doc.cancelRequested),
     commitSeq: doc.commitSeq ?? 0,
-    ...(doc.stageIndex !== undefined ? {stageIndex: doc.stageIndex} : {}),
+    stageIndex: doc.stageIndex ?? 0,
     ...(doc.lastError ? {lastError: doc.lastError} : {}),
-    ...(doc.queuedJobs && doc.queuedJobs.length > 0
-      ? {queuedCount: doc.queuedJobs.length}
-      : {}),
     ...(doc.leaseOwnerId ? {leaseOwnerId: doc.leaseOwnerId} : {}),
     ...(doc.leaseExpiresAtMs !== undefined
       ? {leaseExpiresAtMs: doc.leaseExpiresAtMs}
@@ -333,7 +253,6 @@ export function storedDocToSnapshot(
     startedAt: doc.startedAt,
     updatedAt: doc.updatedAtMs,
     ...(doc.completedAt !== undefined ? {completedAt: doc.completedAt} : {}),
-    ...(doc.activeWave ? {activeWave: {...doc.activeWave}} : {}),
     perBookStates: doc.perBookStates ? {...doc.perBookStates} : {},
     providerTelemetry: globalProviderGovernor.getTelemetrySummary('BATCH'),
     results: [],
@@ -343,66 +262,59 @@ export function storedDocToSnapshot(
 export function computeUnfinishedBookIdsForJob(
   job: InternalJobState,
 ): string[] {
-  const seen = new Set<string>();
   const unfinished: string[] = [];
-
   for (const id of job.bookIds) {
-    if (seen.has(id) || job.completedBookIds.has(id)) {
+    if (job.completedBookIds.has(id)) {
       continue;
     }
-    seen.add(id);
     const entry = job.perBookStates.get(id);
     if (!entry || !isTerminalBookStage(entry.stage)) {
       unfinished.push(id);
     }
   }
-
-  for (const id of job.pendingQueue) {
-    if (seen.has(id) || job.completedBookIds.has(id)) {
-      continue;
-    }
-    seen.add(id);
-    const entry = job.perBookStates.get(id);
-    if (!entry || !isTerminalBookStage(entry.stage)) {
-      unfinished.push(id);
-    }
-  }
-
   return unfinished;
 }
 
 export function computeJobProgressCounters(job: InternalJobState): {
   totalBooks: number;
   completedBooks: number;
+  checkedBooks: number;
   failedBooks: number;
-  skippedBooks: number;
+  settledBooks: number;
 } {
   let countedCompleted = 0;
+  let countedChecked = 0;
   let countedFailed = 0;
-  let countedSkipped = 0;
   let unfinishedInMap = 0;
 
   for (const entry of job.perBookStates.values()) {
     if (entry.stage === 'completed') {
       countedCompleted++;
+    } else if (entry.stage === 'unchanged') {
+      countedChecked++;
     } else if (entry.stage === 'failed') {
       countedFailed++;
-    } else if (entry.stage === 'skipped') {
-      countedSkipped++;
     } else {
       unfinishedInMap++;
     }
   }
 
   const completedBooks = job.completedBooksBaseline + countedCompleted;
+  const checkedBooks = job.checkedBooksBaseline + countedChecked;
   const failedBooks = job.failedBooksBaseline + countedFailed;
-  const skippedBooks = job.skippedBooksBaseline + countedSkipped;
+  const settledBooks = completedBooks + checkedBooks + failedBooks;
   const totalBooks = Math.max(
     job.totalBooksBaseline,
     job.bookIds.length,
-    completedBooks + failedBooks + skippedBooks + unfinishedInMap,
+    settledBooks + unfinishedInMap,
   );
-  return {totalBooks, completedBooks, failedBooks, skippedBooks};
+  return {
+    totalBooks,
+    completedBooks,
+    checkedBooks,
+    failedBooks,
+    settledBooks,
+  };
 }
 
 export function serializeJobTx<Result>(
@@ -418,10 +330,9 @@ export function serializeJobTx<Result>(
 }
 
 export function buildJobSnapshot(job: InternalJobState): EnrichmentJobSnapshot {
-  const {totalBooks, completedBooks, failedBooks, skippedBooks} =
+  const {totalBooks, completedBooks, checkedBooks, failedBooks, settledBooks} =
     computeJobProgressCounters(job);
   const perBookRecord: Record<string, BookJobTelemetryEntry> = {};
-
   for (const [bookId, entry] of job.perBookStates.entries()) {
     perBookRecord[bookId] = entry;
   }
@@ -430,18 +341,23 @@ export function buildJobSnapshot(job: InternalJobState): EnrichmentJobSnapshot {
     jobId: job.jobId,
     libraryId: job.libraryId,
     status: job.status,
-    enrichmentType: job.enrichmentType,
+    enrichmentTypes: [...job.enrichmentTypes],
     totalBooks,
     completedBooks,
+    checkedBooks,
     failedBooks,
-    skippedBooks,
+    settledBooks,
+    taskCounters: {...job.taskCounters},
+    dagStages: job.dagStages.map(s => ({...s, kinds: [...s.kinds]})),
+    lockedBookIds:
+      job.status === 'running' ? Array.from(job.lockedBookIds) : [],
+    backpressure: job.backpressure.map(b => ({...b})),
     overwrite: job.overwrite,
     cancelRequested: job.cancelRequested,
     commitSeq: job.commitSeq,
     stageIndex: job.stageIndex,
     ...(job.lastError ? {lastError: job.lastError} : {}),
-    ...(job.queuedJobs.length > 0 ? {queuedCount: job.queuedJobs.length} : {}),
-    ...(job.status === 'running'
+    ...(job.status === 'running' && job.leaseOwnerId
       ? {
           leaseOwnerId: job.leaseOwnerId,
           leaseExpiresAtMs: job.leaseExpiresAtMs,
@@ -449,11 +365,10 @@ export function buildJobSnapshot(job: InternalJobState): EnrichmentJobSnapshot {
       : {}),
     startedAt: job.startedAt,
     updatedAt: job.updatedAt,
-    completedAt: job.completedAt,
-    ...(job.activeWave ? {activeWave: {...job.activeWave}} : {}),
+    ...(job.completedAt !== undefined ? {completedAt: job.completedAt} : {}),
     perBookStates: perBookRecord,
     providerTelemetry: globalProviderGovernor.getTelemetrySummary('BATCH'),
-    results: [],
+    results: [...job.accumulatedResults],
   };
 }
 
@@ -484,11 +399,11 @@ function isUnavailableOrUnconfiguredFirestoreError(err: unknown): boolean {
 export interface PersistJobMetadata {
   ownerUid?: string;
   ownerEmail?: string;
-  knownBookIds?: string[];
   pendingBookIds?: string[];
   completedBookIds?: string[];
+  lockedBookIds?: string[];
   overwriteBookIds?: string[];
-  queuedJobs?: QueuedEnrichmentJobSpec[];
+  settledTaskKeys?: string[];
   customGenres?: string[];
   allowAiFallback?: boolean;
   verifyLeaseOwnerId?: string;
@@ -502,17 +417,13 @@ export interface PersistJobMetadata {
 export interface PersistJobResult {
   fenced: boolean;
   cancelled: boolean;
-  reenteredRunning: boolean;
-  absorbedBookIds: string[];
-  absorbedQueuedJobs: QueuedEnrichmentJobSpec[];
   commitSeq: number;
 }
 
 /**
- * Atomically persists job progress, lease heartbeat renewal, `commitSeq`, and
- * late-merged `pendingBookIds` inside a single Firestore transaction.
- * If another replica merged new `pendingBookIds` before our final commit, this
- * transaction re-enters `'running'` so merged work is never silently dropped.
+ * Atomically persists multi-kind DAG job progress, per-book lock state, lease
+ * heartbeat renewal, and `commitSeq` inside a single Firestore transaction,
+ * fencing stale workers whose lease was claimed by another replica.
  */
 export async function persistJobSnapshotToFirestore(
   snapshot: EnrichmentJobSnapshot,
@@ -523,9 +434,6 @@ export async function persistJobSnapshotToFirestore(
     return {
       fenced: false,
       cancelled: false,
-      reenteredRunning: false,
-      absorbedBookIds: [],
-      absorbedQueuedJobs: [],
       commitSeq: defaultSeq,
     };
   }
@@ -541,13 +449,17 @@ export async function persistJobSnapshotToFirestore(
     return await db.runTransaction(async tx => {
       const now = Date.now();
       const existingSnap = await tx.get(jobRef);
-      const existing = existingSnap.exists
-        ? enrichmentJobConverter.fromFirestore(
-            snapshot.libraryId,
-            existingSnap.id,
-            existingSnap.data() || {},
-          )
+      const rawExisting = existingSnap.exists
+        ? existingSnap.data() || {}
         : null;
+      const existing =
+        rawExisting && !isLegacyPreCutoverJobDoc(rawExisting)
+          ? enrichmentJobConverter.fromFirestore(
+              snapshot.libraryId,
+              existingSnap.id,
+              rawExisting,
+            )
+          : null;
 
       if (meta.verifyLeaseOwnerId && existing) {
         const isStolenByOther =
@@ -563,9 +475,6 @@ export async function persistJobSnapshotToFirestore(
           return {
             fenced: true,
             cancelled: false,
-            reenteredRunning: false,
-            absorbedBookIds: [],
-            absorbedQueuedJobs: [],
             commitSeq: existing.commitSeq ?? defaultSeq,
           };
         }
@@ -577,9 +486,6 @@ export async function persistJobSnapshotToFirestore(
           return {
             fenced: false,
             cancelled: true,
-            reenteredRunning: false,
-            absorbedBookIds: [],
-            absorbedQueuedJobs: [],
             commitSeq: existing.commitSeq ?? defaultSeq,
           };
         }
@@ -599,73 +505,27 @@ export async function persistJobSnapshotToFirestore(
         ...(existing?.overwriteBookIds ?? []),
         ...(meta.overwriteBookIds ?? []),
       ]);
+      const settledTaskSet = new Set<string>([
+        ...(existing?.settledTaskKeys ?? []),
+        ...(meta.settledTaskKeys ?? []),
+      ]);
 
-      const mergedQueuedJobs = mergeQueuedJobsList(
-        existing?.queuedJobs,
-        meta.queuedJobs,
-      );
-
-      let mergedPendingIds = [...(meta.pendingBookIds ?? [])].filter(
+      const pendingIds = (meta.pendingBookIds ?? []).filter(
         id => !completedSet.has(id),
       );
-      let mergedTotalBooks = Math.max(
-        snapshot.totalBooks,
-        existing?.totalBooks ?? 0,
-      );
-      const mergedPerBookStates = {...snapshot.perBookStates};
-      const absorbedBookIds: string[] = [];
+      const lockedIds =
+        nonIdleStatus === 'running'
+          ? (meta.lockedBookIds ?? snapshot.lockedBookIds).filter(
+              id => !completedSet.has(id),
+            )
+          : [];
 
-      if (
-        existing?.pendingBookIds &&
-        existing.pendingBookIds.length > 0 &&
-        snapshot.status !== 'cancelled'
-      ) {
-        const pendingSet = new Set(mergedPendingIds);
-        const knownSet = new Set(meta.knownBookIds ?? []);
-        for (const remoteId of existing.pendingBookIds) {
-          if (completedSet.has(remoteId)) {
-            continue;
-          }
-          const existingEntry = mergedPerBookStates[remoteId];
-          if (existingEntry && isTerminalBookStage(existingEntry.stage)) {
-            continue;
-          }
-          if (!pendingSet.has(remoteId) && !knownSet.has(remoteId)) {
-            pendingSet.add(remoteId);
-            absorbedBookIds.push(remoteId);
-            if (!existingEntry) {
-              mergedPerBookStates[remoteId] = {
-                bookId: remoteId,
-                stage: 'queued',
-                updatedAt: now,
-              };
-            }
-          }
-        }
-        if (absorbedBookIds.length > 0) {
-          mergedPendingIds = Array.from(pendingSet);
-          mergedTotalBooks = Math.max(
-            mergedTotalBooks,
-            existing.totalBooks,
-            completedSet.size + mergedPendingIds.length,
-          );
-        }
-      }
-
-      // If we were about to mark the job completed or failed, but a remote replica
-      // merged new unfinished pendingBookIds concurrently, re-enter 'running'!
-      const reenteredRunning =
-        (nonIdleStatus === 'completed' || nonIdleStatus === 'failed') &&
-        absorbedBookIds.length > 0;
-      const effectiveStatus: StoredEnrichmentJobDoc['status'] = reenteredRunning
-        ? 'running'
-        : nonIdleStatus;
       const effectiveLeaseOwnerId =
-        effectiveStatus === 'running' && !meta.unleased
+        nonIdleStatus === 'running' && !meta.unleased
           ? (meta.verifyLeaseOwnerId ?? snapshot.leaseOwnerId)
           : undefined;
       const effectiveLeaseExpiresAtMs =
-        effectiveStatus === 'running'
+        nonIdleStatus === 'running'
           ? meta.unleased
             ? 0
             : now + JOB_LEASE_TTL_MS
@@ -682,31 +542,33 @@ export async function persistJobSnapshotToFirestore(
           ownerEmail: meta.ownerEmail ?? existing?.ownerEmail,
           leaseOwnerId: effectiveLeaseOwnerId,
           leaseExpiresAtMs: effectiveLeaseExpiresAtMs,
-          enrichmentType: snapshot.enrichmentType,
-          status: effectiveStatus,
-          totalBooks: mergedTotalBooks,
+          enrichmentTypes: snapshot.enrichmentTypes,
+          status: nonIdleStatus,
+          totalBooks: snapshot.totalBooks,
           completedBooks: snapshot.completedBooks,
+          checkedBooks: snapshot.checkedBooks,
           failedBooks: snapshot.failedBooks,
-          skippedBooks: snapshot.skippedBooks,
+          settledBooks: snapshot.settledBooks,
+          taskCounters: snapshot.taskCounters,
+          dagStages: snapshot.dagStages,
+          lockedBookIds: lockedIds,
+          backpressure:
+            nonIdleStatus === 'running' ? snapshot.backpressure : [],
           overwrite: snapshot.overwrite,
           cancelRequested: Boolean(snapshot.cancelRequested),
           commitSeq: nextCommitSeq,
           stageIndex: meta.stageIndex ?? snapshot.stageIndex,
           lastError: meta.lastError ?? snapshot.lastError,
-          pendingBookIds:
-            effectiveStatus === 'running' ? mergedPendingIds : undefined,
+          pendingBookIds: nonIdleStatus === 'running' ? pendingIds : undefined,
           completedBookIds: Array.from(completedSet),
           overwriteBookIds: Array.from(overwriteSet),
-          queuedJobs:
-            effectiveStatus === 'running' ? mergedQueuedJobs : undefined,
+          settledTaskKeys: Array.from(settledTaskSet),
           customGenres: meta.customGenres ?? existing?.customGenres,
           allowAiFallback: meta.allowAiFallback ?? existing?.allowAiFallback,
-          activeWave:
-            effectiveStatus === 'running' ? snapshot.activeWave : undefined,
-          perBookStates: mergedPerBookStates,
+          perBookStates: snapshot.perBookStates,
           startedAt: snapshot.startedAt,
           completedAt:
-            effectiveStatus === 'running' ? undefined : snapshot.completedAt,
+            nonIdleStatus === 'running' ? undefined : snapshot.completedAt,
           updatedAtMs: Math.max(now, snapshot.updatedAt),
         },
       );
@@ -715,9 +577,6 @@ export async function persistJobSnapshotToFirestore(
       return {
         fenced: false,
         cancelled: false,
-        reenteredRunning,
-        absorbedBookIds,
-        absorbedQueuedJobs: mergedQueuedJobs,
         commitSeq: nextCommitSeq,
       };
     });
@@ -734,9 +593,6 @@ export async function persistJobSnapshotToFirestore(
     return {
       fenced: false,
       cancelled: false,
-      reenteredRunning: false,
-      absorbedBookIds: [],
-      absorbedQueuedJobs: [],
       commitSeq: defaultSeq,
     };
   }
@@ -758,16 +614,79 @@ export async function readLatestStoredJob(
       return null;
     }
     const docSnap = snap.docs[0];
-    return enrichmentJobConverter.fromFirestore(
-      libraryId,
-      docSnap.id,
-      docSnap.data() || {},
-    );
+    const raw = docSnap.data() || {};
+    if (isLegacyPreCutoverJobDoc(raw)) {
+      return null;
+    }
+    return enrichmentJobConverter.fromFirestore(libraryId, docSnap.id, raw);
   } catch (err) {
     if (err instanceof SchemaValidationError) {
       throw err;
     }
     return null;
+  }
+}
+
+export async function readRecentRunningStoredJobs(
+  libraryId: string,
+  options?: {allowUnleased?: boolean; nowMs?: number},
+): Promise<StoredEnrichmentJobDoc[]> {
+  const nowMs = options?.nowMs ?? Date.now();
+  try {
+    const db = getAdminDb();
+    const snap = await db
+      .collection('libraries')
+      .doc(libraryId)
+      .collection('jobs')
+      .orderBy('startedAt', 'desc')
+      .limit(5)
+      .get();
+    if (snap.empty || snap.docs.length === 0) {
+      return [];
+    }
+    const active: StoredEnrichmentJobDoc[] = [];
+    for (const docSnap of snap.docs) {
+      const raw = docSnap.data() || {};
+      if (isLegacyPreCutoverJobDoc(raw)) {
+        continue;
+      }
+      const parsed = enrichmentJobConverter.fromFirestore(
+        libraryId,
+        docSnap.id,
+        raw,
+      );
+      if (parsed.status !== 'running' || parsed.cancelRequested) {
+        continue;
+      }
+      const hasHealthyLease =
+        typeof parsed.leaseExpiresAtMs === 'number' &&
+        parsed.leaseExpiresAtMs > nowMs;
+      const isPendingUnleased =
+        Boolean(options?.allowUnleased) &&
+        !parsed.leaseOwnerId &&
+        (parsed.leaseExpiresAtMs === undefined ||
+          parsed.leaseExpiresAtMs === 0);
+      if (hasHealthyLease || isPendingUnleased) {
+        active.push(parsed);
+      }
+    }
+    return active;
+  } catch (err) {
+    if (err instanceof SchemaValidationError) {
+      throw err;
+    }
+    const latest = await readLatestStoredJob(libraryId);
+    if (!latest || latest.status !== 'running' || latest.cancelRequested) {
+      return [];
+    }
+    const hasHealthyLease =
+      typeof latest.leaseExpiresAtMs === 'number' &&
+      latest.leaseExpiresAtMs > nowMs;
+    const isPendingUnleased =
+      Boolean(options?.allowUnleased) &&
+      !latest.leaseOwnerId &&
+      (latest.leaseExpiresAtMs === undefined || latest.leaseExpiresAtMs === 0);
+    return hasHealthyLease || isPendingUnleased ? [latest] : [];
   }
 }
 
@@ -791,10 +710,14 @@ export async function renewJobLeaseInFirestore(
       if (!snap.exists) {
         return {cancelled: false, fenced: false};
       }
+      const raw = snap.data() || {};
+      if (isLegacyPreCutoverJobDoc(raw)) {
+        return {cancelled: false, fenced: false};
+      }
       const stored = enrichmentJobConverter.fromFirestore(
         job.libraryId,
         snap.id,
-        snap.data() || {},
+        raw,
       );
       const now = Date.now();
       if (stored.cancelRequested || stored.status === 'cancelled') {
@@ -811,21 +734,22 @@ export async function renewJobLeaseInFirestore(
         return {cancelled: false, fenced: false};
       }
 
-      absorbRemotePendingBookIds(job, stored, now);
-
       const nextLeaseExpiresAtMs = now + JOB_LEASE_TTL_MS;
       const updatedPayload = enrichmentJobConverter.toFirestoreWrite(
         job.libraryId,
         job.jobId,
         {
           ...stored,
-          totalBooks: Math.max(stored.totalBooks, job.totalBooksBaseline),
           leaseOwnerId: workerId,
           leaseExpiresAtMs: nextLeaseExpiresAtMs,
           pendingBookIds: computeUnfinishedBookIdsForJob(job),
           completedBookIds: Array.from(job.completedBookIds),
+          lockedBookIds: Array.from(job.lockedBookIds),
           overwriteBookIds: Array.from(job.overwriteBookIds),
-          queuedJobs: job.queuedJobs,
+          settledTaskKeys: Array.from(job.settledTaskKeys),
+          taskCounters: job.taskCounters,
+          dagStages: job.dagStages,
+          backpressure: job.backpressure,
           commitSeq: Math.max(stored.commitSeq ?? 0, job.commitSeq),
           updatedAtMs: now,
         },
@@ -865,10 +789,14 @@ export async function checkCrossReplicaCancellationOrFence(
     if (!docSnap.exists) {
       return 'active';
     }
+    const raw = docSnap.data() || {};
+    if (isLegacyPreCutoverJobDoc(raw)) {
+      return 'active';
+    }
     const stored = enrichmentJobConverter.fromFirestore(
       job.libraryId,
       docSnap.id,
-      docSnap.data() || {},
+      raw,
     );
     const now = Date.now();
     if (
@@ -881,7 +809,6 @@ export async function checkCrossReplicaCancellationOrFence(
     if (stored.cancelRequested || stored.status === 'cancelled') {
       return 'cancelled';
     }
-    absorbRemotePendingBookIds(job, stored, now);
   } catch (err) {
     if (err instanceof SchemaValidationError) {
       throw err;
@@ -890,159 +817,17 @@ export async function checkCrossReplicaCancellationOrFence(
   return 'active';
 }
 
-export async function tryMergeBooksIntoHealthyRemoteJob(
-  libraryId: string,
-  jobId: string,
-  incomingBookIds: string[],
-  options: {
-    overwrite?: boolean;
-    allowAiFallback?: boolean;
-    queueDifferentDimension?: QueuedEnrichmentJobSpec;
-    allowUnleased?: boolean;
-    allowExpired?: boolean;
-  } = {},
-  nowMs = Date.now(),
-): Promise<StoredEnrichmentJobDoc | null> {
-  try {
-    const db = getAdminDb();
-    const jobRef = db
-      .collection('libraries')
-      .doc(libraryId)
-      .collection('jobs')
-      .doc(jobId);
-
-    return await db.runTransaction(async tx => {
-      const snap = await tx.get(jobRef);
-      if (!snap.exists) {
-        return null;
-      }
-      const stored = enrichmentJobConverter.fromFirestore(
-        libraryId,
-        snap.id,
-        snap.data() || {},
-      );
-      const isHealthyLease =
-        typeof stored.leaseExpiresAtMs === 'number' &&
-        stored.leaseExpiresAtMs > nowMs;
-      const isPendingUnleased =
-        Boolean(options.allowUnleased) &&
-        !stored.leaseOwnerId &&
-        (stored.leaseExpiresAtMs === undefined ||
-          stored.leaseExpiresAtMs === 0);
-      const isExpiredLeaseForModeA =
-        Boolean(options.allowExpired) && !isHealthyLease && !isPendingUnleased;
-      if (
-        stored.status !== 'running' ||
-        stored.cancelRequested ||
-        (!isHealthyLease && !isPendingUnleased && !isExpiredLeaseForModeA)
-      ) {
-        return null;
-      }
-
-      const clearedLeaseOverride = isExpiredLeaseForModeA
-        ? {leaseOwnerId: undefined, leaseExpiresAtMs: 0}
-        : {};
-
-      if (options.queueDifferentDimension) {
-        const mergedQueued = mergeQueuedJobsList(stored.queuedJobs, [
-          options.queueDifferentDimension,
-        ]);
-        const updatedDoc = enrichmentJobConverter.toFirestoreWrite(
-          libraryId,
-          jobId,
-          {
-            ...stored,
-            ...clearedLeaseOverride,
-            queuedJobs: mergedQueued,
-            updatedAtMs: nowMs,
-          },
-        );
-        tx.set(jobRef, updatedDoc);
-        return updatedDoc;
-      }
-
-      const existingPending = new Set(stored.pendingBookIds ?? []);
-      const existingCompleted = new Set(stored.completedBookIds ?? []);
-      const existingOverwriteIds = new Set(stored.overwriteBookIds ?? []);
-      const existingStates = {...(stored.perBookStates ?? {})};
-      let newlyAddedCount = 0;
-      let addedOverwriteIds = false;
-
-      for (const rawId of incomingBookIds) {
-        const id = rawId.trim();
-        if (!id) {
-          continue;
-        }
-        if (options.overwrite && !existingOverwriteIds.has(id)) {
-          existingOverwriteIds.add(id);
-          addedOverwriteIds = true;
-        }
-        if (
-          !existingPending.has(id) &&
-          !existingCompleted.has(id) &&
-          !existingStates[id]
-        ) {
-          existingPending.add(id);
-          existingStates[id] = {
-            bookId: id,
-            stage: 'queued',
-            updatedAt: nowMs,
-          };
-          newlyAddedCount++;
-        }
-      }
-
-      const nextAllowAi =
-        options.allowAiFallback !== undefined
-          ? options.allowAiFallback
-          : stored.allowAiFallback;
-
-      if (
-        newlyAddedCount === 0 &&
-        !addedOverwriteIds &&
-        nextAllowAi === stored.allowAiFallback &&
-        !isExpiredLeaseForModeA
-      ) {
-        return stored;
-      }
-
-      const updatedDoc = enrichmentJobConverter.toFirestoreWrite(
-        libraryId,
-        jobId,
-        {
-          ...stored,
-          ...clearedLeaseOverride,
-          totalBooks: stored.totalBooks + newlyAddedCount,
-          // Preserve original job-wide overwrite flag; scope overwrite per-book via overwriteBookIds
-          overwrite: stored.overwrite,
-          overwriteBookIds: Array.from(existingOverwriteIds),
-          allowAiFallback: nextAllowAi,
-          pendingBookIds: Array.from(existingPending),
-          perBookStates: existingStates,
-          updatedAtMs: nowMs,
-        },
-      );
-      tx.set(jobRef, updatedDoc);
-      return updatedDoc;
-    });
-  } catch (err) {
-    if (err instanceof SchemaValidationError) {
-      throw err;
-    }
-    return null;
-  }
-}
-
 export interface ClaimedExpiredJobResult {
   claimedDoc: StoredEnrichmentJobDoc;
   unfinishedBookIds: string[];
   orderedBookIds: string[];
   completedBookIds: string[];
   overwriteBookIds: string[];
-  queuedJobs: QueuedEnrichmentJobSpec[];
+  settledTaskKeys: string[];
+  taskCounters: EnrichmentTaskCounters;
   completedBooksBaseline: number;
+  checkedBooksBaseline: number;
   failedBooksBaseline: number;
-  skippedBooksBaseline: number;
 }
 
 export async function tryClaimExpiredRemoteJob(
@@ -1064,10 +849,14 @@ export async function tryClaimExpiredRemoteJob(
       if (!snap.exists) {
         return null;
       }
+      const raw = snap.data() || {};
+      if (isLegacyPreCutoverJobDoc(raw)) {
+        return null;
+      }
       const stored = enrichmentJobConverter.fromFirestore(
         libraryId,
         snap.id,
-        snap.data() || {},
+        raw,
       );
       const hasActiveLease =
         typeof stored.leaseExpiresAtMs === 'number' &&
@@ -1103,6 +892,16 @@ export async function tryClaimExpiredRemoteJob(
           unfinishedSet.add(id);
         }
       }
+      for (const id of stored.lockedBookIds ?? []) {
+        orderedSet.add(id);
+        const existingState = states[id];
+        if (
+          !completedSet.has(id) &&
+          (!existingState || !isTerminalBookStage(existingState.stage))
+        ) {
+          unfinishedSet.add(id);
+        }
+      }
 
       const unfinishedBookIds = Array.from(unfinishedSet);
       const orderedBookIds = Array.from(orderedSet);
@@ -1114,8 +913,16 @@ export async function tryClaimExpiredRemoteJob(
         nextStates[id] = {
           bookId: id,
           stage: 'queued',
-          winningProviders: existing?.winningProviders,
-          updatedFields: existing?.updatedFields,
+          locked: true,
+          ...(existing?.completedKinds
+            ? {completedKinds: existing.completedKinds}
+            : {}),
+          ...(existing?.winningProviders
+            ? {winningProviders: existing.winningProviders}
+            : {}),
+          ...(existing?.updatedFields
+            ? {updatedFields: existing.updatedFields}
+            : {}),
           updatedAt: nowMs,
         };
       }
@@ -1126,13 +933,13 @@ export async function tryClaimExpiredRemoteJob(
         0,
         stored.completedBooks - retainedTerminals.completed,
       );
+      const checkedBooksBaseline = Math.max(
+        0,
+        (stored.checkedBooks ?? 0) - retainedTerminals.checked,
+      );
       const failedBooksBaseline = Math.max(
         0,
         stored.failedBooks - retainedTerminals.failed,
-      );
-      const skippedBooksBaseline = Math.max(
-        0,
-        stored.skippedBooks - retainedTerminals.skipped,
       );
 
       const claimedStatus =
@@ -1148,9 +955,9 @@ export async function tryClaimExpiredRemoteJob(
             claimedStatus === 'running' ? nextLeaseExpiresAtMs : undefined,
           pendingBookIds:
             claimedStatus === 'running' ? unfinishedBookIds : undefined,
+          lockedBookIds:
+            claimedStatus === 'running' ? unfinishedBookIds : undefined,
           completedBookIds: Array.from(completedSet),
-          activeWave:
-            claimedStatus === 'running' ? stored.activeWave : undefined,
           perBookStates: boundedNextStates,
           completedAt:
             claimedStatus === 'completed' ? nowMs : stored.completedAt,
@@ -1165,10 +972,11 @@ export async function tryClaimExpiredRemoteJob(
         orderedBookIds,
         completedBookIds: Array.from(completedSet),
         overwriteBookIds: [...(stored.overwriteBookIds ?? [])],
-        queuedJobs: [...(stored.queuedJobs ?? [])],
+        settledTaskKeys: [...(stored.settledTaskKeys ?? [])],
+        taskCounters: {...stored.taskCounters},
         completedBooksBaseline,
+        checkedBooksBaseline,
         failedBooksBaseline,
-        skippedBooksBaseline,
       };
     });
   } catch (err) {
@@ -1181,9 +989,8 @@ export async function tryClaimExpiredRemoteJob(
 
 /**
  * Transactionally releases this worker's active Firestore lease while keeping
- * `status: 'running'` and all unfinished `pendingBookIds` intact so another
- * Cloud Run replica or Cloud Tasks retry can immediately resume without waiting
- * for the 45s lease TTL.
+ * `status: 'running'`, `lockedBookIds`, `settledTaskKeys`, and `pendingBookIds`
+ * intact so another Cloud Run replica or Cloud Tasks retry resumes immediately.
  */
 export async function releaseJobLeaseForHandoff(
   job: InternalJobState,
@@ -1203,10 +1010,14 @@ export async function releaseJobLeaseForHandoff(
       if (!snap.exists) {
         return false;
       }
+      const raw = snap.data() || {};
+      if (isLegacyPreCutoverJobDoc(raw)) {
+        return false;
+      }
       const stored = enrichmentJobConverter.fromFirestore(
         job.libraryId,
         snap.id,
-        snap.data() || {},
+        raw,
       );
       if (stored.status !== 'running' || stored.cancelRequested) {
         return false;
@@ -1218,8 +1029,6 @@ export async function releaseJobLeaseForHandoff(
       ) {
         return false;
       }
-
-      absorbRemotePendingBookIds(job, stored, nowMs);
 
       const perBookRecord: Record<string, BookJobTelemetryEntry> = {};
       for (const [bookId, entry] of job.perBookStates.entries()) {
@@ -1241,15 +1050,24 @@ export async function releaseJobLeaseForHandoff(
             stored.completedBooks,
             counters.completedBooks,
           ),
+          checkedBooks: Math.max(
+            stored.checkedBooks ?? 0,
+            counters.checkedBooks,
+          ),
           failedBooks: Math.max(stored.failedBooks, counters.failedBooks),
-          skippedBooks: Math.max(stored.skippedBooks, counters.skippedBooks),
+          settledBooks: Math.max(
+            stored.settledBooks ?? 0,
+            counters.settledBooks,
+          ),
+          taskCounters: job.taskCounters,
+          dagStages: job.dagStages,
           pendingBookIds: unfinished,
+          lockedBookIds: unfinished,
           completedBookIds: Array.from(job.completedBookIds),
           overwriteBookIds: Array.from(job.overwriteBookIds),
-          queuedJobs: job.queuedJobs,
+          settledTaskKeys: Array.from(job.settledTaskKeys),
           commitSeq: Math.max(stored.commitSeq ?? 0, job.commitSeq),
           stageIndex: job.stageIndex,
-          activeWave: job.activeWave,
           perBookStates: perBookRecord,
           updatedAtMs: nowMs,
         },

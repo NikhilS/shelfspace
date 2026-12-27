@@ -1,205 +1,492 @@
 // @vitest-environment node
-import {FieldValue} from 'firebase-admin/firestore';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {z} from 'zod';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {isFirestoreFieldValueSentinel} from '../../../schemas/common';
 import {
-  MetadataKey,
-  type CoreBookData,
-  type EnrichmentPipelineStage,
-} from '../../../types/metadata';
+  storedBookDetailsDocSchema,
+  storedBookDocSchema,
+} from '../../../schemas/book';
+import {type EnrichableBook, type EnrichmentKind} from '../../../types';
+import {catalogOrchestrator, wikipediaProvider} from '../catalog';
+import * as geminiModule from '../gemini';
+import {resetAllUpstreamThrottlersForTesting} from '../scheduler';
 import {
   createFakeFirestore,
   type FakeFirestore,
 } from '../../testing/fakeFirestore';
 import {
-  executePluginStagesHorizontally,
-  runPluginStagesToRecord,
-} from './stageRunner';
+  type AbstractEnrichmentProvider,
+  BatchSizeExceededError,
+} from './abstractEnrichmentProvider';
 import {
   commitPendingEnrichmentWrites,
   createEnrichmentWriteCollector,
   isNonEmptyMetadataValue,
 } from './enrichmentWriteBuilder';
-import {getBuiltInMetadataPluginSpec} from './pluginSpecs';
+import {AuthorBioMetadataProvider} from './providers/AuthorBioMetadataProvider';
+import {CoverImageMetadataProvider} from './providers/CoverImageMetadataProvider';
+import {EmbeddingMetadataProvider} from './providers/EmbeddingMetadataProvider';
+import {GenreMetadataProvider} from './providers/GenreMetadataProvider';
+import {GeoMetadataProvider} from './providers/GeoMetadataProvider';
+import {SeriesMetadataProvider} from './providers/SeriesMetadataProvider';
+import {SynopsisMetadataProvider} from './providers/SynopsisMetadataProvider';
+import {TemporalMetadataProvider} from './providers/TemporalMetadataProvider';
 
-describe('Metadata Stage Runner, Plugin Specs & Enrichment Write Builder', () => {
-  describe('stageRunner', () => {
-    it('executes stages horizontally, passing only escalated books + enrichedBook patches to later stages, and applies fallbackValue if unresolved', async () => {
-      const stage0Seen: string[] = [];
-      const stage1Seen: Array<{id: string; synopsis?: string}> = [];
+function stripSentinels(
+  obj: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  if (!obj) {
+    return {};
+  }
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (!isFirestoreFieldValueSentinel(v)) {
+      clean[k] = v;
+    }
+  }
+  return clean;
+}
 
-      const stage0: EnrichmentPipelineStage<string> = {
-        id: 'catalog',
-        tier: 'catalog',
-        async execute({books}) {
-          const map = new Map();
-          for (const b of books) {
-            stage0Seen.push(b.id);
-            if (b.id === 'b-resolved') {
-              map.set(b.id, {
-                status: 'resolved',
-                value: 'Direct Match',
-                winningProvider: 'Google Books',
-              });
-            } else if (b.id === 'b-escalate') {
-              map.set(b.id, {
-                status: 'escalate',
-                enrichedBook: {synopsis: 'Hydrated catalog synopsis'},
-                bonusCatalog: {primaryGenre: 'Fantasy'},
-              });
-            } else if (b.id === 'b-fallback') {
-              map.set(b.id, {
-                status: 'escalate',
-                fallbackValue: 'Fallback Label',
-              });
-            } else if (b.id === 'b-pruned') {
-              map.set(b.id, {status: 'pruned'});
-            }
+function buildSampleBooks(count: number): EnrichableBook[] {
+  return Array.from({length: count}, (_, i) => ({
+    id: `book-${i + 1}`,
+    title: `Specimen Title ${i + 1}`,
+    author: `Author ${i + 1}`,
+    isbn: `978014044${String(1000 + i).slice(-4)}`,
+  }));
+}
+
+interface ProviderMatrixEntry {
+  readonly kind: EnrichmentKind;
+  readonly expectedMaxBatchSize: number;
+  readonly create: () => AbstractEnrichmentProvider;
+  readonly stubUpstreamForBatch: (
+    books: readonly EnrichableBook[],
+    options?: {corruptBookId?: string},
+  ) => void;
+}
+
+const PROVIDER_MATRIX: readonly ProviderMatrixEntry[] = [
+  {
+    kind: 'synopsis',
+    expectedMaxBatchSize: 10,
+    create: () => new SynopsisMetadataProvider(),
+    stubUpstreamForBatch: (books, opts) => {
+      vi.spyOn(catalogOrchestrator, 'searchByIsbn').mockImplementation(
+        async isbn => {
+          const matched = books.find(b => b.isbn === isbn);
+          if (!matched) {
+            return null;
           }
-          return map;
-        },
-      };
-
-      const stage1: EnrichmentPipelineStage<string> = {
-        id: 'ai',
-        tier: 'generative',
-        async execute({books}) {
-          const map = new Map();
-          for (const b of books) {
-            stage1Seen.push({id: b.id, synopsis: b.synopsis});
-            if (b.id === 'b-escalate') {
-              map.set(b.id, {
-                status: 'resolved',
-                value: 'AI Match',
-                winningProvider: 'Gemini',
-              });
-            }
-            // Intentionally return nothing for b-fallback to verify prior fallbackValue promotion
+          if (matched.id === opts?.corruptBookId) {
+            return null;
           }
-          return map;
+          return {
+            title: matched.title,
+            author: matched.author,
+            isbn,
+            coverUrl: '',
+            publishedDate: '2020',
+            synopsis:
+              'A richly detailed archival synopsis spanning over eighty characters so catalog resolution succeeds cleanly without needing fallback.',
+            sources: ['Google Books'],
+          };
         },
-      };
-
-      const books: CoreBookData[] = [
-        {id: 'b-resolved', title: 'Book A', author: 'Author A'},
-        {id: 'b-escalate', title: 'Book B', author: 'Author B'},
-        {id: 'b-fallback', title: 'Book C', author: 'Author C'},
-        {id: 'b-pruned', title: 'Book D', author: 'Author D'},
-      ];
-
-      const result = await executePluginStagesHorizontally(
-        [stage0, stage1],
-        books,
       );
-
-      expect(stage0Seen).toEqual([
-        'b-resolved',
-        'b-escalate',
-        'b-fallback',
-        'b-pruned',
-      ]);
-      expect(stage1Seen).toEqual([
-        {id: 'b-escalate', synopsis: 'Hydrated catalog synopsis'},
-        {id: 'b-fallback', synopsis: undefined},
-      ]);
-
-      expect(result.outcomes.get('b-resolved')).toMatchObject({
-        status: 'resolved',
-        value: 'Direct Match',
+      vi.spyOn(catalogOrchestrator, 'searchByQuery').mockResolvedValue({
+        books: [],
+        skippedProviders: [],
+        respondedProviders: [],
       });
-      expect(result.outcomes.get('b-escalate')).toMatchObject({
-        status: 'resolved',
-        value: 'AI Match',
-        bonusCatalog: {primaryGenre: 'Fantasy'},
-      });
-      expect(result.outcomes.get('b-fallback')).toMatchObject({
-        status: 'resolved',
-        value: 'Fallback Label',
-      });
-      expect(result.outcomes.get('b-pruned')).toMatchObject({
-        status: 'pruned',
-      });
-    });
-
-    it('short-circuits cleanly when AbortSignal is already aborted and supports defaultUnresolvedValue', async () => {
-      const controller = new AbortController();
-      controller.abort();
-      const stageExecute = vi.fn();
-
-      const record = await runPluginStagesToRecord<string | null>(
-        [{id: 'never', tier: 'catalog', execute: stageExecute}],
-        [{id: 'b-1', title: 'Book 1', author: 'Author 1'}],
-        {signal: controller.signal},
-        {hasDefaultUnresolvedValue: true, defaultUnresolvedValue: null},
+      vi.spyOn(geminiModule, 'generateBookSynopsesBatch').mockImplementation(
+        async items => {
+          const out: Record<string, string> = {};
+          for (const item of items) {
+            // Exceeding max(50000) triggers Zod outputSchema quarantine on corruptBookId
+            out[item.id] =
+              item.id === opts?.corruptBookId
+                ? 'x'.repeat(50_005)
+                : 'Generated fallback synopsis.';
+          }
+          return out;
+        },
       );
+    },
+  },
+  {
+    kind: 'coverImage',
+    expectedMaxBatchSize: 10,
+    create: () => new CoverImageMetadataProvider(),
+    stubUpstreamForBatch: (books, opts) => {
+      vi.spyOn(catalogOrchestrator, 'fetchCoverCandidates').mockImplementation(
+        async query => {
+          const matched = books.find(b => b.title === query.title);
+          if (!matched) {
+            return {
+              candidates: [],
+              skippedProviders: [],
+              respondedProviders: [],
+            };
+          }
+          const url =
+            matched.id === opts?.corruptBookId
+              ? `https://covers.openlibrary.org/${'x'.repeat(2_100)}.jpg`
+              : `https://covers.openlibrary.org/b/id/${matched.id}-L.jpg`;
+          return {
+            candidates: [
+              {
+                url,
+                source: 'Open Library',
+                resolutionTier: 'high',
+              },
+            ],
+            skippedProviders: [],
+            respondedProviders: ['open-library'],
+          };
+        },
+      );
+      vi.spyOn(catalogOrchestrator, 'searchByIsbn').mockResolvedValue(null);
+      vi.spyOn(catalogOrchestrator, 'searchByQuery').mockResolvedValue({
+        books: [],
+        skippedProviders: [],
+        respondedProviders: [],
+      });
+    },
+  },
+  {
+    kind: 'authorBio',
+    expectedMaxBatchSize: 15,
+    create: () => new AuthorBioMetadataProvider(),
+    stubUpstreamForBatch: (books, opts) => {
+      vi.spyOn(wikipediaProvider, 'fetchAuthorBio').mockImplementation(
+        async author => {
+          const matched = books.find(b => b.author === author);
+          if (matched && matched.id === opts?.corruptBookId) {
+            return null;
+          }
+          return `${author} is an acclaimed novelist and essayist with an extensive body of literary work.`;
+        },
+      );
+      vi.spyOn(geminiModule, 'generateAuthorBiosBatch').mockImplementation(
+        async items => {
+          const out: Record<string, string> = {};
+          for (const item of items) {
+            out[item.id] =
+              item.id === opts?.corruptBookId
+                ? 'x'.repeat(50_005)
+                : `${item.author} biography.`;
+          }
+          return out;
+        },
+      );
+    },
+  },
+  {
+    kind: 'series',
+    expectedMaxBatchSize: 15,
+    create: () => new SeriesMetadataProvider(),
+    stubUpstreamForBatch: (books, opts) => {
+      vi.spyOn(
+        geminiModule,
+        'gateSeriesCandidatesWithDecisions',
+      ).mockResolvedValue(new Set(books.map(b => b.id)));
+      vi.spyOn(catalogOrchestrator, 'searchByIsbn').mockImplementation(
+        async isbn => {
+          const matched = books.find(b => b.isbn === isbn);
+          if (!matched || matched.id === opts?.corruptBookId) {
+            return null;
+          }
+          return {
+            title: matched.title,
+            author: matched.author,
+            isbn,
+            coverUrl: '',
+            publishedDate: '2020',
+            series: 'Culture #1',
+            sources: ['Hardcover'],
+          };
+        },
+      );
+      vi.spyOn(catalogOrchestrator, 'searchByQuery').mockResolvedValue({
+        books: [],
+        skippedProviders: [],
+        respondedProviders: [],
+      });
+      vi.spyOn(geminiModule, 'extractBookSeriesBatch').mockImplementation(
+        async items => {
+          const out: Record<string, string> = {};
+          for (const item of items) {
+            out[item.id] =
+              item.id === opts?.corruptBookId
+                ? 'x'.repeat(5_000)
+                : 'Culture #1';
+          }
+          return out;
+        },
+      );
+    },
+  },
+  {
+    kind: 'genre',
+    expectedMaxBatchSize: 15,
+    create: () => new GenreMetadataProvider(),
+    stubUpstreamForBatch: (books, opts) => {
+      vi.spyOn(geminiModule, 'classifyBooks').mockResolvedValue(
+        books.map(b => ({
+          id: b.id,
+          primaryGenre:
+            b.id === opts?.corruptBookId ? 'x'.repeat(500) : 'Literary Fiction',
+          subgenres: ['Classics'],
+          isCustomPrimary: false,
+          confidence: 0.91,
+        })),
+      );
+    },
+  },
+  {
+    kind: 'temporal',
+    expectedMaxBatchSize: 15,
+    create: () => new TemporalMetadataProvider(),
+    stubUpstreamForBatch: (books, opts) => {
+      vi.spyOn(
+        geminiModule,
+        'extractBookTemporalMetadataBatch',
+      ).mockResolvedValue({
+        enrichment: books.map(b => ({
+          id: b.id,
+          isNonHistorical: false,
+          startYear: 1920,
+          endYear: 1929,
+          eraName:
+            b.id === opts?.corruptBookId
+              ? 'x'.repeat(500)
+              : 'Interwar & Jazz Age',
+          rationale: 'Set in 1920s Paris.',
+        })),
+      });
+    },
+  },
+  {
+    kind: 'geo',
+    expectedMaxBatchSize: 10,
+    create: () => new GeoMetadataProvider(),
+    stubUpstreamForBatch: (books, opts) => {
+      vi.spyOn(geminiModule, 'extractBookGeoMetadataBatch').mockResolvedValue({
+        enrichment: books.map(b => ({
+          id: b.id,
+          isNonEarth: false,
+          countries: [
+            {
+              countryCode: b.id === opts?.corruptBookId ? 'INVALID_CODE' : 'FR',
+              name: 'France',
+              macroRegion: 'Europe',
+              coordinates: {lat: 48.8566, lng: 2.3522},
+              rationale: 'Primary story setting.',
+              sublocations: [
+                {
+                  name: 'Paris',
+                  adminLevel: 'city' as const,
+                  coordinates: {lat: 48.8566, lng: 2.3522},
+                },
+              ],
+            },
+          ],
+        })),
+      });
+    },
+  },
+  {
+    kind: 'embedding',
+    expectedMaxBatchSize: 25,
+    create: () => new EmbeddingMetadataProvider(),
+    stubUpstreamForBatch: (books, opts) => {
+      vi.spyOn(geminiModule, 'generateBookEmbeddings').mockResolvedValue(
+        books.map(b =>
+          b.id === opts?.corruptBookId ? [Number.NaN] : [0.12, -0.34, 0.56],
+        ),
+      );
+    },
+  },
+];
 
-      expect(stageExecute).not.toHaveBeenCalled();
-      expect(record).toEqual({'b-1': null});
-    });
+describe('Suite 2b — Parametric 8-Provider Contract, Schema & Signal Synthesis Matrix', () => {
+  const originalGeminiKey = process.env.GEMINI_API_KEY;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    resetAllUpstreamThrottlersForTesting();
+    process.env.GEMINI_API_KEY = 'test-gemini-key';
   });
 
-  describe('pluginSpecs', () => {
-    it('generates persistence patches for geo, temporal, genre, series, and heavy detail keys', () => {
-      const book: CoreBookData = {
-        id: 'book-1',
-        title: 'Dune',
-        author: 'Frank Herbert',
-        isbn: '9780441172719',
-      };
-      const nowIso = '2026-11-28T12:00:00.000Z';
+  afterEach(() => {
+    if (originalGeminiKey === undefined) {
+      delete process.env.GEMINI_API_KEY;
+    } else {
+      process.env.GEMINI_API_KEY = originalGeminiKey;
+    }
+  });
 
-      const geoSpec = getBuiltInMetadataPluginSpec(MetadataKey.GEO)!;
-      const nonEarthGeo = geoSpec.toPersistencePatch({
-        book,
-        value: {isNonEarth: true, countries: []},
-        existingStatus: {},
-        existingDetailsMeta: {},
-        nowIso,
-      });
-      expect(nonEarthGeo.bookUpdate.enrichmentStatus).toEqual({
-        geo: 'unsupported',
-      });
+  describe.each(PROVIDER_MATRIX)(
+    'Provider contract: $kind (maxBatchSize=$expectedMaxBatchSize)',
+    entry => {
+      it('enforces 0-book no-op, exact maxBatchSize acceptance, maxBatchSize + 1 BatchSizeExceededError, schema compliance, round-trip satisfaction, and AbortSignal hygiene', async () => {
+        const provider = entry.create();
+        expect(provider.kind).toBe(entry.kind);
+        expect(provider.maxBatchSize).toBe(entry.expectedMaxBatchSize);
+        expect(provider.throttlers.length).toBeGreaterThan(0);
 
-      const temporalSpec = getBuiltInMetadataPluginSpec(MetadataKey.TEMPORAL)!;
-      const nonHist = temporalSpec.toPersistencePatch({
-        book,
-        value: {isNonHistorical: true},
-        existingStatus: {},
-        existingDetailsMeta: {},
-        nowIso,
-      });
-      expect(nonHist.bookUpdate.enrichmentStatus).toEqual({
-        temporal: 'unsupported',
-      });
+        // 1. Empty batch -> empty Map
+        const emptyMap = await provider.enrichBatch([]);
+        expect(emptyMap.size).toBe(0);
 
-      const seriesSpec = getBuiltInMetadataPluginSpec(MetadataKey.SERIES)!;
-      const seriesPatch = seriesSpec.toPersistencePatch({
-        book,
-        value: 'Dune Chronicles #1',
-        existingStatus: {},
-        existingDetailsMeta: {},
-        nowIso,
-      });
-      expect(seriesPatch.bookUpdate.series).toBe('Dune Chronicles #1');
-      expect(Array.isArray(seriesPatch.bookUpdate.searchTokens)).toBe(true);
+        // 2. maxBatchSize + 1 -> synchronous BatchSizeExceededError
+        const overBatch = buildSampleBooks(provider.maxBatchSize + 1);
+        await expect(provider.enrichBatch(overBatch)).rejects.toBeInstanceOf(
+          BatchSizeExceededError,
+        );
 
-      const synopsisSpec = getBuiltInMetadataPluginSpec(MetadataKey.SYNOPSIS)!;
-      const synopsisPatch = synopsisSpec.toPersistencePatch({
-        book,
-        value: 'Desert spice saga.',
-        existingStatus: {},
-        existingDetailsMeta: {hasAuthorBio: false},
-        nowIso,
+        // 3. Pre-aborted signal -> AbortError
+        const preAbort = new AbortController();
+        preAbort.abort();
+        await expect(
+          provider.enrichBatch(buildSampleBooks(1), {signal: preAbort.signal}),
+        ).rejects.toMatchObject({name: 'AbortError'});
+
+        // 4. Exact maxBatchSize with 1 corrupted book -> quarantines ONLY the corrupted book
+        const maxBooks = buildSampleBooks(provider.maxBatchSize);
+        const corruptId = maxBooks[1].id;
+        entry.stubUpstreamForBatch(maxBooks, {corruptBookId: corruptId});
+
+        const outcomes = await provider.enrichBatch(maxBooks);
+        expect(outcomes.size).toBe(provider.maxBatchSize);
+        expect(outcomes.get(corruptId)?.status).toBe('failed');
+
+        const validBook = maxBooks[0];
+        const validOutcome = outcomes.get(validBook.id)!;
+        expect(validOutcome.status).toBe('enriched');
+        if (validOutcome.status !== 'enriched') {
+          return;
+        }
+
+        // 5. Round-trip satisfaction invariant
+        expect(provider.isSatisfied(validBook)).toBe(false);
+        const updatedBook = provider.applyToBook(validBook, validOutcome);
+        expect(provider.isSatisfied(updatedBook)).toBe(true);
+
+        // 6. Strict Firestore StoredBookDoc / StoredBookDetailsDoc partial schema compliance
+        const patch = provider.toPersistencePatch({
+          book: validBook,
+          value: validOutcome.value,
+          existingStatus: {},
+          existingDetailsMeta: {},
+          nowIso: '2026-12-27T00:00:00.000Z',
+        });
+
+        const cleanBookPatch = stripSentinels(patch.bookUpdate);
+        const bookParse = storedBookDocSchema
+          .partial()
+          .safeParse(cleanBookPatch);
+        expect(bookParse.success).toBe(true);
+
+        if (patch.detailsUpdate) {
+          const cleanDetailsPatch = stripSentinels(patch.detailsUpdate);
+          const detailsParse = storedBookDetailsDocSchema
+            .partial()
+            .safeParse(cleanDetailsPatch);
+          expect(detailsParse.success).toBe(true);
+        }
       });
-      expect(synopsisPatch.bookUpdate.bookDetailsMetadata).toEqual({
-        hasAuthorBio: false,
-        hasSynopsis: true,
-      });
-      expect(synopsisPatch.detailsUpdate).toEqual({
-        synopsis: 'Desert spice saga.',
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-    });
+    },
+  );
+
+  it('synthesizes Stage 0 synopsis + Stage 1 series, genres, BCE/CE eras, and hierarchical countries/cities in EmbeddingMetadataProvider.buildEmbeddingText', () => {
+    const provider = new EmbeddingMetadataProvider();
+    const enrichedBook: EnrichableBook = {
+      id: 'b-rich',
+      title: 'The Song of Achilles',
+      author: 'Madeline Miller',
+      series: 'Greek Myth Retellings #1',
+      primaryGenre: 'Historical Fiction',
+      subgenres: ['Mythology', 'Literary Fiction'],
+      temporalMetadata: {
+        isNonHistorical: false,
+        startYear: -1250,
+        endYear: -1180,
+        eraName: 'Late Bronze Age & Trojan War',
+      },
+      geoMetadata: {
+        isNonEarth: false,
+        countries: [
+          {
+            countryCode: 'GR',
+            name: 'Greece',
+            macroRegion: 'Europe',
+            coordinates: {lat: 39.0, lng: 22.0},
+            sublocations: [
+              {
+                name: 'Phthia',
+                adminLevel: 'region',
+                coordinates: {lat: 38.9, lng: 22.4},
+              },
+            ],
+          },
+          {
+            countryCode: 'TR',
+            name: 'Turkey',
+            macroRegion: 'Middle East & North Africa',
+            coordinates: {lat: 39.9, lng: 26.2},
+            sublocations: [
+              {
+                name: 'Troy',
+                adminLevel: 'city',
+                coordinates: {lat: 39.957, lng: 26.239},
+              },
+            ],
+          },
+        ],
+      },
+      synopsis:
+        'Patroclus and Achilles grow from boyhood companions to heroes at the siege of Troy.',
+    };
+
+    const text = provider.buildEmbeddingText(enrichedBook);
+    expect(text).toContain('The Song of Achilles');
+    expect(text).toContain('by Madeline Miller');
+    expect(text).toContain('Series: Greek Myth Retellings #1');
+    expect(text).toContain('[Historical Fiction: Mythology, Literary Fiction]');
+    expect(text).toContain(
+      'Era: Late Bronze Age & Trojan War (1250 BCE–1180 BCE)',
+    );
+    expect(text).toContain('Settings: Greece (Phthia); Turkey (Troy)');
+    expect(text).toContain(
+      'Patroclus and Achilles grow from boyhood companions to heroes at the siege of Troy.',
+    );
+  });
+
+  it('deduplicates author lookups within AuthorBioMetadataProvider so 15 books by 2 authors make strictly 2 Wikipedia requests', async () => {
+    const wikiSpy = vi
+      .spyOn(wikipediaProvider, 'fetchAuthorBio')
+      .mockImplementation(
+        async author =>
+          `${author} is an internationally recognized speculative fiction writer whose novels won multiple Hugo and Nebula awards.`,
+      );
+    const aiSpy = vi.spyOn(geminiModule, 'generateAuthorBiosBatch');
+
+    const books: EnrichableBook[] = Array.from({length: 15}, (_, idx) => ({
+      id: `b-${idx + 1}`,
+      title: `Novel ${idx + 1}`,
+      author: idx % 2 === 0 ? 'Ursula K. Le Guin' : 'Octavia E. Butler',
+    }));
+
+    const provider = new AuthorBioMetadataProvider();
+    const outcomes = await provider.enrichBatch(books);
+
+    expect(wikiSpy).toHaveBeenCalledTimes(2);
+    expect(aiSpy).not.toHaveBeenCalled();
+    expect(outcomes.size).toBe(15);
+    for (const book of books) {
+      const outcome = outcomes.get(book.id);
+      expect(outcome?.status).toBe('enriched');
+    }
   });
 
   describe('enrichmentWriteBuilder', () => {
@@ -217,113 +504,56 @@ describe('Metadata Stage Runner, Plugin Specs & Enrichment Write Builder', () =>
       });
       fake.seedDoc('libraries/lib-1/books/book-2', {
         id: 'book-2',
-        title: 'Unknown Essay',
+        title: 'Standalone Essay',
         author: 'Author Two',
-      });
-      fake.seedDoc('libraries/lib-1/books/book-3', {
-        id: 'book-3',
-        title: 'Pending AI Book',
-        author: 'Author Three',
       });
     });
 
-    it('detects non-empty metadata values accurately', () => {
+    it('validates non-empty metadata values and commits collector writes cleanly to FakeFirestore', async () => {
       expect(isNonEmptyMetadataValue('hello')).toBe(true);
       expect(isNonEmptyMetadataValue('   ')).toBe(false);
       expect(isNonEmptyMetadataValue([])).toBe(false);
       expect(isNonEmptyMetadataValue([1])).toBe(true);
       expect(isNonEmptyMetadataValue(null)).toBe(false);
-    });
 
-    it('collects resolved, pruned, schema-failed, and unresolved writes and commits validated batches to FakeFirestore', async () => {
       const libRef = db.collection('libraries').doc('lib-1');
-      const seriesSpec = getBuiltInMetadataPluginSpec(MetadataKey.SERIES)!;
+      const seriesProvider = new SeriesMetadataProvider();
       const collector = createEnrichmentWriteCollector({
         libraryId: 'lib-1',
-        statusKey: 'series',
-        providerLabel: 'Catalog',
+        provider: seriesProvider,
         allowAiFallback: false,
-        pluginSpec: {
-          ...seriesSpec,
-          outputSchema: z.string().min(2),
-        },
         booksCollection: libRef.collection('books'),
         detailsCollection: libRef.collection('bookDetails'),
-        nowIso: '2026-11-28T12:00:00.000Z',
+        nowIso: '2026-12-27T00:00:00.000Z',
       });
 
-      // 1. Resolved with bonus catalog synopsis
       collector.commitResolvedBook({
         bookData: {id: 'book-1', title: 'Dune', author: 'Frank Herbert'},
         rawDoc: {id: 'book-1', title: 'Dune', author: 'Frank Herbert'},
         value: 'Dune Chronicles #1',
         winningProvider: 'Hardcover',
-        bonusCatalog: {
-          synopsis: 'Paul Atreides navigates desert politics on Arrakis.',
-        },
       });
-
-      // 2. Output schema failure -> records failed progress without queuing write
-      collector.commitResolvedBook({
-        bookData: {id: 'book-bad', title: 'Bad', author: 'Author'},
-        rawDoc: {},
-        value: '',
-      });
-
-      // 3. Pruned -> marks unsupported
-      collector.commitPrunedBook({
-        bookData: {id: 'book-2', title: 'Unknown Essay', author: 'Author Two'},
-        rawDoc: {id: 'book-2', title: 'Unknown Essay', author: 'Author Two'},
-      });
-
-      // 4. Unresolved with supportsHybridAiFallback=true & allowAiFallback=false -> does NOT mark unsupported
-      collector.commitUnresolvedBook({
+      collector.commitNotApplicableBook({
         bookData: {
-          id: 'book-3',
-          title: 'Pending AI Book',
-          author: 'Author Three',
+          id: 'book-2',
+          title: 'Standalone Essay',
+          author: 'Author Two',
         },
         rawDoc: {
-          id: 'book-3',
-          title: 'Pending AI Book',
-          author: 'Author Three',
+          id: 'book-2',
+          title: 'Standalone Essay',
+          author: 'Author Two',
         },
       });
-
-      expect(collector.getProcessedCount()).toBe(1);
-      expect(collector.getPrunedCount()).toBe(1);
-      expect(collector.pendingProgressUpdates).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            bookId: 'book-1',
-            stage: 'completed',
-            winningProviders: {series: 'Hardcover'},
-          }),
-          expect.objectContaining({bookId: 'book-bad', stage: 'failed'}),
-          expect.objectContaining({bookId: 'book-2', stage: 'skipped'}),
-          expect.objectContaining({bookId: 'book-3', stage: 'skipped'}),
-        ]),
-      );
 
       await commitPendingEnrichmentWrites(db, collector.pendingWrites);
 
-      expect(fake.inspectDoc('libraries/lib-1/books/book-1')).toMatchObject({
-        series: 'Dune Chronicles #1',
-        enrichmentStatus: {series: 'completed', synopsis: 'completed'},
-        bookDetailsMetadata: {hasSynopsis: true},
-      });
+      expect(fake.inspectDoc('libraries/lib-1/books/book-1')?.series).toBe(
+        'Dune Chronicles #1',
+      );
       expect(
-        fake.inspectDoc('libraries/lib-1/bookDetails/book-1'),
-      ).toMatchObject({
-        synopsis: 'Paul Atreides navigates desert politics on Arrakis.',
-      });
-      expect(fake.inspectDoc('libraries/lib-1/books/book-2')).toMatchObject({
-        enrichmentStatus: {series: 'unsupported'},
-      });
-      // book-3 was NOT marked unsupported because AI fallback was skipped by plan
-      expect(
-        fake.inspectDoc('libraries/lib-1/books/book-3')?.enrichmentStatus,
-      ).toBeUndefined();
+        fake.inspectDoc('libraries/lib-1/books/book-2')?.enrichmentStatus,
+      ).toEqual({series: 'unsupported'});
     });
   });
 });

@@ -8,10 +8,11 @@ import {isSafeImageOrHttpUrl} from '../../../schemas/common';
 import type {
   BonusCatalogFields,
   CanonicalEnrichmentType,
-  CoreBookData,
+  EnrichableBook,
   MetadataPersistencePatch,
 } from '../../../types';
 import {catalogOrchestrator} from '../catalog';
+import type {SchedulePriority} from '../scheduler';
 import {serverLogger} from '../../logging/logger';
 
 function hasNonEmptyString(value: unknown): value is string {
@@ -66,6 +67,16 @@ export function extractBonusCatalogFields(
     }
   }
 
+  if (
+    typeof details.pageCount === 'number' &&
+    Number.isInteger(details.pageCount) &&
+    details.pageCount >= 1 &&
+    details.pageCount <= 50000
+  ) {
+    bonus.pageCount = details.pageCount;
+    populatedCount++;
+  }
+
   if (!options?.disallowSeries && hasNonEmptyString(details.series)) {
     const cleanSeries = details.series.trim().slice(0, 300);
     if (cleanSeries.length > 0) {
@@ -110,6 +121,7 @@ export function mergeBonusCatalogFields(
     coverUrl: second.coverUrl || first.coverUrl,
     isbn: second.isbn || first.isbn,
     publishedDate: second.publishedDate || first.publishedDate,
+    pageCount: second.pageCount ?? first.pageCount,
     series: second.series || first.series,
     synopsis: second.synopsis || first.synopsis,
     winningProvider: second.winningProvider || first.winningProvider,
@@ -122,6 +134,8 @@ export interface HydratedResidualCatalogItem {
 }
 
 export interface HydrateResidualCatalogOptions {
+  priority?: SchedulePriority;
+  tenantKey?: string;
   signal?: AbortSignal;
   verifyCovers?: boolean;
   preferField?: 'synopsis' | 'series' | 'coverUrl';
@@ -163,6 +177,7 @@ function mergeCatalogDetails(
     isbn: primary.isbn || secondary.isbn,
     coverUrl: primary.coverUrl || secondary.coverUrl,
     publishedDate: primary.publishedDate || secondary.publishedDate,
+    pageCount: primary.pageCount ?? secondary.pageCount,
     primaryGenre: primary.primaryGenre || secondary.primaryGenre,
     subgenres:
       primary.subgenres && primary.subgenres.length > 0
@@ -177,11 +192,11 @@ function mergeCatalogDetails(
 }
 
 /**
- * Queries external catalog providers strictly for residual books that were not
- * resolved by Tier-1 Decisions, capturing both primary details and bonus fields.
+ * Queries external catalog providers for a batch of books, capturing both primary
+ * stitched details and opportunistic bonus fields while forwarding priority and tenantKey.
  */
 export async function hydrateCatalogForResidualBooks(
-  books: CoreBookData[],
+  books: readonly EnrichableBook[],
   options?: HydrateResidualCatalogOptions,
 ): Promise<Map<string, HydratedResidualCatalogItem>> {
   const results = new Map<string, HydratedResidualCatalogItem>();
@@ -190,6 +205,7 @@ export async function hydrateCatalogForResidualBooks(
   }
 
   const verifyCovers = options?.verifyCovers ?? false;
+  const priority = options?.priority ?? 'BATCH';
 
   await Promise.all(
     books.map(async book => {
@@ -203,7 +219,8 @@ export async function hydrateCatalogForResidualBooks(
       try {
         if (hasNonEmptyString(book.isbn)) {
           isbnDetails = await catalogOrchestrator.searchByIsbn(book.isbn, {
-            priority: 'BATCH',
+            priority,
+            tenantKey: options?.tenantKey,
             verifyCovers,
             signal: options?.signal,
           });
@@ -222,7 +239,8 @@ export async function hydrateCatalogForResidualBooks(
               limit: 3,
             },
             {
-              priority: 'BATCH',
+              priority,
+              tenantKey: options?.tenantKey,
               verifyCovers,
               signal: options?.signal,
             },
@@ -294,7 +312,7 @@ export async function hydrateCatalogForResidualBooks(
 
 export interface ApplyBonusCatalogPatchParams {
   rawDoc: Record<string, unknown>;
-  book: CoreBookData;
+  book: EnrichableBook;
   primaryStatusKey: CanonicalEnrichmentType;
   patch: MetadataPersistencePatch;
   bonusCatalog?: BonusCatalogFields;
@@ -392,6 +410,19 @@ export function applyNonDestructiveBonusCatalogPatch(
       resultPreview.publishedDate = cleanDate;
       bonusUpdatedFields.push('publishedDate');
     }
+  }
+
+  if (
+    typeof rawDoc.pageCount !== 'number' &&
+    typeof bookUpdate.pageCount !== 'number' &&
+    typeof bonusCatalog.pageCount === 'number' &&
+    Number.isInteger(bonusCatalog.pageCount) &&
+    bonusCatalog.pageCount >= 1 &&
+    bonusCatalog.pageCount <= 50000
+  ) {
+    bookUpdate.pageCount = bonusCatalog.pageCount;
+    resultPreview.pageCount = bonusCatalog.pageCount;
+    bonusUpdatedFields.push('pageCount');
   }
 
   if (

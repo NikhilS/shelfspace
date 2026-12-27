@@ -223,6 +223,77 @@ body {
   }
 }
 
+@keyframes enrichment-progress-indeterminate {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+progress.enrichment-progress-bar {
+  --enrichment-progress-fill: var(--color-primary);
+  --enrichment-progress-track: var(--color-surface-container-highest);
+  appearance: none;
+  display: block;
+  width: 100%;
+  border: 0 solid transparent;
+  border-radius: 9999px;
+  overflow: clip;
+  background-color: var(--enrichment-progress-track);
+}
+
+progress.enrichment-progress-bar::-webkit-progress-bar {
+  background-color: var(--enrichment-progress-track);
+  border-radius: 9999px;
+}
+
+progress.enrichment-progress-bar::-webkit-progress-value {
+  background-color: var(--enrichment-progress-fill);
+  border-radius: 9999px;
+  transition: inline-size 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+progress.enrichment-progress-bar::-moz-progress-bar {
+  background-color: var(--enrichment-progress-fill);
+  border-radius: 9999px;
+  transition: inline-size 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+progress.enrichment-progress-bar:not([value]) {
+  background-image: linear-gradient(
+    90deg,
+    var(--enrichment-progress-track) 0%,
+    var(--enrichment-progress-fill) 50%,
+    var(--enrichment-progress-track) 100%
+  );
+  background-size: 200% 100%;
+  animation: enrichment-progress-indeterminate 1.6s linear infinite;
+}
+
+progress.enrichment-progress-bar:not([value])::-webkit-progress-bar {
+  background-color: transparent;
+}
+
+progress.enrichment-progress-bar:not([value])::-moz-progress-bar {
+  background-color: transparent;
+}
+
+progress.enrichment-progress-bar[data-accent='tertiary'] {
+  --enrichment-progress-fill: var(--color-tertiary);
+}
+
+progress.enrichment-progress-bar[data-accent='atlas'] {
+  --enrichment-progress-fill: var(--color-atlas);
+}
+
+progress.enrichment-progress-bar[data-accent='success'] {
+  --enrichment-progress-fill: var(--color-success);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .animate-archival-page-turn {
     transform-box: fill-box;
@@ -254,6 +325,18 @@ body {
   .animate-archival-scanline,
   .animate-archival-ink-press {
     animation: none;
+  }
+
+  progress.enrichment-progress-bar:not([value]) {
+    animation-duration: 3.8s;
+  }
+
+  progress.enrichment-progress-bar::-webkit-progress-value {
+    transition: none;
+  }
+
+  progress.enrichment-progress-bar::-moz-progress-bar {
+    transition: none;
   }
 
   ::view-transition-group(*),

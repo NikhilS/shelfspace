@@ -7,7 +7,7 @@ import type {
   BookRecommendationItem,
   RecommendationMood,
 } from '../../../schemas/recommendation';
-import type {SchedulePriority} from '../scheduler/providerQuotaScheduler';
+import type {SchedulePriority} from '../scheduler';
 import {
   decideWithLimiter,
   geminiDecisionProvider,

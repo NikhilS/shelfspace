@@ -5,7 +5,7 @@ import {
   normalizeText,
 } from '../../../../lib/utils';
 import {mapLegacyGenreToTaxonomy} from '../../../../constants/taxonomy';
-import {ProviderQuotaScheduler} from '../../scheduler/providerQuotaScheduler';
+import {getUpstreamThrottler} from '../../scheduler';
 import {
   type CatalogQuery,
   type CatalogSourceProvider,
@@ -42,14 +42,7 @@ export class PenguinRandomHouseProvider implements CatalogSourceProvider {
     batchWave: 1,
   };
 
-  readonly scheduler = new ProviderQuotaScheduler({
-    providerId: 'penguin-random-house',
-    maxConcurrent: 4,
-    minSpacingMs: 150,
-    maxRequestsPerMinute: 60,
-    burstCapacity: 10,
-    defaultCooldownMs: 15_000,
-  });
+  readonly scheduler = getUpstreamThrottler('penguin-random-house');
 
   private getApiKey(): string {
     return (

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
+    "dev:live": "node scripts/dev-live-server.mjs",
     "build": "npm run compile && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=build/server.cjs",
     "start": "node --enable-source-maps --env-file-if-exists=.env build/server.cjs",
     "preview": "vite preview",

@@ -120,21 +120,20 @@ libraryProcedure('viewer').query(...)    // Owner, Editor, or Viewer (Read-only)
 
 ---
 
-## 4. Gemini Decisions & AI Provider Governance (`src/server/services/gemini/`)
+## 4. Gemini Decisions & AI Provider Governance (`src/server/services/gemini/` & `src/server/services/scheduler/`)
 
-All Gemini and external catalog calls execute exclusively on the server via `@google/genai` with `ProviderQuotaScheduler` dual-lane (`INTERACTIVE > BATCH`) rate limiting and `GlobalProviderGovernor` **Pool-Isolated Concurrency**:
+All Gemini and external catalog calls execute exclusively on the server via `@google/genai` with `ProviderQuotaScheduler` Deficit Round-Robin (`tenantKey`) dual-lane (`INTERACTIVE > BATCH`) rate limiting, centralized process-global upstream throttler singletons (`src/server/services/scheduler/upstreamThrottlers.ts`), and `GlobalProviderGovernor` **Pool-Isolated Concurrency**:
 
 1. **Isolated Execution Pools (`ExecutionPool` in `GlobalProviderGovernor`)**:
-   - `FAST_DECISION` (`8` max concurrent, `2` reserved interactive; `geminiDecisionLimiter` at `150 RPM` / `100ms` spacing): Dedicated exclusively to sub-300ms `gemini-decision-1` calls so 3–5.5s external catalog HTTP scrapes can never starve calibrated Decision evaluations.
-   - `EXTERNAL_CATALOG` (`24` max concurrent, `4` reserved interactive): Shared across Apple Books, Google Books, Open Library, Penguin Random House, Hardcover, Library of Congress, Wikidata, and Wikipedia.
-   - `GENERATIVE_AI` (`8` max concurrent, `2` reserved interactive): Shared across open-ended `GeminiStructuredProvider` (`geminiLimiter`) and `GeminiEmbeddingProvider` (`geminiEmbeddingLimiter`).
-2. **`GeminiDecisionProvider` (`gemini-decision-1` on `v1beta`)**:
+   - `FAST_DECISION` (`8` max concurrent, `2` reserved interactive; `geminiDecisionLimiter` at `150 RPM` / `100ms` spacing): Dedicated exclusively to sub-300ms `gemini-decision-2` calls so 3–5.5s external catalog HTTP requests can never starve calibrated Decision evaluations.
+   - `EXTERNAL_CATALOG` (`24` max concurrent, `4` reserved interactive): Shared across the centralized upstream throttler singletons (`apple_books`, `penguin_random_house`, `google_books`, `open_library`, `hardcover`, `inventaire_wikidata`, `longitood_covers`, `library_of_congress`, and `wikipedia`), with in-flight ISBN, query, and cover-verification request coalescing inside `CatalogOrchestrator`.
+   - `GENERATIVE_AI` (`8` max concurrent, `2` reserved interactive): Shared across open-ended `GeminiStructuredProvider` (`geminiLimiter`), `GeminiEmbeddingProvider` (`geminiEmbeddingLimiter`), and `googleMapsGeocodeThrottler`.
+2. **`GeminiDecisionProvider` (`gemini-decision-2` on `v1beta`)**:
    - Evaluates closed-set binary (`noul`), categorical (`choice`), and rubric (`score`) questions in a single zero-decoding forward pass via `ai.decisions.create`, validated at the boundary by `validateDecisionResponse` (`src/schemas/decisions.ts`).
-   - Supports **Coalesced Multi-Domain Evaluation** (`DecisionQuestionContributor<Result>` & `runCoalescedDecisionsBatch` in `src/server/services/gemini/coalescedDecisions.ts`), packing multiple rubrics (such as `Genre` classification + `Series` standalone `noul` gating on book creation) into a single `gemini-decision-1` request per chunk.
    - Powers **7 closed-set enrichment & curation workflows**:
      - **Genre Classification (`classifyBooks`)**: Calibrated Decisions over canonical + custom genres and canonical subgenres with normalized primary `choice` confidence (`GENRE_CONFIDENCE_THRESHOLD = 0.65`).
      - **Temporal Chronology (`extractBookTemporalMetadataBatch`)**: Calibrated Decisions over `HISTORICAL_ERAS` and the 171-bucket `CHRONOLOGICAL_BUCKETS` catalog (`TEMPORAL_CONFIDENCE_THRESHOLD = 0.55`).
-     - **Geographical Settings (`extractBookGeoMetadataBatch`)**: Calibrated Decisions over the 6-zone pre-geocoded `GLOBAL_LITERARY_GAZETTEER` (`GEO_CONFIDENCE_THRESHOLD = 0.55`), eliminating external geocoding calls on Gazetteer hits.
+     - **Geographical Settings (`extractBookGeoMetadataBatch`)**: Two-stage hierarchical Country → City/Region calibrated Decisions over the pre-geocoded Gazetteer (`GEO_CONFIDENCE_THRESHOLD = 0.55`).
      - **Series Standalone Gate (`gateSeriesCandidatesWithDecisions`)**: Binary `noul` pre-filter (`SERIES_STANDALONE_NOUL_THRESHOLD = 0.45`) that prunes standalone volumes before external catalog or generative LLM lookups.
      - **Taste Re-Ranking (`rerankCandidatesWithDecisions`)**: Calibrated `score` (0–4) + curatorial `choice` lens ranking for unread shelf and catalog graph candidates.
      - **Fuzzy Duplicate Adjudication (`adjudicateDuplicateGroups` / `enrichment.adjudicateDuplicates`)**: Separates true duplicate editions from multi-volume sequels and selects `preferredSurvivorId`.
@@ -142,23 +141,23 @@ All Gemini and external catalog calls execute exclusively on the server via `@go
 3. **`GeminiStructuredProvider` (`gemini-3.8-flash` / `gemini-3.1-flash-lite`)**:
    - Reserved strictly for open-ended prose generation and OCR transcription (synopses, author biographies, deep insights, cluster naming, residual series string formatting, and legible spine OCR).
 4. **`GeminiEmbeddingProvider` (`gemini-embedding-2-preview`)**:
-   - Generates semantic vectors for Constellation clustering.
+   - Generates semantic vectors for Constellation clustering after upstream synopsis, series, genre, temporal, and geographical metadata have settled.
 
 ---
 
-## 5. Multi-Tier Horizontal Wave Sieve (`src/server/services/metadata/`)
+## 5. Declarative 3-Stage Metadata Enrichment DAG (`src/server/services/metadata/`)
 
-Metadata enrichment pipelines avoid per-field `if (enrichmentType === ...)` branching by declaring ordered `EnrichmentPipelineStage<Output>[]` arrays (`tier: 'decision' | 'catalog' | 'generative' | 'embedding'`) directly on each `MetadataPlugin<Output>`:
+Metadata enrichment across `N` books × `M` dimensions (`synopsis`, `coverImage`, `authorBio`, `series`, `genre`, `temporal`, `geo`, `embedding`) runs through a strict 6-layer unidirectional pipeline with zero per-field `switch` branching:
 
-1. **Stateless Durable Job Persistence, Cloud Tasks Mode A & Horizontal Wave Execution (`EnrichmentJobCoordinator` & `src/server/services/enrichmentService.ts`):**
-   - Job state, lease heartbeats, cancellation flags (`cancelRequested`), transactional `commitSeq` + `stageIndex`, `queuedJobs` chaining, and TTL `expiresAt` are persisted in `/libraries/{libraryId}/jobs/{jobId}` (`enrichmentJobDocConverter`), allowing any Cloud Run instance to serve `/api/enrichment/stream` via Firestore `onSnapshot` without sticky sessions.
-   - **Mode A Cloud Run Continuation:** On Cloud Run (`CLOUD_TASKS_QUEUE` configured), `EnrichmentJobCoordinator` executes time-bounded chunks (`CLOUD_TASKS_MAX_RUN_MS`) and enqueues an OIDC-authenticated Cloud Task to `POST /api/internal/enrichment/worker` (`dispatchDeadline: '1800s'`) to resume seamlessly across container lifecycles and `<8s` `SIGTERM` drains. On local Mac Mini runs without `CLOUD_TASKS_QUEUE`, jobs seamlessly continue inline in-process.
-   - **Explicit User Trigger Only:** Bulk enrichment starts exclusively from explicit user action (Shelf Care buttons or missing-metadata action banners) — never automatically on route mount.
-   - Wave 0 (`decision`, micro-batch size `30`) evaluates **all** eligible books in the job first using `Title + Author` (+ any already-saved Firestore `bookDetails.synopsis` read via `db.getAll`), immediately committing and streaming `resolved` and `pruned` books over SSE (`batch:committed` triggering client `commitSyncChangesDelta`).
-   - Subsequent waves (`catalog` micro-batch `10`, `generative` micro-batch `20`) dynamically batch **only** the residual books that returned `{ status: 'escalate' }` (e.g., standalone-surviving `Series` candidates, or `Genre` / `Geo` / `Temporal` books lacking a saved synopsis whose calibrated Decision confidence fell below threshold).
-2. **Split Fast/Slow On-Create Enrichment (`MetadataRegistry` & `bookBatchUpsert`)**:
-   - `enrichBooksOnCreateFastTier` runs coalesced `Genre + Series Gate` Decisions within the interactive synchronous create budget (`<= 30` books, `2.5s`), while `enrichBooksOnCreateSlowTier` hydrates catalog covers/synopses/series, targeted low-confidence Genre re-passes, and embeddings asynchronously after the primary Firestore batch commit.
-3. **Opportunistic Non-Destructive Bonus Catalog Persistence (`bonusCatalogPatcher.ts`)**:
-   - Whenever any residual book queries external catalog providers, `applyNonDestructiveBonusCatalogPatch` opportunistically persists missing `synopsis` (into `bookDetails` + `bookDetailsMetadata.hasSynopsis = true`), `isbn` (`cleanIsbn` + recomputed `searchTokens`), `publishedDate`, verified `coverUrl`, and non-standalone `series` without overwriting existing user data.
+1. **Batch-First `AbstractEnrichmentProvider<Value>` (`src/server/services/metadata/abstractEnrichmentProvider.ts`)**:
+   - Every concrete provider in `src/server/services/metadata/providers/` declares an explicit `maxBatchSize` (throwing `BatchSizeExceededError` if exceeded before touching any upstream API), binds to its process-global `ProviderQuotaScheduler` throttler singletons, validates per-book outputs via Zod (quarantining malformed single-book outputs as `'failed'` without aborting valid siblings), exposes pull-based backpressure (`inspectBackpressure` / `waitForBatchSlot`), and produces schema-validated Firestore patches (`toPersistencePatch`).
+2. **Global 3-Stage DAG & Transitive Per-Book Prerequisite Resolution (`src/server/services/metadata/enrichmentDag.ts` & `src/server/services/metadata/enrichmentOrchestrator.ts`)**:
+   - `GLOBAL_ENRICHMENT_DAG` orders **Stage 0** (`[synopsis, coverImage, authorBio]`) → **Stage 1** (`[series, genre, temporal, geo]`, depending on `synopsis`) → **Stage 2** (`[embedding]`, depending on `[synopsis, series, genre, temporal, geo]`) so `EmbeddingMetadataProvider` synthesizes the richest semantic card.
+   - `planEnrichmentExecution` automatically walks transitive DAG ancestors per book: whenever a downstream stage dimension is requested and an upstream prerequisite is missing (and not marked `'unsupported'`), that prerequisite is auto-scheduled in its earlier stage with `overwrite: false`, propagating working-book mutations forward in memory and committing incremental batches via `PersistenceTarget` (`FirestoreLibraryPersistenceTarget` for libraries, `InMemoryDraftPersistenceTarget` for staging drafts).
+3. **Lease-Bounded Per-Book Concurrency Locks, Cloud Tasks Mode A & Unified SSE Streaming (`src/server/services/enrichment-job-coordinator/`)**:
+   - Multi-kind job state (`enrichmentTypes`, `dagStages`, `taskCounters`, `lockedBookIds`, `settledTaskKeys`, `commitSeq`, `leaseExpiresAtMs`, and TTL `expiresAt`) is persisted in `/libraries/{libraryId}/jobs/{jobId}`, enforcing at most one active enrichment per book across concurrent triggers and unlocking each book immediately once its final scheduled DAG task settles.
+   - On Cloud Run (`CLOUD_TASKS_QUEUE` configured), time-bounded slices enqueue OIDC-authenticated continuations to `POST /api/internal/enrichment/worker` (`settledTaskKeys` preventing duplicate task re-execution); on local Mac Mini deployments, jobs continue seamlessly inline and stream `job:snapshot`, `batch:committed`, `job:telemetry`, and `job:completed` events to `src/stores/enrichmentLiveStore.ts`.
+4. **Opportunistic Non-Destructive Bonus Catalog Persistence (`src/server/services/metadata/bonusCatalogPatcher.ts`)**:
+   - Whenever catalog-backed providers query external catalog vendors, `applyNonDestructiveBonusCatalogPatch` opportunistically persists missing `synopsis`, `isbn` (`cleanIsbn` + recomputed `searchTokens`), `publishedDate`, verified `coverUrl`, and non-standalone `series` without overwriting existing user data.
 
 

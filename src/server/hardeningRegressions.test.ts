@@ -26,7 +26,7 @@ import {
   defaultCloudTasksDispatcher,
   EnrichmentJobCoordinatorService,
 } from './services/enrichment-job-coordinator';
-import {globalProviderGovernor} from './services/scheduler/globalProviderGovernor';
+import {globalProviderGovernor} from './services/scheduler';
 import {
   enrichmentJobConverter,
   persistJobSnapshotToFirestore,
@@ -364,18 +364,40 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
 
     // 2. Same workerId can reclaim its own expired lease
     const now = Date.now();
+    const singleTaskCounters = {
+      totalTasks: 1,
+      settledTasks: 0,
+      enrichedTasks: 0,
+      notApplicableTasks: 0,
+      unresolvedTasks: 0,
+      failedTasks: 0,
+    };
+    const singleGenreStage = [
+      {
+        stageIndex: 0,
+        kinds: ['genre' as const],
+        status: 'running' as const,
+        totalTasks: 1,
+        settledTasks: 0,
+        enrichedTasks: 0,
+      },
+    ];
     fake.seedDoc(
       'libraries/lib-reclaim/jobs/job-exp',
       enrichmentJobConverter.toFirestoreWrite('lib-reclaim', 'job-exp', {
         ownerUid: 'u1',
         leaseOwnerId: 'worker-same',
         leaseExpiresAtMs: now - 5_000,
-        enrichmentType: 'genre',
+        enrichmentTypes: ['genre'],
         status: 'running',
         totalBooks: 1,
         completedBooks: 0,
+        checkedBooks: 0,
         failedBooks: 0,
-        skippedBooks: 0,
+        settledBooks: 0,
+        taskCounters: singleTaskCounters,
+        dagStages: singleGenreStage,
+        lockedBookIds: ['b1'],
         overwrite: false,
         cancelRequested: false,
         commitSeq: 1,
@@ -396,7 +418,7 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
     expect(reclaimed).not.toBeNull();
     expect(reclaimed?.unfinishedBookIds).toEqual(['b1']);
 
-    // 3. Mode A startJob merges incoming books into an expired remote job BEFORE dispatching Cloud Task
+    // 3. Mode A startJob skips locked books on an active remote job and dispatches an unleased Cloud Task for unlocked books
     process.env.CLOUD_TASKS_QUEUE =
       'projects/p/locations/us-central1/queues/bookish';
     process.env.CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL =
@@ -417,43 +439,49 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
       'libraries/lib-modea/jobs/job-old',
       enrichmentJobConverter.toFirestoreWrite('lib-modea', 'job-old', {
         ownerUid: 'u1',
-        leaseOwnerId: 'dead-worker',
-        leaseExpiresAtMs: now - 10_000,
-        enrichmentType: 'genre',
+        leaseExpiresAtMs: 0,
+        enrichmentTypes: ['genre'],
         status: 'running',
         totalBooks: 1,
         completedBooks: 0,
+        checkedBooks: 0,
         failedBooks: 0,
-        skippedBooks: 0,
+        settledBooks: 0,
+        taskCounters: singleTaskCounters,
+        dagStages: singleGenreStage,
+        lockedBookIds: ['b1'],
         overwrite: false,
         cancelRequested: false,
         commitSeq: 1,
         pendingBookIds: ['b1'],
         perBookStates: {
-          b1: {bookId: 'b1', stage: 'queued', updatedAt: now - 60_000},
+          b1: {bookId: 'b1', stage: 'queued', locked: true, updatedAt: now},
         },
-        startedAt: now - 60_000,
-        updatedAtMs: now - 10_000,
+        startedAt: now - 5_000,
+        updatedAtMs: now - 1_000,
       }),
     );
 
-    const mergedSnap = await coord.startJob(
+    const launchedSnap = await coord.startJob(
       'u1',
       'u1@example.com',
       {
         libraryId: 'lib-modea',
-        enrichmentType: 'genre',
-        bookIds: ['b2'],
+        enrichmentTypes: ['genre'],
+        bookIds: ['b1', 'b2'],
         overwrite: false,
       },
       {skipAccessCheck: true},
     );
-    expect(mergedSnap.totalBooks).toBe(2);
-    expect(dispatched).toEqual([{libraryId: 'lib-modea', jobId: 'job-old'}]);
-    const persisted = fake.inspectDoc('libraries/lib-modea/jobs/job-old');
-    expect(persisted?.pendingBookIds).toEqual(
-      expect.arrayContaining(['b1', 'b2']),
+    expect(launchedSnap.totalBooks).toBe(1);
+    expect(launchedSnap.skippedLockedBookIds).toEqual(['b1']);
+    expect(dispatched).toEqual([
+      {libraryId: 'lib-modea', jobId: launchedSnap.jobId},
+    ]);
+    const persisted = fake.inspectDoc(
+      `libraries/lib-modea/jobs/${launchedSnap.jobId}`,
     );
+    expect(persisted?.pendingBookIds).toEqual(['b2']);
     expect(persisted?.leaseExpiresAtMs).toBe(0);
 
     // 4. Explicit SIGTERM lease release (leaseExpiresAtMs: 0, no leaseOwnerId) fences stale worker persistJobState
@@ -462,14 +490,21 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
         jobId: 'job-old',
         libraryId: 'lib-modea',
         status: 'running',
-        enrichmentType: 'genre',
-        totalBooks: 2,
-        completedBooks: 1,
+        enrichmentTypes: ['genre'],
+        totalBooks: 1,
+        completedBooks: 0,
+        checkedBooks: 0,
         failedBooks: 0,
-        skippedBooks: 0,
+        settledBooks: 0,
+        taskCounters: singleTaskCounters,
+        dagStages: singleGenreStage,
+        lockedBookIds: ['b1'],
+        backpressure: [],
         overwrite: false,
         cancelRequested: false,
-        startedAt: now - 60_000,
+        commitSeq: 1,
+        stageIndex: 0,
+        startedAt: now - 5_000,
         updatedAt: now,
         perBookStates: {},
         providerTelemetry: globalProviderGovernor.getTelemetrySummary('BATCH'),
@@ -477,7 +512,7 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
       },
       {
         verifyLeaseOwnerId: 'dead-worker',
-        pendingBookIds: ['b2'],
+        pendingBookIds: ['b1'],
       },
     );
     expect(fencedRes.fenced).toBe(true);
@@ -485,63 +520,88 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
       fake.inspectDoc('libraries/lib-modea/jobs/job-old')?.leaseOwnerId,
     ).toBeUndefined();
 
-    // 5. Re-enters 'running' when fresh pendingBookIds arrive even if current batch terminated 'failed'
+    // 5. Cross-replica cancelRequested flag persisted in Firestore signals active worker via cancelled: true
     fake.seedDoc(
-      'libraries/lib-fail/jobs/job-fail',
-      enrichmentJobConverter.toFirestoreWrite('lib-fail', 'job-fail', {
+      'libraries/lib-cancel/jobs/job-cancel',
+      enrichmentJobConverter.toFirestoreWrite('lib-cancel', 'job-cancel', {
         ownerUid: 'u1',
         leaseOwnerId: 'w-active',
         leaseExpiresAtMs: now + 30_000,
-        enrichmentType: 'genre',
-        status: 'running',
+        enrichmentTypes: ['genre'],
+        status: 'cancelling',
         totalBooks: 2,
         completedBooks: 0,
+        checkedBooks: 0,
         failedBooks: 0,
-        skippedBooks: 0,
+        settledBooks: 0,
+        taskCounters: {
+          ...singleTaskCounters,
+          totalTasks: 2,
+        },
+        dagStages: [
+          {
+            ...singleGenreStage[0],
+            totalTasks: 2,
+          },
+        ],
+        lockedBookIds: [],
         overwrite: false,
-        cancelRequested: false,
+        cancelRequested: true,
         commitSeq: 1,
-        pendingBookIds: ['b-new-late'],
+        stageIndex: 0,
+        pendingBookIds: ['b-pending'],
         perBookStates: {
-          'b-failed': {bookId: 'b-failed', stage: 'failed', updatedAt: now},
-          'b-new-late': {bookId: 'b-new-late', stage: 'queued', updatedAt: now},
+          'b-pending': {bookId: 'b-pending', stage: 'queued', updatedAt: now},
         },
         startedAt: now - 10_000,
         updatedAtMs: now,
       }),
     );
-    const reenterRes = await persistJobSnapshotToFirestore(
+    const cancelRes = await persistJobSnapshotToFirestore(
       {
-        jobId: 'job-fail',
-        libraryId: 'lib-fail',
-        status: 'failed',
-        enrichmentType: 'genre',
-        totalBooks: 1,
-        completedBooks: 0,
-        failedBooks: 1,
-        skippedBooks: 0,
+        jobId: 'job-cancel',
+        libraryId: 'lib-cancel',
+        status: 'running',
+        enrichmentTypes: ['genre'],
+        totalBooks: 2,
+        completedBooks: 1,
+        checkedBooks: 0,
+        failedBooks: 0,
+        settledBooks: 1,
+        taskCounters: {
+          ...singleTaskCounters,
+          totalTasks: 2,
+          settledTasks: 1,
+          enrichedTasks: 1,
+        },
+        dagStages: [
+          {
+            ...singleGenreStage[0],
+            totalTasks: 2,
+            settledTasks: 1,
+            enrichedTasks: 1,
+          },
+        ],
+        lockedBookIds: ['b-pending'],
+        backpressure: [],
         overwrite: false,
         cancelRequested: false,
+        commitSeq: 1,
+        stageIndex: 0,
         startedAt: now - 10_000,
         updatedAt: now,
-        completedAt: now,
         perBookStates: {
-          'b-failed': {bookId: 'b-failed', stage: 'failed', updatedAt: now},
+          'b-pending': {bookId: 'b-pending', stage: 'running', updatedAt: now},
         },
         providerTelemetry: globalProviderGovernor.getTelemetrySummary('BATCH'),
         results: [],
       },
       {
         verifyLeaseOwnerId: 'w-active',
-        knownBookIds: ['b-failed'],
-        pendingBookIds: [],
+        pendingBookIds: ['b-pending'],
       },
     );
-    expect(reenterRes.reenteredRunning).toBe(true);
-    expect(reenterRes.absorbedBookIds).toEqual(['b-new-late']);
-    expect(fake.inspectDoc('libraries/lib-fail/jobs/job-fail')?.status).toBe(
-      'running',
-    );
+    expect(cancelRes.cancelled).toBe(true);
   });
 
   it('P1-5, P2-1, P2-4 & P2-5: worker returns 503 on already_leased, OAuth returns 503 JSON on allowlist outage, shared rateLimitStore covers OAuth, and Express POST /share-target parses multipart/form-data + X-Forwarded-Host', async () => {

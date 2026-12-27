@@ -158,9 +158,7 @@ describe('EditBookForm', () => {
     // Form inputs should disappear and the safety warning screen is displayed
     expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
     expect(
-      screen.getByText(
-        /Are you sure you want to remove this book from your library/i,
-      ),
+      screen.getByText(/Remove this book from your library/i),
     ).toBeInTheDocument();
     expect(screen.getByText('Yes, Delete Book')).toBeInTheDocument();
     expect(screen.getByText('No, Keep Book')).toBeInTheDocument();

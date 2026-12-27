@@ -5,7 +5,7 @@ import {
   normalizeText,
 } from '../../../../lib/utils';
 import {mapLegacyGenreToTaxonomy} from '../../../../constants/taxonomy';
-import {ProviderQuotaScheduler} from '../../scheduler/providerQuotaScheduler';
+import {getUpstreamThrottler} from '../../scheduler';
 import {
   type CatalogQuery,
   type CatalogSourceProvider,
@@ -43,14 +43,7 @@ export class OpenLibraryProvider implements CatalogSourceProvider {
     batchWave: 1,
   };
 
-  readonly scheduler = new ProviderQuotaScheduler({
-    providerId: 'open-library',
-    maxConcurrent: 3,
-    minSpacingMs: 200,
-    maxRequestsPerMinute: 60,
-    burstCapacity: 6,
-    defaultCooldownMs: 12_000,
-  });
+  readonly scheduler = getUpstreamThrottler('open-library');
 
   isAvailable(): boolean {
     return true;

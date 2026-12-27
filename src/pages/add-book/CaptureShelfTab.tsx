@@ -49,9 +49,8 @@ export function CaptureShelfTab({
           Photo Shelf Scan
         </h3>
         <p className="font-sans text-xs sm:text-sm text-on-surface-variant max-w-md leading-relaxed">
-          Optical bookshelf spine extraction uses Gemini Vision. You can still
-          add books at any time using Search Database, Scan ISBN, Import CSV, or
-          Manual Entry.
+          Shelf photo scanning uses Gemini AI. You can still add books anytime
+          by search, ISBN barcode, CSV import, or manual entry.
         </p>
         <span
           className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-sans font-medium bg-surface-container text-on-surface-variant border border-outline-variant/50"

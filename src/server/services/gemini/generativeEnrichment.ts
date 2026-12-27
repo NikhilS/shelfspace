@@ -1,5 +1,5 @@
 import {ThinkingLevel, Type} from '@google/genai';
-import type {SchedulePriority} from '../scheduler/providerQuotaScheduler';
+import type {SchedulePriority} from '../scheduler';
 import {
   batchGeminiOperation,
   generateContentStreamWithLimiter,
@@ -317,6 +317,7 @@ export async function generateBookSynopsesBatch(
   books: Array<{id: string; title: string; author: string}>,
   options?: {
     priority?: SchedulePriority;
+    tenantKey?: string;
     signal?: AbortSignal;
   },
 ): Promise<Record<string, string>> {
@@ -376,6 +377,7 @@ export async function generateAuthorBiosBatch(
   books: Array<{id: string; title: string; author: string}>,
   options?: {
     priority?: SchedulePriority;
+    tenantKey?: string;
     signal?: AbortSignal;
   },
 ): Promise<Record<string, string>> {
@@ -435,6 +437,7 @@ export async function extractBookSeriesBatch(
   books: Array<{id: string; title: string; author: string; synopsis?: string}>,
   options?: {
     priority?: SchedulePriority;
+    tenantKey?: string;
     signal?: AbortSignal;
     skipStandaloneGate?: boolean;
   },

@@ -1,3 +1,4 @@
+import {STAGING_ENRICHMENT_KINDS} from '../../../constants/enrichment';
 import {
   computeBookDedupeKey,
   diceCoefficient,
@@ -5,16 +6,16 @@ import {
   normalizeIsbnForDedupe,
   normalizeTitleForDedupe,
 } from '../../../lib/duplicateDetection';
-import type {BookDetails} from '../../../schemas/book';
+import type {BookDetails, StoredBookDoc} from '../../../schemas/book';
 import {isSafeImageOrHttpUrl} from '../../../schemas/common';
 import type {
   StageBookInputItem,
   StagedDuplicateMatch,
   StoredStagedBookDoc,
 } from '../../../schemas/staging';
-import type {StoredBookDoc} from '../../../schemas/book';
+import type {EnrichableBook} from '../../../types';
 import {catalogOrchestrator} from '../catalog';
-import {metadataRegistry} from '../metadata';
+import {enrichmentOrchestrator} from '../metadata';
 import {computeStagedEnrichmentStatus} from './stagedBookConverter';
 
 export interface DuplicateComparisonCandidate {
@@ -377,33 +378,32 @@ export async function enrichStagedBookInputs(
   );
 
   try {
-    // Pass 1: Bounded-concurrency catalog lookup for items missing title, author, cover, or synopsis
-    const indicesNeedingCatalog: number[] = [];
+    const priority = working.length <= 10 ? 'INTERACTIVE' : 'BATCH';
+
+    // Step 1: Resolve real title/author for ISBN-only stubs before running DAG providers.
+    const isbnStubIndices: number[] = [];
     for (let i = 0; i < working.length; i++) {
       const original = items[i];
       const draft = working[i];
       const missingOriginalTitle = !cleanOptionalText(original.title);
       const missingOriginalAuthor = !cleanOptionalText(original.author);
-      const needsCatalog =
-        missingOriginalTitle ||
-        missingOriginalAuthor ||
-        !draft.coverUrl ||
-        !draft.synopsis ||
-        !draft.publishedDate;
-      if (needsCatalog) {
-        indicesNeedingCatalog.push(i);
+      if (
+        (missingOriginalTitle || missingOriginalAuthor) &&
+        Boolean(draft.cleanIsbn || draft.isbn)
+      ) {
+        isbnStubIndices.push(i);
       }
     }
 
     for (
       let start = 0;
-      start < indicesNeedingCatalog.length;
+      start < isbnStubIndices.length;
       start += CATALOG_ENRICH_CONCURRENCY
     ) {
       if (controller.signal.aborted) {
         break;
       }
-      const chunk = indicesNeedingCatalog.slice(
+      const chunk = isbnStubIndices.slice(
         start,
         start + CATALOG_ENRICH_CONCURRENCY,
       );
@@ -413,163 +413,195 @@ export async function enrichStagedBookInputs(
           const draft = working[idx];
           const missingOriginalTitle = !cleanOptionalText(original.title);
           const missingOriginalAuthor = !cleanOptionalText(original.author);
-
+          const lookupIsbn = draft.cleanIsbn || draft.isbn;
+          if (!lookupIsbn) {
+            return;
+          }
           try {
-            let match: BookDetails | null = null;
-            const lookupIsbn = draft.cleanIsbn || draft.isbn;
-            if (lookupIsbn) {
-              match = await catalogOrchestrator.searchByIsbn(lookupIsbn, {
-                priority: working.length <= 5 ? 'INTERACTIVE' : 'BATCH',
+            const match: BookDetails | null =
+              await catalogOrchestrator.searchByIsbn(lookupIsbn, {
+                priority,
                 verifyCovers: !draft.coverUrl,
                 signal: controller.signal,
               });
+            if (!match) {
+              return;
             }
-            if (!match && !missingOriginalTitle && draft.title) {
-              const queryRes = await catalogOrchestrator.searchByQuery(
-                {
-                  title: draft.title,
-                  author: missingOriginalAuthor ? '' : draft.author,
-                  isbn: draft.isbn,
-                  limit: 3,
-                },
-                {
-                  priority: working.length <= 5 ? 'INTERACTIVE' : 'BATCH',
-                  verifyCovers: !draft.coverUrl,
-                  signal: controller.signal,
-                },
-              );
-              match =
-                queryRes.books.find(b => Boolean(b.coverUrl)) ??
-                queryRes.books[0] ??
-                null;
+            if (missingOriginalTitle && cleanOptionalText(match.title)) {
+              draft.title = match.title.trim();
             }
-
-            if (match) {
-              if (missingOriginalTitle && cleanOptionalText(match.title)) {
-                draft.title = match.title.trim();
-              }
-              if (missingOriginalAuthor && cleanOptionalText(match.author)) {
-                draft.author = match.author.trim();
-              }
-              if (
-                !draft.coverUrl &&
-                isValidCatalogCoverUrl(cleanOptionalText(match.coverUrl))
-              ) {
-                draft.coverUrl = match.coverUrl.trim();
-              }
-              if (!draft.isbn && cleanOptionalText(match.isbn)) {
-                draft.isbn = match.isbn.trim().slice(0, 64);
-                draft.cleanIsbn =
-                  normalizeIsbnForDedupe(draft.isbn) || undefined;
-              }
-              if (
-                !draft.publishedDate &&
-                cleanOptionalText(match.publishedDate)
-              ) {
-                draft.publishedDate = match.publishedDate.trim().slice(0, 100);
-              }
-              if (
-                !draft.pageCount &&
-                typeof match.pageCount === 'number' &&
-                Number.isFinite(match.pageCount) &&
-                match.pageCount >= 1
-              ) {
-                draft.pageCount = Math.floor(match.pageCount);
-              }
-              const cleanedSynopsis = cleanOptionalText(match.synopsis);
-              if (draft.synopsis === undefined && cleanedSynopsis) {
-                draft.synopsis = cleanedSynopsis.slice(0, 50000);
-              }
-              const cleanedSeries = cleanOptionalText(match.series);
-              if (draft.series === undefined && cleanedSeries) {
-                draft.series = cleanedSeries.slice(0, 300);
-              }
-              const cleanedPrimaryGenre = cleanOptionalText(match.primaryGenre);
-              if (draft.primaryGenre === undefined && cleanedPrimaryGenre) {
-                draft.primaryGenre = cleanedPrimaryGenre.slice(0, 200);
-                if (
-                  (!draft.subgenres || draft.subgenres.length === 0) &&
-                  Array.isArray(match.subgenres) &&
-                  match.subgenres.length > 0
-                ) {
-                  draft.subgenres = match.subgenres
-                    .map(s => s.trim())
-                    .filter(Boolean)
-                    .slice(0, 50);
-                }
-              }
-              if (
-                !draft.coverCandidates &&
-                Array.isArray(match.coverCandidates) &&
-                match.coverCandidates.length > 0
-              ) {
-                draft.coverCandidates = match.coverCandidates.slice(0, 50);
-              }
-              if (
-                !draft.sources &&
-                Array.isArray(match.sources) &&
-                match.sources.length > 0
-              ) {
-                draft.sources = match.sources.slice(0, 30);
-              }
-              draft.dedupeKey =
-                computeBookDedupeKey(draft.title, draft.author) || undefined;
+            if (missingOriginalAuthor && cleanOptionalText(match.author)) {
+              draft.author = match.author.trim();
+            }
+            if (
+              !draft.coverUrl &&
+              isValidCatalogCoverUrl(cleanOptionalText(match.coverUrl))
+            ) {
+              draft.coverUrl = match.coverUrl.trim();
+            }
+            if (
+              !draft.publishedDate &&
+              cleanOptionalText(match.publishedDate)
+            ) {
+              draft.publishedDate = match.publishedDate.trim().slice(0, 100);
+            }
+            if (
+              !draft.pageCount &&
+              typeof match.pageCount === 'number' &&
+              Number.isFinite(match.pageCount) &&
+              match.pageCount >= 1
+            ) {
+              draft.pageCount = Math.floor(match.pageCount);
+            }
+            const matchedSynopsis = cleanOptionalText(match.synopsis);
+            if (draft.synopsis === undefined && matchedSynopsis) {
+              draft.synopsis = matchedSynopsis.slice(0, 50000);
+            }
+            const matchedSeries = cleanOptionalText(match.series);
+            if (draft.series === undefined && matchedSeries) {
+              draft.series = matchedSeries.slice(0, 300);
+            }
+            if (
+              !draft.coverCandidates &&
+              Array.isArray(match.coverCandidates) &&
+              match.coverCandidates.length > 0
+            ) {
+              draft.coverCandidates = match.coverCandidates.slice(0, 50);
+            }
+            if (
+              !draft.sources &&
+              Array.isArray(match.sources) &&
+              match.sources.length > 0
+            ) {
+              draft.sources = match.sources.slice(0, 30);
             }
           } catch {
-            // Non-fatal: keep caller-provided draft fields when catalog lookup times out or fails
+            // Non-fatal: retain ISBN stub title/author when catalog lookup fails
           }
         }),
       );
     }
 
-    // Pass 2: Fast-tier coalesced Genre Decision pass for items still missing primaryGenre
-    if (
-      !controller.signal.aborted &&
-      options.allowAiFallback !== false &&
-      typeof metadataRegistry.enrichBooksOnCreateFastTier === 'function'
-    ) {
-      const booksMissingGenre = working
-        .map((draft, idx) => ({draft, idx}))
-        .filter(
-          ({draft}) =>
-            !draft.primaryGenre &&
-            Boolean(draft.title) &&
-            !draft.title.startsWith('ISBN '),
-        );
-
-      if (booksMissingGenre.length > 0) {
-        try {
-          const fastResult = await metadataRegistry.enrichBooksOnCreateFastTier(
-            booksMissingGenre.map(({draft, idx}) => ({
-              id: `stage_${idx}`,
-              title: draft.title,
-              author: draft.author,
-              isbn: draft.isbn,
-              synopsis: draft.synopsis ?? undefined,
-            })),
-            {
-              allowAiFallback: options.allowAiFallback,
-              priority: working.length <= 15 ? 'INTERACTIVE' : 'BATCH',
-              signal: controller.signal,
+    // Step 2: Run the unified DAG orchestrator over STAGING_ENRICHMENT_KINDS in memory.
+    if (!controller.signal.aborted) {
+      const enrichableDrafts: Array<{idx: number; book: EnrichableBook}> = [];
+      for (let idx = 0; idx < working.length; idx++) {
+        const draft = working[idx];
+        if (!draft.title || draft.title.startsWith('ISBN ')) {
+          continue;
+        }
+        enrichableDrafts.push({
+          idx,
+          book: {
+            id: `stage_${idx}`,
+            title: draft.title,
+            author: draft.author,
+            ...(draft.isbn ? {isbn: draft.isbn} : {}),
+            ...(draft.cleanIsbn ? {cleanIsbn: draft.cleanIsbn} : {}),
+            ...(draft.coverUrl ? {coverUrl: draft.coverUrl} : {}),
+            ...(draft.coverUrlRaw ? {coverUrlRaw: draft.coverUrlRaw} : {}),
+            ...(draft.publishedDate
+              ? {publishedDate: draft.publishedDate}
+              : {}),
+            ...(draft.pageCount ? {pageCount: draft.pageCount} : {}),
+            ...(typeof draft.primaryGenre === 'string'
+              ? {primaryGenre: draft.primaryGenre}
+              : {}),
+            ...(draft.subgenres ? {subgenres: draft.subgenres} : {}),
+            ...(draft.isCustomPrimary !== undefined
+              ? {isCustomPrimary: draft.isCustomPrimary}
+              : {}),
+            ...(typeof draft.series === 'string' ? {series: draft.series} : {}),
+            ...(typeof draft.synopsis === 'string'
+              ? {synopsis: draft.synopsis}
+              : {}),
+            enrichmentStatus: {
+              ...(draft.series === null ? {series: 'unsupported'} : {}),
+              ...(draft.synopsis === null ? {synopsis: 'unsupported'} : {}),
+              ...(draft.primaryGenre === null ? {genre: 'unsupported'} : {}),
             },
+          },
+        });
+      }
+
+      if (enrichableDrafts.length > 0) {
+        try {
+          const summary = await enrichmentOrchestrator.runForDrafts({
+            drafts: enrichableDrafts.map(entry => entry.book),
+            requestedKinds: STAGING_ENRICHMENT_KINDS,
+            priority,
+            allowAiFallback: options.allowAiFallback,
+            signal: controller.signal,
+          });
+          const enrichedById = new Map(
+            summary.books.map(book => [book.id, book]),
           );
 
-          for (const {draft, idx} of booksMissingGenre) {
-            const patch = fastResult.updatesByBookId.get(`stage_${idx}`);
-            if (patch && typeof patch.primaryGenre === 'string') {
-              draft.primaryGenre = patch.primaryGenre;
-              if (Array.isArray(patch.subgenres)) {
-                draft.subgenres = patch.subgenres.filter(
-                  (s): s is string => typeof s === 'string',
-                );
+          for (const {idx, book} of enrichableDrafts) {
+            const draft = working[idx];
+            const enriched = enrichedById.get(book.id);
+            if (!enriched) {
+              continue;
+            }
+            const enrichedCover = cleanOptionalText(enriched.coverUrl);
+            if (!draft.coverUrl && isValidCatalogCoverUrl(enrichedCover)) {
+              draft.coverUrl = enrichedCover;
+            }
+            const enrichedIsbn = cleanOptionalText(enriched.isbn);
+            if (!draft.isbn && enrichedIsbn) {
+              draft.isbn = enrichedIsbn.slice(0, 64);
+              draft.cleanIsbn = normalizeIsbnForDedupe(draft.isbn) || undefined;
+            }
+            const enrichedPubDate = cleanOptionalText(enriched.publishedDate);
+            if (!draft.publishedDate && enrichedPubDate) {
+              draft.publishedDate = enrichedPubDate.slice(0, 100);
+            }
+            if (
+              !draft.pageCount &&
+              typeof enriched.pageCount === 'number' &&
+              enriched.pageCount >= 1
+            ) {
+              draft.pageCount = Math.floor(enriched.pageCount);
+            }
+            const enrichedSynopsis = cleanOptionalText(enriched.synopsis);
+            if (draft.synopsis === undefined && enrichedSynopsis) {
+              draft.synopsis = enrichedSynopsis.slice(0, 50000);
+            }
+            const enrichedSeries = cleanOptionalText(enriched.series);
+            if (draft.series === undefined && enrichedSeries) {
+              draft.series = enrichedSeries.slice(0, 300);
+            }
+            const enrichedGenre = cleanOptionalText(enriched.primaryGenre);
+            if (draft.primaryGenre === undefined && enrichedGenre) {
+              draft.primaryGenre = enrichedGenre.slice(0, 200);
+              if (
+                (!draft.subgenres || draft.subgenres.length === 0) &&
+                Array.isArray(enriched.subgenres) &&
+                enriched.subgenres.length > 0
+              ) {
+                draft.subgenres = enriched.subgenres.slice(0, 50);
               }
-              if (typeof patch.isCustomPrimary === 'boolean') {
-                draft.isCustomPrimary = patch.isCustomPrimary;
+              if (enriched.isCustomPrimary !== undefined) {
+                draft.isCustomPrimary = enriched.isCustomPrimary;
               }
+            }
+
+            const newSources = summary.sourcesByBookId.get(book.id);
+            if (newSources && newSources.length > 0) {
+              draft.sources = Array.from(
+                new Set([...(draft.sources ?? []), ...newSources]),
+              ).slice(0, 30);
+            }
+            const fieldSources = summary.fieldSourcesByBookId.get(book.id);
+            if (fieldSources && Object.keys(fieldSources).length > 0) {
+              draft.fieldSources = {
+                ...fieldSources,
+                ...(draft.fieldSources ?? {}),
+              };
             }
           }
         } catch {
-          // Non-fatal: staging proceeds cleanly even if AI Decision service is unavailable
+          // Non-fatal: retain caller-supplied draft metadata on timeout or error
         }
       }
     }

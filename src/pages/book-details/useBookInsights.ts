@@ -1,9 +1,14 @@
-import {useState, useCallback, useEffect, useRef} from 'react';
-import {type Book, type BookDetailsPayload} from '../../types';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {toast} from 'sonner';
-import {getAuthHeaders, trpc, trpcVanilla} from '../../lib/trpc';
-import {commitBookUpsertDelta} from '../../lib/reading-status-cache';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
+import {useBookDetailsEnrichment} from '../../hooks/useBookEnrichmentState';
+import {commitBookUpsertDelta} from '../../lib/reading-status-cache';
+import {getAuthHeaders, trpc, trpcVanilla} from '../../lib/trpc';
+import {
+  type Book,
+  type BookDetailsPayload,
+  type EnrichmentKind,
+} from '../../types';
 
 interface BookInsightEntry {
   activeInsight: 'catchup' | 'similar' | null;
@@ -32,6 +37,7 @@ export function useBookInsights(
   >({});
 
   const currentBookId = book?.id ?? '';
+  const bookEnrichment = useBookDetailsEnrichment(libraryId, currentBookId);
   const currentInsight = currentBookId
     ? insightsByBookId[currentBookId]
     : undefined;
@@ -42,8 +48,17 @@ export function useBookInsights(
   const activeInsight = currentInsight?.activeInsight ?? null;
   const insightContent = currentInsight?.insightContent ?? null;
   const isGeneratingInsight = Boolean(currentInsight?.isGenerating);
-  const isEnrichingSynopsis = Boolean(currentEnriching?.synopsis);
-  const isEnrichingBio = Boolean(currentEnriching?.authorBio);
+  const isBookEnrichmentLocked = bookEnrichment.locked;
+  const isEnrichingSynopsis =
+    Boolean(currentEnriching?.synopsis) ||
+    (bookEnrichment.locked &&
+      (bookEnrichment.activeKinds.length === 0 ||
+        bookEnrichment.activeKinds.includes('synopsis')));
+  const isEnrichingBio =
+    Boolean(currentEnriching?.authorBio) ||
+    (bookEnrichment.locked &&
+      (bookEnrichment.activeKinds.length === 0 ||
+        bookEnrichment.activeKinds.includes('authorBio')));
 
   const utils = trpc.useUtils();
   const utilsRef = useRef(utils);
@@ -103,43 +118,45 @@ export function useBookInsights(
 
   const triggerManualEnrichment = useCallback(
     async (type: 'synopsis' | 'authorBio') => {
-      if (!book || !libraryId || !canEdit) {
+      if (!book || !libraryId || !canEdit || bookEnrichment.locked) {
         return;
       }
       const targetBookId = book.id;
       setBookEnrichingFlag(targetBookId, type, true);
 
       try {
-        const res = await trpcVanilla.enrichment.trigger.mutate({
-          libraryId,
-          enrichmentType: type,
-          bookIds: [targetBookId],
+        const res = await bookEnrichment.triggerBookEnrichment({
+          enrichmentTypes: [type],
         });
         await invalidateBookQueries(targetBookId);
-        const processed = res?.processedCount ?? res?.results?.length ?? 1;
+        const label = type === 'synopsis' ? 'summary' : 'author bio';
+        if (res?.skippedLockedBookIds?.includes(targetBookId)) {
+          toast.info('This book is already updating.');
+          return;
+        }
+        const processed = res?.processedCount ?? res?.results?.length ?? 0;
         if (processed > 0) {
           toast.success(
-            type === 'synopsis'
-              ? 'Synopsis updated!'
-              : 'Author biography updated!',
+            type === 'synopsis' ? 'Summary updated!' : 'Author bio updated!',
           );
         } else {
-          const label = type === 'synopsis' ? 'synopsis' : 'author biography';
           toast.info(
             hasAiPlan
-              ? `No ${label} found for this title.`
-              : `No ${label} found in public catalogs (AI fallback requires an active AI Plan).`,
+              ? `No ${label} found for this book.`
+              : `No ${label} found in public book catalogs (AI lookup requires an AI Plan).`,
           );
         }
       } catch (err) {
+        const label = type === 'synopsis' ? 'summary' : 'author bio';
         console.error(`Manual enrichment failed for ${type}:`, err);
-        toast.error(`Could not fetch ${type}. Please try again later.`);
+        toast.error(`Could not look up ${label}. Please try again later.`);
       } finally {
         setBookEnrichingFlag(targetBookId, type, false);
       }
     },
     [
       book,
+      bookEnrichment,
       libraryId,
       canEdit,
       hasAiPlan,
@@ -149,94 +166,68 @@ export function useBookInsights(
   );
 
   const triggerMissingDetails = useCallback(async () => {
-    if (!book || !libraryId || !canEdit) {
+    if (!book || !libraryId || !canEdit || bookEnrichment.locked) {
       return;
     }
     const targetBookId = book.id;
-    const needsSynopsis =
+    const neededKinds: EnrichmentKind[] = [];
+    if (
       !book.synopsis &&
       !book.bookDetailsMetadata?.hasSynopsis &&
-      book.enrichmentStatus?.synopsis !== 'unsupported';
-    const needsBio =
+      book.enrichmentStatus?.synopsis !== 'unsupported'
+    ) {
+      neededKinds.push('synopsis');
+    }
+    if (
       !book.authorBio &&
       !book.bookDetailsMetadata?.hasAuthorBio &&
       Boolean(book.author && book.author !== 'Unknown Author') &&
-      book.enrichmentStatus?.authorBio !== 'unsupported';
+      book.enrichmentStatus?.authorBio !== 'unsupported'
+    ) {
+      neededKinds.push('authorBio');
+    }
 
-    if (!needsSynopsis && !needsBio) {
+    if (neededKinds.length === 0) {
       return;
     }
 
-    if (needsSynopsis) {
-      setBookEnrichingFlag(targetBookId, 'synopsis', true);
-    }
-    if (needsBio) {
-      setBookEnrichingFlag(targetBookId, 'authorBio', true);
+    for (const kind of neededKinds) {
+      if (kind === 'synopsis' || kind === 'authorBio') {
+        setBookEnrichingFlag(targetBookId, kind, true);
+      }
     }
 
-    let totalProcessed = 0;
     try {
-      const tasks: Array<Promise<void>> = [];
-      if (needsSynopsis) {
-        tasks.push(
-          trpcVanilla.enrichment.trigger
-            .mutate({
-              libraryId,
-              enrichmentType: 'synopsis',
-              bookIds: [targetBookId],
-            })
-            .then(res => {
-              totalProcessed +=
-                res?.processedCount ?? res?.results?.length ?? 0;
-            })
-            .finally(() => {
-              setBookEnrichingFlag(targetBookId, 'synopsis', false);
-            }),
-        );
-      }
-      if (needsBio) {
-        tasks.push(
-          trpcVanilla.enrichment.trigger
-            .mutate({
-              libraryId,
-              enrichmentType: 'authorBio',
-              bookIds: [targetBookId],
-            })
-            .then(res => {
-              totalProcessed +=
-                res?.processedCount ?? res?.results?.length ?? 0;
-            })
-            .finally(() => {
-              setBookEnrichingFlag(targetBookId, 'authorBio', false);
-            }),
-        );
-      }
-
-      const settled = await Promise.allSettled(tasks);
-      const firstRejected = settled.find(
-        (r): r is PromiseRejectedResult => r.status === 'rejected',
-      );
-      if (firstRejected && totalProcessed === 0) {
-        throw firstRejected.reason;
-      }
-
+      const res = await bookEnrichment.triggerBookEnrichment({
+        enrichmentTypes: neededKinds,
+      });
       await invalidateBookQueries(targetBookId);
 
+      if (res?.skippedLockedBookIds?.includes(targetBookId)) {
+        toast.info('This book is already updating.');
+        return;
+      }
+
+      const totalProcessed = res?.processedCount ?? res?.results?.length ?? 0;
       if (totalProcessed > 0) {
         toast.success('Book details updated!');
       } else {
         toast.info(
           hasAiPlan
-            ? 'No additional details found for this title.'
-            : 'No details found in public catalogs (AI fallback requires an active AI Plan).',
+            ? 'No additional details found for this book.'
+            : 'No details found in public book catalogs (AI lookup requires an AI Plan).',
         );
       }
     } catch (err) {
       console.error('Manual details enrichment failed:', err);
-      toast.error('Could not fetch book details. Please try again later.');
+      toast.error('Could not look up book details. Please try again later.');
+    } finally {
+      setBookEnrichingFlag(targetBookId, 'synopsis', false);
+      setBookEnrichingFlag(targetBookId, 'authorBio', false);
     }
   }, [
     book,
+    bookEnrichment,
     libraryId,
     canEdit,
     hasAiPlan,
@@ -457,6 +448,8 @@ export function useBookInsights(
     isGeneratingInsight,
     isEnrichingSynopsis,
     isEnrichingBio,
+    isBookEnrichmentLocked,
+    bookEnrichment,
     triggerManualEnrichment,
     triggerMissingDetails,
     setActiveInsight,

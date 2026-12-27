@@ -5,7 +5,7 @@ import {
   normalizeText,
 } from '../../../../lib/utils';
 import {mapLegacyGenreToTaxonomy} from '../../../../constants/taxonomy';
-import {ProviderQuotaScheduler} from '../../scheduler/providerQuotaScheduler';
+import {getUpstreamThrottler} from '../../scheduler';
 import {
   type CatalogQuery,
   type CatalogSourceProvider,
@@ -49,14 +49,7 @@ export class HardcoverProvider implements CatalogSourceProvider {
     structuredSeries: true,
   };
 
-  readonly scheduler = new ProviderQuotaScheduler({
-    providerId: 'hardcover',
-    maxConcurrent: 3,
-    minSpacingMs: 250,
-    maxRequestsPerMinute: 60,
-    burstCapacity: 6,
-    defaultCooldownMs: 15_000,
-  });
+  readonly scheduler = getUpstreamThrottler('hardcover');
 
   private getApiKey(): string {
     const raw =

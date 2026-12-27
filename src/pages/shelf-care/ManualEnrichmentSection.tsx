@@ -1,14 +1,21 @@
-import React, {
-  useState,
-  useMemo,
-  useEffect,
-  useRef,
-  useCallback,
-  useSyncExternalStore,
-} from 'react';
-import {type Book, MetadataKey} from '../../types';
+import {AlertCircle, Check, Loader2, Play, Sparkles, X} from 'lucide-react';
+import {useCallback, useMemo, useState} from 'react';
+import {Virtuoso} from 'react-virtuoso';
+import {toast} from 'sonner';
+import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
+import {
+  BookEnrichmentIndicator,
+  EnrichmentStatusCard,
+} from '../../components/enrichment';
 import {Button} from '../../components/ui/button';
 import {Checkbox} from '../../components/ui/checkbox';
+import {
+  BookTitleCell,
+  DataTable,
+  DataTableCheckboxCell,
+  DataTableCheckboxHeader,
+  type DataTableColumn,
+} from '../../components/ui/data-table';
 import {
   Select,
   SelectContent,
@@ -17,37 +24,18 @@ import {
   SelectValue,
 } from '../../components/ui/select';
 import {
-  Play,
-  Square,
-  CheckCircle2,
-  Loader2,
-  Activity,
-  Sparkles,
-} from 'lucide-react';
-import {
+  type BookDetailCellState,
   ENRICHMENT_DESCRIPTORS,
-  formatEnrichmentProviderList,
-  formatEnrichmentProviderName,
+  getBookEnrichmentCellState,
   isEnrichmentMetadataPresent,
   requiresAiPlanForEnrichment,
 } from '../../constants/enrichmentDescriptors';
-import type {EnrichmentTier} from '../../constants/enrichment';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
-import {
-  useBulkEnrichment,
-  type BookJobTelemetry,
-  type ProviderTelemetrySummary,
-} from '../../hooks/useBulkEnrichment';
-import {trpcVanilla} from '../../lib/trpc';
+import {useCompactViewport} from '../../hooks/useCompactViewport';
+import {useLibraryEnrichment} from '../../hooks/useLibraryEnrichment';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
-import {
-  DataTable,
-  type DataTableColumn,
-  DataTableCheckboxHeader,
-  DataTableCheckboxCell,
-  StatusDotCell,
-  BookTitleCell,
-} from '../../components/ui/data-table';
+import {cn} from '../../lib/utils';
+import {type Book, type EnrichmentKind, type MetadataKey} from '../../types';
 
 interface ManualEnrichmentSectionProps {
   books: Book[];
@@ -55,145 +43,233 @@ interface ManualEnrichmentSectionProps {
   isAuditingCovers?: boolean;
 }
 
-function renderBookLiveTelemetryBadge(state?: BookJobTelemetry) {
-  if (!state) {
-    return <span className="text-xs text-outline">—</span>;
-  }
+type ShelfCareFilterValue =
+  MetadataKey | 'all' | 'selected_missing' | 'needs_retry';
 
-  const winningList = state.winningProviders
-    ? Array.from(new Set(Object.values(state.winningProviders)))
-    : [];
-  const providerTag =
-    winningList.length > 0
-      ? formatEnrichmentProviderName(winningList[0])
-      : null;
+const SUMMARY_DEPENDENT_KINDS = new Set<EnrichmentKind>([
+  'series',
+  'genre',
+  'temporal',
+  'geo',
+  'embedding',
+]);
 
-  switch (state.stage) {
-    case 'queued':
-      return (
-        <span className="inline-flex items-center gap-1.5 text-xs text-on-surface-variant">
-          <span className="w-1.5 h-1.5 rounded-full bg-outline/50" />
-          Queued
-        </span>
-      );
-    case 'evaluating_decisions':
-      return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary">
-          <Loader2 className="w-3 h-3 animate-spin" />
-          Quick Pass
-        </span>
-      );
-    case 'fetching_catalog':
-      return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary">
-          <Loader2 className="w-3 h-3 animate-spin" />
-          Cataloging
-        </span>
-      );
-    case 'fetching_ai':
-      return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-warning">
-          <Loader2 className="w-3 h-3 animate-spin" />
-          AI Enriching
-        </span>
-      );
-    case 'completed':
-      return (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success">
-          <span className="w-1.5 h-1.5 rounded-full bg-success" />
-          <span>Done</span>
-          {providerTag && (
-            <>
-              <span aria-hidden="true" className="text-outline">
-                ·
-              </span>
-              <span className="text-on-surface-variant font-normal">
-                {providerTag}
-              </span>
-            </>
-          )}
-        </span>
-      );
-    case 'skipped':
-      return (
-        <span className="inline-flex items-center gap-1.5 text-xs text-on-surface-variant">
-          <span className="w-1.5 h-1.5 rounded-full bg-outline/40" />
-          Unchanged
-        </span>
-      );
-    case 'failed':
-      return (
-        <span
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-error"
-          title={state.error}
-        >
-          <span className="w-1.5 h-1.5 rounded-full bg-error" />
-          Failed
-        </span>
-      );
-    default:
-      return <span className="text-xs text-outline">—</span>;
-  }
-}
+const MOBILE_DETAIL_SHORT_LABELS: Readonly<Record<EnrichmentKind, string>> = {
+  geo: 'Places',
+  temporal: 'Eras',
+  genre: 'Genre',
+  series: 'Series',
+  synopsis: 'Summary',
+  authorBio: 'Bio',
+  embedding: 'Themes',
+  coverImage: 'Cover',
+};
 
-class LiveBookTelemetryStore {
-  private states: Record<string, BookJobTelemetry> = {};
-  private readonly listenersByBook = new Map<string, Set<() => void>>();
+const MOBILE_VIRTUALIZATION_THRESHOLD = 50;
 
-  setStates(next: Record<string, BookJobTelemetry>): void {
-    const prev = this.states;
-    this.states = next;
-    const changedIds = new Set<string>();
-    for (const id of Object.keys(next)) {
-      if (prev[id] !== next[id]) {
-        changedIds.add(id);
-      }
-    }
-    for (const id of Object.keys(prev)) {
-      if (!(id in next)) {
-        changedIds.add(id);
-      }
-    }
-    for (const id of changedIds) {
-      const subs = this.listenersByBook.get(id);
-      if (subs) {
-        subs.forEach(listener => listener());
-      }
-    }
-  }
-
-  subscribeBook(bookId: string, listener: () => void): () => void {
-    let subs = this.listenersByBook.get(bookId);
-    if (!subs) {
-      subs = new Set();
-      this.listenersByBook.set(bookId, subs);
-    }
-    subs.add(listener);
-    return () => {
-      subs.delete(listener);
-      if (subs.size === 0) {
-        this.listenersByBook.delete(bookId);
-      }
-    };
-  }
-
-  getBookState(bookId: string): BookJobTelemetry | undefined {
-    return this.states[bookId];
-  }
-}
-
-function LiveBookTelemetryCell({
-  store,
-  bookId,
+function DetailStateCell({
+  state,
+  label,
 }: {
-  store: LiveBookTelemetryStore;
-  bookId: string;
+  readonly state: BookDetailCellState;
+  readonly label: string;
 }) {
-  const state = useSyncExternalStore(
-    cb => store.subscribeBook(bookId, cb),
-    () => store.getBookState(bookId),
+  if (state === 'filled') {
+    return (
+      <span
+        data-testid="detail-cell-filled"
+        title={`${label}: Filled`}
+        className="inline-flex items-center justify-center w-5 h-5"
+      >
+        <span className="w-2.5 h-2.5 rounded-full bg-success" />
+        <span className="sr-only">{label}: Filled</span>
+      </span>
+    );
+  }
+  if (state === 'not_applicable') {
+    return (
+      <span
+        data-testid="detail-cell-checked-na"
+        title={`${label}: Checked — doesn't apply or none found`}
+        className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-surface-container text-on-surface-variant border border-outline-variant/55"
+      >
+        <Check className="w-3 h-3" aria-hidden="true" />
+        <span className="sr-only">{label}: Checked, none applicable</span>
+      </span>
+    );
+  }
+  if (state === 'failed') {
+    return (
+      <span
+        data-testid="detail-cell-failed"
+        title={`${label}: Couldn't update last time — select to retry`}
+        className="inline-flex items-center justify-center w-5 h-5 text-error"
+      >
+        <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+        <span className="sr-only">{label}: Needs retry</span>
+      </span>
+    );
+  }
+  return (
+    <span
+      data-testid="detail-cell-missing"
+      title={`${label}: Missing`}
+      className="inline-flex items-center justify-center w-5 h-5"
+    >
+      <span className="w-2.5 h-2.5 rounded-full border border-outline-variant bg-surface" />
+      <span className="sr-only">{label}: Missing</span>
+    </span>
   );
-  return renderBookLiveTelemetryBadge(state);
+}
+
+function MobileBookEnrichmentRow({
+  book,
+  libraryId,
+  isSelected,
+  selectedKinds,
+  showLiveStatus,
+  onToggleSelect,
+}: {
+  readonly book: Book;
+  readonly libraryId: string;
+  readonly isSelected: boolean;
+  readonly selectedKinds: ReadonlySet<EnrichmentKind>;
+  readonly showLiveStatus: boolean;
+  readonly onToggleSelect: (bookId: string) => void;
+}) {
+  return (
+    <div
+      data-testid={`mobile-book-card-${book.id}`}
+      onClick={() => onToggleSelect(book.id)}
+      className={cn(
+        'px-4 py-3.5 transition-colors cursor-pointer select-none',
+        isSelected
+          ? 'bg-primary/8'
+          : 'bg-surface active:bg-surface-container-low/70',
+      )}
+    >
+      <div className="flex items-start gap-3">
+        <div
+          onClick={event => event.stopPropagation()}
+          className="min-w-[32px] min-h-[44px] -ml-1 flex items-center justify-center shrink-0"
+        >
+          <Checkbox
+            checked={isSelected}
+            onCheckedChange={() => onToggleSelect(book.id)}
+            aria-label={`Select ${book.title}`}
+          />
+        </div>
+
+        <div className="w-10 h-14 rounded-md bg-surface-container border border-outline-variant/30 overflow-hidden shrink-0 flex items-center justify-center">
+          {book.coverUrl ? (
+            <img
+              src={book.coverUrl}
+              alt=""
+              className="w-full h-full object-cover"
+              loading="lazy"
+            />
+          ) : (
+            <MonographCoverFallback
+              title={book.title}
+              author={book.author}
+              variant="micro"
+              className="w-full h-full border-0"
+            />
+          )}
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <p className="font-display text-sm font-semibold text-on-surface leading-snug line-clamp-2">
+              {book.title}
+            </p>
+          </div>
+          <p className="text-xs font-sans text-on-surface-variant truncate mt-0.5">
+            {book.author || 'Unknown Author'}
+          </p>
+          {showLiveStatus && (
+            <div className="mt-1">
+              <BookEnrichmentIndicator
+                libraryId={libraryId}
+                bookId={book.id}
+                variant="table-cell"
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 4x2 Named Detail Ledger — Zero Horizontal Scroll */}
+      <div
+        aria-label={`Detail status for ${book.title}`}
+        className="mt-2.5 pt-2 border-t border-outline-variant/20 grid grid-cols-4 gap-x-1.5 gap-y-1.5"
+      >
+        {ENRICHMENT_DESCRIPTORS.map(descriptor => {
+          const state = getBookEnrichmentCellState(book, descriptor.key);
+          const shortLabel = MOBILE_DETAIL_SHORT_LABELS[descriptor.statusKey];
+          const isTargetedGap =
+            (state === 'missing' || state === 'failed') &&
+            selectedKinds.has(descriptor.statusKey);
+
+          return (
+            <span
+              key={descriptor.key}
+              title={
+                state === 'filled'
+                  ? `${descriptor.label}: Filled`
+                  : state === 'not_applicable'
+                    ? `${descriptor.label}: Checked — none applicable`
+                    : state === 'failed'
+                      ? `${descriptor.label}: Needs retry`
+                      : `${descriptor.label}: Missing`
+              }
+              className={cn(
+                'inline-flex items-center gap-1 min-w-0 text-[11px] font-sans leading-tight',
+                state === 'failed'
+                  ? 'text-error font-medium'
+                  : isTargetedGap
+                    ? 'text-primary font-semibold'
+                    : state === 'filled'
+                      ? 'text-on-surface'
+                      : 'text-on-surface-variant',
+              )}
+            >
+              {state === 'filled' ? (
+                <span
+                  data-testid="detail-cell-filled"
+                  className="w-2 h-2 rounded-full bg-success shrink-0"
+                />
+              ) : state === 'not_applicable' ? (
+                <span
+                  data-testid="detail-cell-checked-na"
+                  className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-surface-container border border-outline-variant/55 text-on-surface-variant shrink-0"
+                >
+                  <Check className="w-2.5 h-2.5" aria-hidden="true" />
+                </span>
+              ) : state === 'failed' ? (
+                <AlertCircle
+                  data-testid="detail-cell-failed"
+                  className="w-3 h-3 text-error shrink-0"
+                  aria-hidden="true"
+                />
+              ) : (
+                <span
+                  data-testid="detail-cell-missing"
+                  className={cn(
+                    'w-2 h-2 rounded-full border shrink-0',
+                    isTargetedGap
+                      ? 'border-primary bg-primary/10'
+                      : 'border-outline-variant bg-surface',
+                  )}
+                />
+              )}
+              <span className="truncate">{shortLabel}</span>
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 export function ManualEnrichmentSection({
@@ -203,86 +279,93 @@ export function ManualEnrichmentSection({
 }: ManualEnrichmentSectionProps) {
   const {hasAiPlan} = useAppPermissions();
   const isOnline = useOnlineStatus();
-  const [filterMissing, setFilterMissing] = useState<MetadataKey | 'all'>(
-    'all',
-  );
-  const [selectedBookIds, setSelectedBookIds] = useState<Set<string>>(
-    new Set(),
-  );
+  const isCompactViewport = useCompactViewport(767);
+  const liveEnrichment = useLibraryEnrichment(isOnline ? libraryId : undefined);
 
-  const [isEnriching, setIsEnriching] = useState(false);
-  const [enrichmentBatchBooks, setEnrichmentBatchBooks] = useState<Book[]>([]);
-  const [enrichmentEffectiveOverwrite, setEnrichmentEffectiveOverwrite] =
-    useState(false);
-  const [targetMetadata, setTargetMetadata] = useState<MetadataKey>(() =>
-    hasAiPlan ? MetadataKey.GEO : MetadataKey.SYNOPSIS,
+  const [filterMissing, setFilterMissing] =
+    useState<ShelfCareFilterValue>('all');
+  const [selectedBookIds, setSelectedBookIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [selectedKinds, setSelectedKinds] = useState<Set<EnrichmentKind>>(
+    () => new Set([hasAiPlan ? 'geo' : 'synopsis']),
   );
   const [overwrite, setOverwrite] = useState(false);
-  const [hasAnyLiveBookState, setHasAnyLiveBookState] = useState(false);
-  const telemetryStoreRef = useRef<LiveBookTelemetryStore | null>(null);
-  if (!telemetryStoreRef.current) {
-    telemetryStoreRef.current = new LiveBookTelemetryStore();
-  }
-  const telemetryStore = telemetryStoreRef.current;
 
-  const handleBookStatesChange = useCallback(
-    (nextStates: Record<string, BookJobTelemetry>) => {
-      telemetryStore.setStates(nextStates);
-      if (Object.keys(nextStates).length > 0) {
-        setHasAnyLiveBookState(true);
-      }
-    },
-    [telemetryStore],
+  const permittedDescriptors = useMemo(
+    () =>
+      ENRICHMENT_DESCRIPTORS.filter(
+        descriptor => hasAiPlan || !descriptor.requiresAiPlan,
+      ),
+    [hasAiPlan],
   );
 
-  useEffect(() => {
-    if (!libraryId || !isOnline) {
-      return;
-    }
-    const queryFn = trpcVanilla.enrichment?.getJobStatus?.query;
-    if (!queryFn) {
-      return;
-    }
-    let active = true;
-    void (async () => {
-      try {
-        const snap = await queryFn({libraryId});
-        if (!active || !snap) {
-          return;
-        }
-        if (snap.status !== 'running' && snap.status !== 'cancelling') {
-          return;
-        }
-        const matchedDescriptor = ENRICHMENT_DESCRIPTORS.find(
-          d => d.statusKey === snap.enrichmentType,
-        );
-        if (matchedDescriptor) {
-          setTargetMetadata(matchedDescriptor.key);
-        }
-        setEnrichmentEffectiveOverwrite(Boolean(snap.overwrite));
-        if (snap.perBookStates) {
-          handleBookStatesChange(snap.perBookStates);
-        }
-        setEnrichmentBatchBooks([]);
-        setIsEnriching(true);
-      } catch {
-        // Ignore transient status lookup failures on mount
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [libraryId, isOnline, handleBookStatesChange]);
+  const activeKindsList = useMemo(
+    () =>
+      ENRICHMENT_DESCRIPTORS.map(d => d.statusKey).filter(
+        k =>
+          selectedKinds.has(k) &&
+          (hasAiPlan || !requiresAiPlanForEnrichment(k)),
+      ),
+    [hasAiPlan, selectedKinds],
+  );
 
-  const isTargetBlockedByAiPlan =
-    !hasAiPlan && requiresAiPlanForEnrichment(targetMetadata);
+  const missingCountByKind = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const descriptor of ENRICHMENT_DESCRIPTORS) {
+      let missing = 0;
+      for (const book of books) {
+        if (!descriptor.isPresent(book)) {
+          missing += 1;
+        }
+      }
+      counts[descriptor.statusKey] = missing;
+    }
+    return counts;
+  }, [books]);
+
+  const booksMissingSelectedKinds = useMemo(
+    () =>
+      books.filter(book =>
+        activeKindsList.some(
+          kind => !isEnrichmentMetadataPresent(book, kind as MetadataKey),
+        ),
+      ),
+    [activeKindsList, books],
+  );
+
+  const booksNeedingRetry = useMemo(
+    () =>
+      books.filter(book =>
+        ENRICHMENT_DESCRIPTORS.some(
+          d => getBookEnrichmentCellState(book, d.key) === 'failed',
+        ),
+      ),
+    [books],
+  );
+
+  const willAutoFetchSummariesFirst = useMemo(
+    () =>
+      !selectedKinds.has('synopsis') &&
+      activeKindsList.some(k => SUMMARY_DEPENDENT_KINDS.has(k)) &&
+      booksMissingSelectedKinds.some(
+        b => !isEnrichmentMetadataPresent(b, 'synopsis' as MetadataKey),
+      ),
+    [activeKindsList, booksMissingSelectedKinds, selectedKinds],
+  );
 
   const filteredBooks = useMemo(() => {
     if (filterMissing === 'all') {
       return books;
     }
+    if (filterMissing === 'selected_missing') {
+      return booksMissingSelectedKinds;
+    }
+    if (filterMissing === 'needs_retry') {
+      return booksNeedingRetry;
+    }
     return books.filter(b => !isEnrichmentMetadataPresent(b, filterMissing));
-  }, [books, filterMissing]);
+  }, [books, booksMissingSelectedKinds, booksNeedingRetry, filterMissing]);
 
   const allFilteredSelected =
     filteredBooks.length > 0 &&
@@ -323,33 +406,111 @@ export function ManualEnrichmentSection({
     });
   }, []);
 
-  const handleStartEnrichment = () => {
-    if (isTargetBlockedByAiPlan) {
+  const toggleKind = useCallback(
+    (kind: EnrichmentKind) => {
+      if (!hasAiPlan && requiresAiPlanForEnrichment(kind)) {
+        return;
+      }
+      setSelectedKinds(prev => {
+        const next = new Set(prev);
+        if (next.has(kind)) {
+          if (next.size > 1) {
+            next.delete(kind);
+          }
+        } else {
+          next.add(kind);
+        }
+        return next;
+      });
+    },
+    [hasAiPlan],
+  );
+
+  const allPermittedKindsSelected =
+    permittedDescriptors.length > 0 &&
+    permittedDescriptors.every(d => selectedKinds.has(d.statusKey));
+
+  const handleToggleAllPermittedKinds = useCallback(() => {
+    if (allPermittedKindsSelected) {
+      const fallback: EnrichmentKind =
+        filterMissing !== 'all' &&
+        filterMissing !== 'selected_missing' &&
+        filterMissing !== 'needs_retry' &&
+        (hasAiPlan || !requiresAiPlanForEnrichment(filterMissing))
+          ? filterMissing
+          : hasAiPlan
+            ? 'geo'
+            : 'synopsis';
+      setSelectedKinds(new Set([fallback]));
+    } else {
+      setSelectedKinds(new Set(permittedDescriptors.map(d => d.statusKey)));
+    }
+  }, [
+    allPermittedKindsSelected,
+    filterMissing,
+    hasAiPlan,
+    permittedDescriptors,
+  ]);
+
+  const isTargetBlockedByAiPlan = activeKindsList.length === 0;
+
+  const runEnrichmentForBooks = async (
+    targetBooks: Book[],
+    forceOverwrite: boolean,
+  ) => {
+    if (
+      isTargetBlockedByAiPlan ||
+      !isOnline ||
+      liveEnrichment.isRunning ||
+      targetBooks.length === 0
+    ) {
       return;
     }
+
+    try {
+      const snap = await liveEnrichment.startEnrichment({
+        enrichmentTypes: activeKindsList,
+        bookIds: targetBooks.map(b => b.id),
+        overwrite: forceOverwrite,
+      });
+      setSelectedBookIds(new Set());
+      if (
+        snap?.skippedLockedBookIds &&
+        snap.skippedLockedBookIds.length > 0 &&
+        snap.totalBooks === 0
+      ) {
+        toast.info('Those books are already being updated in the background.');
+      }
+    } catch {
+      toast.error('Could not start filling book details. Please try again.');
+    }
+  };
+
+  const handleStartSelectedBooks = async () => {
     const selected = books.filter(b => selectedBookIds.has(b.id));
     if (selected.length === 0) {
       return;
     }
-
-    const missingInSelection = selected.filter(
-      b => !isEnrichmentMetadataPresent(b, targetMetadata),
+    const missingAnySelectedKind = selected.filter(book =>
+      activeKindsList.some(
+        kind => !isEnrichmentMetadataPresent(book, kind as MetadataKey),
+      ),
     );
-    const shouldOverwriteAll = overwrite || missingInSelection.length === 0;
-    const batchToRun = shouldOverwriteAll ? selected : missingInSelection;
-
-    setEnrichmentBatchBooks(batchToRun);
-    setEnrichmentEffectiveOverwrite(shouldOverwriteAll);
-    setIsEnriching(true);
+    const shouldOverwriteAll = overwrite || missingAnySelectedKind.length === 0;
+    const batchToRun = shouldOverwriteAll ? selected : missingAnySelectedKind;
+    await runEnrichmentForBooks(batchToRun, shouldOverwriteAll);
   };
 
-  const handleRunnerComplete = React.useCallback(() => {
-    setIsEnriching(false);
-    setSelectedBookIds(new Set());
-  }, []);
+  const handleFillAllMissingForSelectedKinds = async () => {
+    if (booksMissingSelectedKinds.length === 0) {
+      return;
+    }
+    await runEnrichmentForBooks(booksMissingSelectedKinds, false);
+  };
 
   const selectedBooksCount = selectedBookIds.size;
-  const showActionBar = selectedBooksCount > 0 && !isEnriching;
+  const showActionBar = selectedBooksCount > 0 && !liveEnrichment.isRunning;
+  const showLiveStatusColumn = liveEnrichment.isVisible;
 
   const columns: Array<DataTableColumn<Book>> = useMemo(
     () => [
@@ -359,13 +520,14 @@ export function ManualEnrichmentSection({
         minWidth: 48,
         maxWidth: 48,
         headerClassName:
-          'w-[48px] px-3 py-3 bg-surface-container-low border-b border-outline-variant/30 text-center',
-        cellClassName: 'w-[48px] px-3 py-3 text-center',
+          'sticky left-0 z-20 w-[48px] px-3 py-3 bg-surface-container-low border-b border-outline-variant/30 text-center',
+        cellClassName:
+          'sticky left-0 z-10 w-[48px] px-3 py-3 text-center bg-inherit',
         header: () => (
           <DataTableCheckboxHeader
             checked={selectAllState}
             onCheckedChange={toggleSelectAll}
-            ariaLabel="Select all books"
+            ariaLabel="Select all shown books"
           />
         ),
         cell: book => (
@@ -383,8 +545,9 @@ export function ManualEnrichmentSection({
         minWidth: 280,
         maxWidth: 280,
         headerClassName:
-          'w-[280px] px-4 py-3 bg-surface-container-low border-b border-outline-variant/30 font-medium font-sans text-on-surface-variant',
-        cellClassName: 'w-[280px] px-4 py-3 overflow-hidden',
+          'sticky left-[48px] z-20 w-[280px] px-4 py-3 bg-surface-container-low border-b border-r border-outline-variant/30 font-medium font-sans text-on-surface-variant',
+        cellClassName:
+          'sticky left-[48px] z-10 w-[280px] px-4 py-3 overflow-hidden bg-inherit border-r border-outline-variant/20',
         wrap: true,
         cell: book => (
           <BookTitleCell
@@ -396,27 +559,28 @@ export function ManualEnrichmentSection({
           />
         ),
       },
-      ...(hasAnyLiveBookState || isEnriching
+      ...(showLiveStatusColumn
         ? [
             {
               id: 'liveStatus',
               header: (
                 <span className="block text-center leading-tight whitespace-normal">
-                  Status & Source
+                  Live Progress
                 </span>
               ),
-              width: 148,
-              minWidth: 148,
-              maxWidth: 148,
+              width: 156,
+              minWidth: 156,
+              maxWidth: 156,
               align: 'center' as const,
               headerClassName:
-                'w-[148px] h-auto px-2.5 py-2.5 border-b border-outline-variant/30 text-center whitespace-normal break-words leading-tight bg-surface-container-low font-medium font-sans text-primary align-middle',
+                'w-[156px] h-auto px-2.5 py-2.5 border-b border-outline-variant/30 text-center whitespace-normal break-words leading-tight bg-surface-container-low font-medium font-sans text-primary align-middle',
               cellClassName:
-                'w-[148px] px-2.5 py-3 text-center whitespace-nowrap overflow-hidden text-ellipsis',
+                'w-[156px] px-2.5 py-3 text-center whitespace-nowrap overflow-hidden text-ellipsis',
               cell: (book: Book) => (
-                <LiveBookTelemetryCell
-                  store={telemetryStore}
+                <BookEnrichmentIndicator
+                  libraryId={libraryId}
                   bookId={book.id}
+                  variant="table-cell"
                 />
               ),
             },
@@ -437,520 +601,466 @@ export function ManualEnrichmentSection({
           'w-[104px] h-auto px-2 py-2.5 border-b border-outline-variant/30 text-center whitespace-normal break-words leading-tight bg-surface-container-low font-medium font-sans text-on-surface-variant align-middle',
         cellClassName: 'w-[104px] px-2 py-3 text-center',
         cell: (book: Book) => (
-          <StatusDotCell
-            present={isEnrichmentMetadataPresent(book, descriptor.key)}
-            title={
-              isEnrichmentMetadataPresent(book, descriptor.key)
-                ? 'Present'
-                : 'Missing'
-            }
+          <DetailStateCell
+            state={getBookEnrichmentCellState(book, descriptor.key)}
+            label={descriptor.label}
           />
         ),
       })),
     ],
     [
+      libraryId,
       selectAllState,
       selectedBookIds,
-      toggleSelectAll,
+      showLiveStatusColumn,
       toggleSelect,
-      hasAnyLiveBookState,
-      isEnriching,
-      telemetryStore,
+      toggleSelectAll,
     ],
   );
 
+  const emptyMessage =
+    books.length === 0
+      ? 'No books on this shelf yet.'
+      : 'All caught up—every book has these details filled in.';
+
   return (
-    <div className="bg-surface-container-low border border-outline-variant/30 rounded-2xl overflow-hidden shadow-sm flex flex-col">
-      {/* Header and Filtering */}
-      <div className="p-6 border-b border-outline-variant/30 bg-surface-container-low">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h3 className="font-display text-xl font-semibold text-on-surface">
-                Complete Book Details
+    <div className="@container bg-surface-container-low border border-outline-variant/30 rounded-2xl overflow-hidden shadow-sm flex flex-col">
+      {/* Step 1: Always-Visible Detail Picker & 1-Click Fill Header */}
+      <div className="p-4 sm:p-6 border-b border-outline-variant/30 bg-surface-container-low flex flex-col gap-3.5 sm:gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-display text-lg sm:text-xl font-semibold text-on-surface text-balance">
+                Fill In Missing Details
               </h3>
               {isAuditingCovers && (
                 <span
-                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-mono bg-primary/10 text-primary"
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-mono bg-primary/10 text-primary"
                   data-testid="auditing-placeholder-covers-badge"
                 >
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                  Checking covers...
+                  <Loader2
+                    className="w-3 h-3 animate-spin"
+                    aria-hidden="true"
+                  />
+                  Checking covers…
                 </span>
               )}
             </div>
-            <p className="text-sm text-on-surface-variant font-sans mt-0.5">
-              See which books are missing covers, summaries, or settings, and
-              fill them in with one click.
+            <p className="text-xs sm:text-sm text-on-surface-variant font-sans mt-1 max-w-[68ch] text-pretty">
+              Choose which details to look up—fill every book missing them in
+              one tap, or select individual books below.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <label
-              htmlFor="shelf-care-filter-missing"
-              className="text-sm font-medium text-on-surface-variant mr-2"
+          {!liveEnrichment.isRunning && selectedBooksCount === 0 && (
+            <div className="flex items-center w-full sm:w-auto shrink-0">
+              {isTargetBlockedByAiPlan ? (
+                <span
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] [@media(pointer:coarse)]:min-h-[44px] rounded-lg text-xs font-sans font-medium bg-surface-container text-on-surface-variant border border-outline-variant/50 whitespace-nowrap"
+                  title="Requires an active AI Plan"
+                >
+                  <Sparkles
+                    className="w-3.5 h-3.5 text-on-surface-variant/70"
+                    aria-hidden="true"
+                  />
+                  Requires AI Plan
+                </span>
+              ) : booksMissingSelectedKinds.length > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!isOnline}
+                  title={!isOnline ? 'Unavailable while offline' : undefined}
+                  onClick={() => void handleFillAllMissingForSelectedKinds()}
+                  data-testid="shelf-care-fill-missing-btn"
+                  className="gap-2 w-full sm:w-auto min-h-[42px] sm:min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] px-4 cursor-pointer"
+                >
+                  <Play
+                    className="w-3.5 h-3.5 fill-current"
+                    aria-hidden="true"
+                  />
+                  <span className="tabular-nums">
+                    Fill {booksMissingSelectedKinds.length} Missing{' '}
+                    {booksMissingSelectedKinds.length === 1 ? 'Book' : 'Books'}
+                  </span>
+                </Button>
+              ) : books.length > 0 ? (
+                <span className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg text-xs font-sans font-medium bg-success/10 text-success border border-success/25 whitespace-nowrap">
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  Selected details complete
+                </span>
+              ) : null}
+            </div>
+          )}
+        </div>
+
+        {/* Always-Visible Detail Coverage Chips (2-col aligned grid on mobile, inline pills on sm+) */}
+        <div className="flex flex-col gap-2 pt-3 border-t border-outline-variant/25">
+          <div className="flex items-center justify-between sm:justify-start gap-2 flex-wrap">
+            <span className="text-xs font-medium text-on-surface-variant whitespace-nowrap mr-1 sr-only sm:not-sr-only">
+              Enrich with:
+            </span>
+            <button
+              type="button"
+              aria-pressed={allPermittedKindsSelected}
+              data-testid="shelf-care-select-all-missing-kinds"
+              onClick={handleToggleAllPermittedKinds}
+              className={cn(
+                'w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[38px] sm:min-h-[32px] [@media(pointer:coarse)]:min-h-[44px] rounded-lg border text-xs font-sans font-semibold transition-colors cursor-pointer select-none',
+                allPermittedKindsSelected
+                  ? 'bg-primary text-on-primary border-primary'
+                  : 'bg-surface text-on-surface border-outline-variant/60 hover:bg-surface-container',
+              )}
             >
-              Show Missing:
-            </label>
-            <Select
-              value={filterMissing}
-              onValueChange={val => {
-                const typedVal = val as MetadataKey | 'all';
-                setFilterMissing(typedVal);
-                setSelectedBookIds(new Set());
-                if (typedVal !== 'all') {
-                  setTargetMetadata(typedVal);
-                }
-              }}
-            >
-              <SelectTrigger
-                id="shelf-care-filter-missing"
-                className="bg-surface text-sm border-outline-variant/50 rounded-lg px-3 py-2 text-on-surface h-10 w-[180px]"
-              >
-                <SelectValue placeholder="Show All Books" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Show All Books</SelectItem>
-                {ENRICHMENT_DESCRIPTORS.map(descriptor => (
-                  <SelectItem key={descriptor.key} value={descriptor.key}>
-                    {descriptor.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>All Missing</span>
+            </button>
           </div>
+
+          <div
+            role="group"
+            aria-label="Book details to fill in"
+            className="grid grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-1.5"
+          >
+            {ENRICHMENT_DESCRIPTORS.map(descriptor => {
+              const kind = descriptor.statusKey;
+              const blocked = !hasAiPlan && descriptor.requiresAiPlan;
+              const isSelected = !blocked && selectedKinds.has(kind);
+              const missingCount = missingCountByKind[kind] ?? 0;
+
+              return (
+                <button
+                  key={kind}
+                  type="button"
+                  disabled={blocked}
+                  aria-pressed={isSelected}
+                  data-testid={`shelf-care-kind-chip-${kind}`}
+                  title={
+                    blocked
+                      ? `${descriptor.label} requires an AI Plan`
+                      : `Source: ${descriptor.providerLabel}`
+                  }
+                  onClick={() => toggleKind(kind)}
+                  className={cn(
+                    'inline-flex items-center justify-between sm:justify-start gap-1.5 px-2.5 py-1.5 min-h-[38px] sm:min-h-[32px] [@media(pointer:coarse)]:min-h-[44px] rounded-lg border text-xs font-sans transition-colors select-none min-w-0',
+                    blocked
+                      ? 'bg-surface-container/60 text-on-surface-variant/55 border-outline-variant/35 cursor-not-allowed'
+                      : isSelected
+                        ? 'bg-primary/12 text-primary border-primary/45 font-semibold cursor-pointer'
+                        : 'bg-surface text-on-surface-variant border-outline-variant/60 hover:text-on-surface hover:bg-surface-container cursor-pointer',
+                  )}
+                >
+                  <span className="truncate">{descriptor.label}</span>
+                  {blocked ? (
+                    <span className="px-1 py-0.2 rounded text-[10px] font-mono bg-surface-container text-on-surface-variant/75 shrink-0">
+                      AI
+                    </span>
+                  ) : books.length > 0 && missingCount === 0 ? (
+                    <Check
+                      className="w-3 h-3 text-success shrink-0"
+                      aria-hidden="true"
+                    />
+                  ) : missingCount > 0 ? (
+                    <span
+                      className={cn(
+                        'px-1.5 py-0.2 rounded text-[10px] font-mono tabular-nums shrink-0',
+                        isSelected
+                          ? 'bg-primary/15 text-primary'
+                          : 'bg-surface-container text-on-surface-variant',
+                      )}
+                    >
+                      {missingCount}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+
+          {willAutoFetchSummariesFirst && (
+            <p className="text-xs font-sans text-on-surface-variant text-pretty">
+              Books missing summaries will look those up first so places, eras,
+              genres, and themes stay accurate.
+            </p>
+          )}
         </div>
       </div>
 
-      {/* Floating Action Bar */}
+      {/* Live Multi-Step Progress Card */}
+      {liveEnrichment.isVisible && (
+        <EnrichmentStatusCard
+          variant="workspace"
+          state={liveEnrichment}
+          libraryId={libraryId}
+          canEdit
+          onCancel={() => void liveEnrichment.cancelEnrichment()}
+          onDismiss={liveEnrichment.dismissBanner}
+        />
+      )}
+
+      {/* Filter Bar + 4-State Visual Key */}
+      <div className="px-4 sm:px-6 py-3 bg-surface border-b border-outline-variant/25 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-2 w-full md:w-auto md:order-2">
+          <label
+            htmlFor="shelf-care-filter-missing"
+            className="text-xs font-medium text-on-surface-variant whitespace-nowrap shrink-0"
+          >
+            Show:
+          </label>
+          <Select
+            value={filterMissing}
+            onValueChange={val => {
+              const typedVal = val as ShelfCareFilterValue;
+              setFilterMissing(typedVal);
+              setSelectedBookIds(new Set());
+              if (
+                typedVal !== 'all' &&
+                typedVal !== 'selected_missing' &&
+                typedVal !== 'needs_retry' &&
+                (hasAiPlan || !requiresAiPlanForEnrichment(typedVal))
+              ) {
+                setSelectedKinds(new Set([typedVal]));
+              }
+            }}
+          >
+            <SelectTrigger
+              id="shelf-care-filter-missing"
+              className="bg-surface text-xs sm:text-sm border-outline-variant/50 rounded-lg px-3 py-1.5 text-on-surface min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] flex-1 md:w-[220px]"
+            >
+              <SelectValue placeholder="All Books" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Books ({books.length})</SelectItem>
+              <SelectItem value="selected_missing">
+                Missing Selected ({booksMissingSelectedKinds.length})
+              </SelectItem>
+              {booksNeedingRetry.length > 0 && (
+                <SelectItem value="needs_retry">
+                  Needs Retry ({booksNeedingRetry.length})
+                </SelectItem>
+              )}
+              {ENRICHMENT_DESCRIPTORS.map(descriptor => (
+                <SelectItem key={descriptor.key} value={descriptor.key}>
+                  Missing {descriptor.label} (
+                  {missingCountByKind[descriptor.statusKey] ?? 0})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div
+          aria-label="Detail status key"
+          className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] sm:text-xs font-sans text-on-surface-variant md:order-1"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-success shrink-0" />
+            <span>Filled</span>
+          </span>
+          <span
+            className="inline-flex items-center gap-1.5"
+            title="Already checked—for example, a standalone book without a series or a title not set in a historical era"
+          >
+            <span className="inline-flex items-center justify-center w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-surface-container text-on-surface-variant border border-outline-variant/55 shrink-0">
+              <Check className="w-2.5 h-2.5" aria-hidden="true" />
+            </span>
+            <span>Checked (none applies)</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full border border-outline-variant bg-surface shrink-0" />
+            <span>Missing</span>
+          </span>
+          {booksNeedingRetry.length > 0 && (
+            <span className="inline-flex items-center gap-1 text-error font-medium">
+              <AlertCircle
+                className="w-3.5 h-3.5 shrink-0"
+                aria-hidden="true"
+              />
+              <span>Needs retry ({booksNeedingRetry.length})</span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Safe-Area-Aware Compact Floating Selection Action Bar */}
       <div
-        className={`fixed bottom-6 left-4 right-4 md:left-1/2 md:-translate-x-1/2 md:w-max z-50 rounded-2xl md:rounded-full bg-surface-container-highest shadow-2xl border border-outline/20 px-6 py-4 flex flex-col md:flex-row items-center gap-4 transition-all duration-300 ${
+        className={cn(
+          'fixed bottom-[max(1rem,env(safe-area-inset-bottom,0px))] left-3 right-3 sm:left-4 sm:right-4 lg:left-1/2 lg:-translate-x-1/2 lg:max-w-[760px] z-50 rounded-2xl bg-surface-container-highest shadow-2xl border border-outline/20 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 transition-all duration-300',
           showActionBar
             ? 'opacity-100 translate-y-0'
-            : 'opacity-0 translate-y-8 pointer-events-none hidden'
-        }`}
+            : 'opacity-0 translate-y-8 pointer-events-none hidden',
+        )}
       >
-        <div className="flex flex-col md:flex-row items-center gap-4 w-full md:w-auto text-on-surface">
-          <span className="font-medium text-primary text-sm font-sans whitespace-nowrap">
-            {selectedBooksCount} books selected
-          </span>
-          <div className="hidden md:block h-4 w-px bg-outline/30" />
-          <div className="flex items-center justify-between gap-3 w-full md:w-auto">
-            <label
-              htmlFor="shelf-care-enrich-target"
-              className="text-sm text-on-surface-variant whitespace-nowrap sr-only sm:not-sr-only"
+        <div className="flex flex-wrap items-center justify-between sm:justify-start gap-x-3 gap-y-1.5">
+          <div className="flex items-center gap-2.5">
+            <span className="font-semibold text-primary text-sm font-sans whitespace-nowrap tabular-nums">
+              {selectedBooksCount} {selectedBooksCount === 1 ? 'book' : 'books'}{' '}
+              selected
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedBookIds(new Set())}
+              className="inline-flex items-center gap-1 px-2 min-h-[32px] [@media(pointer:coarse)]:min-h-[38px] rounded-md text-xs font-sans text-on-surface-variant hover:text-on-surface hover:bg-surface-container cursor-pointer"
             >
-              Enrich with:
-            </label>
-            <Select
-              value={targetMetadata}
-              onValueChange={val => setTargetMetadata(val as MetadataKey)}
-            >
-              <SelectTrigger
-                id="shelf-care-enrich-target"
-                className="bg-surface text-sm border-outline/30 rounded-lg px-3 py-1.5 text-on-surface flex-1 md:min-w-[140px] h-9"
-              >
-                <SelectValue placeholder="Select detail" />
-              </SelectTrigger>
-              <SelectContent>
-                {ENRICHMENT_DESCRIPTORS.map(descriptor => (
-                  <SelectItem key={descriptor.key} value={descriptor.key}>
-                    {descriptor.label}
-                    {!hasAiPlan && descriptor.requiresAiPlan
-                      ? ' (Requires AI Plan)'
-                      : ''}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Clear</span>
+            </button>
           </div>
-          <div className="flex items-center justify-between w-full md:w-auto md:ml-2">
-            <label
-              htmlFor="overwrite"
-              className="text-sm text-on-surface-variant font-sans cursor-pointer select-none flex items-center gap-2"
+          <label
+            htmlFor="overwrite"
+            className="text-xs sm:text-sm text-on-surface-variant font-sans cursor-pointer select-none inline-flex items-center gap-2 min-h-[32px] [@media(pointer:coarse)]:min-h-[38px]"
+          >
+            <Checkbox
+              id="overwrite"
+              checked={overwrite}
+              onCheckedChange={v => setOverwrite(Boolean(v))}
+            />
+            Replace existing
+          </label>
+        </div>
+
+        <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+          {isTargetBlockedByAiPlan ? (
+            <span
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] [@media(pointer:coarse)]:min-h-[44px] rounded-lg text-xs font-sans font-medium bg-surface-container text-on-surface-variant border border-outline-variant/50 whitespace-nowrap"
+              title="Requires an active AI Plan"
             >
-              <Checkbox
-                id="overwrite"
-                checked={overwrite}
-                onCheckedChange={v => setOverwrite(v as boolean)}
+              <Sparkles
+                className="w-3.5 h-3.5 text-on-surface-variant/70"
+                aria-hidden="true"
               />
-              Overwrite existing
-            </label>
+              Requires AI Plan
+            </span>
+          ) : (
+            <Button
+              type="button"
+              disabled={!isOnline}
+              onClick={() => void handleStartSelectedBooks()}
+              size="sm"
+              data-testid="shelf-care-start-enrichment-btn"
+              className="gap-2 w-full sm:w-auto min-h-[42px] sm:min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] flex-shrink-0 cursor-pointer"
+            >
+              <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+              <span>
+                Start ({activeKindsList.length}{' '}
+                {activeKindsList.length === 1 ? 'detail' : 'details'})
+              </span>
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Responsive Book View: Stacked Mobile Cards (<768px) vs Sticky-Column Desktop Matrix (>=768px) */}
+      {isCompactViewport ? (
+        <div
+          data-testid="shelf-care-mobile-book-list"
+          className="bg-surface rounded-b-xl overflow-hidden flex flex-col"
+        >
+          {filteredBooks.length > 0 && (
+            <div className="px-4 py-2 bg-surface-container-lowest border-b border-outline-variant/25 flex items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2.5 min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] cursor-pointer select-none text-xs font-sans font-medium text-on-surface">
+                <Checkbox
+                  checked={selectAllState}
+                  onCheckedChange={toggleSelectAll}
+                  aria-label="Select all shown books"
+                />
+                <span className="tabular-nums">
+                  Select all ({filteredBooks.length})
+                </span>
+              </label>
+              <span className="text-[11px] font-sans text-on-surface-variant tabular-nums">
+                {selectedBooksCount > 0
+                  ? `${selectedBooksCount} selected`
+                  : 'Tap book to select'}
+              </span>
+            </div>
+          )}
+
+          {filteredBooks.length === 0 ? (
+            <div className="px-6 py-12 text-center text-sm font-sans text-on-surface-variant">
+              {emptyMessage}
+            </div>
+          ) : filteredBooks.length > MOBILE_VIRTUALIZATION_THRESHOLD ? (
+            <Virtuoso
+              data={filteredBooks}
+              style={{height: 520}}
+              itemContent={(_index, book) => (
+                <div className="border-b border-outline-variant/25">
+                  <MobileBookEnrichmentRow
+                    book={book}
+                    libraryId={libraryId}
+                    isSelected={selectedBookIds.has(book.id)}
+                    selectedKinds={selectedKinds}
+                    showLiveStatus={showLiveStatusColumn}
+                    onToggleSelect={toggleSelect}
+                  />
+                </div>
+              )}
+            />
+          ) : (
+            <div className="max-h-[540px] overflow-y-auto divide-y divide-outline-variant/25">
+              {filteredBooks.map(book => (
+                <MobileBookEnrichmentRow
+                  key={book.id}
+                  book={book}
+                  libraryId={libraryId}
+                  isSelected={selectedBookIds.has(book.id)}
+                  selectedKinds={selectedKinds}
+                  showLiveStatus={showLiveStatusColumn}
+                  onToggleSelect={toggleSelect}
+                />
+              ))}
+            </div>
+          )}
+
+          <div className="px-4 py-2.5 bg-surface-container-lowest border-t border-outline-variant/20 flex items-center justify-between text-xs text-on-surface-variant select-none">
+            <span className="font-medium text-on-surface tabular-nums">
+              {filteredBooks.length}{' '}
+              {filteredBooks.length === 1 ? 'book' : 'books'} shown
+            </span>
+            <span className="text-[11px] text-on-surface-variant">
+              Use Fill Missing above for 1-tap updates
+            </span>
           </div>
         </div>
-        {isTargetBlockedByAiPlan ? (
-          <span
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-sans font-medium bg-surface-container text-on-surface-variant border border-outline-variant/50 whitespace-nowrap"
-            title="Requires AI Plan (Admin-enabled)"
+      ) : (
+        <div className="relative bg-surface rounded-b-xl overflow-hidden">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Book details matrix"
+            className="max-h-[500px] overflow-y-auto overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
           >
-            <Sparkles className="w-3.5 h-3.5 text-on-surface-variant/70" />
-            Requires AI Plan (Admin-enabled)
-          </span>
-        ) : (
-          <Button
-            onClick={handleStartEnrichment}
-            size="sm"
-            className="gap-2 w-full md:w-auto flex-shrink-0"
-          >
-            <Play className="w-4 h-4" /> Start
-          </Button>
-        )}
-      </div>
-
-      {/* In-Progress Enrichment Runner view */}
-      {isEnriching && (
-        <div className="px-6 py-4 bg-surface-container border-b border-outline-variant/30">
-          <EnrichmentRunner
-            books={enrichmentBatchBooks}
-            libraryId={libraryId}
-            targetMetadata={targetMetadata}
-            overwrite={enrichmentEffectiveOverwrite}
-            onBookStatesChange={handleBookStatesChange}
-            onComplete={handleRunnerComplete}
-          />
-        </div>
-      )}
-
-      {/* Table view */}
-      <div className="relative border-t border-outline-variant/30 bg-surface rounded-b-xl overflow-hidden">
-        <div className="max-h-[500px] overflow-y-auto overflow-x-auto">
-          <DataTable<Book>
-            data={filteredBooks}
-            columns={columns}
-            keyExtractor={b => b.id}
-            onRowClick={book => toggleSelect(book.id)}
-            tableClassName="table-fixed w-full min-w-[1160px]"
-            rowClassName={item =>
-              `transition-colors bg-surface ${selectedBookIds.has(item.id) ? 'bg-primary/5' : 'hover:bg-surface-container-lowest/50'}`
-            }
-            emptyPlaceholder={
-              books.length === 0
-                ? 'No books in this library yet.'
-                : 'All caught up—every book has this detail filled in.'
-            }
-            useWindowScroll={false}
-            style={{
-              height: Math.min(
-                500,
-                Math.max(220, filteredBooks.length * 52 + 50),
-              ),
-            }}
-          />
-        </div>
-        <div className="px-4 py-2.5 bg-surface-container-lowest border-t border-outline-variant/20 flex items-center justify-between text-xs text-on-surface-variant select-none">
-          <span className="font-medium text-on-surface">
-            {filteredBooks.length}{' '}
-            {filteredBooks.length === 1 ? 'book' : 'books'} shown
-            {selectedBookIds.size > 0 && ` (${selectedBookIds.size} selected)`}
-          </span>
-          <span className="text-[11px] text-on-surface-variant italic">
-            Scroll inside table to browse • Headers stay pinned
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function formatWaveTierLabel(tier: EnrichmentTier): string {
-  switch (tier) {
-    case 'decision':
-      return 'Quick pass';
-    case 'catalog':
-      return 'Catalog lookup';
-    case 'generative':
-      return 'AI pass';
-    case 'embedding':
-      return 'Indexing';
-    default:
-      return 'Enriching';
-  }
-}
-
-function EnrichmentRunner({
-  books,
-  libraryId,
-  targetMetadata,
-  overwrite,
-  onBookStatesChange,
-  onComplete,
-}: {
-  books: Book[];
-  libraryId: string;
-  targetMetadata: MetadataKey;
-  overwrite: boolean;
-  onBookStatesChange: (states: Record<string, BookJobTelemetry>) => void;
-  onComplete: () => void;
-}) {
-  const metadataLabel =
-    ENRICHMENT_DESCRIPTORS.find(d => d.key === targetMetadata)?.label ||
-    targetMetadata;
-
-  const alwaysIncludeSelected = React.useCallback(() => true, []);
-
-  const {
-    isBackfilling,
-    progress,
-    inFlightCount,
-    cancelEnrichment,
-    activeWave,
-    perBookStates,
-    providerTelemetry,
-  } = useBulkEnrichment({
-    books,
-    isBooksLoading: false,
-    libraryId,
-    providerKey: targetMetadata,
-    metadataField: targetMetadata,
-    overwrite,
-    autoTrigger: books.length > 0,
-    autoReattach: true,
-    ignoreUnsupportedStatus: true,
-    filterPredicate: alwaysIncludeSelected,
-    successToastMessage: `Finished enriching ${metadataLabel}`,
-    errorToastMessage: `Failed to enrich ${metadataLabel}`,
-    onCancel: onComplete,
-  });
-
-  useEffect(() => {
-    onBookStatesChange(perBookStates);
-  }, [perBookStates, onBookStatesChange]);
-
-  const totalCount = progress.total || books.length;
-  const processedCount = progress.completed + progress.failed;
-  const percentage =
-    totalCount > 0 ? Math.min(100, (processedCount / totalCount) * 100) : 0;
-
-  const isFinished =
-    !isBackfilling && totalCount > 0 && processedCount >= totalCount;
-
-  return (
-    <div className="flex flex-col gap-3">
-      {/* Top row: status title, compact progress count, and single action button */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <h4 className="font-semibold text-on-surface text-sm flex items-center gap-2">
-            {isBackfilling ? (
-              <>
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
-                </span>
-                Enriching {metadataLabel}
-              </>
-            ) : isFinished ? (
-              <>
-                <CheckCircle2 className="w-4 h-4 text-success" />
-                Enrichment Complete
-              </>
-            ) : (
-              'Enrichment Paused'
-            )}
-          </h4>
-          {isBackfilling && activeWave && activeWave.totalWaves > 1 && (
-            <>
-              <span aria-hidden="true" className="text-outline-variant">
-                ·
-              </span>
-              <span className="text-xs text-on-surface-variant font-sans tabular-nums">
-                Pass {activeWave.waveNumber} of {activeWave.totalWaves}:{' '}
-                {formatWaveTierLabel(activeWave.tier)}
-                {activeWave.remainingInWave > 0
-                  ? ` (${activeWave.remainingInWave} remaining)`
-                  : ''}
-              </span>
-            </>
-          )}
-          <span aria-hidden="true" className="text-outline-variant">
-            ·
-          </span>
-          <span className="text-xs text-on-surface-variant font-mono tabular-nums">
-            {progress.completed} enriched
-            {progress.failed > 0
-              ? `, ${progress.failed} unchanged`
-              : ''} of {totalCount} {totalCount === 1 ? 'book' : 'books'}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2 self-end sm:self-auto">
-          {isBackfilling ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void cancelEnrichment()}
-              className="h-7 px-2.5 text-xs text-error border-error/30 hover:bg-error/10 gap-1.5 cursor-pointer"
-            >
-              <Square className="w-2.5 h-2.5 fill-current" />
-              Stop
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={onComplete}
-              className="h-7 px-3 text-xs"
-            >
-              Dismiss
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* Unified progress bar */}
-      <div className="w-full bg-surface-container-highest rounded-full h-1.5 overflow-hidden">
-        <div
-          className="h-1.5 rounded-full bg-primary transition-all duration-300"
-          style={{width: `${percentage}%`}}
-        />
-      </div>
-
-      {/* Quiet, informative provider telemetry footer */}
-      {providerTelemetry && (
-        <ProviderTelemetryStrip
-          telemetry={providerTelemetry}
-          fallbackInFlight={inFlightCount}
-        />
-      )}
-    </div>
-  );
-}
-
-function ProviderTelemetryStrip({
-  telemetry,
-  fallbackInFlight = 0,
-}: {
-  telemetry: ProviderTelemetrySummary;
-  fallbackInFlight?: number;
-}) {
-  const [showDetails, setShowDetails] = useState(false);
-
-  const inFlight =
-    telemetry.totalInFlight ??
-    (telemetry as {totalActiveRequests?: number}).totalActiveRequests ??
-    fallbackInFlight;
-  const maxSlots = telemetry.maxGlobalConcurrent ?? 24;
-
-  const readyCount = telemetry.activeProviders.length;
-  const delayedCount = telemetry.delayedProviders.length;
-  const cooldownCount = telemetry.cooldownProviders.length;
-  const allHealthy = delayedCount === 0 && cooldownCount === 0;
-
-  return (
-    <div
-      className="flex flex-col gap-2 text-xs text-on-surface-variant"
-      data-testid="provider-telemetry-strip"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="inline-flex items-center gap-1.5 text-on-surface font-medium">
-            <Activity className="w-3.5 h-3.5 text-primary" />
-            <span>
-              {inFlight > 0
-                ? `${inFlight} of ${maxSlots} active requests`
-                : `Idle (${maxSlots} slots available)`}
+            <DataTable<Book>
+              data={filteredBooks}
+              columns={columns}
+              keyExtractor={b => b.id}
+              onRowClick={book => toggleSelect(book.id)}
+              tableClassName="table-fixed w-full min-w-[1160px]"
+              rowClassName={item =>
+                `transition-colors ${selectedBookIds.has(item.id) ? 'bg-primary/5' : 'bg-surface hover:bg-surface-container-lowest/50'}`
+              }
+              emptyPlaceholder={emptyMessage}
+              useWindowScroll={false}
+              style={{
+                height: Math.min(
+                  500,
+                  Math.max(220, filteredBooks.length * 52 + 50),
+                ),
+              }}
+            />
+          </div>
+          <div className="px-4 py-2.5 bg-surface-container-lowest border-t border-outline-variant/20 flex items-center justify-between text-xs text-on-surface-variant select-none">
+            <span className="font-medium text-on-surface tabular-nums">
+              {filteredBooks.length}{' '}
+              {filteredBooks.length === 1 ? 'book' : 'books'} shown
+              {selectedBookIds.size > 0 &&
+                ` (${selectedBookIds.size} selected)`}
             </span>
-          </span>
-
-          <span aria-hidden="true" className="text-outline-variant">
-            ·
-          </span>
-
-          {allHealthy ? (
-            <span>
-              {readyCount > 0
-                ? `All ${readyCount} catalog & AI sources ready`
-                : 'Catalog & AI sources ready'}
+            <span className="text-[11px] text-on-surface-variant">
+              Click any book row to select it, or use Fill Missing above
             </span>
-          ) : (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              {readyCount > 0 && <span>{readyCount} ready</span>}
-              {delayedCount > 0 && (
-                <>
-                  {readyCount > 0 && (
-                    <span aria-hidden="true" className="text-outline-variant">
-                      ·
-                    </span>
-                  )}
-                  <span className="text-warning">
-                    Paced:{' '}
-                    {formatEnrichmentProviderList(telemetry.delayedProviders)}
-                  </span>
-                </>
-              )}
-              {cooldownCount > 0 && (
-                <>
-                  {(readyCount > 0 || delayedCount > 0) && (
-                    <span aria-hidden="true" className="text-outline-variant">
-                      ·
-                    </span>
-                  )}
-                  <span className="text-error">
-                    Rate-limited:{' '}
-                    {telemetry.cooldownProviders
-                      .slice(0, 2)
-                      .map(c => {
-                        const ms =
-                          c.cooldownRemainingMs ??
-                          (c as {remainingMs?: number}).remainingMs ??
-                          0;
-                        return `${formatEnrichmentProviderName(c.providerId)} (${Math.ceil(ms / 1000)}s)`;
-                      })
-                      .join(', ')}
-                    {cooldownCount > 2 ? ` +${cooldownCount - 2} more` : ''}
-                  </span>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-
-        {(readyCount > 0 || delayedCount > 0 || cooldownCount > 0) && (
-          <button
-            type="button"
-            onClick={() => setShowDetails(prev => !prev)}
-            className="text-xs text-primary hover:underline font-medium cursor-pointer select-none"
-          >
-            {showDetails ? 'Hide sources' : 'View sources'}
-          </button>
-        )}
-      </div>
-
-      {showDetails && (
-        <div className="pt-2 border-t border-outline-variant/20 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-4 gap-y-1.5 text-[11px]">
-          {telemetry.activeProviders.map(id => (
-            <div key={id} className="flex items-center gap-1.5 truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-success shrink-0" />
-              <span className="text-on-surface truncate">
-                {formatEnrichmentProviderName(id)}
-              </span>
-            </div>
-          ))}
-          {telemetry.delayedProviders.map(id => (
-            <div key={id} className="flex items-center gap-1.5 truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-warning shrink-0" />
-              <span className="text-warning truncate">
-                {formatEnrichmentProviderName(id)} (paced)
-              </span>
-            </div>
-          ))}
-          {telemetry.cooldownProviders.map(c => {
-            const ms =
-              c.cooldownRemainingMs ??
-              (c as {remainingMs?: number}).remainingMs ??
-              0;
-            return (
-              <div
-                key={c.providerId}
-                className="flex items-center gap-1.5 truncate"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-error shrink-0" />
-                <span className="text-error truncate">
-                  {formatEnrichmentProviderName(c.providerId)} (
-                  {Math.ceil(ms / 1000)}s)
-                </span>
-              </div>
-            );
-          })}
+          </div>
         </div>
       )}
     </div>

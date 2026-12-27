@@ -79,7 +79,7 @@ The database follows a hierarchical subcollection structure designed to guarante
   │
   ├── /stagedBooks/{stagedBookId} (Subcollection: draft & OAuth-staged books awaiting curator approval)
   ├── /allowedDuplicates/{allowedId} (Subcollection: dismissed duplicate book groupings)
-  ├── /jobs/{jobId} (Subcollection: durable multi-instance enrichment job state, commitSeq/stageIndex, queuedJobs, lease heartbeat & TTL expiresAt)
+  ├── /jobs/{jobId} (Subcollection: durable multi-kind DAG enrichment job state, taskCounters, dagStages, lockedBookIds, settledTaskKeys, commitSeq/stageIndex, lease heartbeat & TTL expiresAt)
   ├── /tombstones/{bookId} (Subcollection: durable hard-delete tombstones with TTL expiresAt for incremental book.syncChanges)
   └── /computed/constellation (Document: cached library semantic constellation topology)
 
@@ -136,7 +136,7 @@ All 19 persisted domain schemas registered in `STORED_DOCUMENT_SCHEMAS` (`src/sc
 | **Book Review** (`/books/{bookId}/reviews/{userId}`)                   | `storedReviewDocSchema` (`src/schemas/book.ts`)                     | `reviewDocConverter` (`bookReviewService.ts`)                            | `BookReviewRecord`                                                                     |
 | **Library** (`/libraries/{libraryId}`)                                 | `storedLibraryDocSchema` (`src/schemas/library.ts`)                 | `libraryDocConverter` (`libraryCrudService.ts`)                          | `Library` / `LibraryApiRecord`                                                         |
 | **Allowed Duplicates** (`/libraries/{id}/allowedDuplicates/{groupId}`) | `storedAllowedDuplicateDocSchema` (`src/schemas/library.ts`)        | `allowedDuplicateConverter` (`libraryShelfCareService.ts`)               | `StoredAllowedDuplicateDoc`                                                            |
-| **Enrichment Job** (`/libraries/{id}/jobs/{jobId}`)                    | `storedEnrichmentJobDocSchema` (`src/schemas/enrichmentJob.ts`)     | `enrichmentJobDocConverter` (`enrichment-job-coordinator/jobStore.ts`)   | `EnrichmentJobProgress`                                                                |
+| **Enrichment Job** (`/libraries/{id}/jobs/{jobId}`)                    | `storedEnrichmentJobDocSchema` (`src/schemas/enrichmentJob.ts`)     | `enrichmentJobConverter` (`enrichment-job-coordinator/jobStore.ts`)      | `EnrichmentJobProgress`                                                                |
 | **Delete Tombstone** (`/libraries/{id}/tombstones/{bookId}`)           | `storedBookTombstoneDocSchema` (`src/schemas/book.ts`)              | `bookTombstoneDocConverter` (`bookTombstoneLedger.ts`)                   | `string` (`deletedBookIds`)                                                            |
 | **User Profile** (`/users/{userId}`)                                   | `storedUserProfileDocSchema` (`src/schemas/user.ts`)                | `userProfileConverter` (`userService.ts`)                                | `UserProfile`                                                                          |
 | **Access Allowlist** (`/appSettings/allowlist/users/{email}`)          | `storedAllowlistUserDocSchema` (`src/schemas/waitlist.ts`)          | `allowlistDocConverter` (`allowlistService.ts`)                          | `StoredAllowlistUserDoc`                                                               |

@@ -5,7 +5,7 @@ import type {
   DecisionNoulAnswer,
   DecisionScoreAnswer,
 } from '../../../schemas/decisions';
-import type {SchedulePriority} from '../scheduler/providerQuotaScheduler';
+import type {SchedulePriority} from '../scheduler';
 import {
   decideWithLimiter,
   geminiDecisionProvider,

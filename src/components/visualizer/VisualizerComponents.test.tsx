@@ -156,12 +156,48 @@ describe('Shared Visualizer Components', () => {
   it('connects VisualizerEnrichmentCard and VisualizerControlsSection to enrichment state with coverage meter', () => {
     const start = vi.fn();
     const cancel = vi.fn();
+    const dismiss = vi.fn();
+
+    const baseLiveState: VisualizerEnrichmentState['liveState'] = {
+      libraryId: 'lib-1',
+      jobId: null,
+      status: 'idle',
+      isRunning: false,
+      isCancelling: false,
+      isVisible: false,
+      enrichmentTypes: [],
+      headlineLabel: 'Places',
+      metrics: {
+        percent: 0,
+        fraction: 0,
+        isIndeterminate: false,
+        totalTasks: 0,
+        settledTasks: 0,
+        enrichedTasks: 0,
+        neutralTasks: 0,
+        failedTasks: 0,
+        totalBooks: 0,
+        settledBooks: 0,
+        updatedBooks: 0,
+        checkedBooks: 0,
+        failedBooks: 0,
+      },
+      stages: [],
+      activeStage: null,
+      etaSeconds: null,
+      etaText: null,
+      backpressure: [],
+      backpressureNotice: null,
+      lockedBookCount: 0,
+      skippedLockedBookIds: [],
+      startedAt: 0,
+      updatedAt: 0,
+    };
 
     const idleEnrichment: VisualizerEnrichmentState = {
       isBackfilling: false,
       progress: {completed: 0, failed: 0, total: 0},
-      inFlightCount: 0,
-      activeWave: null,
+      liveState: baseLiveState,
       missingCount: 3,
       totalBookCount: 10,
       canEdit: true,
@@ -169,6 +205,7 @@ describe('Shared Visualizer Components', () => {
       isOnline: true,
       start,
       cancel,
+      dismiss,
     };
 
     const {rerender} = render(
@@ -206,7 +243,25 @@ describe('Shared Visualizer Components', () => {
             ...idleEnrichment,
             isBackfilling: true,
             progress: {completed: 1, failed: 0, total: 3},
-            inFlightCount: 2,
+            liveState: {
+              ...baseLiveState,
+              jobId: 'job-vis-1',
+              status: 'running',
+              isRunning: true,
+              isVisible: true,
+              enrichmentTypes: ['geo'],
+              metrics: {
+                ...baseLiveState.metrics,
+                percent: 33,
+                fraction: 1 / 3,
+                totalTasks: 3,
+                settledTasks: 1,
+                enrichedTasks: 1,
+                totalBooks: 3,
+                settledBooks: 1,
+                updatedBooks: 1,
+              },
+            },
           }}
           title="Scanning Settings"
           description="Mapping places..."

@@ -503,7 +503,7 @@ describe('ConstellationMap & Celestial Math Engine', () => {
     ).toBeTruthy();
 
     expect(
-      screen.getByText('1 book is missing semantic embeddings'),
+      screen.getByText('1 book is missing theme connections'),
     ).toBeInTheDocument();
 
     // Policy 5: ZERO mount-time writes/enrichment RPCs!

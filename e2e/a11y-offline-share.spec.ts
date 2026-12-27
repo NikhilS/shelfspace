@@ -231,6 +231,34 @@ test.describe('WCAG Accessibility (Light & Dark) & Offline SW / Share Target', (
     );
     await assertZeroAxeViolations(page, '/library/lib-a11y/shelf-care', 'dark');
 
+    // Mobile Shelf Care audit (390x844): stacked book cards, zero horizontal overflow across all 3 tabs, and WCAG 2.1 AA
+    const originalViewport = page.viewportSize() ?? {width: 1280, height: 720};
+    await page.setViewportSize({width: 390, height: 844});
+    await expect(page.getByTestId('shelf-care-mobile-book-list')).toBeVisible();
+    for (const tabTestId of [
+      'shelf-care-tab-enrichment',
+      'shelf-care-tab-duplicates',
+      'shelf-care-tab-maintenance',
+    ]) {
+      await page.getByTestId(tabTestId).click();
+      const overflowPx = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflowPx).toBeLessThanOrEqual(0);
+    }
+    await page.getByTestId('shelf-care-tab-enrichment').click();
+    await assertZeroAxeViolations(
+      page,
+      '/library/lib-a11y/shelf-care (mobile 390x844)',
+      'light',
+    );
+    await assertZeroAxeViolations(
+      page,
+      '/library/lib-a11y/shelf-care (mobile 390x844)',
+      'dark',
+    );
+    await page.setViewportSize(originalViewport);
+
     await page.goto('/library/lib-a11y/staging', {
       waitUntil: 'domcontentloaded',
     });

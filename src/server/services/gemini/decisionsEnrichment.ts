@@ -28,7 +28,7 @@ import type {
   DecisionNoulAnswer,
 } from '../../../schemas/decisions';
 import type {GeoCountrySetting} from '../../../schemas/readingState';
-import type {SchedulePriority} from '../scheduler/providerQuotaScheduler';
+import type {SchedulePriority} from '../scheduler';
 import {decideWithLimiter, handleGeminiError, isApiKeyError} from './client';
 import {serverLogger} from '../../logging/logger';
 
@@ -264,6 +264,7 @@ export async function classifyBooks(
   batch: Array<{id: string; title: string; author: string; synopsis?: string}>,
   options?: {
     priority?: SchedulePriority;
+    tenantKey?: string;
     signal?: AbortSignal;
     customGenres?: string[];
     includeConfidence?: boolean;
@@ -299,6 +300,7 @@ export async function classifyBooks(
       },
       {
         priority: options?.priority ?? 'BATCH',
+        tenantKey: options?.tenantKey,
         signal: options?.signal,
       },
     );
@@ -347,6 +349,7 @@ export async function extractBookGeoMetadataBatch(
   books: Array<{id: string; title: string; author: string; synopsis?: string}>,
   options?: {
     priority?: SchedulePriority;
+    tenantKey?: string;
     signal?: AbortSignal;
     includeConfidence?: boolean;
   },
@@ -372,6 +375,7 @@ export async function extractBookGeoMetadataBatch(
       },
       {
         priority: options?.priority ?? 'BATCH',
+        tenantKey: options?.tenantKey,
         signal: options?.signal,
       },
     );
@@ -456,6 +460,7 @@ export async function extractBookTemporalMetadataBatch(
   books: Array<{id: string; title: string; author: string; synopsis?: string}>,
   options?: {
     priority?: SchedulePriority;
+    tenantKey?: string;
     signal?: AbortSignal;
     includeConfidence?: boolean;
   },
@@ -505,6 +510,7 @@ export async function extractBookTemporalMetadataBatch(
       },
       {
         priority: options?.priority ?? 'BATCH',
+        tenantKey: options?.tenantKey,
         signal: options?.signal,
       },
     );
@@ -531,6 +537,7 @@ export async function gateSeriesCandidatesWithDecisions(
   books: Array<{id: string; title: string; author: string; synopsis?: string}>,
   options?: {
     priority?: SchedulePriority;
+    tenantKey?: string;
     signal?: AbortSignal;
   },
 ): Promise<Set<string>> {

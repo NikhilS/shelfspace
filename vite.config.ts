@@ -106,6 +106,9 @@ function inlineFirebaseAppletConfigInDev(): Plugin {
 
 export default defineConfig(() => {
   const buildInfo = resolveBuildInfo({cwd: process.cwd()});
+  const enableLiveReload =
+    process.env.ENABLE_LIVE_RELOAD === '1' ||
+    process.env.ENABLE_LIVE_RELOAD === 'true';
   return {
     define: {
       __BOOKISH_BUILD_INFO__: JSON.stringify(buildInfo),
@@ -209,11 +212,16 @@ export default defineConfig(() => {
         'umap-js',
       ],
     },
-    server: {
-      hmr: false,
-      watch: null,
-      allowedHosts: true,
-    },
+    server: enableLiveReload
+      ? {
+          hmr: true,
+          allowedHosts: true,
+        }
+      : {
+          hmr: false,
+          watch: null,
+          allowedHosts: true,
+        },
     build: {
       chunkSizeWarningLimit: 1100,
       rolldownOptions: {

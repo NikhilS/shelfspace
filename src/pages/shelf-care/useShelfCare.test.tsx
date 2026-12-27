@@ -183,7 +183,7 @@ describe('useShelfCare', () => {
       {libraryId: 'lib-1', bookId: 'b-2'},
     );
     expect(mockToastSuccess).toHaveBeenCalledWith(
-      'Duplicate records merged into surviving edition',
+      'Combined duplicate copies into one book',
     );
   });
 

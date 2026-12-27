@@ -315,8 +315,8 @@ export function EditBookForm({
             </h3>
             <p className="text-on-surface-variant max-w-md text-sm leading-relaxed mb-8">
               {libraryId.startsWith('virtual_')
-                ? 'Are you sure you want to remove this book from your personal reading shelf? This will permanently delete the record and all reviews. This action cannot be undone.'
-                : 'Are you sure you want to remove this book from your library? This will permanently delete the record and all reviews. This action cannot be undone.'}
+                ? 'Remove this book from your reading list? Your notes and reviews for it will also be deleted. This action cannot be undone.'
+                : 'Remove this book from your library? Its details and reviews will be permanently deleted. This action cannot be undone.'}
             </p>
             <div className="flex flex-col sm:flex-row gap-3 w-full max-w-sm">
               <Button
@@ -460,8 +460,8 @@ export function EditBookForm({
                               Curator Lens™ Enhancer
                             </Label>
                             <p className="text-xs text-on-surface-variant leading-relaxed">
-                              Straightens perspective and cleans margins using
-                              canvas geometry.
+                              Straightens angled photos and trims edges
+                              automatically.
                             </p>
                           </div>
                         </div>
@@ -505,7 +505,7 @@ export function EditBookForm({
                   {/* RIGHT COLUMN: TAXONOMICAL DETAILS FORM */}
                   <div className="md:col-span-7 space-y-5">
                     <Label className="text-xs font-label-caps uppercase tracking-wider text-on-surface-variant">
-                      Book Metadata
+                      Book Details
                     </Label>
 
                     <div className="space-y-4">

@@ -1,8 +1,5 @@
 import type {BookDetails, CoverCandidate} from '../../../schemas/book';
-import type {
-  ProviderQuotaScheduler,
-  SchedulePriority,
-} from '../scheduler/providerQuotaScheduler';
+import type {ProviderQuotaScheduler, SchedulePriority} from '../scheduler';
 
 export type CatalogProviderId =
   | 'apple-books'
@@ -79,6 +76,7 @@ export interface CatalogSourceProvider {
 
 export interface OrchestratorExecutionOptions {
   priority?: SchedulePriority;
+  tenantKey?: string;
   maxWaitMs?: number;
   perProviderTimeoutMs?: number;
   signal?: AbortSignal;

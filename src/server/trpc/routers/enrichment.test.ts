@@ -1,24 +1,19 @@
 import type * as libraryServiceModule from '../../services/library';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {enrichmentRouter} from './enrichment';
-import {triggerBatchEnrichment} from '../../services/enrichmentService';
 import {enrichmentJobCoordinator} from '../../services/enrichment-job-coordinator';
 import {assertLibraryAccess} from '../../auth/permissions';
 import type {SecurityContext} from '../../auth/types';
 import {SUPERADMIN_EMAIL} from '../../auth/superAdmin';
-
 import {
   adjudicateDuplicateGroups,
   geminiDecisionProvider,
 } from '../../services/gemini';
 import {auditPlaceholderCovers} from '../../services/library';
 
-vi.mock('../../services/enrichmentService', () => ({
-  triggerBatchEnrichment: vi.fn(),
-}));
-
 vi.mock('../../services/enrichment-job-coordinator', () => ({
   enrichmentJobCoordinator: {
+    runAndWait: vi.fn(),
     startJob: vi.fn(),
     cancelJob: vi.fn(),
     getJobStatus: vi.fn(),
@@ -60,21 +55,29 @@ describe('enrichmentRouter', () => {
     vi.clearAllMocks();
   });
 
-  it('triggers batch enrichment with normalized enrichmentType and editor access check', async () => {
+  it('triggers multi-kind awaitable DAG enrichment via enrichmentJobCoordinator.runAndWait with editor access check', async () => {
     vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
       role: 'editor',
       userId: 'user-123',
     });
-    vi.mocked(triggerBatchEnrichment).mockResolvedValueOnce({
-      enrichedCount: 2,
+    vi.mocked(enrichmentJobCoordinator.runAndWait).mockResolvedValueOnce({
+      status: 'success',
+      jobId: 'job-sync-1',
+      enrichmentTypes: ['synopsis', 'genre'],
+      processedCount: 2,
+      checkedCount: 0,
       failedCount: 0,
+      skippedLockedBookIds: [],
       results: [],
-    } as unknown as Awaited<ReturnType<typeof triggerBatchEnrichment>>);
+      snapshot: {jobId: 'job-sync-1'} as unknown as Awaited<
+        ReturnType<typeof enrichmentJobCoordinator.runAndWait>
+      >['snapshot'],
+    });
 
     const caller = enrichmentRouter.createCaller(mockCtx);
     const res = await caller.trigger({
       libraryId: 'lib-1',
-      enrichmentType: 'genre',
+      enrichmentTypes: ['synopsis', 'genre'],
       bookIds: ['b1', 'b2'],
       overwrite: true,
     });
@@ -85,12 +88,12 @@ describe('enrichmentRouter', () => {
       'editor',
       {allowAdminOverride: true},
     );
-    expect(triggerBatchEnrichment).toHaveBeenCalledWith(
+    expect(enrichmentJobCoordinator.runAndWait).toHaveBeenCalledWith(
       'user-123',
       SUPERADMIN_EMAIL,
       {
         libraryId: 'lib-1',
-        enrichmentType: 'genre',
+        enrichmentTypes: ['synopsis', 'genre'],
         bookIds: ['b1', 'b2'],
         overwrite: true,
         customGenres: undefined,
@@ -98,14 +101,11 @@ describe('enrichmentRouter', () => {
       },
       {skipAccessCheck: true},
     );
-    expect(res).toEqual({
-      enrichedCount: 2,
-      failedCount: 0,
-      results: [],
-    });
+    expect(res.processedCount).toBe(2);
+    expect(res.enrichmentTypes).toEqual(['synopsis', 'genre']);
   });
 
-  it('starts and queries background enrichment jobs via enrichmentJobCoordinator', async () => {
+  it('starts and queries background multi-kind enrichment jobs via enrichmentJobCoordinator', async () => {
     vi.mocked(assertLibraryAccess).mockResolvedValue({
       role: 'editor',
       userId: 'user-123',
@@ -126,7 +126,7 @@ describe('enrichmentRouter', () => {
     const caller = enrichmentRouter.createCaller(mockCtx);
     const startRes = await caller.startJob({
       libraryId: 'lib-1',
-      enrichmentType: 'genre',
+      enrichmentTypes: ['genre', 'embedding'],
       bookIds: ['b1', 'b2'],
     });
     expect(startRes.jobId).toBe('job-1');
@@ -135,7 +135,7 @@ describe('enrichmentRouter', () => {
     expect(statusRes).toEqual({activeJob: null});
   });
 
-  it('blocks pure-AI enrichment flows (geo, temporal, genre, embedding) for standard users without AI Plan', async () => {
+  it('blocks requests containing any pure-AI enrichment flow (geo, temporal, genre, embedding) for standard users without AI Plan', async () => {
     vi.mocked(assertLibraryAccess).mockResolvedValue({
       role: 'editor',
       userId: 'user-standard',
@@ -157,23 +157,31 @@ describe('enrichmentRouter', () => {
     await expect(
       caller.trigger({
         libraryId: 'lib-1',
-        enrichmentType: 'geo',
+        enrichmentTypes: ['synopsis', 'geo'],
         bookIds: ['b1'],
       }),
     ).rejects.toThrow(/AI Plan required/);
-    expect(triggerBatchEnrichment).not.toHaveBeenCalled();
+    expect(enrichmentJobCoordinator.runAndWait).not.toHaveBeenCalled();
   });
 
-  it('allows hybrid catalog enrichment (synopsis, authorBio, series, coverImage) with allowAiFallback: false when hasAiPlan is false', async () => {
+  it('allows hybrid catalog multi-kind enrichment (synopsis, authorBio, series, coverImage) with allowAiFallback: false when hasAiPlan is false', async () => {
     vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
       role: 'editor',
       userId: 'user-standard',
     });
-    vi.mocked(triggerBatchEnrichment).mockResolvedValueOnce({
-      enrichedCount: 1,
+    vi.mocked(enrichmentJobCoordinator.runAndWait).mockResolvedValueOnce({
+      status: 'success',
+      jobId: 'job-hybrid-1',
+      enrichmentTypes: ['synopsis', 'coverImage', 'authorBio', 'series'],
+      processedCount: 1,
+      checkedCount: 0,
       failedCount: 0,
+      skippedLockedBookIds: [],
       results: [],
-    } as unknown as Awaited<ReturnType<typeof triggerBatchEnrichment>>);
+      snapshot: {jobId: 'job-hybrid-1'} as unknown as Awaited<
+        ReturnType<typeof enrichmentJobCoordinator.runAndWait>
+      >['snapshot'],
+    });
 
     const nonAiCtx: SecurityContext = {
       req: {} as SecurityContext['req'],
@@ -190,16 +198,16 @@ describe('enrichmentRouter', () => {
     const caller = enrichmentRouter.createCaller(nonAiCtx);
     await caller.trigger({
       libraryId: 'lib-1',
-      enrichmentType: 'synopsis',
+      enrichmentTypes: ['synopsis', 'coverImage', 'authorBio', 'series'],
       bookIds: ['b1'],
     });
 
-    expect(triggerBatchEnrichment).toHaveBeenCalledWith(
+    expect(enrichmentJobCoordinator.runAndWait).toHaveBeenCalledWith(
       'user-standard',
       'reader@example.com',
       expect.objectContaining({
         libraryId: 'lib-1',
-        enrichmentType: 'synopsis',
+        enrichmentTypes: ['synopsis', 'coverImage', 'authorBio', 'series'],
         allowAiFallback: false,
       }),
       {skipAccessCheck: true},

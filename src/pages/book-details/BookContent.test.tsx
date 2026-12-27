@@ -1,6 +1,7 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {render, screen, fireEvent, waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
+import {enrichmentLiveStore} from '../../stores/enrichmentLiveStore';
 import type {Book} from '../../types';
 import {BookContent} from './BookContent';
 
@@ -102,6 +103,7 @@ const missingDetailsBook: Book = {
 describe('BookContent (Zero Mount Writes + 1-Click Missing Details Banner)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    enrichmentLiveStore.resetForTesting();
     mockEnrichmentTriggerMutate.mockResolvedValue({processedCount: 1});
     mockUseBook.mockImplementation(
       (_libId: string, _bookId: string, passedCanEdit: boolean) => ({
@@ -142,16 +144,11 @@ describe('BookContent (Zero Mount Writes + 1-Click Missing Details Banner)', () 
     fireEvent.click(screen.getByTestId('book-fetch-missing-details-btn'));
 
     await waitFor(() => {
-      expect(mockEnrichmentTriggerMutate).toHaveBeenCalledTimes(2);
+      expect(mockEnrichmentTriggerMutate).toHaveBeenCalledTimes(1);
     });
     expect(mockEnrichmentTriggerMutate).toHaveBeenCalledWith({
       libraryId: 'lib-1',
-      enrichmentType: 'synopsis',
-      bookIds: ['b-1'],
-    });
-    expect(mockEnrichmentTriggerMutate).toHaveBeenCalledWith({
-      libraryId: 'lib-1',
-      enrichmentType: 'authorBio',
+      enrichmentTypes: ['synopsis', 'authorBio'],
       bookIds: ['b-1'],
     });
   });

@@ -208,8 +208,8 @@ export function AdminView() {
                   <div>
                     <h2 className="section-heading">Authorized Users</h2>
                     <p className="text-xs text-on-surface-variant mt-1">
-                      Standard readers default to public catalog metadata only.
-                      Enable the AI Plan to grant Gemini-powered features.
+                      Standard readers get public book catalog details by
+                      default. Turn on the AI Plan to unlock Gemini features.
                     </p>
                   </div>
                 </div>
@@ -296,7 +296,7 @@ export function AdminView() {
                                   <span>
                                     {hasAi
                                       ? 'AI Plan Enabled'
-                                      : 'Catalog Only (AI Off)'}
+                                      : 'Shelf Only (AI Off)'}
                                   </span>
                                 </div>
                               </div>

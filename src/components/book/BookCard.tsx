@@ -1,12 +1,13 @@
 import type React from 'react';
 import {memo, useCallback} from 'react';
 import {Link, useInRouterContext} from 'react-router-dom';
+import {preloadRouteChunk} from '../../lib/routePreload';
 import {toTitleCase} from '../../lib/utils';
 import {type Book, type FirestoreDate} from '../../types';
+import {BookEnrichmentIndicator} from '../enrichment';
 import {Button} from '../ui/button';
 import {ArchivalCoverImage} from './ArchivalCoverImage';
 import {SharedCoverFrame} from './SharedCoverFrame';
-import {preloadRouteChunk} from '../../lib/routePreload';
 
 export interface BookCardProps {
   key?: React.Key;
@@ -167,6 +168,12 @@ function BookCardComponent({
           className="w-full h-full"
           imgClassName="group-hover:scale-[1.02] transition-[opacity,transform] duration-300"
           fallbackClassName="absolute inset-0"
+        />
+        <BookEnrichmentIndicator
+          libraryId={resolvedLibraryId}
+          bookId={book.id}
+          variant="cover-pill"
+          className="absolute bottom-2 left-2 right-2 z-20 w-fit"
         />
       </SharedCoverFrame>
 

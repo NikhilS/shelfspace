@@ -1,4 +1,5 @@
 import type React from 'react';
+import {useEffect, useRef} from 'react';
 import {m} from 'motion/react';
 import {cn} from '../../lib/utils';
 import {TACTILE_SPRING, usePrefersReducedMotion} from '../../lib/motion';
@@ -66,12 +67,30 @@ export function SegmentedControl<Value extends string>({
   testId,
 }: SegmentedControlProps<Value>) {
   const reducedMotion = usePrefersReducedMotion();
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const values = options.map(opt => opt.value);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) {
+      return;
+    }
+    const activeEl = container.querySelector<HTMLElement>(
+      '[aria-selected="true"], [aria-checked="true"]',
+    );
+    if (
+      activeEl &&
+      typeof activeEl.scrollIntoView === 'function' &&
+      container.scrollWidth > container.clientWidth
+    ) {
+      activeEl.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    }
+  }, [value]);
 
   const sizeClasses =
     size === 'md'
-      ? 'px-3.5 py-2 text-xs sm:text-sm min-h-[36px]'
-      : 'px-3 py-1.5 text-xs min-h-[32px]';
+      ? 'px-3 sm:px-3.5 py-2 text-xs sm:text-sm min-h-[38px] [@media(pointer:coarse)]:min-h-[44px]'
+      : 'px-2.5 sm:px-3 py-1.5 text-xs min-h-[32px] [@media(pointer:coarse)]:min-h-[44px]';
 
   const handleRadioKeyDown = (
     event: React.KeyboardEvent<HTMLButtonElement>,
@@ -131,11 +150,12 @@ export function SegmentedControl<Value extends string>({
 
   return (
     <div
+      ref={containerRef}
       role={role}
       aria-label={ariaLabel}
       data-testid={testId}
       className={cn(
-        'inline-flex flex-nowrap items-center gap-1 p-1 rounded-lg bg-surface-container border border-outline-variant/60 overflow-x-auto hide-scrollbar max-w-full',
+        'inline-flex flex-nowrap items-center gap-1 p-1 rounded-lg bg-surface-container border border-outline-variant/60 overflow-x-auto snap-x snap-proximity hide-scrollbar max-w-full',
         fullWidth && 'flex w-full',
         className,
       )}
@@ -184,7 +204,7 @@ export function SegmentedControl<Value extends string>({
               }
             }}
             className={cn(
-              'relative inline-flex items-center justify-center gap-1.5 rounded-md font-sans font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 disabled:cursor-not-allowed',
+              'relative snap-start inline-flex items-center justify-center gap-1.5 rounded-md font-sans font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 disabled:cursor-not-allowed',
               sizeClasses,
               fullWidth && 'flex-1',
               isSelected

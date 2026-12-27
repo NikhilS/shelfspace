@@ -59,6 +59,9 @@ vi.mock('../../lib/trpc', () => ({
       trigger: {
         mutate: (...args: unknown[]) => mockEnrichmentTriggerMutate(...args),
       },
+      getJobStatus: {
+        query: vi.fn().mockResolvedValue(null),
+      },
     },
     book: {
       get: {
@@ -68,6 +71,7 @@ vi.mock('../../lib/trpc', () => ({
   },
 }));
 
+import {enrichmentLiveStore} from '../../stores/enrichmentLiveStore';
 import {useBookInsights} from './useBookInsights';
 
 describe('useBookInsights', () => {
@@ -90,6 +94,7 @@ describe('useBookInsights', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    enrichmentLiveStore.resetForTesting();
     mockGetAuthHeaders.mockResolvedValue({});
     mockUseAppPermissions.mockReturnValue({hasAiPlan: true});
     mockGenerateInsightsMutateAsync.mockResolvedValue(
@@ -145,7 +150,7 @@ describe('useBookInsights', () => {
 
     expect(mockEnrichmentTriggerMutate).toHaveBeenCalledWith({
       libraryId: 'lib-1',
-      enrichmentType: 'synopsis',
+      enrichmentTypes: ['synopsis'],
       bookIds: ['book-1'],
     });
     expect(mockCommitBookUpsertDelta).toHaveBeenCalledWith(
@@ -155,7 +160,7 @@ describe('useBookInsights', () => {
         bookCountDelta: 0,
       }),
     );
-    expect(mockToastSuccess).toHaveBeenCalledWith('Synopsis updated!');
+    expect(mockToastSuccess).toHaveBeenCalledWith('Summary updated!');
   });
 
   it('performs zero mount-time enrichment writes for missing synopsis/bio and supports 1-click triggerMissingDetails', async () => {
@@ -174,19 +179,14 @@ describe('useBookInsights', () => {
     // Policy 5: zero silent view-mount enrichment RPCs
     expect(mockEnrichmentTriggerMutate).not.toHaveBeenCalled();
 
-    // Explicit 1-click CTA triggers both missing synopsis and authorBio
+    // Explicit 1-click CTA triggers both missing synopsis and authorBio in one unified multi-kind DAG call
     await act(async () => {
       await result.current.triggerMissingDetails();
     });
-    expect(mockEnrichmentTriggerMutate).toHaveBeenCalledTimes(2);
-    expect(mockEnrichmentTriggerMutate).toHaveBeenNthCalledWith(1, {
+    expect(mockEnrichmentTriggerMutate).toHaveBeenCalledTimes(1);
+    expect(mockEnrichmentTriggerMutate).toHaveBeenCalledWith({
       libraryId: 'lib-1',
-      enrichmentType: 'synopsis',
-      bookIds: ['book-1'],
-    });
-    expect(mockEnrichmentTriggerMutate).toHaveBeenNthCalledWith(2, {
-      libraryId: 'lib-1',
-      enrichmentType: 'authorBio',
+      enrichmentTypes: ['synopsis', 'authorBio'],
       bookIds: ['book-1'],
     });
   });

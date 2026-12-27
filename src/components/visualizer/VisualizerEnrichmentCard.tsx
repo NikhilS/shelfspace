@@ -1,5 +1,5 @@
-import {type VisualizerEnrichmentState} from '../../hooks/useVisualizerData';
-import {BulkEnrichmentBanner} from '../import/BulkEnrichmentBanner';
+import type {VisualizerEnrichmentState} from '../../hooks/useVisualizerData';
+import {type EnrichmentAccent, EnrichmentStatusCard} from '../enrichment';
 
 export interface VisualizerEnrichmentCardProps {
   enrichment: VisualizerEnrichmentState;
@@ -7,7 +7,7 @@ export interface VisualizerEnrichmentCardProps {
   description: string;
   missingLabel: string;
   ctaButtonLabel: string;
-  accent?: 'atlas' | 'tertiary' | 'primary';
+  accent?: EnrichmentAccent;
   requiresAiPlan?: boolean;
   className?: string;
   id?: string;
@@ -15,8 +15,8 @@ export interface VisualizerEnrichmentCardProps {
 
 /**
  * Ergonomic shared wrapper connecting `VisualizerEnrichmentState` directly to
- * `BulkEnrichmentBanner` so every visualization page shares the exact same
- * coverage-aware missing-metadata CTA and live progress bar.
+ * `EnrichmentStatusCard` (`variant="card"`) so every visualization page shares
+ * the exact same coverage-aware missing-metadata CTA, DAG stage stepper, and live progress bar.
  */
 export function VisualizerEnrichmentCard({
   enrichment,
@@ -30,18 +30,14 @@ export function VisualizerEnrichmentCard({
   id,
 }: VisualizerEnrichmentCardProps) {
   return (
-    <BulkEnrichmentBanner
-      isBackfilling={enrichment.isBackfilling}
-      completed={enrichment.progress.completed}
-      failed={enrichment.progress.failed}
-      total={enrichment.progress.total}
-      activeWave={enrichment.activeWave}
+    <EnrichmentStatusCard
+      variant="card"
+      state={enrichment.liveState}
       title={title}
       description={description}
       accent={accent}
       className={className}
       id={id}
-      inFlightCount={enrichment.inFlightCount}
       missingCount={enrichment.missingCount}
       totalBookCount={enrichment.totalBookCount}
       missingLabel={missingLabel}
@@ -50,8 +46,9 @@ export function VisualizerEnrichmentCard({
       hasAiPlan={enrichment.hasAiPlan}
       requiresAiPlan={requiresAiPlan}
       isOnline={enrichment.isOnline}
-      onStartEnrichment={enrichment.start}
+      onStart={enrichment.start}
       onCancel={enrichment.cancel}
+      onDismiss={enrichment.dismiss}
     />
   );
 }

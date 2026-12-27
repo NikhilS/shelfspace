@@ -32,14 +32,15 @@ import {useBookFilters} from '../hooks/useBookFilters';
 import {useSelection} from '../hooks/useSelection';
 import {usePickOfTheDay} from '../hooks/usePickOfTheDay';
 import {useAppPermissions} from '../hooks/useAppPermissions';
+import {useLibraryEnrichment} from '../hooks/useLibraryEnrichment';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 
 // Components
+import {EnrichmentStatusCard} from '../components/enrichment';
 import {LibraryHeader} from './library/LibraryHeader';
 import {LibraryOverview} from './library/LibraryOverview';
 import {LibraryCollection} from './library/LibraryCollection';
 import {BulkActionsBar} from './library/BulkActionsBar';
-import {ActiveLibraryEnrichmentBanner} from './library/ActiveLibraryEnrichmentBanner';
 import {useLibraryHeroController} from './library/useLibraryHeroController';
 import {ErrorBoundary} from '../components/layout/ErrorBoundary';
 import {PullToSyncContainer} from '../components/layout/PullToSyncContainer';
@@ -72,6 +73,7 @@ export function LibraryView() {
   const {user} = useAuth();
   const {hasAiPlan, isAdmin} = useAppPermissions();
   const isOnline = useOnlineStatus();
+  const libraryEnrichment = useLibraryEnrichment(isOnline ? id : undefined);
   const navigate = useNavigate();
   const utils = trpc.useUtils();
 
@@ -559,11 +561,14 @@ export function LibraryView() {
             </div>
           </m.div>
 
-          {isOnline && id && (
-            <ActiveLibraryEnrichmentBanner
+          {isOnline && id && libraryEnrichment.isVisible && (
+            <EnrichmentStatusCard
+              variant="banner"
+              state={libraryEnrichment}
               libraryId={id}
-              books={books}
               canEdit={canEdit}
+              onCancel={() => void libraryEnrichment.cancelEnrichment()}
+              onDismiss={libraryEnrichment.dismissBanner}
             />
           )}
 

@@ -1,6 +1,7 @@
 import {beforeEach, describe, it, expect, vi} from 'vitest';
 import {act, render, screen, fireEvent, waitFor} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
+import {enrichmentLiveStore} from '../stores/enrichmentLiveStore';
 import {TimelineView} from './TimelineView';
 
 vi.mock('../stores/authStore', () => ({
@@ -79,7 +80,20 @@ vi.mock('../lib/trpc', () => ({
           failedCount: 0,
         }),
       },
-      startJob: {mutate: vi.fn()},
+      startJob: {
+        mutate: vi.fn().mockResolvedValue({
+          jobId: 'job-tl-1',
+          libraryId: 'lib-1',
+          status: 'running',
+          enrichmentTypes: ['temporal'],
+          totalBooks: 1,
+          completedBooks: 0,
+          failedBooks: 0,
+          overwrite: false,
+          startedAt: Date.now(),
+          updatedAt: Date.now(),
+        }),
+      },
       getJobStatus: {query: vi.fn().mockResolvedValue(null)},
       cancelJob: {mutate: vi.fn()},
     },
@@ -97,6 +111,7 @@ vi.mock('../hooks/useLibraryData', () => ({
 describe('TimelineView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    enrichmentLiveStore.resetForTesting();
     mockUseLibraryData.mockReturnValue({
       library: {
         id: 'lib-1',
@@ -231,6 +246,7 @@ describe('TimelineView', () => {
     ).toHaveAttribute('href', '/library/lib-1/book/b1');
 
     desktopRender.unmount();
+    enrichmentLiveStore.resetForTesting();
 
     const originalMatchMedia = window.matchMedia;
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
@@ -337,10 +353,10 @@ describe('TimelineView', () => {
       await Promise.resolve();
     });
     await waitFor(() => {
-      expect(trpcVanilla.enrichment.trigger.mutate).toHaveBeenCalledWith(
+      expect(trpcVanilla.enrichment.startJob.mutate).toHaveBeenCalledWith(
         expect.objectContaining({
           libraryId: 'lib-1',
-          enrichmentType: 'temporal',
+          enrichmentTypes: ['temporal'],
           bookIds: ['b-missing-era'],
         }),
       );

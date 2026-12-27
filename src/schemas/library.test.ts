@@ -68,23 +68,31 @@ describe('Library API Zod Validation Schemas', () => {
   });
 
   describe('enrichmentTriggerSchema', () => {
-    it('validates canonical enrichmentType and bookIds array', () => {
+    it('validates canonical enrichmentTypes and bookIds arrays', () => {
       const valid = enrichmentTriggerSchema.parse({
         libraryId: 'lib_123',
-        enrichmentType: 'geo',
+        enrichmentTypes: ['geo', 'synopsis'],
         bookIds: ['book1', 'book2'],
       });
 
-      expect(valid.enrichmentType).toBe('geo');
+      expect(valid.enrichmentTypes).toEqual(['geo', 'synopsis']);
       expect(valid.bookIds.length).toBe(2);
     });
 
-    it('rejects empty bookIds array', () => {
+    it('rejects empty bookIds or empty enrichmentTypes arrays', () => {
       expect(() =>
         enrichmentTriggerSchema.parse({
           libraryId: 'lib_123',
-          enrichmentType: 'genre',
+          enrichmentTypes: ['genre'],
           bookIds: [],
+        }),
+      ).toThrow();
+
+      expect(() =>
+        enrichmentTriggerSchema.parse({
+          libraryId: 'lib_123',
+          enrichmentTypes: [],
+          bookIds: ['b1'],
         }),
       ).toThrow();
     });
@@ -94,25 +102,25 @@ describe('Library API Zod Validation Schemas', () => {
       expect(() =>
         enrichmentTriggerSchema.parse({
           libraryId: 'lib_123',
-          enrichmentType: 'synopsis',
+          enrichmentTypes: ['synopsis'],
           bookIds: hugeList,
         }),
       ).toThrow();
     });
 
-    it('accepts canonical enrichmentType values and rejects deprecated aliases like primaryGenre or sanitize', () => {
+    it('accepts canonical enrichmentTypes values and rejects deprecated aliases like primaryGenre or sanitize', () => {
       const parsed = enrichmentTriggerSchema.parse({
         libraryId: 'lib_123',
-        enrichmentType: 'genre',
+        enrichmentTypes: ['genre'],
         bookIds: ['b1', 'b2'],
       });
-      expect(parsed.enrichmentType).toBe('genre');
+      expect(parsed.enrichmentTypes).toEqual(['genre']);
       expect(parsed.bookIds).toEqual(['b1', 'b2']);
 
       expect(() =>
         enrichmentTriggerSchema.parse({
           libraryId: 'lib_123',
-          enrichmentType: 'primaryGenre' as unknown as 'genre',
+          enrichmentTypes: ['primaryGenre' as unknown as 'genre'],
           bookIds: ['b1'],
         }),
       ).toThrow();

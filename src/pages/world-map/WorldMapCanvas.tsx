@@ -657,7 +657,7 @@ function ArchivalFallbackAtlasCanvas({
                 aria-hidden="true"
               />
               <span className="text-xs font-sans font-medium text-on-surface truncate">
-                Archival Vector Atlas
+                Literary World Atlas
               </span>
               <span
                 aria-hidden="true"

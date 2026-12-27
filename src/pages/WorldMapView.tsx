@@ -67,8 +67,7 @@ const GEO_ENRICHMENT_CONFIG: VisualizerEnrichmentConfig = {
   metadataField: 'geo',
   filterPredicate: (b: Book) => !b.geoMetadata,
   successToastMessage: 'Literary settings added to the map!',
-  errorToastMessage:
-    'Gaps were found in geocoding; some settings could not be loaded.',
+  errorToastMessage: 'Some story locations could not be placed on the map.',
 };
 
 export function WorldMapView() {

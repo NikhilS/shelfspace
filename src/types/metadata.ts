@@ -1,5 +1,9 @@
-import type {z} from 'zod';
-import type {EnrichmentTier} from '../constants/enrichment';
+import type {
+  BookDetailsMetadata,
+  BookEnrichmentStatus,
+  BookGeoMetadata,
+  BookTemporalMetadata,
+} from '../schemas/book';
 
 /** Canonical enrichment provider registry keys corresponding to each metadata dimension. */
 export enum MetadataKey {
@@ -24,135 +28,118 @@ export type CanonicalEnrichmentType =
   | 'series'
   | 'embedding';
 
-/** Structured genre classification output produced by the genre enrichment plugin. */
+/** Alias emphasizing domain intent inside the DAG planner, providers, and orchestrator. */
+export type EnrichmentKind = CanonicalEnrichmentType;
+
+/** Structured genre classification output produced by the genre enrichment provider. */
 export interface BookGenreData {
   primaryGenre: string;
   subgenres?: string[];
   isCustomPrimary?: boolean;
 }
 
-/** Minimum bibliographic book input shape required by server metadata enrichment plugins. */
-export interface CoreBookData {
-  id: string;
-  title: string;
-  author: string;
-  isbn?: string;
-  primaryGenre?: string;
-  subgenres?: string[];
-  synopsis?: string;
-  [key: string]: unknown;
-}
-
-/** Per-request options controlling cancellation, AI fallback, and custom genre taxonomies during bulk enrichment. */
-export interface MetadataBulkFetchOptions {
-  signal?: AbortSignal;
-  allowAiFallback?: boolean;
-  customGenres?: string[];
-}
-
 /**
- * Opportunistic bibliographic metadata harvested when a book escalates to
- * external catalog providers, persisted strictly non-destructively.
+ * Opportunistic bibliographic metadata harvested during catalog lookups and
+ * applied strictly non-destructively alongside primary enrichment outputs.
  */
 export interface BonusCatalogFields {
   coverUrl?: string;
   isbn?: string;
   publishedDate?: string;
+  pageCount?: number;
   series?: string;
   synopsis?: string;
   winningProvider?: string;
 }
 
-/** Per-book escalation state carried forward between horizontal multi-tier enrichment stages. */
-export interface StageEscalationState<Output = unknown> {
-  enrichedBook?: Partial<CoreBookData>;
-  fallbackValue?: Output;
-  bonusCatalog?: BonusCatalogFields;
+/**
+ * Storage-agnostic book representation consumed and transformed by
+ * `AbstractEnrichmentProvider`s across both live library shelves and staged drafts.
+ */
+export interface EnrichableBook {
+  id: string;
+  title: string;
+  author: string;
+  isbn?: string;
+  cleanIsbn?: string;
+  coverUrl?: string;
+  coverUrlRaw?: string;
+  publishedDate?: string;
+  pageCount?: number;
+  primaryGenre?: string;
+  subgenres?: string[];
+  isCustomPrimary?: boolean;
+  series?: string;
+  synopsis?: string;
+  authorBio?: string;
+  geoMetadata?: BookGeoMetadata;
+  temporalMetadata?: BookTemporalMetadata;
+  embedding?: number[];
+  enrichmentStatus?: BookEnrichmentStatus;
+  bookDetailsMetadata?: BookDetailsMetadata;
 }
 
-/** Discriminated per-book outcome emitted by an enrichment pipeline stage (`resolved`, `pruned`, or `escalate`). */
-export type StageBookOutcome<Output = unknown> =
+/** Discriminated per-book outcome returned in `Map<bookId, ProviderBookOutcome<Value>>`. */
+export type ProviderBookOutcome<Value = unknown> =
   | {
-      status: 'resolved';
-      value: Output;
-      winningProvider?: string;
-      bonusCatalog?: BonusCatalogFields;
+      readonly status: 'enriched';
+      readonly value: Value;
+      readonly source: string;
+      readonly bonusCatalog?: BonusCatalogFields;
     }
   | {
-      status: 'pruned';
-      reason?: string;
-      bonusCatalog?: BonusCatalogFields;
+      readonly status: 'not_applicable';
+      readonly value?: Value;
+      readonly source?: string;
+      readonly reason?: string;
+      readonly bonusCatalog?: BonusCatalogFields;
     }
   | {
-      status: 'escalate';
-      enrichedBook?: Partial<CoreBookData>;
-      fallbackValue?: Output;
-      bonusCatalog?: BonusCatalogFields;
+      readonly status: 'unresolved';
+      readonly reason?: string;
+      readonly bonusCatalog?: BonusCatalogFields;
+    }
+  | {
+      readonly status: 'failed';
+      readonly error: string;
     };
 
-/** Execution context supplied to each `EnrichmentPipelineStage.execute` handler. */
-export interface EnrichmentStageContext<Output = unknown> {
-  books: CoreBookData[];
-  options?: MetadataBulkFetchOptions;
-  priorEscalations?: ReadonlyMap<string, StageEscalationState<Output>>;
+/** Instantaneous throttle state reported by an enrichment provider's bound upstream limiters. */
+export type ProviderThrottleState = 'ready' | 'paced' | 'cooldown';
+
+/** Identifies the specific upstream API responsible when a provider is paced or cooling down. */
+export interface UpstreamBottleneckInfo {
+  readonly upstreamId: string;
+  readonly displayName: string;
+  readonly reason:
+    'rpm_tokens' | 'concurrency' | 'spacing' | 'http_429_cooldown';
+  readonly waitMs: number;
 }
 
-/** Single declarative tier stage inside a `MetadataPlugin` horizontal sieve pipeline. */
-export interface EnrichmentPipelineStage<Output = unknown> {
-  readonly id: string;
-  readonly tier: EnrichmentTier;
-  execute(
-    context: EnrichmentStageContext<Output>,
-  ): Promise<Map<string, StageBookOutcome<Output>>>;
+/** Backpressure and capacity snapshot surfaced from a provider's throttlers to the DAG orchestrator. */
+export interface ProviderBackpressureSignal {
+  readonly providerKind: EnrichmentKind;
+  readonly state: ProviderThrottleState;
+  readonly estimatedWaitMs: number;
+  readonly cooldownRemainingMs: number;
+  readonly activeRequests: number;
+  readonly queuedRequests: number;
+  readonly recommendedConcurrency: number;
+  readonly bottleneck?: UpstreamBottleneckInfo;
 }
 
-/**
- * Base metadata provider contract following Google TypeScript Style Guide
- * naming (no Hungarian `I` prefix; descriptive `Output` type parameter).
- */
-export interface MetadataProvider<Output = unknown> {
-  getKey(): MetadataKey;
-  fetch(
-    book: CoreBookData,
-    options?: MetadataBulkFetchOptions,
-  ): Promise<Output>;
-  bulkFetch(
-    books: CoreBookData[],
-    options?: MetadataBulkFetchOptions,
-  ): Promise<Record<string, Output>>;
-  shouldFetchOnCreate(): boolean;
-  isAvailable(): boolean;
-}
-
-/** Inputs provided to a plugin's `toPersistencePatch` hook when committing resolved enrichment data. */
+/** Inputs passed to `AbstractEnrichmentProvider.toPersistencePatch` when committing resolved data. */
 export interface MetadataPersistenceContext<Output = unknown> {
-  book: CoreBookData;
+  book: EnrichableBook;
   value: Output;
   existingStatus: Record<string, unknown>;
   existingDetailsMeta: Record<string, unknown>;
   nowIso: string;
 }
 
-/** Partitioned Firestore write patches (`books/` vs `bookDetails/`) and API preview produced by a metadata plugin. */
+/** Partitioned Firestore write patches (`books/` vs `bookDetails/`) and lightweight UI preview. */
 export interface MetadataPersistencePatch {
   bookUpdate: Record<string, unknown>;
   detailsUpdate?: Record<string, unknown>;
   resultPreview: Record<string, unknown>;
-}
-
-/**
- * Full server metadata enrichment plugin contract combining declarative
- * multi-tier pipeline stages, runtime Zod output validation, and typed persistence patching.
- */
-export interface MetadataPlugin<
-  Output = unknown,
-> extends MetadataProvider<Output> {
-  readonly statusKey: CanonicalEnrichmentType;
-  readonly needsSynopsis: boolean;
-  readonly supportsHybridAiFallback: boolean;
-  readonly outputSchema: z.ZodType<Output>;
-  readonly stages?: ReadonlyArray<EnrichmentPipelineStage<Output>>;
-  toPersistencePatch(
-    context: MetadataPersistenceContext<Output>,
-  ): MetadataPersistencePatch;
 }

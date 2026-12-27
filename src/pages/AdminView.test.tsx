@@ -199,7 +199,7 @@ describe('AdminDashboard', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('applicant@example.com')).toBeInTheDocument();
     expect(screen.getByText('reader@example.com')).toBeInTheDocument();
-    expect(screen.getByText('Catalog Only (AI Off)')).toBeInTheDocument();
+    expect(screen.getByText('Shelf Only (AI Off)')).toBeInTheDocument();
     expect(screen.getByText('Enable AI Plan')).toBeInTheDocument();
     expect(screen.getByText('Approve + AI')).toBeInTheDocument();
 

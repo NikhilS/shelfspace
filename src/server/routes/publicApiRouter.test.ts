@@ -9,7 +9,6 @@ import {createApiApp} from '../createApiApp';
 import {catalogOrchestrator} from '../services/catalog';
 import * as adminModule from '../services/firebaseAdmin';
 import {libraryMetadataCache} from '../services/library/libraryMetadataCache';
-import {metadataRegistry} from '../services/metadata';
 import {OauthService} from '../services/oauth';
 import {
   createFakeFirestore,
@@ -132,17 +131,6 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
       skippedProviders: [],
       respondedProviders: [],
     });
-    vi.spyOn(metadataRegistry, 'enrichBooksOnCreateFastTier').mockResolvedValue(
-      {
-        workingBooks: [],
-        updatesByBookId: new Map(),
-        standaloneSeriesBookIds: new Set(),
-        lowConfidenceGenreBookIds: new Set(),
-      },
-    );
-    vi.spyOn(metadataRegistry, 'enrichBooksOnCreateSlowTier').mockResolvedValue(
-      new Map(),
-    );
   });
 
   afterEach(async () => {

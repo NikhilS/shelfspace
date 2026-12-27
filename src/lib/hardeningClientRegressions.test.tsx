@@ -1,6 +1,6 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {commitBookUpsertDelta} from './reading-status-cache/deltaCommitters';
-import {applyBookPatchesToCaches} from './bulkEnrichmentHelpers';
+import {applyBookPatchesToCaches} from './enrichmentSseClient';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
 import {handleTablistKeyDown} from './tablistA11y';
 import type {Book, Library} from '../types';

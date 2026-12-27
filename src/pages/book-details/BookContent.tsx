@@ -11,6 +11,10 @@ import {MagnifyingBookmarkIllustration} from '../../components/ui/empty-state-il
 import {BookDetailsContentSkeleton} from '../../components/book/LibrarySkeletons';
 import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
 import {
+  BookEnrichmentIndicator,
+  EnrichmentStatusCard,
+} from '../../components/enrichment';
+import {
   Loader2,
   User,
   Sparkles,
@@ -98,6 +102,8 @@ export function BookContent({
     isGeneratingInsight,
     isEnrichingSynopsis,
     isEnrichingBio,
+    isBookEnrichmentLocked,
+    bookEnrichment,
     triggerManualEnrichment,
     triggerMissingDetails,
     handleGenerateInsight,
@@ -193,16 +199,14 @@ export function BookContent({
     book.author !== 'Unknown Author' &&
     book.enrichmentStatus?.authorBio !== 'unsupported',
   );
-  const showMissingDetailsBanner = Boolean(
-    canEdit && (isMissingSynopsis || isMissingAuthorBio),
-  );
-  const isEnrichingAnyDetails = isEnrichingSynopsis || isEnrichingBio;
+  const missingDetailsCount =
+    (isMissingSynopsis ? 1 : 0) + (isMissingAuthorBio ? 1 : 0);
   const missingDetailsLabel =
     isMissingSynopsis && isMissingAuthorBio
-      ? 'synopsis and author biography'
+      ? 'a summary and author bio'
       : isMissingSynopsis
-        ? 'synopsis'
-        : 'author biography';
+        ? 'a summary'
+        : 'an author bio';
 
   return (
     <div
@@ -400,51 +404,21 @@ export function BookContent({
             updateReadingStatus={updateReadingStatus}
           />
 
-          {/* Explicit 1-Click Missing Details CTA Banner (Zero Mount Writes) */}
-          {showMissingDetailsBanner && (
-            <div
-              data-testid="book-missing-details-banner"
-              data-no-swipe="true"
-              className="bento-card bg-surface-container-low px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-tertiary/12 border border-tertiary/25 flex items-center justify-center shrink-0">
-                  <Sparkles className="w-3.5 h-3.5 text-tertiary" />
-                </div>
-                <p className="text-xs sm:text-sm font-sans text-on-surface-variant leading-snug">
-                  This record is missing a{' '}
-                  <span className="font-medium text-on-surface">
-                    {missingDetailsLabel}
-                  </span>
-                  .
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={!isOnline || isEnrichingAnyDetails}
-                title={!isOnline ? 'Unavailable while offline' : undefined}
-                onClick={() => isOnline && void triggerMissingDetails()}
-                data-testid="book-fetch-missing-details-btn"
-                className="gap-1.5 h-8 px-3 text-xs font-sans font-semibold shrink-0 cursor-pointer"
-              >
-                {isEnrichingAnyDetails ? (
-                  <>
-                    <Loader2 className="animate-spin w-3.5 h-3.5" />
-                    <span>Fetching details...</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-3.5 h-3.5 text-tertiary" />
-                    <span>
-                      {hasAiPlan ? 'Enrich Missing Details' : 'Fetch Details'}
-                    </span>
-                  </>
-                )}
-              </Button>
-            </div>
-          )}
+          <EnrichmentStatusCard
+            variant="book"
+            bookState={bookEnrichment}
+            libraryId={libraryId}
+            canEdit={canEdit}
+            hasAiPlan={hasAiPlan}
+            isOnline={isOnline}
+            missingCount={missingDetailsCount}
+            missingLabel={missingDetailsLabel}
+            onStart={() => {
+              if (isOnline && !isBookEnrichmentLocked) {
+                void triggerMissingDetails();
+              }
+            }}
+          />
 
           {/* Editorial Synopsis Spread */}
           <section className="bento-card p-5 sm:p-6">
@@ -452,33 +426,52 @@ export function BookContent({
               <h3 className="font-display text-xl font-semibold text-primary">
                 Synopsis
               </h3>
-              {!book.synopsis && canEdit && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={!isOnline || isEnrichingSynopsis}
-                  title={!isOnline ? 'Unavailable while offline' : undefined}
-                  onClick={() =>
-                    isOnline && void triggerManualEnrichment('synopsis')
-                  }
-                  data-no-swipe="true"
-                  className="gap-1.5 text-xs h-8 px-3"
-                >
-                  {isEnrichingSynopsis ? (
-                    <>
-                      <Loader2 className="animate-spin w-3.5 h-3.5" />
-                      <span>Fetching...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-3.5 h-3.5 text-tertiary" />
-                      <span>
-                        {hasAiPlan ? 'Generate Synopsis' : 'Fetch Synopsis'}
-                      </span>
-                    </>
-                  )}
-                </Button>
-              )}
+              {!book.synopsis &&
+                canEdit &&
+                (isBookEnrichmentLocked && !isEnrichingSynopsis ? (
+                  <BookEnrichmentIndicator
+                    libraryId={libraryId}
+                    bookId={book.id}
+                    variant="inline-lock"
+                    stateOverride={bookEnrichment}
+                  />
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={
+                      !isOnline || isEnrichingSynopsis || isBookEnrichmentLocked
+                    }
+                    title={
+                      !isOnline
+                        ? 'Unavailable while offline'
+                        : isBookEnrichmentLocked
+                          ? 'Enrichment already in progress for this book'
+                          : undefined
+                    }
+                    onClick={() =>
+                      isOnline &&
+                      !isBookEnrichmentLocked &&
+                      void triggerManualEnrichment('synopsis')
+                    }
+                    data-no-swipe="true"
+                    className="gap-1.5 text-xs h-8 px-3"
+                  >
+                    {isEnrichingSynopsis ? (
+                      <>
+                        <Loader2 className="animate-spin w-3.5 h-3.5" />
+                        <span>Fetching...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-3.5 h-3.5 text-tertiary" />
+                        <span>
+                          {hasAiPlan ? 'Generate Synopsis' : 'Fetch Synopsis'}
+                        </span>
+                      </>
+                    )}
+                  </Button>
+                ))}
             </div>
             <div>
               {book.synopsis ? (
@@ -744,12 +737,20 @@ export function BookContent({
                       <Button
                         variant="outline"
                         size="sm"
-                        disabled={!isOnline || isEnrichingBio}
+                        disabled={
+                          !isOnline || isEnrichingBio || isBookEnrichmentLocked
+                        }
                         title={
-                          !isOnline ? 'Unavailable while offline' : undefined
+                          !isOnline
+                            ? 'Unavailable while offline'
+                            : isBookEnrichmentLocked
+                              ? 'Enrichment already in progress for this book'
+                              : undefined
                         }
                         onClick={() =>
-                          isOnline && void triggerManualEnrichment('authorBio')
+                          isOnline &&
+                          !isBookEnrichmentLocked &&
+                          void triggerManualEnrichment('authorBio')
                         }
                         data-no-swipe="true"
                         className="gap-1.5 text-xs h-7 px-2.5"

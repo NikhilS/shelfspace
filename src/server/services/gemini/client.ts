@@ -8,12 +8,10 @@ import {
   geminiDecisionLimiter,
   geminiEmbeddingLimiter,
   geminiLimiter,
-} from '../limiters';
-import type {
-  ProviderQuotaScheduler,
-  SchedulePriority,
-  ScheduleTaskOptions,
-} from '../scheduler/providerQuotaScheduler';
+  type ProviderQuotaScheduler,
+  type SchedulePriority,
+  type ScheduleTaskOptions,
+} from '../scheduler';
 import {serverLogger} from '../../logging/logger';
 
 export const GEMINI_DECISION_MODEL = 'gemini-decision-2' as const;
@@ -356,6 +354,7 @@ export function handleGeminiError(error: unknown): never {
 
 export interface BatchGeminiOperationOptions {
   priority?: SchedulePriority;
+  tenantKey?: string;
   signal?: AbortSignal;
   model?: string;
   thinkingLevel?: ThinkingLevel;
@@ -404,6 +403,7 @@ export async function batchGeminiOperation<T>(
       },
       {
         priority: options?.priority ?? 'BATCH',
+        tenantKey: options?.tenantKey,
         signal: options?.signal,
       },
     );
