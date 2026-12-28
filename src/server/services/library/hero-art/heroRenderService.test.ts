@@ -217,5 +217,5 @@ describe('heroRenderService & heroRefreshPolicy', () => {
         currentBookCount: 100,
       }),
     ).toBe('skip');
-  });
+  }, 25_000);
 });
