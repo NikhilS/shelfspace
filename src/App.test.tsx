@@ -1,5 +1,5 @@
 import {describe, it, expect, vi} from 'vitest';
-import {render} from '@testing-library/react';
+import {act, render} from '@testing-library/react';
 import {App} from './App';
 
 vi.mock('./stores/authStore', () => ({
@@ -11,9 +11,18 @@ vi.mock('./stores/authStore', () => ({
 }));
 
 describe('App', () => {
-  it('renders without crashing', () => {
+  it('renders without crashing', async () => {
     const {unmount} = render(<App />);
     expect(document.body).toBeInTheDocument();
+    // Drain pending lazy chunk / React 19 microtask schedules before jsdom teardown
+    await act(async () => {
+      await new Promise<void>(resolve => {
+        setTimeout(resolve, 0);
+      });
+    });
     unmount();
+    await act(async () => {
+      await Promise.resolve();
+    });
   });
 });
