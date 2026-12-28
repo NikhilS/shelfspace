@@ -18,6 +18,7 @@ import {
   Sun,
   User,
   WifiOff,
+  X,
 } from 'lucide-react';
 import {
   Dialog,
@@ -715,7 +716,8 @@ export function CommandPaletteDialog({
     >
       <DialogContent
         data-testid="command-palette-dialog"
-        className="sm:max-w-xl p-0 gap-0 overflow-hidden bg-surface border border-outline-variant/75 shadow-elevation-3"
+        showCloseButton={false}
+        className="sm:max-w-xl p-0 max-sm:p-0 max-sm:pt-2 max-sm:pb-[env(safe-area-inset-bottom,0px)] gap-0 overflow-hidden bg-surface border border-outline-variant/75 shadow-elevation-3"
       >
         <DialogHeader className="sr-only">
           <DialogTitle>Quick Search and Navigation</DialogTitle>
@@ -726,7 +728,7 @@ export function CommandPaletteDialog({
         </DialogHeader>
 
         {/* Search Input Header */}
-        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-outline-variant/60 bg-surface-container-low/60 pr-12">
+        <div className="flex items-center gap-2.5 pl-4 pr-2.5 py-2.5 border-b border-outline-variant/60 bg-surface-container-low/60">
           <Search
             className="w-4 h-4 text-on-surface-variant shrink-0"
             aria-hidden="true"
@@ -750,7 +752,7 @@ export function CommandPaletteDialog({
             onKeyDown={handleKeyDown}
             placeholder="Search books, shelves, or jump to a view…"
             data-testid="command-palette-input"
-            className="w-full bg-transparent text-sm font-sans text-on-surface placeholder:text-on-surface-variant/80 focus:outline-none"
+            className="w-full min-w-0 bg-transparent text-sm font-sans text-on-surface placeholder:text-on-surface-variant/80 focus:outline-none"
           />
           {isSearchingRemote ? (
             <Loader2
@@ -763,6 +765,14 @@ export function CommandPaletteDialog({
               <span>Local</span>
             </span>
           ) : null}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
         </div>
 
         {/* Results Listbox */}
