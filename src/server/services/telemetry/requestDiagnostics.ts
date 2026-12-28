@@ -61,11 +61,6 @@ export function ensureFirestoreDiagnosticsObserverInstalled(): void {
 
 ensureFirestoreDiagnosticsObserverInstalled();
 
-export function getActiveProcedureDiagnosticsSpan():
-  ProcedureDiagnosticsSpan | undefined {
-  return procedureDiagnosticsStorage.getStore();
-}
-
 export function recordSpanOutboundCall(input: {
   providerId: string;
   durationMs: number;

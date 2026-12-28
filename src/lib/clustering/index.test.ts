@@ -6,7 +6,6 @@ import {
   createSeededRng,
   euclideanDistance,
   kmeans,
-  computeSilhouetteScore,
   getOptimalClusterBounds,
   optimalKMeans,
   normalizeAndRelaxPositions,
@@ -117,57 +116,7 @@ describe('clustering & constellation geometry engine', () => {
     });
   });
 
-  describe('computeSilhouetteScore & optimalKMeans', () => {
-    it('returns boundary defaults for tiny datasets or degenerate cluster counts', () => {
-      expect(
-        computeSilhouetteScore(
-          [
-            [0, 0],
-            [1, 1],
-          ],
-          [0, 1],
-        ),
-      ).toBe(0);
-      expect(
-        computeSilhouetteScore(
-          [
-            [0, 0],
-            [1, 1],
-            [2, 2],
-          ],
-          [0, 0, 0],
-        ),
-      ).toBe(-1);
-      expect(
-        computeSilhouetteScore(
-          [
-            [0, 0],
-            [1, 1],
-            [2, 2],
-          ],
-          [0, 1, 2],
-        ),
-      ).toBe(-1);
-    });
-
-    it('computes high silhouette score (> 0.85) for well-separated clusters and lower score for mixed labels', () => {
-      const points = [
-        [0, 0],
-        [0, 1],
-        [1, 0],
-        [100, 100],
-        [100, 101],
-        [101, 100],
-      ];
-      const goodScore = computeSilhouetteScore(points, [0, 0, 0, 1, 1, 1]);
-      const badScore = computeSilhouetteScore(points, [0, 1, 0, 1, 0, 1]);
-
-      expect(goodScore).toBeGreaterThan(0.85);
-      expect(goodScore).toBeLessThanOrEqual(1);
-      expect(badScore).toBeLessThan(0.2);
-      expect(badScore).toBeGreaterThanOrEqual(-1);
-    });
-
+  describe('optimalKMeans', () => {
     it('selects optimal K automatically across synthetic multi-cluster datasets', () => {
       expect(optimalKMeans([])).toEqual({labels: [], k: 0, silhouette: 0});
       expect(

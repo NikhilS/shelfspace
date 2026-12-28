@@ -3,7 +3,6 @@ import type {Book} from '../types';
 import {
   CONSTELLATION_MIN_BOOKS,
   VISUALIZER_DESCRIPTORS,
-  findVisualizerDescriptor,
   getVisualizersForScope,
 } from './visualizerDescriptors';
 
@@ -57,7 +56,9 @@ describe('visualizerDescriptors', () => {
   });
 
   it('computes progressive unlock readiness for constellation threshold', () => {
-    const constellation = findVisualizerDescriptor('constellation');
+    const constellation = VISUALIZER_DESCRIPTORS.find(
+      d => d.id === 'constellation',
+    );
     expect(constellation).toBeDefined();
 
     const underThreshold = constellation!.computeReadiness([
@@ -113,13 +114,19 @@ describe('visualizerDescriptors', () => {
     ];
 
     expect(
-      findVisualizerDescriptor('timeline')!.computeReadiness(books).badgeLabel,
+      VISUALIZER_DESCRIPTORS.find(d => d.id === 'timeline')!.computeReadiness(
+        books,
+      ).badgeLabel,
     ).toBe('1 Charted');
     expect(
-      findVisualizerDescriptor('worldMap')!.computeReadiness(books).badgeLabel,
+      VISUALIZER_DESCRIPTORS.find(d => d.id === 'worldMap')!.computeReadiness(
+        books,
+      ).badgeLabel,
     ).toBe('1 Places');
     expect(
-      findVisualizerDescriptor('readSwipe')!.computeReadiness(books).badgeLabel,
+      VISUALIZER_DESCRIPTORS.find(d => d.id === 'readSwipe')!.computeReadiness(
+        books,
+      ).badgeLabel,
     ).toBe('1 Unread');
   });
 });

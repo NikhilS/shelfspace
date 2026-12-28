@@ -14,9 +14,10 @@ import {
 } from '../scheduler';
 import {serverLogger} from '../../logging/logger';
 
+export const GEMINI_GENERATIVE_MODEL = 'gemini-helium' as const;
 export const GEMINI_DECISION_MODEL = 'gemini-decision-2' as const;
+export const GEMINI_EMBEDDING_MODEL = 'gemini-embedding-2' as const;
 export const GEMINI_IMAGE_MODEL = 'gemini-nano-banana-3' as const;
-export const GEMINI_IMAGE_FALLBACK_MODEL = 'gemini-nano-banana-2.1' as const;
 export const MAX_DECISION_QUESTIONS = 1000;
 export const MIN_DECISION_OPTIONS = 2;
 export const MAX_DECISION_OPTIONS = 255;
@@ -256,7 +257,7 @@ export class GeminiDecisionProvider {
 }
 
 /**
- * First-class provider wrapper for Gemini Vector Embeddings (`gemini-embedding-2-preview`).
+ * First-class provider wrapper for Gemini Vector Embeddings (`gemini-embedding-2`).
  * Ensures embedding generation participates in dual-lane priority scheduling and 429 cooldowns.
  */
 export class GeminiEmbeddingProvider {
@@ -277,7 +278,7 @@ export class GeminiEmbeddingProvider {
     const ai = getGeminiClient();
     const task = async () => {
       const embedResponse = await ai.models.embedContent({
-        model: 'gemini-embedding-2-preview',
+        model: GEMINI_EMBEDDING_MODEL,
         contents: text,
       });
       return embedResponse?.embeddings?.[0]?.values || [];
@@ -391,13 +392,12 @@ export async function batchGeminiOperation<T>(
 
     const response = await generateContentWithLimiter(
       {
-        model: options?.model ?? 'gemini-3.8-flash',
+        model: options?.model ?? GEMINI_GENERATIVE_MODEL,
         contents: fullPrompt,
         config: {
           systemInstruction,
           responseMimeType: 'application/json',
           responseSchema: schema,
-          temperature: 0.2,
           thinkingConfig: {
             thinkingLevel: options?.thinkingLevel ?? ThinkingLevel.LOW,
           },

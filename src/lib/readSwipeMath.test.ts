@@ -2,7 +2,6 @@ import {describe, expect, it} from 'vitest';
 import type {Book} from '../types';
 import {
   READ_SWIPE_COOLDOWN_MS,
-  filterEligibleSwipeBooks,
   formatFriendlyReturnTime,
   getBookLastReviewedAtMs,
   getBookReadingStatusForUser,
@@ -118,7 +117,7 @@ describe('readSwipeMath', () => {
     });
   });
 
-  describe('filterEligibleSwipeBooks and partitionUnreadSwipeBooks', () => {
+  describe('partitionUnreadSwipeBooks', () => {
     it('partitions unread books into readyBooks and recentlyCheckedBooks and computes nextReadyAtMs', () => {
       const sixHoursAgoIso = new Date(
         fixedNowMs - 6 * 60 * 60 * 1000,
@@ -166,14 +165,6 @@ describe('readSwipeMath', () => {
       expect(
         formatFriendlyReturnTime(partitioned.nextReadyAtMs, fixedNowMs),
       ).toBe('about 18 hours');
-
-      const readyViaFilter = filterEligibleSwipeBooks(books, {
-        nowMs: fixedNowMs,
-      });
-      expect(readyViaFilter.map(b => b.id)).toEqual([
-        'never-reviewed',
-        'reviewed-3d-ago',
-      ]);
     });
   });
 

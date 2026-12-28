@@ -80,7 +80,7 @@ export class EmbeddingMetadataProvider extends AbstractEnrichmentProvider<
   /**
    * Synthesizes all Stage 0 and Stage 1 metadata signals (Title, Author, Series,
    * Genres, Historical Era/Years, Geographic Countries/Sublocations, and Synopsis)
-   * into a rich semantic document for `gemini-embedding-2-preview`.
+   * into a rich semantic document for `gemini-embedding-2`.
    */
   buildEmbeddingText(book: EnrichableBook): string {
     const parts: string[] = [book.title];

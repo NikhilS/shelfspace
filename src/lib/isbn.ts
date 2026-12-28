@@ -8,8 +8,3 @@ export function normalizeIsbn(isbn?: string): string {
   }
   return isbn.replace(/[^0-9X]/gi, '').toUpperCase();
 }
-
-export function isValidIsbn(isbn?: string): boolean {
-  const clean = normalizeIsbn(isbn);
-  return clean.length === 10 || clean.length === 13;
-}

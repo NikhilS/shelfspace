@@ -4,8 +4,6 @@ import {
 } from './coverStorageCleanup';
 import {
   buildDefaultHeroConfig,
-  clearCoverAssetCacheForTests,
-  clearPendingHeroRefreshesForTests,
   type CoverAsset,
   type CoverAssetFetcher,
   decideHeroRefresh,
@@ -77,8 +75,6 @@ export {
   auditPlaceholderCovers,
   buildDefaultHeroConfig,
   captureLibraryAccess,
-  clearCoverAssetCacheForTests,
-  clearPendingHeroRefreshesForTests,
   createLibrary,
   decideHeroRefresh,
   deleteLibrary,

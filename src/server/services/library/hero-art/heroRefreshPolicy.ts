@@ -86,13 +86,6 @@ interface PendingLibraryRefresh {
 
 const pendingRefreshes = new Map<string, PendingLibraryRefresh>();
 
-export function clearPendingHeroRefreshesForTests(): void {
-  for (const entry of pendingRefreshes.values()) {
-    clearTimeout(entry.timer);
-  }
-  pendingRefreshes.clear();
-}
-
 /**
  * Schedules a debounced, non-blocking background hero refresh after book writes,
  * batch imports, duplicate merges, or cover resets.

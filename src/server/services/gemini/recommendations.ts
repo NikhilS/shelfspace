@@ -10,6 +10,7 @@ import type {
 import type {SchedulePriority} from '../scheduler';
 import {
   decideWithLimiter,
+  GEMINI_GENERATIVE_MODEL,
   geminiDecisionProvider,
   generateContentWithLimiter,
   isApiKeyError,
@@ -102,7 +103,7 @@ function getMoodCuratorialDirective(mood?: RecommendationMood): string {
 }
 
 /**
- * Generates structured literary recommendations using Gemini 3.8 Flash based on recency-weighted
+ * Generates structured literary recommendations using Gemini Helium based on recency-weighted
  * positive reading anchors, personal written reviews, negative signals, active mood, and an exclusion list.
  * Returned candidates are subsequently grounded and verified against CatalogOrchestrator.
  */
@@ -226,14 +227,13 @@ CRITICAL CURATORIAL DIRECTIVES:
 
   try {
     const response = await generateContentWithLimiter({
-      model: 'gemini-3.8-flash',
+      model: GEMINI_GENERATIVE_MODEL,
       contents: prompt,
       config: {
         systemInstruction:
           'You are a warm, erudite literary curator and bookseller who recommends real, verifiable books tailored to a reader’s personal reading history.',
         responseMimeType: 'application/json',
         responseSchema,
-        temperature: 0.6,
         thinkingConfig: {
           thinkingLevel: ThinkingLevel.LOW,
         },

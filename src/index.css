@@ -3,7 +3,6 @@
 @import './theme.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
-@plugin "@tailwindcss/typography";
 
 @font-face {
   font-family: 'Plus Jakarta Sans Fallback';

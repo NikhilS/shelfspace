@@ -1,5 +1,3 @@
-import {z} from 'zod';
-
 export const BOOK_TAXONOMY = {
   'Literary & Classic Fiction': [
     'Classics (Pre-1945)',
@@ -153,52 +151,12 @@ export const CANONICAL_PRIMARY_GENRES: PrimaryGenreKey[] = (
   Object.keys(BOOK_TAXONOMY) as PrimaryGenreKey[]
 ).filter(key => key !== 'Other');
 
-export function getCanonicalPrimaryGenres(): PrimaryGenreKey[] {
-  return [...CANONICAL_PRIMARY_GENRES];
-}
-
 export function getSubgenresFor(primaryGenre: string): readonly string[] {
   if (primaryGenre in BOOK_TAXONOMY) {
     return BOOK_TAXONOMY[primaryGenre as PrimaryGenreKey];
   }
   return [];
 }
-
-export const bookGenreSchema = z
-  .object({
-    primaryGenre: z.string().min(1, 'Primary genre is required'),
-    subgenres: z
-      .array(z.string())
-      .max(3, 'At most 3 subgenres allowed')
-      .optional()
-      .default([]),
-    isCustomPrimary: z.boolean().optional().default(false),
-  })
-  .superRefine((data, ctx) => {
-    if (data.isCustomPrimary || data.primaryGenre === 'Other') {
-      return;
-    }
-
-    const validSubgenres = BOOK_TAXONOMY[data.primaryGenre as PrimaryGenreKey];
-    if (!validSubgenres) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: `"${data.primaryGenre}" is not a recognized canonical genre.`,
-        path: ['primaryGenre'],
-      });
-      return;
-    }
-
-    data.subgenres?.forEach((subgenre, index) => {
-      if (!(validSubgenres as readonly string[]).includes(subgenre)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: `"${subgenre}" is not a valid subgenre for "${data.primaryGenre}". Allowed: ${validSubgenres.join(', ')}`,
-          path: ['subgenres', index],
-        });
-      }
-    });
-  });
 
 export function sanitizeGenrePayload(input: {
   primaryGenre?: string | null;

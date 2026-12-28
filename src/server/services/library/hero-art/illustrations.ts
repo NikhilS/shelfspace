@@ -129,18 +129,6 @@ export function loadStudioPosterStyleAnchor(): InlineImageReference | null {
   return null;
 }
 
-function isPaidTierRestrictionError(err: unknown): boolean {
-  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
-  return (
-    msg.includes('paid tier') ||
-    msg.includes('billing') ||
-    msg.includes('free tier') ||
-    msg.includes('not available for free') ||
-    msg.includes('not found') ||
-    msg.includes('permission_denied')
-  );
-}
-
 async function invokeHeroImageModel(
   model: string,
   parts: Array<{text: string} | {inlineData: InlineImageReference}>,
@@ -169,9 +157,7 @@ async function invokeHeroImageModel(
 }
 
 /**
- * Generates panoramic 21:9 / 2K hero artwork using `gemini-nano-banana-3`,
- * automatically falling back to `gemini-nano-banana-2.1` only if the active API key
- * lacks paid-tier access.
+ * Generates panoramic 21:9 / 2K hero artwork using `gemini-nano-banana-3`.
  */
 export async function generateHeroIllustration(
   style: IllustratedHeroStyle,
@@ -197,15 +183,11 @@ export async function generateHeroIllustration(
   }
   parts.push({text: prompt});
 
-  const {GEMINI_IMAGE_FALLBACK_MODEL, GEMINI_IMAGE_MODEL, isApiKeyError} =
-    await import('../../gemini');
+  const {GEMINI_IMAGE_MODEL, isApiKeyError} = await import('../../gemini');
 
   try {
     return await invokeHeroImageModel(GEMINI_IMAGE_MODEL, parts);
   } catch (err) {
-    if (isPaidTierRestrictionError(err) && !isApiKeyError(err)) {
-      return await invokeHeroImageModel(GEMINI_IMAGE_FALLBACK_MODEL, parts);
-    }
     if (!isApiKeyError(err)) {
       serverLogger.error(
         {err},

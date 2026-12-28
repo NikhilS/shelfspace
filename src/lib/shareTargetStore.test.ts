@@ -2,7 +2,6 @@ import {describe, it, expect} from 'vitest';
 import {
   consumeStagedSharedPhoto,
   extractBookQueryFromSharedInput,
-  peekStagedSharedPhoto,
   stageSharedPhotoForScanner,
 } from './shareTargetStore';
 
@@ -48,10 +47,10 @@ describe('shareTargetStore', () => {
       fileName: 'shelf.jpg',
       receivedAtMs: 12345,
     });
-    expect(peekStagedSharedPhoto()?.fileName).toBe('shelf.jpg');
-    expect(consumeStagedSharedPhoto()?.dataUrl).toBe(
-      'data:image/jpeg;base64,abc',
-    );
+    expect(consumeStagedSharedPhoto()).toMatchObject({
+      fileName: 'shelf.jpg',
+      dataUrl: 'data:image/jpeg;base64,abc',
+    });
     expect(consumeStagedSharedPhoto()).toBeNull();
   });
 });

@@ -1,10 +1,5 @@
 import {describe, it, expect} from 'vitest';
-import {
-  formatFirestoreDate,
-  formatDateTime,
-  formatShortDate,
-  formatFullDateTime,
-} from './date';
+import {formatFirestoreDate, formatShortDate} from './date';
 
 describe('Date utilities', () => {
   it('formats Firestore toDate object correctly', () => {
@@ -31,19 +26,9 @@ describe('Date utilities', () => {
     expect(formatFirestoreDate('invalid-date-string')).toBe('Unknown date');
   });
 
-  it('formats ISO dateTime strings and falls back gracefully', () => {
-    const iso = '2026-05-20T14:30:00.000Z';
-    expect(formatDateTime(iso)).toBe(new Date(iso).toLocaleString());
-    expect(formatDateTime(null)).toBe('Never');
-    expect(formatDateTime('', 'No Record')).toBe('No Record');
-    expect(formatDateTime('invalid-date')).toBe('Never');
-  });
-
-  it('formats short dates and full date-times via Intl.DateTimeFormat', () => {
+  it('formats short dates via Intl.DateTimeFormat', () => {
     const ts = new Date('2026-10-17T16:30:00.000Z');
     expect(formatShortDate(ts)).toContain('2026');
     expect(formatShortDate(Number.NaN)).toBe('Unknown');
-    expect(formatFullDateTime(ts)).toContain('2026');
-    expect(formatFullDateTime(Number.NaN)).toBe('');
   });
 });

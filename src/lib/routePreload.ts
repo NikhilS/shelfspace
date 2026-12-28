@@ -156,21 +156,3 @@ export function preloadCoreRouteChunks(): void {
   preloadRouteChunk('library');
   preloadRouteChunk('bookDetails');
 }
-
-export function preloadAllRouteChunks(): void {
-  if (shouldSkipBackgroundPreload()) {
-    return;
-  }
-  const keys: PreloadableRouteKey[] = [
-    'readingRoom',
-    'library',
-    'bookDetails',
-    ...VISUALIZER_DESCRIPTORS.map(d => d.preloadKey),
-    'shelfCare',
-    'staging',
-    'addBook',
-  ];
-  for (const key of keys) {
-    preloadRouteChunk(key);
-  }
-}

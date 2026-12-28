@@ -138,9 +138,9 @@ All Gemini and external catalog calls execute exclusively on the server via `@go
      - **Taste Re-Ranking (`rerankCandidatesWithDecisions`)**: Calibrated `score` (0–4) + curatorial `choice` lens ranking for unread shelf and catalog graph candidates.
      - **Fuzzy Duplicate Adjudication (`adjudicateDuplicateGroups` / `enrichment.adjudicateDuplicates`)**: Separates true duplicate editions from multi-volume sequels and selects `preferredSurvivorId`.
      - **Multimodal Cover & Bookshelf Pre-Screening (`verifyCoverImageWithDecisions`, `prescreenBookshelfImage`)**: Rejects disguised placeholder cover graphics and blurry/non-book shelf photos before OCR transcription.
-3. **`GeminiStructuredProvider` (`gemini-3.8-flash` / `gemini-3.1-flash-lite`)**:
+3. **`GeminiStructuredProvider` (`gemini-helium`)**:
    - Reserved strictly for open-ended prose generation and OCR transcription (synopses, author biographies, deep insights, cluster naming, residual series string formatting, and legible spine OCR).
-4. **`GeminiEmbeddingProvider` (`gemini-embedding-2-preview`)**:
+4. **`GeminiEmbeddingProvider` (`gemini-embedding-2`)**:
    - Generates semantic vectors for Constellation clustering after upstream synopsis, series, genre, temporal, and geographical metadata have settled.
 
 ---

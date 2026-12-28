@@ -6,7 +6,6 @@ export type {
   SoftClusterMembership,
 } from './types';
 export {
-  computeSilhouetteScore,
   createSeededRng,
   euclideanDistance,
   getOptimalClusterBounds,

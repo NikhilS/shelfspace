@@ -262,10 +262,10 @@ describe('gemini service unit suite', () => {
   });
 
   it('extracts CSV rows with format/ISBN normalization and vision image books', async () => {
+    expect(clientMod.GEMINI_GENERATIVE_MODEL).toBe('gemini-helium');
+    expect(clientMod.GEMINI_DECISION_MODEL).toBe('gemini-decision-2');
+    expect(clientMod.GEMINI_EMBEDDING_MODEL).toBe('gemini-embedding-2');
     expect(clientMod.GEMINI_IMAGE_MODEL).toBe('gemini-nano-banana-3');
-    expect(clientMod.GEMINI_IMAGE_FALLBACK_MODEL).toBe(
-      'gemini-nano-banana-2.1',
-    );
 
     // Zero-token deterministic fast-path for standard headers (does not call Gemini)
     const csvBooks = await extractBooksFromCsv(

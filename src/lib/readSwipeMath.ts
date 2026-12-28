@@ -102,16 +102,6 @@ export function isBookEligibleForReadSwipe(
 }
 
 /**
- * Filters a collection of books down to those eligible for the "Have You Read It?" swipe deck.
- */
-export function filterEligibleSwipeBooks<T extends SwipeCandidateBook>(
-  books: readonly T[],
-  options?: ReadSwipeEligibilityOptions,
-): T[] {
-  return books.filter(book => isBookEligibleForReadSwipe(book, options));
-}
-
-/**
  * Splits a library's books into:
  * - `readyBooks`: unread books outside the 2-day resting window
  * - `recentlyCheckedBooks`: unread books reviewed within the last 2 days

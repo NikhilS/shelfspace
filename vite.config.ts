@@ -42,11 +42,7 @@ function resolveVendorChunkGroup(id: string): string | null {
   if (id.includes('react-virtuoso')) {
     return 'vendor-virtuoso';
   }
-  if (
-    id.includes('react-hook-form') ||
-    id.includes('@hookform/resolvers') ||
-    id.includes('papaparse')
-  ) {
+  if (id.includes('react-hook-form') || id.includes('@hookform/resolvers')) {
     return 'vendor-forms';
   }
   if (
@@ -208,7 +204,6 @@ export default defineConfig(() => {
         'react-virtuoso',
         'react-markdown',
         'react-zxing',
-        'papaparse',
         'umap-js',
       ],
     },

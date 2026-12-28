@@ -2,6 +2,7 @@ import {ThinkingLevel, Type} from '@google/genai';
 import type {SchedulePriority} from '../scheduler';
 import {
   batchGeminiOperation,
+  GEMINI_GENERATIVE_MODEL,
   generateContentStreamWithLimiter,
   generateContentWithLimiter,
   handleGeminiError,
@@ -56,12 +57,11 @@ export async function generateBookInsights(
   while (retries > 0) {
     try {
       const response = await generateContentWithLimiter({
-        model: 'gemini-3.8-flash',
+        model: GEMINI_GENERATIVE_MODEL,
         contents: prompt,
         config: {
           systemInstruction:
             'You are an insightful literary scholar, critic, and expert librarian who provides rich, factually accurate, and compelling book analyses.',
-          temperature: type === 'catchup' ? 0.3 : 0.5,
           thinkingConfig: {
             thinkingLevel:
               type === 'catchup' ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
@@ -118,12 +118,11 @@ export async function generateBookInsightsStream(
   try {
     const stream = await generateContentStreamWithLimiter(
       {
-        model: 'gemini-3.8-flash',
+        model: GEMINI_GENERATIVE_MODEL,
         contents: prompt,
         config: {
           systemInstruction:
             'You are an insightful literary scholar, critic, and expert librarian who provides rich, factually accurate, and compelling book analyses.',
-          temperature: type === 'catchup' ? 0.3 : 0.5,
           thinkingConfig: {
             thinkingLevel:
               type === 'catchup' ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
@@ -234,14 +233,13 @@ CRITICAL RULES:
     let response;
     try {
       response = await generateContentWithLimiter({
-        model: 'gemini-3.8-flash',
+        model: GEMINI_GENERATIVE_MODEL,
         contents: prompt,
         config: {
           systemInstruction:
             'You are a distinguished literary curator and reader advisory expert who recommends real, high-resonance literature.',
           responseMimeType: 'application/json',
           responseSchema: pickOfTheDaySchema,
-          temperature: 0.6,
           thinkingConfig: {
             thinkingLevel: ThinkingLevel.LOW,
           },
@@ -253,15 +251,14 @@ CRITICAL RULES:
       }
       serverLogger.warn(
         {err: e},
-        'Retrying Pick of the Day with Gemini 3.8 Flash:',
+        'Retrying Pick of the Day with Gemini Helium:',
       );
       response = await generateContentWithLimiter({
-        model: 'gemini-3.8-flash',
+        model: GEMINI_GENERATIVE_MODEL,
         contents: prompt,
         config: {
           responseMimeType: 'application/json',
           responseSchema: pickOfTheDaySchema,
-          temperature: 0.5,
         },
       });
     }
@@ -357,7 +354,7 @@ export async function generateBookSynopsesBatch(
     'You are an insightful literary scholar and librarian who writes accurate, spoiler-free book summaries.',
     {
       ...options,
-      model: 'gemini-3.8-flash',
+      model: GEMINI_GENERATIVE_MODEL,
       thinkingLevel: ThinkingLevel.LOW,
     },
   );
@@ -417,7 +414,7 @@ export async function generateAuthorBiosBatch(
     'You are an insightful literary scholar and biographer.',
     {
       ...options,
-      model: 'gemini-3.8-flash',
+      model: GEMINI_GENERATIVE_MODEL,
       thinkingLevel: ThinkingLevel.LOW,
     },
   );
@@ -509,7 +506,7 @@ Directives:
     'You are a meticulous bibliographer and literary archivist specializing in book series and edition numbering.',
     {
       ...options,
-      model: 'gemini-3.1-flash-lite',
+      model: GEMINI_GENERATIVE_MODEL,
       thinkingLevel: ThinkingLevel.MINIMAL,
     },
   );

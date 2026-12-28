@@ -289,10 +289,6 @@ const COVER_ASSET_CACHE_TTL_MS = 15 * 60 * 1000;
 const COVER_ASSET_CACHE_MAX_ENTRIES = 400;
 const coverAssetCache = new Map<string, CoverAssetCacheEntry>();
 
-export function clearCoverAssetCacheForTests(): void {
-  coverAssetCache.clear();
-}
-
 export async function fetchCoverAsset(
   rawUrl: string,
 ): Promise<CoverAsset | null> {

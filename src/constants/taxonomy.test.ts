@@ -1,20 +1,18 @@
 import {describe, it, expect} from 'vitest';
 import {
-  getCanonicalPrimaryGenres,
+  CANONICAL_PRIMARY_GENRES,
   getSubgenresFor,
-  bookGenreSchema,
   sanitizeGenrePayload,
   mapLegacyGenreToTaxonomy,
 } from './taxonomy';
 
 describe('BOOK_TAXONOMY', () => {
   it('contains exactly 18 canonical genres plus Other', () => {
-    const canonical = getCanonicalPrimaryGenres();
-    expect(canonical.length).toBe(18);
-    expect(canonical).toContain('Humor & Satire');
-    expect(canonical).toContain('Literary & Classic Fiction');
-    expect(canonical).toContain('Travel & Exploration');
-    expect(canonical).toContain('Science Fiction');
+    expect(CANONICAL_PRIMARY_GENRES.length).toBe(18);
+    expect(CANONICAL_PRIMARY_GENRES).toContain('Humor & Satire');
+    expect(CANONICAL_PRIMARY_GENRES).toContain('Literary & Classic Fiction');
+    expect(CANONICAL_PRIMARY_GENRES).toContain('Travel & Exploration');
+    expect(CANONICAL_PRIMARY_GENRES).toContain('Science Fiction');
   });
 
   it('provides subgenres for canonical genres', () => {
@@ -30,57 +28,6 @@ describe('BOOK_TAXONOMY', () => {
   it('returns empty array for invalid or other genres', () => {
     expect(getSubgenresFor('Other')).toEqual([]);
     expect(getSubgenresFor('NonExistentGenre')).toEqual([]);
-  });
-});
-
-describe('bookGenreSchema validation', () => {
-  it('validates a valid primary genre without subgenres (subgenres optional)', () => {
-    const result = bookGenreSchema.safeParse({
-      primaryGenre: 'Humor & Satire',
-    });
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.primaryGenre).toBe('Humor & Satire');
-      expect(result.data.subgenres).toEqual([]);
-    }
-  });
-
-  it('validates valid subgenres matching the canonical primary genre', () => {
-    const result = bookGenreSchema.safeParse({
-      primaryGenre: 'Humor & Satire',
-      subgenres: ['Farce & Comic Fiction', 'British Humor'],
-    });
-    expect(result.success).toBe(true);
-  });
-
-  it('fails if a subgenre does not match the canonical primary genre', () => {
-    const result = bookGenreSchema.safeParse({
-      primaryGenre: 'Science Fiction',
-      subgenres: ['Cozy Mystery'],
-    });
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.error.issues[0].message).toContain(
-        'not a valid subgenre for "Science Fiction"',
-      );
-    }
-  });
-
-  it('fails if more than 3 subgenres are provided', () => {
-    const result = bookGenreSchema.safeParse({
-      primaryGenre: 'Science Fiction',
-      subgenres: ['Hard Sci-Fi', 'Space Opera', 'Cyberpunk', 'Time Travel'],
-    });
-    expect(result.success).toBe(false);
-  });
-
-  it('allows custom subgenres if isCustomPrimary is true', () => {
-    const result = bookGenreSchema.safeParse({
-      primaryGenre: 'Cyberpunk Noir',
-      subgenres: ['High Tech', 'Low Life'],
-      isCustomPrimary: true,
-    });
-    expect(result.success).toBe(true);
   });
 });
 

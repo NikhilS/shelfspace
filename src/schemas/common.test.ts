@@ -5,7 +5,6 @@ import {
   safeUrlSchema,
   safeEmailSchema,
   validateAndNormalizeEmail,
-  hasUnsafeObjectKeys,
   validateIncomingApiData,
   validateFirestoreReadPayload,
   validateFirestoreWritePayload,
@@ -143,12 +142,6 @@ describe('Security Schemas & Input Hardening (SEC-01, SEC-03, SEC-06, SEC-11)', 
         },
       });
       expect(addedBySpoofAttack.success).toBe(false);
-    });
-
-    it('detects unsafe object keys via hasUnsafeObjectKeys', () => {
-      expect(hasUnsafeObjectKeys({'nested.field': 'value'})).toBe(true);
-      expect(hasUnsafeObjectKeys({'a/b': 1})).toBe(true);
-      expect(hasUnsafeObjectKeys({title: 'Safe Title'})).toBe(false);
     });
   });
 

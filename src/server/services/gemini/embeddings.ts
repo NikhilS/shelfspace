@@ -1,5 +1,6 @@
 import {Type, ThinkingLevel} from '@google/genai';
 import {
+  GEMINI_GENERATIVE_MODEL,
   generateContentWithLimiter,
   geminiEmbeddingProvider,
   isApiKeyError,
@@ -67,7 +68,7 @@ ${clusters
   .join('\n\n')}`;
 
     const response = await generateContentWithLimiter({
-      model: 'gemini-3.1-flash-lite',
+      model: GEMINI_GENERATIVE_MODEL,
       contents: prompt,
       config: {
         systemInstruction:
@@ -98,7 +99,6 @@ ${clusters
             required: ['id', 'name', 'thesis'],
           },
         },
-        temperature: 0.35,
         thinkingConfig: {
           thinkingLevel: ThinkingLevel.MINIMAL,
         },

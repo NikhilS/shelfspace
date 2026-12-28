@@ -134,25 +134,6 @@ export function validateAndNormalizeEmail(email: string): string {
   return parsed.data;
 }
 
-/**
- * Rejects objects that contain prototype pollution keys or Firestore dot-notation / slash keys.
- */
-export function hasUnsafeObjectKeys(obj: Record<string, unknown>): boolean {
-  for (const key of Object.keys(obj)) {
-    if (
-      key === '__proto__' ||
-      key === 'constructor' ||
-      key === 'prototype' ||
-      key.includes('.') ||
-      key.includes('/') ||
-      hasControlCharacters(key)
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
 export interface ValidationIssueDetail {
   path: string;
   message: string;

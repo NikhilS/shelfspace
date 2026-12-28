@@ -30,10 +30,6 @@ export function consumeStagedSharedPhoto(): StagedSharedPhoto | null {
   return current;
 }
 
-export function peekStagedSharedPhoto(): StagedSharedPhoto | null {
-  return stagedSharedPhoto;
-}
-
 function openShareTargetDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -93,27 +89,6 @@ export async function consumeIncomingSharePayload(): Promise<IncomingSharePayloa
   } catch {
     return null;
   }
-}
-
-export async function writeIncomingSharePayloadForTests(
-  payload: IncomingSharePayload,
-): Promise<void> {
-  const db = await openShareTargetDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(SHARE_TARGET_STORE_NAME, 'readwrite');
-    tx.objectStore(SHARE_TARGET_STORE_NAME).put(
-      payload,
-      SHARE_TARGET_LATEST_KEY,
-    );
-    tx.oncomplete = () => {
-      db.close();
-      resolve();
-    };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error ?? new Error('Failed writing Share Target payload'));
-    };
-  });
 }
 
 function findIsbnInText(candidate: string): string | null {

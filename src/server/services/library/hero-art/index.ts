@@ -1,6 +1,5 @@
 export {
   analyzeCoverBuffer,
-  clearCoverAssetCacheForTests,
   collectVerifiedCovers,
   computePerceptualKeyColor,
   countQuantizedDistinctColors,
@@ -21,7 +20,6 @@ export {
   buildDefaultHeroConfig,
 } from './heroDefaults';
 export {
-  clearPendingHeroRefreshesForTests,
   decideHeroRefresh,
   type HeroRefreshDecision,
   type HeroRefreshTask,

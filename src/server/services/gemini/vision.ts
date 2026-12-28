@@ -8,6 +8,7 @@ import type {
 import type {SchedulePriority} from '../scheduler';
 import {
   decideWithLimiter,
+  GEMINI_GENERATIVE_MODEL,
   geminiDecisionProvider,
   generateContentWithLimiter,
   handleGeminiError,
@@ -317,7 +318,6 @@ Important Directives:
             'You are a specialized computer vision and optical recognition system for books and library collections. Your goal is to accurately transcribe book titles, author names, visible ISBNs, and precise 2D spine bounding boxes from shelf or cover photographs.',
           responseMimeType: 'application/json',
           responseSchema: extractionSchema,
-          temperature: 0.1,
           thinkingConfig: {
             thinkingLevel,
           },
@@ -332,12 +332,12 @@ Important Directives:
 
     let response;
     try {
-      logger.info('Calling Gemini 3.8 Flash for book extraction...');
+      logger.info('Calling Gemini Helium for book extraction...');
       response = await Promise.race([
-        generateCall('gemini-3.8-flash', ThinkingLevel.LOW),
+        generateCall(GEMINI_GENERATIVE_MODEL, ThinkingLevel.LOW),
         timeoutPromise(25000),
       ]);
-      logger.info('Gemini 3.8 Flash response received.');
+      logger.info('Gemini Helium response received.');
     } catch (e: unknown) {
       if (isApiKeyError(e)) {
         throw e;
@@ -350,13 +350,13 @@ Important Directives:
             ? e
             : 'Unknown error';
       logger.warn(
-        `Gemini 3.8 Flash ${isTimeout ? 'timed out' : 'failed'}, retrying with medium thinking: ${errMsg}`,
+        `Gemini Helium ${isTimeout ? 'timed out' : 'failed'}, retrying with medium thinking: ${errMsg}`,
       );
       response = await Promise.race([
-        generateCall('gemini-3.8-flash', ThinkingLevel.MEDIUM),
+        generateCall(GEMINI_GENERATIVE_MODEL, ThinkingLevel.MEDIUM),
         timeoutPromise(30000),
       ]);
-      logger.info('Gemini 3.8 Flash retry response received.');
+      logger.info('Gemini Helium retry response received.');
     }
 
     let text = response.text;
@@ -545,7 +545,7 @@ export async function extractBooksFromCsv(
       rows[0],
     );
 
-    // 2. Fall back to lightweight Gemini 3.1 Flash Lite column inference only when headers are non-standard
+    // 2. Fall back to Gemini Helium (MINIMAL thinking) column inference only when headers are non-standard
     if (!resolvedSchema) {
       if (options?.allowAiFallback === false) {
         return [];
@@ -553,7 +553,7 @@ export async function extractBooksFromCsv(
 
       const sampleRows = rows.slice(0, 5);
       const response = await generateContentWithLimiter({
-        model: 'gemini-3.1-flash-lite',
+        model: GEMINI_GENERATIVE_MODEL,
         contents: `Analyze these sample rows from an uploaded book collection CSV file (parsed as an array of rows):
 
 CSV Sample Rows:
@@ -607,7 +607,6 @@ If an optional attribute (isbn, format) is not found in any column, set its colu
             },
             required: ['hasHeaderRow', 'columnMap'],
           },
-          temperature: 0.1,
           thinkingConfig: {
             thinkingLevel: ThinkingLevel.MINIMAL,
           },

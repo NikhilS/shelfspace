@@ -192,16 +192,6 @@ export const VISUALIZER_DESCRIPTORS: readonly VisualizerDescriptor[] = [
   },
 ];
 
-const DESCRIPTOR_MAP = new Map<VisualizerId, VisualizerDescriptor>(
-  VISUALIZER_DESCRIPTORS.map(descriptor => [descriptor.id, descriptor]),
-);
-
-export function findVisualizerDescriptor(
-  id: VisualizerId,
-): VisualizerDescriptor | undefined {
-  return DESCRIPTOR_MAP.get(id);
-}
-
 export function getVisualizersForScope(
   scope: VisualizerScope,
   options?: {showReadSwipe?: boolean},
