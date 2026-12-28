@@ -198,9 +198,11 @@ describe('LibraryView', () => {
     expect(addBooksLabel).toBeInTheDocument();
     expect(mobileAddLabel).toBeInTheDocument();
     expect(
-      screen.getByRole('button', {name: /Library Settings/i}),
-    ).toBeInTheDocument();
-    expect(screen.getByTestId('library-share-action-btn')).toBeInTheDocument();
+      screen.queryByRole('button', {name: /Library Settings/i}),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId('library-share-action-btn'),
+    ).not.toBeInTheDocument();
   });
 
   it('arms reverse banner flight back to Reading Room when clicking Reading Room link', async () => {

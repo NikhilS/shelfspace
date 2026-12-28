@@ -8,9 +8,6 @@ import {
   Plus,
   RefreshCw,
   ArrowLeft,
-  Share2,
-  Settings,
-  Users,
   Check,
   X,
   Mail,
@@ -300,9 +297,6 @@ export function LibraryView() {
   const isOwner = access.isOwner;
   const canEdit = access.canEdit;
   const isPendingInvite = access.isPendingInvite;
-  const collaboratorCount =
-    library?.collaboratorCount ??
-    Object.values(library?.access || {}).filter(r => r !== 'owner').length;
 
   const {isRefreshingHero, handleSelectHeroStyle, handleReshuffleHero} =
     useLibraryHeroController({
@@ -456,16 +450,16 @@ export function LibraryView() {
             transition={{duration: 0.16, ease: EDITORIAL_EASE}}
             className="sticky top-[52px] sm:top-16 z-20 bg-background/95 backdrop-blur-md border-b border-outline-variant/60"
           >
-            <div className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
+            <div className="w-full max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-1.5 sm:gap-4">
               {/* Segmented Workspace Mode Switcher + Owner Workbench Links */}
-              <div className="flex items-center gap-1.5 min-w-0">
+              <div className="flex items-center gap-0.5 sm:gap-1.5 min-w-0">
                 <SegmentedControl<'overview' | 'collection'>
                   ariaLabel="Library workspace view"
                   tabPrefix="library-workspace"
                   layoutId="library-workspace-tab-pill"
                   value={filters.currentTab}
                   onChange={filters.setCurrentTab}
-                  itemClassName="h-8 px-2.5 sm:px-3.5 py-0"
+                  itemClassName="h-8 px-2 sm:px-3.5 py-0 gap-1 sm:gap-1.5"
                   options={[
                     {
                       value: 'overview',
@@ -531,7 +525,7 @@ export function LibraryView() {
                       onFocus={() => preloadRouteChunk('staging')}
                       onTouchStart={() => preloadRouteChunk('staging')}
                       data-testid="library-staging-nav-link"
-                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 h-9 rounded-lg text-xs font-sans font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all whitespace-nowrap shrink-0"
+                      className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 h-9 rounded-lg text-xs font-sans font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all whitespace-nowrap shrink-0"
                       title="Staging Queue"
                     >
                       <Inbox className="w-3.5 h-3.5 shrink-0" />
@@ -566,7 +560,7 @@ export function LibraryView() {
                       onMouseEnter={() => preloadRouteChunk('shelfCare')}
                       onFocus={() => preloadRouteChunk('shelfCare')}
                       onTouchStart={() => preloadRouteChunk('shelfCare')}
-                      className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 h-9 rounded-lg text-xs font-sans font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all whitespace-nowrap shrink-0"
+                      className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 h-9 rounded-lg text-xs font-sans font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all whitespace-nowrap shrink-0"
                       title="Shelf Care & Health"
                     >
                       <Wand2 className="w-3.5 h-3.5" />
@@ -585,108 +579,33 @@ export function LibraryView() {
                   ))}
               </div>
 
-              {/* Right Actions: Share / Collaborators, Settings, and Primary Add Books CTA */}
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                {!library.isVirtual && (
-                  <button
-                    type="button"
-                    disabled={!isOnline}
-                    onClick={() => isOnline && setIsSettingsOpen(true)}
-                    onMouseEnter={() => {
-                      if (isOnline) {
-                        void loadLibrarySettingsModals();
-                      }
-                    }}
-                    onFocus={() => {
-                      if (isOnline) {
-                        void loadLibrarySettingsModals();
-                      }
-                    }}
-                    data-testid="library-share-action-btn"
-                    className="flex items-center gap-1.5 px-2.5 sm:px-3 h-9 rounded-lg border border-outline-variant/70 bg-surface hover:bg-surface-container disabled:opacity-50 disabled:cursor-not-allowed text-xs font-sans font-medium text-on-surface transition-all shrink-0 cursor-pointer"
-                    title={
-                      !isOnline
-                        ? 'Unavailable while offline'
-                        : isOwner
-                          ? 'Share library and manage collaborators'
-                          : 'Shared library details'
+              {/* Right Action: Primary Add Books Action (Opens shared Quick Search Dialog) */}
+              {canEdit && (
+                <button
+                  type="button"
+                  disabled={!isOnline}
+                  onClick={() => isOnline && setIsQuickAddOpen(true)}
+                  onMouseEnter={() => {
+                    if (isOnline) {
+                      preloadRouteChunk('addBook');
+                      void loadQuickAddBookDialog();
                     }
-                  >
-                    {isOwner ? (
-                      <Share2 className="w-3.5 h-3.5 text-primary shrink-0" />
-                    ) : (
-                      <Users className="w-3.5 h-3.5 text-primary shrink-0" />
-                    )}
-                    <span className="hidden md:inline">
-                      {isOwner ? 'Share' : 'Shared'}
-                    </span>
-                    {isOwner && collaboratorCount > 0 && (
-                      <span className="px-1.5 py-0 font-mono tabular-nums text-[10px] font-semibold bg-primary/10 text-primary rounded-sm">
-                        {collaboratorCount}
-                      </span>
-                    )}
-                  </button>
-                )}
-
-                {canEdit && !library.isVirtual && (
-                  <button
-                    type="button"
-                    disabled={!isOnline}
-                    onClick={() => isOnline && setIsAdvancedSettingsOpen(true)}
-                    onMouseEnter={() => {
-                      if (isOnline) {
-                        void loadLibrarySettingsModals();
-                      }
-                    }}
-                    onFocus={() => {
-                      if (isOnline) {
-                        void loadLibrarySettingsModals();
-                      }
-                    }}
-                    data-testid="library-settings-action-btn"
-                    aria-label="Library Settings"
-                    title={
-                      !isOnline
-                        ? 'Unavailable while offline'
-                        : 'Library Settings'
+                  }}
+                  onFocus={() => {
+                    if (isOnline) {
+                      preloadRouteChunk('addBook');
+                      void loadQuickAddBookDialog();
                     }
-                    className="flex items-center justify-center w-9 h-9 rounded-lg border border-outline-variant/70 bg-surface hover:bg-surface-container disabled:opacity-50 disabled:cursor-not-allowed text-on-surface-variant hover:text-on-surface transition-all shrink-0 cursor-pointer"
-                  >
-                    <Settings className="w-3.5 h-3.5 shrink-0" />
-                  </button>
-                )}
-
-                {canEdit && (
-                  <button
-                    type="button"
-                    disabled={!isOnline}
-                    onClick={() => isOnline && setIsQuickAddOpen(true)}
-                    onMouseEnter={() => {
-                      if (isOnline) {
-                        preloadRouteChunk('addBook');
-                        void loadQuickAddBookDialog();
-                      }
-                    }}
-                    onFocus={() => {
-                      if (isOnline) {
-                        preloadRouteChunk('addBook');
-                        void loadQuickAddBookDialog();
-                      }
-                    }}
-                    onTouchStart={() =>
-                      isOnline && preloadRouteChunk('addBook')
-                    }
-                    className="flex items-center gap-1.5 px-3 sm:px-4 h-9 rounded-lg bg-primary text-on-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-sans font-semibold transition-all shadow-xs shrink-0 cursor-pointer"
-                    title={
-                      !isOnline ? 'Unavailable while offline' : 'Add Books'
-                    }
-                  >
-                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                    <span className="hidden sm:inline">Add Books</span>
-                    <span className="sm:hidden">Add</span>
-                  </button>
-                )}
-              </div>
+                  }}
+                  onTouchStart={() => isOnline && preloadRouteChunk('addBook')}
+                  className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 h-9 rounded-lg bg-primary text-on-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-sans font-semibold transition-all shadow-xs shrink-0 cursor-pointer"
+                  title={!isOnline ? 'Unavailable while offline' : 'Add Books'}
+                >
+                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span className="hidden sm:inline">Add Books</span>
+                  <span className="sm:hidden">Add</span>
+                </button>
+              )}
             </div>
           </m.div>
 
