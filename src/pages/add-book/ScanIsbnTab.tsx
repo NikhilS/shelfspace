@@ -1,12 +1,19 @@
+import type React from 'react';
 import {useState, useRef, useMemo} from 'react';
 import {type BookDetails} from '../../types';
 import {trpcVanilla} from '../../lib/trpc';
 import {BarcodeScanner} from '../../components/import/BarcodeScanner';
-import {Loader2, X, BookPlus} from 'lucide-react';
+import {Loader2, X, BookPlus, Search} from 'lucide-react';
 import {toast} from 'sonner';
-import {triggerHaptics, normalizeBookDetails} from '../../lib/utils';
-import {Checkbox} from '../../components/ui/checkbox';
+import {
+  isDuplicateBook,
+  normalizeBookDetails,
+  normalizeIsbn,
+  triggerHaptics,
+} from '../../lib/utils';
+import {Badge} from '../../components/ui/badge';
 import {Button} from '../../components/ui/button';
+import {Input} from '../../components/ui/input';
 import {
   DataTable,
   type DataTableColumn,
@@ -22,6 +29,22 @@ interface ScanIsbnTabProps {
   existingBooks?: BookDetails[];
   allowDuplicates?: boolean;
   mode?: 'library' | 'reading';
+  destination?: 'shelf' | 'staging';
+}
+
+interface ScannedBookEntry {
+  scanKey: string;
+  scannedIsbn: string;
+  book: BookDetails;
+  isDuplicate: boolean;
+}
+
+function buildCanonicalScanKey(book: BookDetails, scannedIsbn: string): string {
+  const canonicalIsbn = normalizeIsbn(book.isbn || scannedIsbn);
+  if (canonicalIsbn) {
+    return canonicalIsbn;
+  }
+  return `${book.title.trim().toLowerCase()}::${(book.author || '').trim().toLowerCase()}`;
 }
 
 export function ScanIsbnTab({
@@ -30,95 +53,123 @@ export function ScanIsbnTab({
   existingBooks = [],
   allowDuplicates = false,
   mode = 'library',
+  destination = 'shelf',
 }: ScanIsbnTabProps) {
   const [processingIsbns, setProcessingIsbns] = useState<Set<string>>(
     new Set(),
   );
+  const [manualIsbnInput, setManualIsbnInput] = useState('');
   const processingRefs = useRef<Set<string>>(new Set());
-  const scannedRefs = useRef<Set<string>>(new Set());
+  const scannedKeysRef = useRef<Set<string>>(new Set());
 
-  const [scannedBooks, setScannedBooks] = useState<BookDetails[]>([]);
+  const [scannedEntries, setScannedEntries] = useState<ScannedBookEntry[]>([]);
   const [selectedScanned, setSelectedScanned] = useState<Set<string>>(
     new Set(),
   );
 
-  const handleScanIsbn = async (isbn: string) => {
-    if (processingRefs.current.has(isbn) || scannedRefs.current.has(isbn)) {
+  const handleScanIsbn = async (rawIsbn: string) => {
+    const cleanInputIsbn = normalizeIsbn(rawIsbn);
+    if (!cleanInputIsbn) {
+      return;
+    }
+    if (
+      processingRefs.current.has(cleanInputIsbn) ||
+      scannedKeysRef.current.has(cleanInputIsbn)
+    ) {
       return;
     }
 
-    processingRefs.current.add(isbn);
-    setProcessingIsbns(prev => new Set(prev).add(isbn));
+    processingRefs.current.add(cleanInputIsbn);
+    setProcessingIsbns(prev => new Set(prev).add(cleanInputIsbn));
 
     try {
       const book = await trpcVanilla.catalog.searchByIsbn.mutate({
-        isbn,
+        isbn: cleanInputIsbn,
         priority: 'INTERACTIVE',
       });
 
-      if (book) {
-        if (!allowDuplicates && existingBooks.length > 0) {
-          const cleanIsbn = isbn.replace(/[^0-9X]/gi, '');
-          const cleanTitle = (book.title || '').trim().toLowerCase();
-          const isDup = existingBooks.some(eb => {
-            const ebIsbn = (eb.isbn || '').replace(/[^0-9X]/gi, '');
-            const ebTitle = (eb.title || '').trim().toLowerCase();
-            return (
-              (cleanIsbn && ebIsbn === cleanIsbn) ||
-              (cleanTitle && ebTitle === cleanTitle)
-            );
-          });
-          if (isDup) {
-            triggerHaptics([50, 100, 50]);
-            toast.warning(
-              `"${book.title}" is already ${mode === 'reading' ? 'on your reading list' : 'in your library'} (enable "Allow duplicate copies" to add again).`,
-            );
-            return;
-          }
+      if (book && book.title) {
+        const scanKey = buildCanonicalScanKey(book, cleanInputIsbn);
+        if (scannedKeysRef.current.has(scanKey)) {
+          return;
         }
+
+        const isDup = isDuplicateBook(book, existingBooks);
+        if (!allowDuplicates && destination !== 'staging' && isDup) {
+          triggerHaptics([50, 100, 50]);
+          toast.warning(
+            `"${book.title}" is already ${mode === 'reading' ? 'on your reading list' : 'in this library'} (enable "Allow duplicate copies" to add again).`,
+          );
+          return;
+        }
+
         triggerHaptics(50);
-        scannedRefs.current.add(isbn);
-        setScannedBooks(prev => {
-          if (prev.some(b => b.isbn === isbn)) {
+        scannedKeysRef.current.add(cleanInputIsbn);
+        scannedKeysRef.current.add(scanKey);
+
+        const nextEntry: ScannedBookEntry = {
+          scanKey,
+          scannedIsbn: cleanInputIsbn,
+          book: {
+            ...book,
+            isbn: book.isbn || cleanInputIsbn,
+          },
+          isDuplicate: isDup,
+        };
+
+        setScannedEntries(prev => {
+          if (prev.some(item => item.scanKey === scanKey)) {
             return prev;
           }
-          return [book, ...prev];
+          return [nextEntry, ...prev];
         });
-        setSelectedScanned(prev => new Set(prev).add(isbn));
+        setSelectedScanned(prev => new Set(prev).add(scanKey));
       } else {
         triggerHaptics([50, 100, 50]);
-        toast.error(`Could not find book for ISBN ${isbn}`);
+        toast.error(`Could not find a book matching ISBN ${cleanInputIsbn}.`);
       }
     } catch {
       triggerHaptics([50, 100, 50]);
-      toast.error(`Failed to fetch book for ISBN ${isbn}`);
+      toast.error(`Failed to look up ISBN ${cleanInputIsbn}.`);
     } finally {
-      processingRefs.current.delete(isbn);
+      processingRefs.current.delete(cleanInputIsbn);
       setProcessingIsbns(prev => {
         const next = new Set(prev);
-        next.delete(isbn);
+        next.delete(cleanInputIsbn);
         return next;
       });
     }
   };
 
-  const toggleSelectScanned = (book: BookDetails) => {
-    const next = new Set(selectedScanned);
-    const key = book.isbn || book.title;
-    if (next.has(key)) {
-      next.delete(key);
-    } else {
-      next.add(key);
+  const handleManualIsbnSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = normalizeIsbn(manualIsbnInput);
+    if (cleaned.length !== 10 && cleaned.length !== 13) {
+      toast.error('Enter a valid 10- or 13-digit ISBN.');
+      return;
     }
-    setSelectedScanned(next);
+    setManualIsbnInput('');
+    await handleScanIsbn(cleaned);
+  };
+
+  const toggleSelectScanned = (entry: ScannedBookEntry) => {
+    setSelectedScanned(prev => {
+      const next = new Set(prev);
+      if (next.has(entry.scanKey)) {
+        next.delete(entry.scanKey);
+      } else {
+        next.add(entry.scanKey);
+      }
+      return next;
+    });
   };
 
   const allScannedSelected =
-    scannedBooks.length > 0 &&
-    scannedBooks.every(b => selectedScanned.has(b.isbn || b.title));
+    scannedEntries.length > 0 &&
+    scannedEntries.every(item => selectedScanned.has(item.scanKey));
   const someScannedSelected =
-    scannedBooks.length > 0 &&
-    scannedBooks.some(b => selectedScanned.has(b.isbn || b.title)) &&
+    scannedEntries.length > 0 &&
+    scannedEntries.some(item => selectedScanned.has(item.scanKey)) &&
     !allScannedSelected;
   const scannedSelectAllState = allScannedSelected
     ? true
@@ -130,11 +181,11 @@ export function ScanIsbnTab({
     if (allScannedSelected) {
       setSelectedScanned(new Set());
     } else {
-      setSelectedScanned(new Set(scannedBooks.map(b => b.isbn || b.title)));
+      setSelectedScanned(new Set(scannedEntries.map(item => item.scanKey)));
     }
   };
 
-  const columns: Array<DataTableColumn<BookDetails>> = useMemo(
+  const columns: Array<DataTableColumn<ScannedBookEntry>> = useMemo(
     () => [
       {
         id: 'select',
@@ -149,11 +200,11 @@ export function ScanIsbnTab({
             ariaLabel="Select all scanned books"
           />
         ),
-        cell: book => (
+        cell: entry => (
           <DataTableCheckboxCell
-            checked={selectedScanned.has(book.isbn || book.title)}
-            onCheckedChange={() => toggleSelectScanned(book)}
-            ariaLabel={`Select ${book.title}`}
+            checked={selectedScanned.has(entry.scanKey)}
+            onCheckedChange={() => toggleSelectScanned(entry)}
+            ariaLabel={`Select ${entry.book.title}`}
           />
         ),
       },
@@ -164,14 +215,21 @@ export function ScanIsbnTab({
           'px-4 py-3 font-semibold text-xs uppercase text-on-surface-variant w-[240px] sm:w-[280px]',
         cellClassName: 'px-4 py-3 font-medium text-on-surface',
         wrap: true,
-        maxWidth: 300,
-        cell: book => (
-          <BookTitleCell
-            title={book.title}
-            coverUrl={book.coverUrl}
-            size="sm"
-            maxWidth={260}
-          />
+        maxWidth: 320,
+        cell: entry => (
+          <div className="flex flex-wrap items-center gap-2">
+            <BookTitleCell
+              title={entry.book.title}
+              coverUrl={entry.book.coverUrl}
+              size="sm"
+              maxWidth={250}
+            />
+            {entry.isDuplicate && (
+              <Badge variant="outline" size="sm" className="text-[11px]">
+                In Library
+              </Badge>
+            )}
+          </div>
         ),
       },
       {
@@ -182,146 +240,171 @@ export function ScanIsbnTab({
         cellClassName: 'px-4 py-3 text-on-surface-variant',
         truncate: true,
         maxWidth: 180,
-        cell: book => <BookAuthorCell author={book.author} />,
+        cell: entry => <BookAuthorCell author={entry.book.author} />,
       },
       {
         id: 'isbn',
         header: 'ISBN',
         headerClassName:
           'px-4 py-3 font-semibold text-xs uppercase text-on-surface-variant',
-        cellClassName: 'px-4 py-3 font-mono text-xs text-outline',
-        cell: book => book.isbn || '—',
+        cellClassName: 'px-4 py-3 font-mono tabular-nums text-xs text-outline',
+        cell: entry => entry.book.isbn || entry.scannedIsbn || '—',
       },
     ],
-    [scannedSelectAllState, selectedScanned, scannedBooks],
+    [scannedSelectAllState, selectedScanned, scannedEntries],
   );
 
   const handleAddSelectedScanned = async () => {
-    const booksToAdd = scannedBooks.filter(b =>
-      selectedScanned.has(b.isbn || b.title),
+    const entriesToAdd = scannedEntries.filter(item =>
+      selectedScanned.has(item.scanKey),
     );
 
-    if (booksToAdd.length === 0) {
+    if (entriesToAdd.length === 0) {
       return;
     }
 
-    const originalScanned = [...scannedBooks];
+    const originalEntries = [...scannedEntries];
     const originalSelected = new Set(selectedScanned);
 
-    // Optimistic UI
-    booksToAdd.forEach(b => {
-      if (b.isbn) {
-        scannedRefs.current.delete(b.isbn);
-      }
+    const committedKeys = new Set(entriesToAdd.map(item => item.scanKey));
+    entriesToAdd.forEach(item => {
+      scannedKeysRef.current.delete(item.scanKey);
+      scannedKeysRef.current.delete(item.scannedIsbn);
     });
-    setScannedBooks(prev =>
-      prev.filter(b => !selectedScanned.has(b.isbn || b.title)),
+    setScannedEntries(prev =>
+      prev.filter(item => !committedKeys.has(item.scanKey)),
     );
-    setSelectedScanned(new Set());
+    setSelectedScanned(prev => {
+      const next = new Set(prev);
+      committedKeys.forEach(k => next.delete(k));
+      return next;
+    });
 
     try {
-      const formattedBooks = booksToAdd.map(b =>
-        normalizeBookDetails({...b, format: 'physical'}),
+      const formattedBooks = entriesToAdd.map(item =>
+        normalizeBookDetails({...item.book, format: 'physical'}),
       );
-
       await addBooks(formattedBooks);
-
       triggerHaptics([30, 50, 30]);
     } catch {
-      booksToAdd.forEach(b => {
-        if (b.isbn) {
-          scannedRefs.current.add(b.isbn);
-        }
+      entriesToAdd.forEach(item => {
+        scannedKeysRef.current.add(item.scanKey);
+        scannedKeysRef.current.add(item.scannedIsbn);
       });
-      setScannedBooks(originalScanned);
+      setScannedEntries(originalEntries);
       setSelectedScanned(originalSelected);
       triggerHaptics([50, 100, 50]);
     }
   };
 
+  const selectedCount = scannedEntries.reduce(
+    (acc, item) => acc + (selectedScanned.has(item.scanKey) ? 1 : 0),
+    0,
+  );
+
   return (
-    <div className="space-y-6 flex flex-col items-center">
-      <div className="w-full max-w-md">
+    <div className="space-y-5 flex flex-col items-center">
+      <div className="w-full max-w-md space-y-3">
         <BarcodeScanner onScan={handleScanIsbn} paused={isAddingAll} />
+
+        <form
+          onSubmit={e => void handleManualIsbnSubmit(e)}
+          className="flex items-center gap-2"
+        >
+          <Input
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            spellCheck={false}
+            value={manualIsbnInput}
+            onChange={e => setManualIsbnInput(e.target.value)}
+            placeholder="Or enter ISBN manually (e.g., 9780140449136)…"
+            aria-label="Enter ISBN manually"
+            data-testid="scan-manual-isbn-input"
+            className="flex-1 h-10 rounded-lg bg-surface-container-low border-outline-variant/70 font-mono text-xs sm:text-sm"
+          />
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={!manualIsbnInput.trim() || isAddingAll}
+            data-testid="scan-manual-isbn-submit"
+            className="rounded-lg h-10 px-3.5 font-sans font-semibold text-xs sm:text-sm shrink-0 gap-1.5"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span>Look Up</span>
+          </Button>
+        </form>
       </div>
 
       {processingIsbns.size > 0 && (
-        <div className="flex items-center gap-2 text-primary bg-primary/10 px-4 py-2 rounded-full">
-          <Loader2 className="animate-spin" size={16} />
-          <span className="font-medium text-sm">
-            Searching for {processingIsbns.size} ISBN
-            {processingIsbns.size > 1 ? 's' : ''}...
+        <div
+          role="status"
+          className="flex items-center gap-2 text-primary bg-primary/10 border border-primary/25 px-3.5 py-2 rounded-lg"
+        >
+          <Loader2 className="animate-spin" size={15} />
+          <span className="font-sans font-medium text-xs sm:text-sm">
+            Looking up {processingIsbns.size} ISBN
+            {processingIsbns.size > 1 ? 's' : ''}…
           </span>
         </div>
       )}
 
-      {scannedBooks.length > 0 && (
-        <div className="w-full space-y-4">
-          <div className="flex items-center justify-between gap-2 sticky top-[52px] sm:top-16 bg-surface/95 backdrop-blur-xl py-3 px-3 z-10 border-b border-outline-variant/40 rounded-xl">
-            <h3 className="font-display text-lg sm:text-2xl font-bold text-on-surface tracking-tight">
-              Scanned {scannedBooks.length}{' '}
-              {scannedBooks.length === 1 ? 'Book' : 'Books'}
+      {scannedEntries.length > 0 && (
+        <div className="w-full space-y-3">
+          <div className="flex items-center justify-between gap-2 sticky top-[52px] sm:top-16 bg-surface/95 backdrop-blur-md py-2.5 px-3.5 z-10 border border-outline-variant/50 rounded-xl shadow-2xs">
+            <h3 className="font-display text-base sm:text-xl font-semibold text-on-surface tracking-tight">
+              Scanned {scannedEntries.length}{' '}
+              {scannedEntries.length === 1 ? 'Book' : 'Books'}
             </h3>
-            <div className="flex gap-2 sm:gap-4 items-center">
-              <label className="hidden sm:flex items-center gap-2 text-sm font-bold text-on-surface cursor-pointer mr-2 hover:bg-surface-container-low/80 px-3 py-1.5 rounded-lg transition-colors">
-                <Checkbox
-                  checked={
-                    selectedScanned.size === scannedBooks.length &&
-                    scannedBooks.length > 0
-                  }
-                  onCheckedChange={checked => {
-                    if (checked) {
-                      setSelectedScanned(
-                        new Set(scannedBooks.map(b => b.isbn || b.title)),
-                      );
-                    } else {
-                      setSelectedScanned(new Set());
-                    }
-                  }}
-                  aria-label="Select all"
-                />
-                Select All
-              </label>
+            <div className="flex gap-2 items-center">
               <Button
+                type="button"
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  scannedRefs.current.clear();
-                  setScannedBooks([]);
+                  scannedKeysRef.current.clear();
+                  setScannedEntries([]);
                   setSelectedScanned(new Set());
                 }}
-                className="rounded-lg text-on-surface-variant"
-                title="Clear & Scan Again"
+                className="rounded-lg text-on-surface-variant h-8 px-2.5"
+                title="Clear scanned list"
               >
+                <X className="w-4 h-4 sm:mr-1" />
                 <span className="hidden sm:inline">Clear</span>
-                <X className="sm:hidden" />
               </Button>
               <Button
-                onClick={handleAddSelectedScanned}
-                disabled={isAddingAll || selectedScanned.size === 0}
-                className="rounded-lg shadow-sm hover:shadow-md transition-all gap-2"
+                type="button"
+                onClick={() => void handleAddSelectedScanned()}
+                disabled={isAddingAll || selectedCount === 0}
+                className="rounded-lg font-sans font-semibold gap-1.5 h-9 px-3.5"
               >
                 {isAddingAll ? (
-                  <Loader2 className="animate-spin" size={16} />
+                  <Loader2 className="animate-spin" size={15} />
                 ) : (
-                  <BookPlus size={16} strokeWidth={2.5} />
+                  <BookPlus size={15} strokeWidth={2.25} />
                 )}
-                <span className="hidden sm:inline">Add Selected </span>(
-                {selectedScanned.size})
+                <span>
+                  {destination === 'staging'
+                    ? 'Stage Selected'
+                    : 'Add Selected'}{' '}
+                  <span className="font-mono tabular-nums">
+                    ({selectedCount})
+                  </span>
+                </span>
               </Button>
             </div>
           </div>
 
-          <div className="w-full rounded-xl border border-outline-variant/40 bg-surface shadow-sm overflow-hidden">
-            <DataTable<BookDetails>
-              data={scannedBooks}
+          <div className="w-full rounded-xl border border-outline-variant/50 bg-surface shadow-2xs overflow-hidden">
+            <DataTable<ScannedBookEntry>
+              data={scannedEntries}
               columns={columns}
-              keyExtractor={(book, idx) =>
-                book.isbn || book.title || String(idx)
-              }
-              onRowClick={book => toggleSelectScanned(book)}
-              rowClassName={item =>
-                `hover:bg-primary/5 transition-colors cursor-pointer ${selectedScanned.has(item.isbn || item.title) ? 'bg-primary/5' : ''}`
+              keyExtractor={entry => entry.scanKey}
+              onRowClick={entry => toggleSelectScanned(entry)}
+              rowClassName={entry =>
+                `hover:bg-primary/5 transition-colors cursor-pointer ${
+                  selectedScanned.has(entry.scanKey) ? 'bg-primary/5' : ''
+                }`
               }
               emptyPlaceholder="No scanned books in queue."
             />

@@ -6,7 +6,10 @@ const mockUseOnlineStatus = vi.fn<() => unknown>();
 const mockUploadBase64Image = vi.fn<(...args: unknown[]) => unknown>();
 const mockBatchUpsertMutate = vi.fn<(...args: unknown[]) => unknown>();
 const mockStageBooksMutate = vi.fn<(...args: unknown[]) => unknown>();
+const mockTrackBookMutate = vi.fn<(...args: unknown[]) => unknown>();
+const mockApplyOptimisticPatch = vi.fn<(...args: unknown[]) => () => void>();
 const mockCommitBookUpsertDelta = vi.fn<(...args: unknown[]) => unknown>();
+const mockCommitReadingStatusDelta = vi.fn<(...args: unknown[]) => unknown>();
 const mockSetLibraryPendingStagedCount =
   vi.fn<(...args: unknown[]) => unknown>();
 const mockInvalidateReadingStatusQueries =
@@ -34,8 +37,12 @@ vi.mock('../../lib/storage', () => ({
 }));
 
 vi.mock('../../lib/reading-status-cache', () => ({
+  applyOptimisticReadingStatusPatch: (...args: unknown[]) =>
+    mockApplyOptimisticPatch(...args),
   commitBookUpsertDelta: (...args: unknown[]) =>
     mockCommitBookUpsertDelta(...args),
+  commitReadingStatusDelta: (...args: unknown[]) =>
+    mockCommitReadingStatusDelta(...args),
   invalidateReadingStatusQueries: (...args: unknown[]) =>
     mockInvalidateReadingStatusQueries(...args),
   setLibraryPendingStagedCountInCaches: (...args: unknown[]) =>
@@ -61,6 +68,11 @@ vi.mock('../../lib/trpc', () => ({
     staging: {
       stageBooks: {
         mutate: (...args: unknown[]) => mockStageBooksMutate(...args),
+      },
+    },
+    readingTracker: {
+      trackBook: {
+        mutate: (...args: unknown[]) => mockTrackBookMutate(...args),
       },
     },
   },
@@ -105,7 +117,7 @@ describe('useAddBooks', () => {
     expect(added).toEqual([]);
     expect(mockBatchUpsertMutate).not.toHaveBeenCalled();
     expect(mockToastError).toHaveBeenCalledWith(
-      expect.stringContaining('Network required'),
+      expect.stringContaining("You're offline"),
     );
   });
 
@@ -273,5 +285,50 @@ describe('useAddBooks', () => {
         action: expect.objectContaining({label: 'Review Queue'}) as unknown,
       }),
     );
+  });
+
+  it('tracks an existing library book optimistically via trackExistingBook and rolls back on error', async () => {
+    const rollbackFn = vi.fn();
+    mockApplyOptimisticPatch.mockReturnValue(rollbackFn);
+    mockTrackBookMutate.mockResolvedValueOnce({
+      status: 'reading',
+      rating: 5,
+    });
+
+    const {result} = renderHook(() =>
+      useAddBooks(undefined, {mode: 'reading', initialStatus: 'reading'}),
+    );
+
+    await act(async () => {
+      await result.current.trackExistingBook({
+        libraryId: 'lib-home',
+        bookId: 'book-42',
+        title: 'piranesi',
+      });
+    });
+
+    expect(mockApplyOptimisticPatch).toHaveBeenCalledTimes(1);
+    expect(mockTrackBookMutate).toHaveBeenCalledWith({
+      source: 'library',
+      libraryId: 'lib-home',
+      bookId: 'book-42',
+      status: 'reading',
+    });
+    expect(mockCommitReadingStatusDelta).toHaveBeenCalledTimes(1);
+    expect(rollbackFn).not.toHaveBeenCalled();
+
+    // Verify rollback when trackBook rejects
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockTrackBookMutate.mockRejectedValueOnce(new Error('Network fail'));
+    await expect(
+      act(async () => {
+        await result.current.trackExistingBook({
+          libraryId: 'lib-home',
+          bookId: 'book-42',
+          title: 'piranesi',
+        });
+      }),
+    ).rejects.toThrow('Network fail');
+    expect(rollbackFn).toHaveBeenCalledTimes(1);
   });
 });

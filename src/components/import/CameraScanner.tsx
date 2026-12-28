@@ -26,7 +26,7 @@ import {
   consumeStagedSharedPhoto,
   convertBlobToResizedJpegDataUrl,
 } from '../../lib/shareTargetStore';
-import {triggerHaptics} from '../../lib/utils';
+import {cn, triggerHaptics} from '../../lib/utils';
 
 export interface ExtractedShelfBook {
   title: string;
@@ -66,13 +66,13 @@ export function CameraScanner({
   setIsExtracting,
 }: CameraScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const streamReqId = useRef<number | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const nativeCameraInputRef = useRef<HTMLInputElement>(null);
 
   const [isCameraActive, setIsCameraActive] = useState(false);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [capabilities, setCapabilities] = useState<TrackCameraCapabilities>({
     supportsTorch: false,
     zoom: null,
@@ -129,16 +129,18 @@ export function CameraScanner({
         setIsExtractingRef.current(false);
         onBooksExtractedRef.current(booksWithSpines);
         if (booksWithSpines.length === 0) {
-          toast.error('No books found in image');
+          toast.error('No books found in image.');
         } else if (announceSuccessCount) {
-          toast.success(`Found ${booksWithSpines.length} books.`);
+          toast.success(
+            `Found ${booksWithSpines.length} ${booksWithSpines.length === 1 ? 'book' : 'books'}.`,
+          );
         }
       } catch (error) {
         setIsExtractingRef.current(false);
         if (error instanceof Error) {
           toast.error(error.message);
         } else {
-          toast.error('Failed to extract books from image');
+          toast.error('Failed to extract books from image.');
         }
       }
     },
@@ -191,10 +193,10 @@ export function CameraScanner({
       console.error(error);
       if (error.name === 'NotAllowedError') {
         toast.error(
-          'Camera access denied. Please click the padlock in your URL bar to allow camera access.',
+          'Camera access denied. Allow camera permissions in your browser or upload a shelf photo instead.',
         );
       } else {
-        toast.error('Could not access camera');
+        toast.error('Could not access camera.');
       }
     }
   }, []);
@@ -230,18 +232,16 @@ export function CameraScanner({
       return;
     }
 
-    await extractFromBase64(base64Image, 'image/jpeg', false);
+    await extractFromBase64(base64Image, 'image/jpeg', true);
   };
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) {
-      return;
-    }
-    const normalizedType = file.type || 'image/jpeg';
+  const processImageFile = async (file: File) => {
+    const normalizedType =
+      file.type ||
+      (/\.(heic|heif)$/i.test(file.name) ? 'image/heic' : 'image/jpeg');
     if (!ALLOWED_UPLOAD_MIME_TYPES.has(normalizedType)) {
       toast.error(
-        'Please upload a supported image file (JPEG, PNG, WebP, or HEIC).',
+        'Please choose a supported image file (JPEG, PNG, WebP, or HEIC).',
       );
       return;
     }
@@ -283,6 +283,24 @@ export function CameraScanner({
     }
   };
 
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) {
+      return;
+    }
+    await processImageFile(file);
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) {
+      return;
+    }
+    await processImageFile(file);
+  };
+
   const handleToggleTorch = async () => {
     const nextTorch = !torchOn;
     const applied = await applyTrackTorch(streamRef.current, nextTorch);
@@ -311,34 +329,54 @@ export function CameraScanner({
 
   if (isExtracting) {
     return (
-      <div className="py-24 flex flex-col items-center justify-center w-full bg-surface-container-low/30 rounded-2xl border border-outline-variant/40">
+      <div
+        role="status"
+        className="py-20 px-6 flex flex-col items-center justify-center w-full bg-surface-container-low/40 rounded-xl border border-outline-variant/50"
+      >
         <ShelfViewfinderIllustration scanning className="w-24 h-20 mb-5" />
-        <h3 className="font-display font-semibold text-2xl text-on-surface tracking-tight mb-2">
-          Analyzing Bookshelf...
+        <h3 className="font-display font-semibold text-xl sm:text-2xl text-on-surface tracking-tight mb-2">
+          Reading Your Bookshelf…
         </h3>
         <p className="text-on-surface-variant font-sans text-sm text-center max-w-xs leading-relaxed">
-          Reading book spines, titles, and authors from your shelf photo.
+          Detecting spines, titles, and authors from your shelf photo.
         </p>
       </div>
     );
   }
 
   return (
-    <div className="w-full max-w-md aspect-[3/4] bg-on-surface rounded-2xl overflow-hidden relative shadow-elevation-3 border border-outline-variant/30">
+    <div
+      data-testid="shelf-camera-dropzone"
+      onDragOver={e => {
+        e.preventDefault();
+        if (!isDraggingOver) {
+          setIsDraggingOver(true);
+        }
+      }}
+      onDragLeave={() => setIsDraggingOver(false)}
+      onDrop={e => void handleDrop(e)}
+      className={cn(
+        'w-full max-w-md aspect-[3/4] bg-on-surface rounded-xl overflow-hidden relative shadow-elevation-2 border transition-colors',
+        isDraggingOver
+          ? 'border-primary ring-2 ring-primary/35'
+          : 'border-outline-variant/40',
+      )}
+    >
       <video
         ref={videoRef}
         autoPlay
         playsInline
+        muted
         className="w-full h-full object-cover"
       />
-      <canvas ref={canvasRef} className="hidden" />
 
       <Input
         type="file"
         accept="image/*"
         className="hidden"
         ref={imageInputRef}
-        onChange={handleImageUpload}
+        data-testid="shelf-upload-image-input"
+        onChange={e => void handleImageUpload(e)}
       />
       <input
         type="file"
@@ -347,8 +385,17 @@ export function CameraScanner({
         className="hidden"
         ref={nativeCameraInputRef}
         data-testid="native-phone-camera-input"
-        onChange={handleImageUpload}
+        onChange={e => void handleImageUpload(e)}
       />
+
+      {isDraggingOver && (
+        <div className="absolute inset-0 z-30 bg-surface/90 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center pointer-events-none">
+          <UploadCloud className="w-10 h-10 text-primary mb-2" />
+          <p className="font-display text-base font-semibold text-on-surface">
+            Drop Bookshelf Photo to Scan
+          </p>
+        </div>
+      )}
 
       {isCameraActive && (capabilities.supportsTorch || capabilities.zoom) && (
         <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
@@ -412,6 +459,7 @@ export function CameraScanner({
               type="button"
               variant="default"
               onClick={() => imageInputRef.current?.click()}
+              data-testid="upload-shelf-photo-btn"
               className="rounded-lg font-semibold shadow-elevation-2 flex items-center gap-1.5 min-h-[42px] justify-center text-xs whitespace-nowrap"
             >
               <UploadCloud size={15} strokeWidth={2} />
@@ -420,11 +468,14 @@ export function CameraScanner({
           </div>
         </div>
       ) : (
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-surface/80 font-medium px-6 text-center">
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-surface/85 font-medium px-6 text-center">
           <ShelfViewfinderIllustration className="w-24 h-20 mb-3 text-surface/85" />
           <span className="font-display text-base font-semibold text-surface">
-            Camera inactive
+            Take or Drop a Bookshelf Photo
           </span>
+          <p className="font-sans text-xs text-surface/75 mt-1 max-w-xs">
+            Photograph spines straight-on or drag and drop an image file here.
+          </p>
           <div className="mt-5 flex flex-col sm:flex-row items-center gap-2.5">
             <Button
               type="button"
@@ -440,6 +491,7 @@ export function CameraScanner({
               type="button"
               variant="outline"
               onClick={() => imageInputRef.current?.click()}
+              data-testid="upload-shelf-photo-btn"
               className="rounded-lg font-semibold shadow-lg flex items-center gap-2 hover:bg-surface-container-low min-h-[42px] whitespace-nowrap"
             >
               <UploadCloud size={17} strokeWidth={1.85} />

@@ -363,9 +363,9 @@ describe('Dashboard', () => {
     expect(
       await screen.findByTestId('quick-add-book-dialog'),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('quick-add-advanced-link'));
+    fireEvent.click(screen.getByTestId('quick-add-mode-scan'));
     expect(mockNavigate).toHaveBeenCalledWith(
-      '/reading/add?status=want_to_read',
+      '/reading/add?tab=scan&status=want_to_read',
     );
   });
 

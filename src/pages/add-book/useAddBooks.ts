@@ -5,11 +5,17 @@ import {
   type TrackedShelfStatus,
 } from '../../types';
 import {toast} from 'sonner';
-import {triggerHaptics, normalizeBookDetails} from '../../lib/utils';
+import {
+  triggerHaptics,
+  normalizeBookDetails,
+  toTitleCase,
+} from '../../lib/utils';
 import {uploadBase64Image} from '../../lib/storage';
 import {trpc, trpcVanilla} from '../../lib/trpc';
 import {
+  applyOptimisticReadingStatusPatch,
   commitBookUpsertDelta,
+  commitReadingStatusDelta,
   setLibraryPendingStagedCountInCaches,
 } from '../../lib/reading-status-cache';
 import {useAuth} from '../../stores/authStore';
@@ -81,7 +87,9 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
     }
 
     if (!isOnline) {
-      toast.error('Network required: Connect to the internet to add books.');
+      toast.error(
+        "You're offline. Reconnect to the internet to add books to your shelf.",
+      );
       return [];
     }
 
@@ -343,9 +351,9 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
       triggerHaptics(20);
       const destinationLabel = isReadingMode ? 'reading list' : 'library';
       if (validBooksToAdd.length === 1) {
-        toast.success(
-          `Added "${validBooksToAdd[0].title}" to ${destinationLabel}!`,
-        );
+        const addedTitle =
+          batchRes.createdBooks?.[0]?.title || validBooksToAdd[0].title;
+        toast.success(`Added "${addedTitle}" to ${destinationLabel}!`);
       } else {
         toast.success(
           `Added ${validBooksToAdd.length} books to ${destinationLabel}!`,
@@ -369,8 +377,71 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
     }
   };
 
+  const trackExistingBook = async (match: {
+    libraryId: string;
+    bookId: string;
+    title: string;
+  }) => {
+    if (!isOnline) {
+      toast.error(
+        "You're offline. Reconnect to the internet to update your reading list.",
+      );
+      return;
+    }
+
+    const rawStatus = options?.initialStatus;
+    const effectiveStatus: TrackedShelfStatus =
+      !rawStatus || rawStatus === 'unset' ? 'want_to_read' : rawStatus;
+
+    const rollback = applyOptimisticReadingStatusPatch(utils, {
+      libraryId: match.libraryId,
+      bookId: match.bookId,
+      status: effectiveStatus,
+      bookHint: {title: match.title},
+    });
+
+    try {
+      const response = await trpcVanilla.readingTracker.trackBook.mutate({
+        source: 'library',
+        libraryId: match.libraryId,
+        bookId: match.bookId,
+        status: effectiveStatus,
+      });
+
+      if (response?.book?.id && response.book.title) {
+        commitBookUpsertDelta(utils, {
+          libraryId: match.libraryId,
+          book: {
+            ...response.book,
+            readingStatus: response.status ?? effectiveStatus,
+          },
+          libraryName: response.book.libraryName,
+        });
+      } else {
+        commitReadingStatusDelta(utils, {
+          libraryId: match.libraryId,
+          bookId: match.bookId,
+          status: response?.status ?? effectiveStatus,
+          rating: response?.rating,
+          bookHint: {title: match.title},
+        });
+      }
+
+      triggerHaptics(18);
+      toast.success(
+        `Tracked "${toTitleCase(match.title)}" on your reading list!`,
+      );
+    } catch (err) {
+      rollback();
+      console.error('Failed to track existing library book:', err);
+      toast.error('Failed to update reading status.');
+      throw err;
+    }
+  };
+
   return {
     addBooks,
+    trackExistingBook,
     isAddingAll,
   };
 }

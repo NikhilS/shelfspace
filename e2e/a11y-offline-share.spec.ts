@@ -220,6 +220,33 @@ test.describe('WCAG Accessibility (Light & Dark) & Offline SW / Share Target', (
     await assertZeroAxeViolations(page, '/library/lib-a11y', 'light');
     await assertZeroAxeViolations(page, '/library/lib-a11y', 'dark');
 
+    // Audit QuickAddBookDialog modal in light and dark themes
+    await page.getByRole('button', {name: /Add Books/i}).click();
+    await expect(page.getByTestId('quick-add-book-dialog')).toBeVisible();
+    await assertZeroAxeViolations(page, 'QuickAddBookDialog', 'light');
+    await assertZeroAxeViolations(page, 'QuickAddBookDialog', 'dark');
+    await page.keyboard.press('Escape');
+
+    // Audit AddBookView (/library/:id/add) across Search & Manual tabs in light and dark themes
+    await page.goto('/library/lib-a11y/add', {waitUntil: 'domcontentloaded'});
+    await expect(
+      page.getByRole('heading', {level: 1, name: /Add Books/i}),
+    ).toBeVisible();
+    await assertZeroAxeViolations(page, '/library/lib-a11y/add', 'light');
+    await assertZeroAxeViolations(page, '/library/lib-a11y/add', 'dark');
+
+    await page.getByTestId('method-option-manual').click();
+    await assertZeroAxeViolations(
+      page,
+      '/library/lib-a11y/add?tab=manual',
+      'light',
+    );
+    await assertZeroAxeViolations(
+      page,
+      '/library/lib-a11y/add?tab=manual',
+      'dark',
+    );
+
     await page.goto('/library/lib-a11y/shelf-care', {
       waitUntil: 'domcontentloaded',
     });

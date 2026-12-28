@@ -9,7 +9,7 @@ import {
   Inbox,
   Library as LibraryIcon,
 } from 'lucide-react';
-import {type BookDetails} from '../types';
+import {type BookDetails, type TrackedShelfStatus} from '../types';
 import {toast} from 'sonner';
 import {Link, useNavigate, useParams, useSearchParams} from 'react-router-dom';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
@@ -26,15 +26,8 @@ import {
 } from '../components/ui/segmented-control';
 import {getTabPanelAriaProps} from '../lib/tablistA11y';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
-import {isDuplicateBook, normalizeBookDetails, toTitleCase} from '../lib/utils';
+import {isDuplicateBook, normalizeBookDetails} from '../lib/utils';
 import {BookLoader} from '../components/ui/loader';
-import {trpc, trpcVanilla} from '../lib/trpc';
-import {
-  applyOptimisticReadingStatusPatch,
-  commitBookUpsertDelta,
-  commitReadingStatusDelta,
-} from '../lib/reading-status-cache';
-import type {TrackedShelfStatus} from '../types';
 
 import {BookSearch} from '../components/import/BookSearch';
 import {ManualEntryTab} from './add-book/ManualEntryTab';
@@ -86,7 +79,6 @@ export function AddBookView() {
   const [searchParams, setSearchParams] = useSearchParams();
   const isOnline = useOnlineStatus();
   const {hasAiPlan} = useAppPermissions();
-  const utils = trpc.useUtils();
 
   const isReadingMode = !libraryId || libraryId.startsWith('virtual_');
   const mode: 'library' | 'reading' = isReadingMode ? 'reading' : 'library';
@@ -121,7 +113,7 @@ export function AddBookView() {
   const [sourceLabel, setSourceLabel] = useState(
     () => searchParams.get('note') || '',
   );
-  const [allowDuplicates, setAllowDuplicates] = useState(true);
+  const [allowDuplicates, setAllowDuplicates] = useState(false);
 
   const requestedUrlTab = searchParams.get('tab');
   const initialSearchQuery = searchParams.get('q') || '';
@@ -138,7 +130,6 @@ export function AddBookView() {
     }
   }, [requestedUrlTab, isReadingMode]);
 
-  // Ensure Capture Shelf camera tab is never active in Reading Mode
   useEffect(() => {
     if (isReadingMode && activeTab === 'camera') {
       setActiveTab('search');
@@ -146,7 +137,7 @@ export function AddBookView() {
   }, [isReadingMode, activeTab]);
 
   const {existingBooks} = useExistingBooks(libraryId, mode);
-  const {addBooks, isAddingAll} = useAddBooks(libraryId, {
+  const {addBooks, trackExistingBook, isAddingAll} = useAddBooks(libraryId, {
     mode,
     initialStatus: targetStatus,
     destination: isReadingMode ? 'shelf' : destination,
@@ -158,6 +149,20 @@ export function AddBookView() {
           }
         : undefined,
   });
+
+  const handleTabChange = (val: TabId, nextQuery?: string) => {
+    setActiveTab(val);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('tab', val);
+    if (nextQuery !== undefined) {
+      if (nextQuery.trim()) {
+        nextParams.set('q', nextQuery.trim());
+      } else {
+        nextParams.delete('q');
+      }
+    }
+    setSearchParams(nextParams, {replace: true});
+  };
 
   const handleDestinationSelect = (nextDest: AddBookDestination) => {
     setDestination(nextDest);
@@ -182,7 +187,9 @@ export function AddBookView() {
 
   const handleAdd = async (book: BookDetails) => {
     if (!isOnline) {
-      toast.error('Network required: Connect to the internet to add books.');
+      toast.error(
+        "You're offline. Reconnect to the internet to add books to your shelf.",
+      );
       return;
     }
 
@@ -193,7 +200,7 @@ export function AddBookView() {
       !allowDuplicates &&
       isDuplicateBook(bookToAdd, existingBooks)
     ) {
-      toast.info(`Skipped duplicate: ${bookToAdd.title}`);
+      toast.info(`"${bookToAdd.title}" is already in this library.`);
       return;
     }
 
@@ -204,260 +211,195 @@ export function AddBookView() {
     }
   };
 
-  const handleTrackExisting = async (match: {
-    libraryId: string;
-    bookId: string;
-    title: string;
-  }) => {
-    if (!isOnline) {
-      toast.error('Network required: Connect to the internet to track books.');
-      return;
-    }
-
-    const effectiveStatus: TrackedShelfStatus =
-      targetStatus === 'unset' ? 'want_to_read' : targetStatus;
-
-    const rollback = applyOptimisticReadingStatusPatch(utils, {
-      libraryId: match.libraryId,
-      bookId: match.bookId,
-      status: effectiveStatus,
-      bookHint: {title: match.title},
-    });
-
-    try {
-      const response = await trpcVanilla.readingTracker.trackBook.mutate({
-        source: 'library',
-        libraryId: match.libraryId,
-        bookId: match.bookId,
-        status: effectiveStatus,
-      });
-
-      if (response?.book?.id && response.book.title) {
-        commitBookUpsertDelta(utils, {
-          libraryId: match.libraryId,
-          book: {
-            ...response.book,
-            readingStatus: response.status ?? effectiveStatus,
-          },
-          libraryName: response.book.libraryName,
-        });
-      } else {
-        commitReadingStatusDelta(utils, {
-          libraryId: match.libraryId,
-          bookId: match.bookId,
-          status: response?.status ?? effectiveStatus,
-          rating: response?.rating,
-          bookHint: {title: match.title},
-        });
-      }
-
-      toast.success(
-        `Tracked "${toTitleCase(match.title)}" on your reading list!`,
-      );
-    } catch (err) {
-      rollback();
-      console.error('Failed to track existing library book:', err);
-      toast.error('Failed to update reading status.');
-      throw err;
-    }
-  };
+  const effectiveDestination: AddBookDestination = isReadingMode
+    ? 'shelf'
+    : destination;
 
   return (
-    <>
-      <div className="layout-page-content">
-        <div className="layout-header flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-          <div className="space-y-1">
-            <BackToLibrary libraryId={libraryId} mode={mode} className="mb-2" />
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="layout-header-title">
-                {isReadingMode
-                  ? 'Find a Book'
-                  : destination === 'staging'
-                    ? 'Stage Books for Review'
-                    : 'Add Books'}
-              </h1>
-              <span
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-sans font-semibold bg-surface-container text-on-surface-variant border border-outline-variant/50"
-                data-testid="add-book-context-badge"
-              >
-                {isReadingMode ? (
-                  <>
-                    <BookOpen className="w-3.5 h-3.5 text-primary" />
-                    <span>Un-owned · Personal Reading Shelf</span>
-                  </>
-                ) : (
-                  <>
-                    <LibraryIcon className="w-3.5 h-3.5 text-primary" />
-                    <span>Owned · Library Collection</span>
-                  </>
-                )}
-              </span>
-            </div>
-            <p className="layout-header-subtitle">
+    <div className="layout-page-content">
+      <div className="layout-header flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+        <div className="space-y-1">
+          <BackToLibrary libraryId={libraryId} mode={mode} className="mb-2" />
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="layout-header-title">
               {isReadingMode
-                ? 'Search across your libraries and global catalogs, scan an ISBN barcode, import a CSV, or add a book manually. Books added here are marked as un-owned on your reading shelf.'
+                ? 'Find a Book'
                 : destination === 'staging'
-                  ? 'Send books from search, barcode scan, shelf photo, CSV import, or manual entry into your staging queue with automatic catalog details and duplicate checks.'
-                  : 'Add books from your shelves by search, ISBN barcode scan, shelf photo, CSV import, or manual entry.'}
-            </p>
-          </div>
-
-          {!isReadingMode && libraryId && (
-            <Link
-              to={`/library/${encodeURIComponent(libraryId)}/staging`}
-              data-testid="add-book-open-staging-link"
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-outline-variant/60 bg-surface text-xs font-sans font-semibold text-on-surface hover:bg-surface-container-low transition-colors whitespace-nowrap shrink-0 self-start md:self-auto"
+                  ? 'Stage Books for Review'
+                  : 'Add Books'}
+            </h1>
+            <span
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-sans font-semibold bg-surface-container text-on-surface-variant border border-outline-variant/50"
+              data-testid="add-book-context-badge"
             >
-              <Inbox className="w-3.5 h-3.5 text-primary" />
-              <span>Staging Queue</span>
-              {typeof pendingStagedCount === 'number' &&
-                pendingStagedCount > 0 && (
-                  <span className="ml-0.5 font-mono tabular-nums text-[11px] text-tertiary font-semibold">
-                    ({pendingStagedCount})
-                  </span>
-                )}
-            </Link>
-          )}
+              {isReadingMode ? (
+                <>
+                  <BookOpen className="w-3.5 h-3.5 text-primary" />
+                  <span>Personal Reading Shelf</span>
+                </>
+              ) : (
+                <>
+                  <LibraryIcon className="w-3.5 h-3.5 text-primary" />
+                  <span>Library Shelf</span>
+                </>
+              )}
+            </span>
+          </div>
+          <p className="layout-header-subtitle">
+            {isReadingMode
+              ? 'Search across your libraries and global catalogs, scan an ISBN barcode, import a CSV or pasted list, or enter details manually.'
+              : destination === 'staging'
+                ? 'Send books from search, barcode scan, shelf photo, CSV or pasted list, or manual entry into your staging queue for review before shelving.'
+                : 'Add books to your collection by search, ISBN barcode scan, shelf photo, CSV or pasted list, or manual entry.'}
+          </p>
         </div>
 
-        {!isOnline && (
-          <InlineNoticeBanner
-            variant="offline"
-            testId="add-book-offline-notice"
-            className="mb-4"
+        {!isReadingMode && libraryId && (
+          <Link
+            to={`/library/${encodeURIComponent(libraryId)}/staging`}
+            data-testid="add-book-open-staging-link"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-outline-variant/60 bg-surface text-xs font-sans font-semibold text-on-surface hover:bg-surface-container-low transition-colors whitespace-nowrap shrink-0 self-start md:self-auto"
           >
-            You&apos;re offline. Adding books, barcode lookup, and shelf
-            scanning require an internet connection.
-          </InlineNoticeBanner>
+            <Inbox className="w-3.5 h-3.5 text-primary" />
+            <span>Staging Queue</span>
+            {typeof pendingStagedCount === 'number' &&
+              pendingStagedCount > 0 && (
+                <span className="ml-0.5 font-mono tabular-nums text-[11px] text-tertiary font-semibold">
+                  ({pendingStagedCount})
+                </span>
+              )}
+          </Link>
         )}
+      </div>
 
-        <div className="bg-surface rounded-2xl sm:rounded-3xl w-full flex flex-col overflow-x-clip shadow-xs border border-outline-variant/40 relative">
-          <div className="px-4 sm:px-6 py-4 bg-surface-container-lowest border-b border-outline-variant/30 rounded-t-2xl sm:rounded-t-3xl flex flex-col gap-3.5 w-full">
-            <div className="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-3 w-full">
-              <SegmentedControl<TabId>
-                ariaLabel="Add book method"
-                tabPrefix="add-book-method"
-                layoutId="add-book-method-pill"
-                testId="method-selector-trigger"
-                value={activeTab}
-                onChange={val => {
-                  setActiveTab(val);
-                  const nextParams = new URLSearchParams(searchParams);
-                  nextParams.set('tab', val);
-                  setSearchParams(nextParams, {replace: true});
-                }}
-                options={
-                  [
-                    {
-                      value: 'search',
-                      label: 'Search Books',
-                      icon: <Search className="w-3.5 h-3.5 text-primary" />,
-                      testId: 'method-option-search',
-                    },
-                    {
-                      value: 'scan',
-                      label: 'Scan ISBN',
-                      icon: (
-                        <ScanBarcode className="w-3.5 h-3.5 text-primary" />
-                      ),
-                      testId: 'method-option-scan',
-                    },
-                    ...(!isReadingMode
-                      ? [
-                          {
-                            value: 'camera' as const,
-                            label: hasAiPlan
-                              ? 'Capture Shelf'
-                              : 'Capture Shelf (AI Plan)',
-                            icon: (
-                              <Camera className="w-3.5 h-3.5 text-primary" />
-                            ),
-                            testId: 'method-option-camera',
-                          },
-                        ]
-                      : []),
-                    {
-                      value: 'csv',
-                      label: 'Import CSV',
-                      icon: <FileText className="w-3.5 h-3.5 text-primary" />,
-                      testId: 'method-option-csv',
-                    },
-                    {
-                      value: 'manual',
-                      label: 'Manual Entry',
-                      icon: <Plus className="w-3.5 h-3.5 text-primary" />,
-                      testId: 'method-option-manual',
-                    },
-                  ] as Array<SegmentedControlOption<TabId>>
-                }
-              />
+      {!isOnline && (
+        <InlineNoticeBanner
+          variant="offline"
+          testId="add-book-offline-notice"
+          className="mb-4"
+        >
+          You&apos;re offline. Adding books, barcode lookup, and shelf scanning
+          require an internet connection.
+        </InlineNoticeBanner>
+      )}
 
-              <label className="flex items-center gap-2 cursor-pointer lg:ml-auto text-sm text-on-surface-variant shrink-0">
+      <div className="bg-surface rounded-xl w-full flex flex-col overflow-x-clip shadow-2xs border border-outline-variant/50 relative">
+        <div className="px-4 sm:px-6 py-3.5 bg-surface-container-lowest border-b border-outline-variant/35 rounded-t-xl flex flex-col gap-3 w-full">
+          <div className="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-2.5 w-full">
+            <SegmentedControl<TabId>
+              ariaLabel="Add book method"
+              tabPrefix="add-book-method"
+              layoutId="add-book-method-pill"
+              testId="method-selector-trigger"
+              value={activeTab}
+              onChange={val => handleTabChange(val)}
+              options={
+                [
+                  {
+                    value: 'search',
+                    label: 'Search',
+                    icon: <Search className="w-3.5 h-3.5 text-primary" />,
+                    testId: 'method-option-search',
+                  },
+                  {
+                    value: 'scan',
+                    label: 'Scan ISBN',
+                    icon: <ScanBarcode className="w-3.5 h-3.5 text-primary" />,
+                    testId: 'method-option-scan',
+                  },
+                  ...(!isReadingMode
+                    ? [
+                        {
+                          value: 'camera' as const,
+                          label: hasAiPlan
+                            ? 'Capture Shelf'
+                            : 'Capture Shelf (AI Plan)',
+                          icon: <Camera className="w-3.5 h-3.5 text-primary" />,
+                          testId: 'method-option-camera',
+                        },
+                      ]
+                    : []),
+                  {
+                    value: 'csv',
+                    label: 'CSV / List',
+                    icon: <FileText className="w-3.5 h-3.5 text-primary" />,
+                    testId: 'method-option-csv',
+                  },
+                  {
+                    value: 'manual',
+                    label: 'Manual',
+                    icon: <Plus className="w-3.5 h-3.5 text-primary" />,
+                    testId: 'method-option-manual',
+                  },
+                ] as Array<SegmentedControlOption<TabId>>
+              }
+            />
+
+            {effectiveDestination !== 'staging' && (
+              <label className="inline-flex items-center gap-2 cursor-pointer lg:ml-auto text-xs sm:text-sm font-sans text-on-surface-variant shrink-0 select-none">
                 <Checkbox
                   className="w-4 h-4"
                   checked={allowDuplicates}
                   onCheckedChange={checked =>
                     setAllowDuplicates(checked === true)
                   }
+                  data-testid="add-book-allow-duplicates"
                 />
-                Allow duplicate copies
+                <span>Allow duplicate copies</span>
               </label>
-            </div>
+            )}
+          </div>
 
-            {/* Destination Selector Bar (Library Mode only) */}
+          {/* Consolidated Single-Row Archival Options Strip */}
+          <div className="pt-2.5 border-t border-outline-variant/30 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
             {!isReadingMode && (
-              <div className="pt-2.5 border-t border-outline-variant/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="flex items-center gap-3 flex-wrap">
-                  <span className="text-xs font-sans font-semibold text-on-surface-variant">
-                    Destination:
-                  </span>
-                  <SegmentedControl<AddBookDestination>
-                    role="radiogroup"
-                    ariaLabel="Destination for added books"
-                    layoutId="add-book-destination-pill"
-                    value={destination}
-                    onChange={handleDestinationSelect}
-                    options={[
-                      {
-                        value: 'shelf',
-                        label: 'Add to Live Shelf',
-                        testId: 'add-book-dest-shelf',
-                      },
-                      {
-                        value: 'staging',
-                        label: 'Stage for Review',
-                        testId: 'add-book-dest-staging',
-                      },
-                    ]}
-                  />
-                </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="text-xs font-sans font-semibold text-on-surface-variant">
+                  Destination:
+                </span>
+                <SegmentedControl<AddBookDestination>
+                  role="radiogroup"
+                  ariaLabel="Destination for added books"
+                  layoutId="add-book-destination-pill"
+                  size="sm"
+                  value={destination}
+                  onChange={handleDestinationSelect}
+                  options={[
+                    {
+                      value: 'shelf',
+                      label: 'Live Shelf',
+                      testId: 'add-book-dest-shelf',
+                    },
+                    {
+                      value: 'staging',
+                      label: 'Stage for Review',
+                      testId: 'add-book-dest-staging',
+                    },
+                  ]}
+                />
 
                 {destination === 'staging' && (
-                  <div className="flex-1 sm:max-w-xs">
-                    <Input
-                      value={sourceLabel}
-                      onChange={e => setSourceLabel(e.target.value)}
-                      placeholder="Optional staging note (e.g., Bookshop haul)"
-                      aria-label="Staging note"
-                      data-testid="add-book-staging-note"
-                      className="h-8 text-xs bg-surface"
-                    />
-                  </div>
+                  <Input
+                    value={sourceLabel}
+                    onChange={e => setSourceLabel(e.target.value)}
+                    placeholder="Optional note (e.g., Bookshop haul)"
+                    aria-label="Staging note"
+                    data-testid="add-book-staging-note"
+                    className="h-8 text-xs bg-surface rounded-lg w-full sm:w-56"
+                  />
                 )}
               </div>
             )}
 
-            {/* Target Reading Status Selector Bar */}
-            <div className="pt-2.5 border-t border-outline-variant/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <span className="text-xs font-sans font-semibold text-on-surface-variant">
-                {isReadingMode
-                  ? 'Target Reading List:'
-                  : 'Initial Reading Status (Optional):'}
+                {isReadingMode ? 'Reading Shelf:' : 'Reading Status:'}
               </span>
               <SegmentedControl<TrackedShelfStatus | 'unset'>
                 role="radiogroup"
                 ariaLabel="Target reading status for added books"
                 layoutId="add-book-status-pill"
+                size="sm"
                 value={targetStatus}
                 onChange={handleStatusSelect}
                 options={[
@@ -472,74 +414,82 @@ export function AddBookView() {
               />
             </div>
           </div>
+        </div>
 
-          <div
-            {...getTabPanelAriaProps('add-book-method', activeTab)}
-            className="flex-1 p-4 sm:p-8 bg-surface-container-lowest rounded-b-2xl sm:rounded-b-3xl min-h-[500px]"
+        <div
+          {...getTabPanelAriaProps('add-book-method', activeTab)}
+          className="flex-1 p-4 sm:p-6 bg-surface rounded-b-xl min-h-[420px]"
+        >
+          <Suspense
+            fallback={
+              <div className="flex flex-col items-center justify-center min-h-[260px]">
+                <BookLoader size="lg" className="mb-3" />
+                <p className="text-sm font-sans text-on-surface-variant animate-pulse">
+                  Loading tools…
+                </p>
+              </div>
+            }
           >
-            <Suspense
-              fallback={
-                <div className="flex flex-col items-center justify-center min-h-[300px]">
-                  <BookLoader size="lg" className="mb-3" />
-                  <p className="text-sm font-sans text-on-surface-variant animate-pulse">
-                    Loading scanning tools...
-                  </p>
-                </div>
-              }
-            >
-              {activeTab === 'search' && (
-                <BookSearch
-                  existingBooks={existingBooks}
-                  allowDuplicates={allowDuplicates}
-                  onAdd={handleAdd}
-                  mode={mode}
-                  targetStatus={targetStatus}
-                  onTrackExisting={handleTrackExisting}
-                  initialQuery={initialSearchQuery}
-                />
-              )}
+            {activeTab === 'search' && (
+              <BookSearch
+                existingBooks={existingBooks}
+                allowDuplicates={allowDuplicates}
+                onAdd={handleAdd}
+                mode={mode}
+                destination={effectiveDestination}
+                targetStatus={targetStatus}
+                onTrackExisting={trackExistingBook}
+                onOpenManualEntry={draftQuery =>
+                  handleTabChange('manual', draftQuery)
+                }
+                initialQuery={initialSearchQuery}
+              />
+            )}
 
-              {activeTab === 'scan' && (
-                <ScanIsbnTab
-                  addBooks={addBooks}
-                  isAddingAll={isAddingAll}
-                  existingBooks={existingBooks}
-                  allowDuplicates={allowDuplicates}
-                  mode={mode}
-                />
-              )}
+            {activeTab === 'scan' && (
+              <ScanIsbnTab
+                addBooks={addBooks}
+                isAddingAll={isAddingAll}
+                existingBooks={existingBooks}
+                allowDuplicates={allowDuplicates}
+                mode={mode}
+                destination={effectiveDestination}
+              />
+            )}
 
-              {!isReadingMode && activeTab === 'camera' && (
-                <CaptureShelfTab
-                  addBooks={addBooks}
-                  existingBooks={existingBooks}
-                  allowDuplicates={allowDuplicates}
-                  hasAiPlan={hasAiPlan}
-                />
-              )}
+            {!isReadingMode && activeTab === 'camera' && (
+              <CaptureShelfTab
+                addBooks={addBooks}
+                existingBooks={existingBooks}
+                allowDuplicates={allowDuplicates}
+                hasAiPlan={hasAiPlan}
+                destination={effectiveDestination}
+              />
+            )}
 
-              {activeTab === 'csv' && (
-                <CsvImportTab
-                  allowDuplicates={allowDuplicates}
-                  existingBooks={existingBooks}
-                  addBooks={addBooks}
-                  mode={mode}
-                />
-              )}
+            {activeTab === 'csv' && (
+              <CsvImportTab
+                allowDuplicates={allowDuplicates}
+                existingBooks={existingBooks}
+                addBooks={addBooks}
+                mode={mode}
+                destination={effectiveDestination}
+              />
+            )}
 
-              {activeTab === 'manual' && (
-                <ManualEntryTab
-                  existingBooks={existingBooks}
-                  allowDuplicates={allowDuplicates}
-                  addBooks={addBooks}
-                  mode={mode}
-                  destination={destination}
-                />
-              )}
-            </Suspense>
-          </div>
+            {activeTab === 'manual' && (
+              <ManualEntryTab
+                existingBooks={existingBooks}
+                allowDuplicates={allowDuplicates}
+                addBooks={addBooks}
+                mode={mode}
+                destination={effectiveDestination}
+                initialQuery={initialSearchQuery}
+              />
+            )}
+          </Suspense>
         </div>
       </div>
-    </>
+    </div>
   );
 }

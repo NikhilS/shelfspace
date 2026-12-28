@@ -216,7 +216,13 @@ describe('AddBookView', () => {
     );
 
     expect(screen.getByTestId('add-book-context-badge')).toHaveTextContent(
-      'Owned · Library Collection',
+      'Library Shelf',
+    );
+
+    // allowDuplicates defaults to false for safe duplicate prevention
+    expect(screen.getByTestId('add-book-allow-duplicates')).toHaveAttribute(
+      'aria-checked',
+      'false',
     );
 
     // Switch to camera tab
@@ -333,7 +339,7 @@ describe('AddBookView', () => {
       screen.getByRole('heading', {name: 'Find a Book'}),
     ).toBeInTheDocument();
     expect(screen.getByTestId('add-book-context-badge')).toHaveTextContent(
-      'Un-owned · Personal Reading Shelf',
+      'Personal Reading Shelf',
     );
 
     // Capture Shelf is hidden in Reading Mode

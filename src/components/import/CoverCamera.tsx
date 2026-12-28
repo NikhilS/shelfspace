@@ -22,7 +22,6 @@ export interface CoverCameraProps {
 
 export function CoverCamera({onCapture, onCancel}: CoverCameraProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const streamReqId = useRef<number | null>(null);
   const nativeCameraInputRef = useRef<HTMLInputElement>(null);
@@ -97,10 +96,10 @@ export function CoverCamera({onCapture, onCancel}: CoverCameraProps) {
       console.error(error);
       if (error.name === 'NotAllowedError') {
         toast.error(
-          'Camera access denied. Please click the padlock in your URL bar to allow camera access.',
+          'Camera access denied. Allow camera permissions or choose a cover from the gallery below.',
         );
       } else {
-        toast.error('Could not access camera');
+        toast.error('Could not access camera.');
       }
     }
   }, []);
@@ -178,20 +177,24 @@ export function CoverCamera({onCapture, onCancel}: CoverCameraProps) {
   };
 
   return (
-    <div className="w-full max-w-sm mx-auto aspect-[3/4] bg-on-surface rounded-2xl overflow-hidden relative shadow-elevation-3 border border-outline-variant/20 mb-4">
+    <div
+      data-testid="cover-camera-viewfinder"
+      className="w-full max-w-sm mx-auto aspect-[3/4] bg-on-surface rounded-xl overflow-hidden relative shadow-elevation-2 border border-outline-variant/30 mb-4"
+    >
       <video
         ref={videoRef}
         autoPlay
         playsInline
+        muted
         className="w-full h-full object-cover"
       />
-      <canvas ref={canvasRef} className="hidden" />
       <input
         type="file"
         accept="image/*"
         capture="environment"
         className="hidden"
         ref={nativeCameraInputRef}
+        data-testid="cover-camera-native-input"
         onChange={e => void handleNativePhotoCapture(e)}
       />
 
@@ -216,7 +219,7 @@ export function CoverCamera({onCapture, onCancel}: CoverCameraProps) {
               aria-label={
                 torchOn ? 'Turn off flashlight' : 'Turn on flashlight'
               }
-              className={`inline-flex items-center justify-center min-h-[36px] min-w-[36px] px-2.5 rounded-lg border text-xs font-sans font-semibold backdrop-blur-sm transition-colors cursor-pointer ${
+              className={`inline-flex items-center justify-center min-h-[36px] min-w-[38px] px-2.5 rounded-lg border text-xs font-sans font-semibold backdrop-blur-sm transition-colors cursor-pointer ${
                 torchOn
                   ? 'bg-warning text-on-warning border-warning/80'
                   : 'bg-black/70 text-white border-white/25 hover:bg-black/85'
@@ -234,6 +237,7 @@ export function CoverCamera({onCapture, onCancel}: CoverCameraProps) {
             type="button"
             variant="outline"
             onClick={() => void captureCover()}
+            data-testid="cover-camera-capture-btn"
             className="bg-surface/95 backdrop-blur-md rounded-lg font-semibold shadow-elevation-2 flex items-center gap-2 hover:bg-surface-container-low min-h-[42px] flex-1 justify-center outline-none whitespace-nowrap"
           >
             <Camera size={17} strokeWidth={2} />
@@ -257,6 +261,7 @@ export function CoverCamera({onCapture, onCancel}: CoverCameraProps) {
         size="icon"
         onClick={onCancel}
         aria-label="Close cover camera"
+        data-testid="cover-camera-cancel-btn"
         className="absolute top-3.5 right-3.5 p-2 bg-on-surface text-surface rounded-lg hover:bg-on-surface/90 hover:text-surface transition-colors shadow-md outline-none border-none h-9 w-9"
       >
         <X size={18} strokeWidth={2.5} />

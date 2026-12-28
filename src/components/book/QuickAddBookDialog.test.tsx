@@ -4,6 +4,7 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {MemoryRouter} from 'react-router-dom';
 import {QuickAddBookDialog} from './QuickAddBookDialog';
 import {useAuth} from '../../stores/authStore';
+import {useEntityCacheStore} from '../../stores/entityCacheStore';
 
 const {
   mockNavigate,
@@ -67,7 +68,7 @@ vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
       book: {
-        list: {invalidate: vi.fn(), getData: vi.fn()},
+        list: {invalidate: vi.fn(), getData: vi.fn(), setData: vi.fn()},
       },
       library: {
         list: {invalidate: vi.fn(), setData: vi.fn()},
@@ -150,6 +151,7 @@ vi.mock('../../lib/trpc', () => ({
 describe('QuickAddBookDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useEntityCacheStore.getState().clearAllEntities();
     (
       useAuth as unknown as {mockReturnValue: (...args: unknown[]) => unknown}
     ).mockReturnValue({
@@ -157,7 +159,7 @@ describe('QuickAddBookDialog', () => {
     });
   });
 
-  it('supports 1-click add as unowned in Reading Mode, closes immediately on add, and links to /reading/add via Advanced', async () => {
+  it('supports multi-book sessions in Reading Mode (stays open with session counter) and exposes top mode strip above search', async () => {
     const onClose = vi.fn();
     const queryClient = new QueryClient();
 
@@ -177,11 +179,14 @@ describe('QuickAddBookDialog', () => {
     expect(screen.getByTestId('quick-add-context-badge')).toHaveTextContent(
       'Personal Reading Shelf',
     );
+    expect(screen.getByTestId('quick-add-mode-strip')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('quick-add-mode-camera'),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole('radio', {name: 'Currently Reading'}),
     ).toHaveAttribute('aria-checked', 'true');
 
-    // Search for a book
     const searchInput = screen.getByPlaceholderText(
       /Search by title, author, or ISBN/i,
     );
@@ -190,7 +195,6 @@ describe('QuickAddBookDialog', () => {
 
     expect(await screen.findByText('Piranesi')).toBeInTheDocument();
 
-    // 1-click add on external result saves as unowned and closes dialog immediately
     const addButtons = screen.getAllByRole('button', {
       name: /Add to Currently Reading/i,
     });
@@ -212,15 +216,36 @@ describe('QuickAddBookDialog', () => {
           ],
         }),
       );
-      expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    // Clicking Advanced navigates to /reading/add?status=reading
-    fireEvent.click(screen.getByTestId('quick-add-advanced-link'));
-    expect(mockNavigate).toHaveBeenCalledWith('/reading/add?status=reading');
+    // Dialog remains open for multi-book adding and shows "1 added · Done"
+    expect(onClose).not.toHaveBeenCalled();
+    const doneBtn = await screen.findByTestId('quick-add-session-done');
+    expect(doneBtn).toHaveTextContent('1');
+    fireEvent.click(doneBtn);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Tapping Barcode in the top mode strip deep-links directly to ?tab=scan&q=Piranesi&status=reading
+    fireEvent.click(screen.getByTestId('quick-add-mode-scan'));
+    expect(mockNavigate).toHaveBeenCalledWith(
+      '/reading/add?tab=scan&q=Piranesi&status=reading',
+    );
   });
 
-  it('supports 1-click add as owned in Library Mode, closes immediately on add, and links to /library/:id/add via Advanced', async () => {
+  it('prevents accidental duplicate creation by default in Library Mode unless Allow duplicates is checked', async () => {
+    useEntityCacheStore.getState().hydrateLibraryBooks('lib-42', [
+      {
+        id: 'owned-1',
+        libraryId: 'lib-42',
+        title: 'Project Hail Mary',
+        author: 'Andy Weir',
+        isbn: '9780593135204',
+        coverUrl: '',
+        publishedDate: '2021',
+        addedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]);
+
     const onClose = vi.fn();
     const queryClient = new QueryClient();
 
@@ -239,7 +264,7 @@ describe('QuickAddBookDialog', () => {
     );
 
     expect(screen.getByTestId('quick-add-context-badge')).toHaveTextContent(
-      'Owned · Library Collection',
+      'Library Shelf',
     );
 
     const searchInput = screen.getByPlaceholderText(
@@ -248,34 +273,26 @@ describe('QuickAddBookDialog', () => {
     fireEvent.change(searchInput, {target: {value: 'Project Hail Mary'}});
     fireEvent.submit(searchInput.closest('form')!);
 
-    expect(await screen.findByText('Project Hail Mary')).toBeInTheDocument();
+    // Instant local match and catalog result both surface "In This Library"
+    expect(
+      await screen.findByTestId('book-search-local-library-matches'),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByTestId('book-search-in-library-badge'),
+    ).toBeInTheDocument();
+    expect(mockBatchUpsertMutate).not.toHaveBeenCalled();
 
-    const addButtons = screen.getAllByRole('button', {name: /Add/i});
-    fireEvent.click(addButtons[0]);
+    // Opting in to "Allow duplicates" unlocks "Add Copy"
+    fireEvent.click(screen.getByTestId('quick-add-allow-duplicates'));
+    const addCopyBtn = await screen.findByRole('button', {name: /Add Copy/i});
+    fireEvent.click(addCopyBtn);
 
     await waitFor(() => {
-      expect(mockBatchUpsertMutate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          libraryId: 'lib-42',
-          operations: [
-            expect.objectContaining({
-              type: 'create',
-              data: expect.objectContaining({
-                title: 'Project Hail Mary',
-                ownershipStatus: 'owned',
-              }) as unknown,
-            }),
-          ],
-        }),
-      );
-      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(mockBatchUpsertMutate).toHaveBeenCalledTimes(1);
     });
-
-    fireEvent.click(screen.getByTestId('quick-add-advanced-link'));
-    expect(mockNavigate).toHaveBeenCalledWith('/library/lib-42/add');
   });
 
-  it('can switch to Stage for Review destination in Library Mode and forward ?destination=staging to Advanced', async () => {
+  it('switches to Stage for Review destination and forwards ?tab=camera&destination=staging&note=... from top mode strip', async () => {
     const onClose = vi.fn();
     const queryClient = new QueryClient();
 
@@ -306,8 +323,8 @@ describe('QuickAddBookDialog', () => {
 
     expect(await screen.findByText('Project Hail Mary')).toBeInTheDocument();
 
-    const addButtons = screen.getAllByRole('button', {name: /Add/i});
-    fireEvent.click(addButtons[0]);
+    const stageButtons = screen.getAllByRole('button', {name: /Stage/i});
+    fireEvent.click(stageButtons[0]);
 
     await waitFor(() => {
       expect(mockStageBooksMutate).toHaveBeenCalledWith(
@@ -318,12 +335,12 @@ describe('QuickAddBookDialog', () => {
           autoEnrich: true,
         }),
       );
-      expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    fireEvent.click(screen.getByTestId('quick-add-advanced-link'));
+    // Tapping Shelf Photo in top mode strip forwards tab, query, destination, and note
+    fireEvent.click(screen.getByTestId('quick-add-mode-camera'));
     expect(mockNavigate).toHaveBeenCalledWith(
-      '/library/lib-42/add?destination=staging&note=Gift+suggestion',
+      '/library/lib-42/add?tab=camera&q=Project+Hail+Mary&destination=staging&note=Gift+suggestion',
     );
   });
 });

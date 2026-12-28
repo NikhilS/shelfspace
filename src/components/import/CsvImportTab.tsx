@@ -1,6 +1,8 @@
 import {useState} from 'react';
 import {type BookDetails} from '../../types';
-import {BulkImport} from './BulkImport';
+import {createExtractedRowId} from '../../lib/parseBookLines';
+import {isDuplicateBook} from '../../lib/utils';
+import {BulkImport, type BulkExtractedItem} from './BulkImport';
 import {ExtractedBooksTable} from './ExtractedBooksTable';
 
 interface CsvImportTabProps {
@@ -8,6 +10,7 @@ interface CsvImportTabProps {
   existingBooks: BookDetails[];
   addBooks: (books: BookDetails[]) => Promise<BookDetails[] | void | undefined>;
   mode?: 'library' | 'reading';
+  destination?: 'shelf' | 'staging';
 }
 
 export function CsvImportTab({
@@ -15,17 +18,10 @@ export function CsvImportTab({
   existingBooks,
   addBooks,
   mode = 'library',
+  destination = 'shelf',
 }: CsvImportTabProps) {
   const [extractedBooks, setExtractedBooks] = useState<
-    Array<{
-      title: string;
-      author: string;
-      isbn?: string;
-      primaryGenre?: string;
-      subgenres?: string[];
-      genres?: string[];
-      format?: 'physical' | 'digital';
-    }>
+    Array<BulkExtractedItem & {rowId: string}>
   >([]);
   const [selectedExtracted, setSelectedExtracted] = useState<Set<string>>(
     new Set(),
@@ -40,10 +36,20 @@ export function CsvImportTab({
       {extractedBooks.length === 0 ? (
         <BulkImport
           onBooksExtracted={books => {
-            setExtractedBooks(books);
-            setSelectedExtracted(
-              new Set(books.map(b => `${b.title}::${b.author}`)),
-            );
+            const withIds = books.map((book, idx) => ({
+              ...book,
+              rowId: createExtractedRowId(idx),
+            }));
+            setExtractedBooks(withIds);
+            const preselected = withIds
+              .filter(
+                book =>
+                  allowDuplicates ||
+                  destination === 'staging' ||
+                  !isDuplicateBook(book, existingBooks),
+              )
+              .map(book => book.rowId);
+            setSelectedExtracted(new Set(preselected));
           }}
           isExtracting={isExtracting}
           setIsExtracting={setIsExtracting}
@@ -62,6 +68,7 @@ export function CsvImportTab({
           csvFormat={csvFormat}
           addBooks={addBooks}
           mode={mode}
+          destination={destination}
         />
       )}
     </div>

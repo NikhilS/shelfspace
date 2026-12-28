@@ -66,6 +66,74 @@ test.describe('Core reader journeys & non-admin Shelf Care', () => {
       })
       .click();
     await expect(page).toHaveURL(new RegExp(`/library/${libraryId}$`));
+
+    // 2b. Mobile viewport (390x844): open QuickAddBookDialog, verify mode strip sits ABOVE search input,
+    //     tap "CSV / List" to jump directly to /add?tab=csv, paste 1 duplicate + 1 new book, and commit
+    const desktopViewport = page.viewportSize() ?? {width: 1280, height: 720};
+    await page.setViewportSize({width: 390, height: 844});
+    await page.getByRole('button', {name: /^(Add|Add Books)$/i}).click();
+    await expect(page.getByTestId('quick-add-book-dialog')).toBeVisible();
+
+    const modeStrip = page.getByTestId('quick-add-mode-strip');
+    const quickSearchInput = page.getByPlaceholder(
+      /Search by title, author, or ISBN/i,
+    );
+    await expect(modeStrip).toBeVisible();
+    await expect(quickSearchInput).toBeVisible();
+    await page.evaluate(async () => {
+      if (typeof document.getAnimations === 'function') {
+        await Promise.all(
+          document.getAnimations().map(anim => anim.finished.catch(() => {})),
+        );
+      }
+    });
+
+    const stripBox = await modeStrip.boundingBox();
+    const inputBox = await quickSearchInput.boundingBox();
+    const manualChipBox = await page
+      .getByTestId('quick-add-mode-manual')
+      .boundingBox();
+    expect(stripBox).not.toBeNull();
+    expect(inputBox).not.toBeNull();
+    expect(manualChipBox).not.toBeNull();
+    // Mode strip must sit in the top safe zone above both the search field and mobile virtual keyboards,
+    // and all 5 mode pills (through Manual) must fit visibly within the 390px viewport width.
+    expect(stripBox!.y).toBeLessThan(inputBox!.y);
+    expect(stripBox!.y + stripBox!.height).toBeLessThan(260);
+    expect(manualChipBox!.x + manualChipBox!.width).toBeLessThanOrEqual(390);
+
+    await page.getByTestId('quick-add-mode-csv').click();
+    await expect(page).toHaveURL(
+      new RegExp(`/library/${libraryId}/add\\?tab=csv`),
+    );
+
+    await page.getByTestId('bulk-import-tab-paste').click();
+    await page
+      .getByTestId('bulk-import-paste-textarea')
+      .fill(
+        'The Left Hand of Darkness — Ursula K. Le Guin\nInvisible Cities — Italo Calvino',
+      );
+    await page.getByTestId('bulk-import-paste-submit').click();
+
+    await expect(page.getByText('Found 2 Books')).toBeVisible();
+    await expect(
+      page.getByTestId('extracted-duplicates-summary'),
+    ).toContainText('1 already in library');
+    // Only the 1 non-duplicate book is pre-selected by default
+    await page.getByRole('button', {name: /Add Selected \(1\)/i}).click();
+    await expect(page.getByText('Found 1 Book')).toBeVisible();
+
+    await page.setViewportSize(desktopViewport);
+    await page
+      .getByRole('link', {
+        name: /Back to Study Reference Shelf|Back to Library/i,
+      })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`/library/${libraryId}$`));
+    await expect(
+      page.getByRole('heading', {name: /Invisible Cities/i}).first(),
+    ).toBeVisible();
+
     const bookHeading = page
       .getByRole('heading', {name: /The Left Hand of Darkness/i})
       .first();

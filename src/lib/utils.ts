@@ -5,6 +5,11 @@ import {
 } from '../types';
 import {clsx, type ClassValue} from 'clsx';
 import {extendTailwindMerge} from 'tailwind-merge';
+import {
+  normalizeAuthorForDedupe,
+  normalizeIsbnForDedupe,
+  normalizeTitleForDedupe,
+} from './duplicateDetection';
 import {normalizeIsbn} from './isbn';
 
 const customTwMerge = extendTailwindMerge({
@@ -340,30 +345,77 @@ export function normalizeBookDetails(raw: GenericBookInput): BookDetails {
   };
 }
 
-export function isDuplicateBook(
-  newBook: {isbn?: string; title: string; author: string},
-  existingBooks: Array<{isbn?: string; title: string; author: string}>,
-): boolean {
-  const cleanNewIsbn = normalizeIsbn(newBook.isbn || '');
-  const cleanNewTitle = normalizeTitle(newBook.title).toLowerCase();
-  const cleanNewAuthor = normalizeName(newBook.author).toLowerCase();
+function extractIsbn9Stem(cleanIsbn: string): string {
+  if (cleanIsbn.length === 13 && cleanIsbn.startsWith('978')) {
+    return cleanIsbn.slice(3, 12);
+  }
+  if (cleanIsbn.length === 10) {
+    return cleanIsbn.slice(0, 9);
+  }
+  return '';
+}
 
-  return existingBooks.some(b => {
-    const cleanExistingIsbn = normalizeIsbn(b.isbn || '');
-    const cleanExistingTitle = normalizeTitle(b.title).toLowerCase();
-    const cleanExistingAuthor = normalizeName(b.author).toLowerCase();
+export function findExistingBookMatch<
+  T extends {isbn?: string; title: string; author: string},
+>(
+  newBook: {isbn?: string; title: string; author: string},
+  existingBooks: readonly T[],
+): T | undefined {
+  const cleanNewIsbn = normalizeIsbnForDedupe(newBook.isbn || '');
+  const newIsbnStem = extractIsbn9Stem(cleanNewIsbn);
+  const fullNewTitle = normalizeTitleForDedupe(newBook.title, false);
+  const coreNewTitle = normalizeTitleForDedupe(newBook.title, true);
+  const cleanNewAuthor = normalizeAuthorForDedupe(newBook.author);
+  const isUnknownNewAuthor =
+    !cleanNewAuthor || cleanNewAuthor === 'unknown author';
+
+  return existingBooks.find(b => {
+    const cleanExistingIsbn = normalizeIsbnForDedupe(b.isbn || '');
+    const existingIsbnStem = extractIsbn9Stem(cleanExistingIsbn);
 
     const hasSameIsbn =
-      cleanExistingIsbn.length >= 10 &&
-      cleanNewIsbn.length >= 10 &&
-      cleanExistingIsbn === cleanNewIsbn;
+      (cleanExistingIsbn.length >= 10 &&
+        cleanNewIsbn.length >= 10 &&
+        cleanExistingIsbn === cleanNewIsbn) ||
+      (newIsbnStem.length === 9 &&
+        existingIsbnStem.length === 9 &&
+        existingIsbnStem === newIsbnStem);
 
-    const hasSameTitleAndAuthor =
-      cleanExistingTitle === cleanNewTitle &&
-      cleanExistingAuthor === cleanNewAuthor;
+    if (hasSameIsbn) {
+      return true;
+    }
 
-    return hasSameIsbn || (cleanNewTitle && hasSameTitleAndAuthor);
+    const fullExistingTitle = normalizeTitleForDedupe(b.title, false);
+    const coreExistingTitle = normalizeTitleForDedupe(b.title, true);
+    const cleanExistingAuthor = normalizeAuthorForDedupe(b.author);
+    const isUnknownExistingAuthor =
+      !cleanExistingAuthor || cleanExistingAuthor === 'unknown author';
+
+    const titleMatches =
+      (fullNewTitle.length > 0 && fullExistingTitle === fullNewTitle) ||
+      (coreNewTitle.length >= 3 && coreExistingTitle === coreNewTitle);
+
+    if (!titleMatches) {
+      return false;
+    }
+
+    if (isUnknownNewAuthor && isUnknownExistingAuthor) {
+      return fullNewTitle.length > 0 && fullExistingTitle === fullNewTitle;
+    }
+
+    return (
+      !isUnknownNewAuthor &&
+      !isUnknownExistingAuthor &&
+      cleanExistingAuthor === cleanNewAuthor
+    );
   });
+}
+
+export function isDuplicateBook(
+  newBook: {isbn?: string; title: string; author: string},
+  existingBooks: ReadonlyArray<{isbn?: string; title: string; author: string}>,
+): boolean {
+  return Boolean(findExistingBookMatch(newBook, existingBooks));
 }
 
 export function filterDuplicateBooks(

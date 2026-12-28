@@ -1,18 +1,23 @@
-import {useState, useRef, useEffect} from 'react';
-import {BookPlus, Loader2, X} from 'lucide-react';
+import {useMemo, useState} from 'react';
+import {BookPlus, Check, Loader2, Pencil, X} from 'lucide-react';
 import {
   toTitleCase,
   cn,
   triggerHaptics,
   filterDuplicateBooks,
+  isDuplicateBook,
   normalizeBookDetails,
 } from '../../lib/utils';
 import {toast} from 'sonner';
+import {Badge} from '../ui/badge';
 import {Checkbox} from '../ui/checkbox';
 import {Button} from '../ui/button';
+import {Input} from '../ui/input';
+import {MonographCoverFallback} from '../book/MonographCoverFallback';
 import {type BookDetails} from '../../types';
 
-interface ExtractedBook {
+export interface ExtractedBook {
+  rowId?: string;
   title: string;
   author: string;
   isbn?: string;
@@ -20,14 +25,14 @@ interface ExtractedBook {
   subgenres?: string[];
   isCustomPrimary?: boolean;
   format?: 'physical' | 'digital';
+  coverUrl?: string;
   spineImageUrl?: string;
+  publishedDate?: string;
 }
 
-interface ExtractedBooksTableProps {
-  extractedBooks: ExtractedBook[];
-  setExtractedBooks: (
-    books: ExtractedBook[] | ((prev: ExtractedBook[]) => ExtractedBook[]),
-  ) => void;
+interface ExtractedBooksTableProps<T extends ExtractedBook = ExtractedBook> {
+  extractedBooks: T[];
+  setExtractedBooks: (books: T[] | ((prev: T[]) => T[])) => void;
   selectedExtracted: Set<string>;
   setSelectedExtracted: (
     set: Set<string> | ((prev: Set<string>) => Set<string>),
@@ -37,9 +42,18 @@ interface ExtractedBooksTableProps {
   csvFormat: 'physical' | 'digital';
   addBooks: (books: BookDetails[]) => Promise<BookDetails[] | void | undefined>;
   mode?: 'library' | 'reading';
+  destination?: 'shelf' | 'staging';
 }
 
-export function ExtractedBooksTable({
+export function getExtractedRowKey(book: {
+  rowId?: string;
+  title: string;
+  author: string;
+}): string {
+  return book.rowId || `${book.title}::${book.author}`;
+}
+
+export function ExtractedBooksTable<T extends ExtractedBook>({
   extractedBooks,
   setExtractedBooks,
   selectedExtracted,
@@ -49,67 +63,114 @@ export function ExtractedBooksTable({
   csvFormat,
   addBooks,
   mode = 'library',
-}: ExtractedBooksTableProps) {
+  destination = 'shelf',
+}: ExtractedBooksTableProps<T>) {
   const [isAddingAll, setIsAddingAll] = useState(false);
-  const [addProgress, setAddProgress] = useState<{
-    current: number;
-    total: number;
-    phase: 'metadata' | 'saving';
-  } | null>(null);
+  const [editingRowKey, setEditingRowKey] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editAuthor, setEditAuthor] = useState('');
 
-  const isMounted = useRef(true);
+  const duplicateKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const book of extractedBooks) {
+      if (isDuplicateBook(book, existingBooks)) {
+        keys.add(getExtractedRowKey(book));
+      }
+    }
+    return keys;
+  }, [existingBooks, extractedBooks]);
 
-  useEffect(() => {
-    return () => {
-      isMounted.current = false;
-    };
-  }, []);
+  const allSelected =
+    extractedBooks.length > 0 &&
+    extractedBooks.every(b => selectedExtracted.has(getExtractedRowKey(b)));
+  const someSelected =
+    extractedBooks.length > 0 &&
+    extractedBooks.some(b => selectedExtracted.has(getExtractedRowKey(b))) &&
+    !allSelected;
 
   const toggleSelectAll = () => {
-    if (
-      selectedExtracted.size === extractedBooks.length &&
-      extractedBooks.length > 0
-    ) {
+    if (allSelected) {
       setSelectedExtracted(new Set());
     } else {
       setSelectedExtracted(
-        new Set(extractedBooks.map(b => `${b.title}::${b.author}`)),
+        new Set(extractedBooks.map(b => getExtractedRowKey(b))),
       );
     }
   };
 
-  const toggleSelect = (book: {title: string; author: string}) => {
-    const id = `${book.title}::${book.author}`;
+  const handleSelectUniqueOnly = () => {
+    setSelectedExtracted(
+      new Set(
+        extractedBooks
+          .map(b => getExtractedRowKey(b))
+          .filter(key => !duplicateKeys.has(key)),
+      ),
+    );
+  };
+
+  const toggleSelect = (book: ExtractedBook) => {
+    const id = getExtractedRowKey(book);
     setSelectedExtracted(prev => {
-      const newSelected = new Set(prev);
-      if (newSelected.has(id)) {
-        newSelected.delete(id);
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
       } else {
-        newSelected.add(id);
+        next.add(id);
       }
-      return newSelected;
+      return next;
     });
   };
 
+  const startEditingRow = (book: ExtractedBook) => {
+    setEditingRowKey(getExtractedRowKey(book));
+    setEditTitle(book.title);
+    setEditAuthor(book.author);
+  };
+
+  const saveEditedRow = (originalBook: T) => {
+    const trimmedTitle = editTitle.trim();
+    const trimmedAuthor = editAuthor.trim() || 'Unknown Author';
+    if (!trimmedTitle) {
+      toast.error('Title cannot be empty.');
+      return;
+    }
+    const oldKey = getExtractedRowKey(originalBook);
+    const updatedBook: T = {
+      ...originalBook,
+      title: trimmedTitle,
+      author: trimmedAuthor,
+    };
+    const newKey = getExtractedRowKey(updatedBook);
+
+    setExtractedBooks(prev =>
+      prev.map(item =>
+        getExtractedRowKey(item) === oldKey ? updatedBook : item,
+      ),
+    );
+    if (oldKey !== newKey) {
+      setSelectedExtracted(prev => {
+        const next = new Set(prev);
+        if (next.has(oldKey)) {
+          next.delete(oldKey);
+          next.add(newKey);
+        }
+        return next;
+      });
+    }
+    setEditingRowKey(null);
+  };
+
   const handleAddSelectedExtracted = async () => {
+    const selectedBooks = extractedBooks.filter(book =>
+      selectedExtracted.has(getExtractedRowKey(book)),
+    );
+
+    if (selectedBooks.length === 0) {
+      return;
+    }
+
     setIsAddingAll(true);
     try {
-      const selectedBooks = extractedBooks.filter(book =>
-        selectedExtracted.has(`${book.title}::${book.author}`),
-      );
-
-      if (selectedBooks.length === 0) {
-        setIsAddingAll(false);
-        return;
-      }
-
-      setAddProgress({
-        current: 0,
-        total: selectedBooks.length,
-        phase: 'saving',
-      });
-
-      // Normalize and filter duplicate books
       const mappedBooksInput = selectedBooks.map(book => ({
         ...book,
         format: book.format || csvFormat,
@@ -117,7 +178,7 @@ export function ExtractedBooksTable({
 
       let booksToSave: BookDetails[];
 
-      if (!allowDuplicates) {
+      if (!allowDuplicates && destination !== 'staging') {
         const {unique, duplicatesFromInput} = filterDuplicateBooks(
           mappedBooksInput,
           existingBooks,
@@ -128,11 +189,10 @@ export function ExtractedBooksTable({
         if (duplicateCount > 0) {
           triggerHaptics([50, 100, 50]);
           toast.info(
-            `Skipped ${duplicateCount} duplicate book${duplicateCount === 1 ? '' : 's'}.`,
+            `Skipped ${duplicateCount} duplicate ${duplicateCount === 1 ? 'book' : 'books'}.`,
           );
         }
       } else {
-        // Just normalize all books to save
         booksToSave = mappedBooksInput.map(book => normalizeBookDetails(book));
       }
 
@@ -141,30 +201,23 @@ export function ExtractedBooksTable({
         toast.info(
           mode === 'reading'
             ? 'All selected books are already on your reading list.'
-            : 'All selected books are already in your library.',
+            : 'All selected books are already in this library.',
         );
-        setIsAddingAll(false);
-        setAddProgress(null);
         return;
       }
 
-      // Save to library via the hook
       await addBooks(booksToSave);
-
       triggerHaptics([30, 50, 30]);
 
-      // Clear added books from the table - THIS TRIGGERS UNMOUNT if table becomes empty
+      const committedKeys = new Set(
+        selectedBooks.map(b => getExtractedRowKey(b)),
+      );
       setExtractedBooks(prev =>
-        prev.filter(
-          b =>
-            !selectedBooks.some(
-              s => s.title === b.title && s.author === b.author,
-            ),
-        ),
+        prev.filter(b => !committedKeys.has(getExtractedRowKey(b))),
       );
       setSelectedExtracted(prev => {
         const next = new Set(prev);
-        selectedBooks.forEach(b => next.delete(`${b.title}::${b.author}`));
+        committedKeys.forEach(k => next.delete(k));
         return next;
       });
     } catch (e: unknown) {
@@ -172,93 +225,132 @@ export function ExtractedBooksTable({
       triggerHaptics([50, 100, 50]);
     } finally {
       setIsAddingAll(false);
-      setAddProgress(null);
     }
   };
 
+  const selectedCount = extractedBooks.reduce(
+    (acc, book) =>
+      acc + (selectedExtracted.has(getExtractedRowKey(book)) ? 1 : 0),
+    0,
+  );
+
+  const actionVerb =
+    destination === 'staging' ? 'Stage Selected' : 'Add Selected';
+
   return (
     <div className="w-full space-y-4">
-      <div className="flex flex-col gap-2 sticky top-[52px] sm:top-16 bg-surface/95 backdrop-blur-xl py-3 px-3 z-10 border-b border-outline-variant/40 rounded-xl">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="font-display text-lg sm:text-2xl font-bold text-on-surface tracking-tight">
-            Found {extractedBooks.length}{' '}
-            {extractedBooks.length === 1 ? 'Book' : 'Books'}
-          </h3>
-          <div className="flex gap-2 sm:gap-4 items-center">
-            <label className="hidden sm:flex items-center gap-2 text-sm font-bold text-on-surface cursor-pointer mr-2 hover:bg-surface-container-low/80 px-3 py-1.5 rounded-full transition-colors">
+      <div className="flex flex-col gap-2 sticky top-[52px] sm:top-16 bg-surface/95 backdrop-blur-md py-3 px-3.5 z-10 border border-outline-variant/50 rounded-xl shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-display text-base sm:text-xl font-semibold text-on-surface tracking-tight">
+              Found {extractedBooks.length}{' '}
+              {extractedBooks.length === 1 ? 'Book' : 'Books'}
+            </h3>
+            {duplicateKeys.size > 0 && (
+              <Badge
+                variant="outline"
+                size="sm"
+                data-testid="extracted-duplicates-summary"
+                className="font-sans text-xs"
+              >
+                {duplicateKeys.size} already{' '}
+                {mode === 'reading' ? 'tracked' : 'in library'}
+              </Badge>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-sans font-semibold text-on-surface cursor-pointer hover:bg-surface-container-low px-2.5 py-1.5 rounded-lg transition-colors select-none">
               <Checkbox
                 checked={
-                  selectedExtracted.size === extractedBooks.length &&
-                  extractedBooks.length > 0
+                  allSelected ? true : someSelected ? 'indeterminate' : false
                 }
                 onCheckedChange={toggleSelectAll}
                 aria-label="Select all"
               />
-              Select All
+              <span>Select All</span>
             </label>
+
+            {duplicateKeys.size > 0 &&
+              duplicateKeys.size < extractedBooks.length && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleSelectUniqueOnly}
+                  data-testid="extracted-select-new-only"
+                  className="rounded-lg text-xs h-8 px-2.5"
+                >
+                  New Only ({extractedBooks.length - duplicateKeys.size})
+                </Button>
+              )}
+
             <Button
+              type="button"
               variant="ghost"
               size="sm"
               onClick={() => {
                 setExtractedBooks([]);
                 setSelectedExtracted(new Set());
               }}
-              className="rounded-full text-on-surface-variant"
-              title="Clear & Upload Again"
+              className="rounded-lg text-on-surface-variant h-8 px-2.5"
+              title="Clear and start over"
             >
+              <X className="w-4 h-4 sm:mr-1" />
               <span className="hidden sm:inline">Clear</span>
-              <X className="sm:hidden" />
             </Button>
+
             <Button
-              onClick={handleAddSelectedExtracted}
-              disabled={isAddingAll || selectedExtracted.size === 0}
-              className="rounded-full shadow-sm hover:shadow-md transition-all gap-2"
+              type="button"
+              onClick={() => void handleAddSelectedExtracted()}
+              disabled={isAddingAll || selectedCount === 0}
+              className="rounded-lg font-sans font-semibold gap-1.5 h-9 px-3.5"
             >
               {isAddingAll ? (
-                <Loader2 className="animate-spin" size={16} />
+                <Loader2 className="animate-spin" size={15} />
               ) : (
-                <BookPlus size={16} strokeWidth={2.5} />
+                <BookPlus size={15} strokeWidth={2.25} />
               )}
-              <span className="hidden sm:inline">Add Selected </span>(
-              {selectedExtracted.size})
+              <span>
+                {actionVerb}{' '}
+                <span className="font-mono tabular-nums">
+                  ({selectedCount})
+                </span>
+              </span>
             </Button>
           </div>
         </div>
-        {addProgress !== null && (
-          <div className="w-full mt-2">
-            <div className="w-full bg-surface-container border border-outline-variant/40 rounded-full h-2 overflow-hidden">
-              <div
-                className="bg-primary h-full transition-all duration-300"
-                style={{
-                  width: `${(addProgress.current / addProgress.total) * 100}%`,
-                }}
-              />
-            </div>
-            <p className="text-xs text-on-surface-variant text-center mt-1.5 font-medium">
-              {addProgress.phase === 'metadata'
-                ? `Enriching details: ${addProgress.current} of ${addProgress.total} books...`
-                : `Saving ${addProgress.total} ${addProgress.total === 1 ? 'book' : 'books'} to your ${mode === 'reading' ? 'reading list' : 'library'}...`}
-            </p>
-          </div>
+
+        {isAddingAll && (
+          <p
+            role="status"
+            className="text-xs text-on-surface-variant font-sans font-medium pt-1 border-t border-outline-variant/30"
+          >
+            {destination === 'staging'
+              ? `Staging ${selectedCount} ${selectedCount === 1 ? 'book' : 'books'} for review…`
+              : `Saving ${selectedCount} ${selectedCount === 1 ? 'book' : 'books'} to your ${mode === 'reading' ? 'reading list' : 'library'}…`}
+          </p>
         )}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {extractedBooks.map((book, idx) => {
-          const isSelected = selectedExtracted.has(
-            `${book.title}::${book.author}`,
-          );
+          const rowKey = getExtractedRowKey(book);
+          const isSelected = selectedExtracted.has(rowKey);
+          const isDuplicate = duplicateKeys.has(rowKey);
+          const isEditing = editingRowKey === rowKey;
+
           return (
-            <label
-              key={idx}
+            <div
+              key={rowKey}
               className={cn(
-                'bg-surface-container-low/60 p-3 sm:p-5 rounded-2xl sm:rounded-3xl border transition-all cursor-pointer flex gap-3 sm:gap-4',
+                'p-3.5 rounded-xl border transition-colors flex gap-3 items-start',
                 isSelected
-                  ? 'border-primary shadow-md bg-surface ring-1 ring-primary/20'
-                  : 'border-outline-variant/40 shadow-elevation-1 hover:shadow-md hover:border-outline-variant/80',
+                  ? 'border-primary bg-surface ring-1 ring-primary/20 shadow-2xs'
+                  : 'border-outline-variant/45 bg-surface-container-low/55 hover:border-outline-variant/80',
               )}
             >
-              <div className="pt-0.5 sm:pt-1">
+              <div className="pt-0.5">
                 <Checkbox
                   checked={isSelected}
                   onCheckedChange={() => toggleSelect(book)}
@@ -266,42 +358,129 @@ export function ExtractedBooksTable({
                   className="mt-0.5"
                 />
               </div>
-              {book.spineImageUrl && (
+
+              {book.spineImageUrl ? (
                 <img
                   src={book.spineImageUrl}
                   alt=""
                   aria-hidden="true"
                   referrerPolicy="no-referrer"
-                  className="w-3.5 sm:w-4 h-12 sm:h-14 rounded-[2px] object-cover border border-outline-variant/60 shadow-2xs shrink-0 self-center"
+                  className="w-4 h-14 rounded-xs object-cover border border-outline-variant/60 shadow-2xs shrink-0 self-center"
+                />
+              ) : (
+                <MonographCoverFallback
+                  title={book.title}
+                  author={book.author}
+                  publishedYear={book.publishedDate}
+                  variant="compact"
+                  className="w-10 h-14 rounded-xs shrink-0"
                 />
               )}
+
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <h4
-                    className="font-display font-semibold text-sm sm:text-base text-on-surface line-clamp-2 leading-snug tracking-tight"
-                    title={book.title}
+                {isEditing ? (
+                  <div className="space-y-2">
+                    <Input
+                      value={editTitle}
+                      onChange={e => setEditTitle(e.target.value)}
+                      aria-label="Edit book title"
+                      placeholder="Book title"
+                      data-testid={`extracted-edit-title-${idx}`}
+                      className="h-8 text-xs rounded-md bg-surface"
+                    />
+                    <Input
+                      value={editAuthor}
+                      onChange={e => setEditAuthor(e.target.value)}
+                      aria-label="Edit book author"
+                      placeholder="Author"
+                      data-testid={`extracted-edit-author-${idx}`}
+                      className="h-8 text-xs rounded-md bg-surface"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => saveEditedRow(book)}
+                        data-testid={`extracted-save-edit-${idx}`}
+                        className="rounded-md h-7 px-2.5 text-xs gap-1"
+                      >
+                        <Check className="w-3 h-3" />
+                        <span>Save</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setEditingRowKey(null)}
+                        className="rounded-md h-7 px-2 text-xs"
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    onClick={() => toggleSelect(book)}
+                    className="cursor-pointer select-none"
                   >
-                    {toTitleCase(book.title)}
-                  </h4>
-                </div>
-                <p
-                  className="text-on-surface-variant text-xs sm:text-sm truncate mt-0.5 font-medium"
-                  title={book.author}
-                >
-                  {toTitleCase(book.author)}
-                </p>
-                {book.isbn && book.isbn !== 'null' && (
-                  <p className="text-outline text-xs mt-1.5 font-mono font-medium">
-                    ISBN: {book.isbn}
-                  </p>
-                )}
-                {book.primaryGenre && (
-                  <p className="text-on-surface-variant text-xs mt-2 font-bold bg-surface-variant inline-block px-2.5 py-1 rounded-full border border-outline-variant/30">
-                    {book.primaryGenre}
-                  </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h4
+                        className="font-display font-semibold text-sm sm:text-base text-on-surface line-clamp-2 leading-snug tracking-tight"
+                        title={book.title}
+                      >
+                        {toTitleCase(book.title)}
+                      </h4>
+                      {isDuplicate && (
+                        <Badge
+                          variant="outline"
+                          size="sm"
+                          data-testid="extracted-duplicate-badge"
+                          className="text-[11px] font-sans"
+                        >
+                          {mode === 'reading'
+                            ? 'On Reading List'
+                            : 'Already in Library'}
+                        </Badge>
+                      )}
+                    </div>
+                    <p
+                      className="text-on-surface-variant text-xs sm:text-sm truncate mt-0.5 font-medium"
+                      title={book.author}
+                    >
+                      {toTitleCase(book.author)}
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                      {book.isbn && book.isbn !== 'null' && (
+                        <span className="text-outline text-xs font-mono tabular-nums font-medium">
+                          ISBN {book.isbn}
+                        </span>
+                      )}
+                      {book.primaryGenre && (
+                        <Badge
+                          variant="secondary"
+                          size="sm"
+                          className="text-[11px] font-sans"
+                        >
+                          {book.primaryGenre}
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
-            </label>
+
+              {!isEditing && (
+                <button
+                  type="button"
+                  onClick={() => startEditingRow(book)}
+                  aria-label={`Edit ${book.title}`}
+                  data-testid={`edit-extracted-row-${idx}`}
+                  className="p-1.5 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors shrink-0 cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           );
         })}
       </div>

@@ -1,5 +1,11 @@
 import {describe, it, expect, vi} from 'vitest';
-import {toTitleCase, formatCompactNumber, triggerHaptics} from './utils';
+import {
+  toTitleCase,
+  formatCompactNumber,
+  triggerHaptics,
+  findExistingBookMatch,
+  isDuplicateBook,
+} from './utils';
 
 describe('utils', () => {
   describe('toTitleCase', () => {
@@ -67,6 +73,59 @@ describe('utils', () => {
 
       triggerHaptics(18);
       expect(vibrateMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findExistingBookMatch & isDuplicateBook', () => {
+    const shelf = [
+      {
+        id: '1',
+        title: 'The Odyssey',
+        author: 'Homer',
+        isbn: '0140449132',
+      },
+      {
+        id: '2',
+        title: 'Dune: Deluxe Collector Edition',
+        author: 'Frank Herbert',
+        isbn: '',
+      },
+      {
+        id: '3',
+        title: 'Selected Poems',
+        author: 'Emily Dickinson',
+        isbn: '',
+      },
+    ];
+
+    it('matches ISBN-13 (978...) against corresponding ISBN-10 on shelf', () => {
+      const hit = findExistingBookMatch(
+        {
+          title: 'Odyssey (Penguin Classics)',
+          author: 'Homer',
+          isbn: '978-0-14-044913-6',
+        },
+        shelf,
+      );
+      expect(hit?.id).toBe('1');
+      expect(
+        isDuplicateBook(
+          {title: 'Different Title', author: 'Someone', isbn: '9780140449136'},
+          shelf,
+        ),
+      ).toBe(true);
+    });
+
+    it('matches core title without subtitle and "Last, First" author formatting', () => {
+      expect(
+        isDuplicateBook({title: 'Dune', author: 'Herbert, Frank'}, shelf),
+      ).toBe(true);
+    });
+
+    it('does not falsely flag distinct authors sharing a generic title', () => {
+      expect(
+        isDuplicateBook({title: 'Selected Poems', author: 'W.H. Auden'}, shelf),
+      ).toBe(false);
     });
   });
 });
