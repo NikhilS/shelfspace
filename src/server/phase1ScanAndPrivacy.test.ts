@@ -238,7 +238,7 @@ describe('Phase 1 Scan Elimination, LRU Cache Caps, Viewer PII Redaction & Stora
     expect(orchestrator.getCoverValidityCacheSizeForTesting()).toBe(4);
   });
 
-  it('redacts collaborator email maps and collaboratorEmails for viewers while preserving full maps for owners/editors', async () => {
+  it('redacts peer collaborator email maps and collaboratorEmails for viewers and editors while preserving full maps for owners', async () => {
     fake.seedDoc('libraries/lib-shared', {
       name: 'Book Club',
       ownerId: 'u-owner',
@@ -285,8 +285,15 @@ describe('Phase 1 Scan Elimination, LRU Cache Caps, Viewer PII Redaction & Stora
       'editor@example.com',
       'lib-shared',
     );
-    expect(Object.keys(editorGet.access || {})).toContain('owner@example.com');
-    expect(Object.keys(editorGet.access || {})).toContain(
+    expect(editorGet.access).toEqual({'editor@example.com': 'editor'});
+
+    const ownerGet = await libraryService.getLibrary(
+      'u-owner',
+      'owner@example.com',
+      'lib-shared',
+    );
+    expect(Object.keys(ownerGet.access || {})).toContain('owner@example.com');
+    expect(Object.keys(ownerGet.access || {})).toContain(
       'secret-member@example.com',
     );
   });

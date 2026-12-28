@@ -1,5 +1,5 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {render, screen, fireEvent} from '@testing-library/react';
+import {render, screen, fireEvent, waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {LibrarySettingsDialogs} from './LibrarySettingsDialogs';
 import type {Library} from '../../types';
@@ -54,15 +54,23 @@ vi.mock('../../lib/trpc', () => ({
                 email: 'pending@example.com',
                 role: 'viewer',
                 allowlistStatus: 'pending_approval',
+                inviteStatus: 'pending',
               },
               {
                 email: 'active@example.com',
                 role: 'editor',
                 allowlistStatus: 'approved',
+                inviteStatus: 'active',
               },
             ],
           },
           refetch: mockRefetchCollaborators,
+        }),
+      },
+      listKnownCollaborators: {
+        useQuery: () => ({
+          data: {contacts: []},
+          isLoading: false,
         }),
       },
     },
@@ -272,5 +280,47 @@ describe('LibrarySettingsModals', () => {
     expect(screen.getByText('Collection Name')).toBeInTheDocument();
     expect(screen.queryByText('Export Data')).not.toBeInTheDocument();
     expect(screen.queryByText('Danger Zone')).not.toBeInTheDocument();
+  });
+
+  it('renders Shared Library details and two-step Leave Shared Library confirmation for non-owners', async () => {
+    const handleLeaveLibrary = vi.fn().mockResolvedValue(undefined);
+    const setIsSettingsOpen = vi.fn();
+
+    render(
+      <MemoryRouter>
+        <LibrarySettingsDialogs
+          isSettingsOpen={true}
+          setIsSettingsOpen={setIsSettingsOpen}
+          isAdvancedSettingsOpen={false}
+          setIsAdvancedSettingsOpen={vi.fn()}
+          libraryToDelete={false}
+          setLibraryToDelete={vi.fn()}
+          library={sampleLibrary}
+          isOwner={false}
+          canEdit={true}
+          isAdmin={false}
+          addShareEmail={vi.fn()}
+          handleRemoveShare={vi.fn()}
+          handleLeaveLibrary={handleLeaveLibrary}
+          handleDeleteLibrary={vi.fn()}
+          confirmDeleteLibrary={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole('heading', {name: /Shared Library/i}),
+    ).toBeInTheDocument();
+    expect(screen.getByText('System Admin')).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', {name: /Leave Shared Library/i}),
+    );
+    fireEvent.click(screen.getByRole('button', {name: /Confirm Leave/i}));
+
+    await waitFor(() => {
+      expect(handleLeaveLibrary).toHaveBeenCalledTimes(1);
+      expect(setIsSettingsOpen).toHaveBeenCalledWith(false);
+    });
   });
 });

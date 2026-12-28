@@ -2,7 +2,10 @@ import type * as libraryServiceModule from '../../services/library';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {libraryRouter} from './library';
 import {
+  acceptLibraryInvite,
   getUserLibraries,
+  leaveLibrary,
+  listKnownCollaborators,
   upsertCollaborator,
   listAllowedDuplicates,
   allowDuplicateGroup,
@@ -24,6 +27,9 @@ vi.mock('../../services/library', async importOriginal => {
     resetMetadata: vi.fn(),
     upsertCollaborator: vi.fn(),
     removeCollaborator: vi.fn(),
+    acceptLibraryInvite: vi.fn(),
+    leaveLibrary: vi.fn(),
+    listKnownCollaborators: vi.fn(),
     getCollaboratorStatuses: vi.fn(),
     listAllowedDuplicates: vi.fn(),
     allowDuplicateGroup: vi.fn(),
@@ -101,6 +107,7 @@ describe('libraryRouter', () => {
       email: 'friend@example.com',
       role: 'viewer',
       allowlistStatus: 'pending_approval',
+      inviteStatus: 'pending',
     });
 
     const caller = libraryRouter.createCaller(mockCtx);
@@ -122,9 +129,63 @@ describe('libraryRouter', () => {
       'lib-1',
       'friend@example.com',
       'viewer',
-      {skipAccessCheck: true},
+      {
+        skipAccessCheck: true,
+        callerIsAdmin: true,
+        callerDisplayName: undefined,
+      },
     );
     expect(res.allowlistStatus).toBe('pending_approval');
+  });
+
+  it('delegates acceptInvite, leave, and listKnownCollaborators to LibraryService', async () => {
+    vi.mocked(acceptLibraryInvite).mockResolvedValueOnce({
+      success: true,
+      libraryId: 'lib-1',
+      role: 'editor',
+      inviteStatus: 'active',
+    });
+    vi.mocked(leaveLibrary).mockResolvedValueOnce({
+      success: true,
+      libraryId: 'lib-1',
+    });
+    vi.mocked(listKnownCollaborators).mockResolvedValueOnce({
+      contacts: [{email: 'partner@example.com', displayName: 'Partner'}],
+    });
+
+    const caller = libraryRouter.createCaller(mockCtx);
+    await expect(caller.acceptInvite({libraryId: 'lib-1'})).resolves.toEqual({
+      success: true,
+      libraryId: 'lib-1',
+      role: 'editor',
+      inviteStatus: 'active',
+    });
+    expect(acceptLibraryInvite).toHaveBeenCalledWith(
+      'user-123',
+      SUPERADMIN_EMAIL,
+      'lib-1',
+    );
+
+    await expect(caller.leave({libraryId: 'lib-1'})).resolves.toEqual({
+      success: true,
+      libraryId: 'lib-1',
+    });
+    expect(leaveLibrary).toHaveBeenCalledWith(
+      'user-123',
+      SUPERADMIN_EMAIL,
+      'lib-1',
+    );
+
+    await expect(
+      caller.listKnownCollaborators({excludeLibraryId: 'lib-1'}),
+    ).resolves.toEqual({
+      contacts: [{email: 'partner@example.com', displayName: 'Partner'}],
+    });
+    expect(listKnownCollaborators).toHaveBeenCalledWith(
+      'user-123',
+      SUPERADMIN_EMAIL,
+      {excludeLibraryId: 'lib-1'},
+    );
   });
 
   it('calls LibraryService.listAllowedDuplicates and allowDuplicateGroup with correct libraryId and bookIds', async () => {

@@ -23,6 +23,7 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
       canDeleteBook: false,
       canDeleteLibrary: false,
       canView: false,
+      isPendingInvite: false,
     });
     expect(
       getAccessFromLibrary(makeLibrary(), undefined, 'u1@example.com'),
@@ -33,6 +34,7 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
       canDeleteBook: false,
       canDeleteLibrary: false,
       canView: false,
+      isPendingInvite: false,
     });
   });
 
@@ -49,6 +51,7 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
       canDeleteBook: true,
       canDeleteLibrary: true,
       canView: true,
+      isPendingInvite: false,
     });
   });
 
@@ -72,6 +75,7 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
       canDeleteBook: true,
       canDeleteLibrary: false,
       canView: true,
+      isPendingInvite: false,
     });
 
     const viewerAccess = getAccessFromLibrary(
@@ -86,6 +90,7 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
       canDeleteBook: false,
       canDeleteLibrary: false,
       canView: true,
+      isPendingInvite: false,
     });
   });
 
@@ -102,6 +107,7 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
       canDeleteBook: true,
       canDeleteLibrary: true,
       canView: true,
+      isPendingInvite: false,
     });
 
     const viewerFallback = getAccessFromLibrary(
@@ -131,6 +137,27 @@ describe('getAccessFromLibrary client RBAC helper suite', () => {
       canDeleteBook: true,
       canDeleteLibrary: true,
       canView: true,
+      isPendingInvite: false,
+    });
+  });
+
+  it('locks write permissions when inviteStatus is pending while preserving read-only preview', () => {
+    const pendingEditor = getAccessFromLibrary(
+      makeLibrary({
+        callerRole: 'editor',
+        inviteStatus: 'pending',
+      }),
+      'collab-pending',
+      'pending-editor@example.com',
+    );
+    expect(pendingEditor).toEqual({
+      role: 'editor',
+      isOwner: false,
+      canEdit: false,
+      canDeleteBook: false,
+      canDeleteLibrary: false,
+      canView: true,
+      isPendingInvite: true,
     });
   });
 });

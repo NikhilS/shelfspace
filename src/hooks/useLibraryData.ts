@@ -6,6 +6,10 @@ import {getFirestoreTime} from '../lib/utils';
 import {drainSyncChangesPages} from '../lib/enrichmentSseClient';
 import {markLibraryVisited} from '../components/layout/SuspenseFallbackRouter';
 import {
+  isRevokedLibraryError,
+  purgeRevokedLibraryCache,
+} from '../lib/libraryCacheEviction';
+import {
   selectLibraryBooks,
   useEntityCacheStore,
 } from '../stores/entityCacheStore';
@@ -140,6 +144,17 @@ export function useLibraryData(
     },
   );
 
+  const isRevoked = Boolean(
+    (libraryQuery.isError && isRevokedLibraryError(libraryQuery.error)) ||
+    (booksQuery.isError && isRevokedLibraryError(booksQuery.error)),
+  );
+
+  useEffect(() => {
+    if (isRevoked && libraryId) {
+      purgeRevokedLibraryCache(libraryId, utilsRef.current);
+    }
+  }, [isRevoked, libraryId]);
+
   const [completedDrainKey, setCompletedDrainKey] = useState<string>('');
   const [isDrainingCursor, setIsDrainingCursor] = useState(false);
   const [drainEpoch, setDrainEpoch] = useState(0);
@@ -149,6 +164,9 @@ export function useLibraryData(
   });
 
   const baseBooks = useMemo(() => {
+    if (isRevoked) {
+      return [];
+    }
     if (!booksQuery.data) {
       if (libraryId) {
         return selectLibraryBooks(useEntityCacheStore.getState(), libraryId);
@@ -163,7 +181,7 @@ export function useLibraryData(
       return (raw as {books: Book[]}).books;
     }
     return [];
-  }, [booksQuery.data, libraryId]);
+  }, [booksQuery.data, isRevoked, libraryId]);
 
   const initialNextCursor = useMemo(() => {
     const raw = booksQuery.data;
@@ -444,6 +462,10 @@ export function useLibraryData(
               fallbackInvalidateOnFailure: false,
             });
           } catch (err) {
+            if (isRevokedLibraryError(err)) {
+              purgeRevokedLibraryCache(libraryId, utilsRef.current);
+              return;
+            }
             console.warn(
               `[useLibraryData] Warm delta sync failed for library '${libraryId}':`,
               err,
@@ -522,6 +544,9 @@ export function useLibraryData(
   const isPaginating = isDrainingCursor || !isCursorExhausted;
 
   const library = useMemo(() => {
+    if (isRevoked) {
+      return null;
+    }
     const rawLib: Library | null = libraryQuery.data ?? cachedLibrary ?? null;
     if (!rawLib) {
       return null;
@@ -545,6 +570,7 @@ export function useLibraryData(
     }
     return rawLib;
   }, [
+    isRevoked,
     libraryQuery.data,
     cachedLibrary,
     isPaginating,

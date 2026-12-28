@@ -1,6 +1,11 @@
+import {useEffect} from 'react';
 import {useAuth} from '../stores/authStore';
 import {trpc} from '../lib/trpc';
 import {getAccessFromLibrary} from '../lib/permissions';
+import {
+  isRevokedLibraryError,
+  purgeRevokedLibraryCache,
+} from '../lib/libraryCacheEviction';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
 import {type Library} from '../types';
 
@@ -64,6 +69,16 @@ export function useLibraryPermissions(
     },
   );
 
+  const isRevoked = Boolean(
+    libraryQuery?.isError && isRevokedLibraryError(libraryQuery.error),
+  );
+
+  useEffect(() => {
+    if (isRevoked && libraryId) {
+      purgeRevokedLibraryCache(libraryId, utils);
+    }
+  }, [isRevoked, libraryId, utils]);
+
   if (isUserVirtualShelf) {
     return {
       canEdit: true,
@@ -71,18 +86,21 @@ export function useLibraryPermissions(
       canDeleteBook: true,
       canDeleteLibrary: false,
       canView: true,
+      isPendingInvite: false,
       role: 'owner' as const,
       loading: false,
       isError: false,
     };
   }
 
-  const resolvedFromLibrary = libraryQuery?.data
-    ? getAccessFromLibrary(libraryQuery.data, userId, email)
-    : undefined;
+  const resolvedFromLibrary =
+    !isRevoked && libraryQuery?.data
+      ? getAccessFromLibrary(libraryQuery.data, userId, email)
+      : undefined;
 
-  const effective =
-    resolvedFromLibrary && resolvedFromLibrary.role
+  const effective = isRevoked
+    ? undefined
+    : resolvedFromLibrary && resolvedFromLibrary.role
       ? resolvedFromLibrary
       : cachedAccess && cachedAccess.role
         ? cachedAccess
@@ -93,7 +111,8 @@ export function useLibraryPermissions(
   const canEdit = effective?.canEdit ?? false;
   const canDeleteBook = effective?.canDeleteBook ?? false;
   const canDeleteLibrary = effective?.canDeleteLibrary ?? false;
-  const canView = isOwner || canEdit || role === 'viewer';
+  const canView = effective?.canView ?? false;
+  const isPendingInvite = effective?.isPendingInvite ?? false;
   const isQueryLoading = Boolean(libraryQuery?.isLoading);
   const isError = Boolean(libraryQuery?.isError);
 
@@ -103,12 +122,14 @@ export function useLibraryPermissions(
     canDeleteBook,
     canDeleteLibrary,
     canView,
+    isPendingInvite,
     role,
     loading: Boolean(
       libraryId &&
       userId &&
       (isQueryLoading || isOptimisticShell) &&
-      !effective,
+      !effective &&
+      !isRevoked,
     ),
     isError,
   };

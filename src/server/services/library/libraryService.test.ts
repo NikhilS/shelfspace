@@ -1,6 +1,7 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {TRPCError} from '@trpc/server';
 import {
+  acceptLibraryInvite,
   libraryMetadataCache,
   verifyLibraryAccess,
   getUserLibraries,
@@ -8,6 +9,9 @@ import {
   createLibrary,
   upsertCollaborator,
   removeCollaborator,
+  leaveLibrary,
+  listKnownCollaborators,
+  resetShareRateLimitForTests,
   getLibrary,
   resetMetadata,
   uploadImage,
@@ -28,6 +32,7 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
     vi.restoreAllMocks();
     libraryMetadataCache.clear();
     clearAllowlistCache();
+    resetShareRateLimitForTests();
     const created = createFakeFirestore();
     fake = created.fake;
     vi.spyOn(adminModule, 'getAdminDb').mockReturnValue(created.db);
@@ -273,11 +278,51 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         'editor',
       );
       expect(upserted.allowlistStatus).toBe('approved');
+      expect(upserted.inviteStatus).toBe('pending');
       expect(
         fake.inspectDoc(`libraries/${created.id}`)?.collaboratorEmails,
       ).toEqual(
         expect.arrayContaining(['owner@example.com', 'friend@example.com']),
       );
+
+      // Pending invite stays out of default ['owned', 'shared'] shelves until accepted
+      const friendBeforeAccept = await getUserLibraries(
+        'friend_uid',
+        'Friend@Example.com',
+      );
+      expect(friendBeforeAccept.libraries).toHaveLength(0);
+
+      const pendingList = await getUserLibraries(
+        'friend_uid',
+        'Friend@Example.com',
+        ['pending_invites'],
+      );
+      expect(pendingList.libraries).toHaveLength(1);
+      expect(pendingList.libraries[0]).toMatchObject({
+        id: created.id,
+        callerRole: 'editor',
+        inviteStatus: 'pending',
+      });
+
+      // Read-only direct-link preview works while pending, but editor writes are blocked
+      await expect(
+        verifyLibraryAccess(
+          'friend_uid',
+          'Friend@Example.com',
+          created.id,
+          'viewer',
+        ),
+      ).resolves.toBe(true);
+      await expect(
+        verifyLibraryAccess(
+          'friend_uid',
+          'Friend@Example.com',
+          created.id,
+          'editor',
+        ),
+      ).rejects.toMatchObject({code: 'FORBIDDEN'});
+
+      await acceptLibraryInvite('friend_uid', 'Friend@Example.com', created.id);
 
       const friendLibs = await getUserLibraries(
         'friend_uid',
@@ -288,7 +333,17 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
         id: created.id,
         callerRole: 'editor',
         ownershipType: 'shared',
+        inviteStatus: 'active',
       });
+
+      await expect(
+        verifyLibraryAccess(
+          'friend_uid',
+          'Friend@Example.com',
+          created.id,
+          'editor',
+        ),
+      ).resolves.toBe(true);
 
       await removeCollaborator(
         'owner_1',
@@ -522,16 +577,19 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
           email: 'owner@example.com',
           role: 'owner',
           allowlistStatus: 'approved',
+          inviteStatus: 'active',
         },
         {
           email: 'approved@example.com',
           role: 'editor',
           allowlistStatus: 'approved',
+          inviteStatus: 'active',
         },
         {
           email: 'pending@example.com',
           role: 'viewer',
           allowlistStatus: 'pending_approval',
+          inviteStatus: 'active',
         },
       ]);
 
@@ -631,6 +689,196 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
       );
       expect(delRes.success).toBe(true);
       expect(recursiveDeleteSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Security & Collaboration Hardening (Redaction, Gmail Canonicalization, Virtual Shelves, Leave, Known Collaborators)', () => {
+    it('blocks sharing virtual_<uid> personal reading shelves', async () => {
+      await verifyLibraryAccess(
+        'u_personal',
+        'personal@example.com',
+        'virtual_u_personal',
+        'owner',
+      );
+
+      await expect(
+        upsertCollaborator(
+          'u_personal',
+          'personal@example.com',
+          'virtual_u_personal',
+          'friend@example.com',
+          'viewer',
+        ),
+      ).rejects.toMatchObject({code: 'BAD_REQUEST'});
+    });
+
+    it('redacts peer collaborator emails for both viewers and editors and sanitizes email-shaped ownerName', async () => {
+      fake.seedDoc('libraries/lib_redacted', {
+        name: 'Family Collection',
+        ownerId: 'owner_uid',
+        ownerName: 'nikhil.singhal@example.com',
+        access: {
+          'nikhil.singhal@example.com': 'owner',
+          'editor@example.com': 'editor',
+          'viewer@example.com': 'viewer',
+        },
+        collaboratorEmails: [
+          'nikhil.singhal@example.com',
+          'editor@example.com',
+          'viewer@example.com',
+        ],
+      });
+
+      const viewerLib = await getLibrary(
+        'viewer_uid',
+        'viewer@example.com',
+        'lib_redacted',
+      );
+      expect(viewerLib.access).toEqual({'viewer@example.com': 'viewer'});
+      expect(viewerLib.collaboratorCount).toBe(2);
+      expect(viewerLib.ownerName).toBe('nikhil.singhal');
+
+      const editorLib = await getLibrary(
+        'editor_uid',
+        'editor@example.com',
+        'lib_redacted',
+      );
+      expect(editorLib.access).toEqual({'editor@example.com': 'editor'});
+      expect(editorLib.collaboratorCount).toBe(2);
+      expect(editorLib.callerRole).toBe('editor');
+
+      const ownerLib = await getLibrary(
+        'owner_uid',
+        'nikhil.singhal@example.com',
+        'lib_redacted',
+      );
+      expect(ownerLib.access).toEqual({
+        'nikhil.singhal@example.com': 'owner',
+        'editor@example.com': 'editor',
+        'viewer@example.com': 'viewer',
+      });
+    });
+
+    it('auto-admits invited collaborator when callerIsAdmin is true, matches Gmail dot/googlemail aliases, and allows collaborator to leaveLibrary', async () => {
+      const created = await createLibrary(
+        'admin_owner',
+        'admin@example.com',
+        'Admin Curator',
+        {name: 'Admin Shared Shelf'},
+      );
+
+      const inviteRes = await upsertCollaborator(
+        'admin_owner',
+        'admin@example.com',
+        created.id,
+        'friend.reader@gmail.com',
+        'editor',
+        {callerIsAdmin: true, callerDisplayName: 'Admin Curator'},
+      );
+      expect(inviteRes.allowlistStatus).toBe('approved');
+      expect(
+        fake.inspectDoc('appSettings/allowlist/users/friend.reader@gmail.com'),
+      ).toMatchObject({
+        email: 'friend.reader@gmail.com',
+        role: 'user',
+      });
+
+      // Sign in as @googlemail.com without dots and accept invite
+      const acceptRes = await acceptLibraryInvite(
+        'friend_uid',
+        'friendreader@googlemail.com',
+        created.id,
+      );
+      expect(acceptRes.inviteStatus).toBe('active');
+
+      await expect(
+        verifyLibraryAccess(
+          'friend_uid',
+          'friendreader@googlemail.com',
+          created.id,
+          'editor',
+        ),
+      ).resolves.toBe(true);
+
+      // Owner cannot leave their own library
+      await expect(
+        leaveLibrary('admin_owner', 'admin@example.com', created.id),
+      ).rejects.toMatchObject({code: 'BAD_REQUEST'});
+
+      // Collaborator can leave cleanly
+      const leaveRes = await leaveLibrary(
+        'friend_uid',
+        'friendreader@googlemail.com',
+        created.id,
+      );
+      expect(leaveRes.success).toBe(true);
+      await expect(
+        verifyLibraryAccess(
+          'friend_uid',
+          'friendreader@googlemail.com',
+          created.id,
+          'viewer',
+        ),
+      ).rejects.toMatchObject({code: 'FORBIDDEN'});
+    });
+
+    it('hydrates known collaborators from owned shelves and active shared shelf owners without leaking peer viewers', async () => {
+      fake.seedDoc('users/u_partner', {
+        email: 'partner@example.com',
+        displayName: 'Priya Partner',
+        photoURL: 'https://images.example.com/priya.png',
+      });
+      fake.seedDoc('users/u_club_host', {
+        email: 'host@example.com',
+        displayName: 'Club Host',
+      });
+      fake.seedDoc('users/u_secret_peer', {
+        email: 'secret-peer@example.com',
+        displayName: 'Secret Peer',
+      });
+
+      fake.seedDoc('libraries/lib_mine', {
+        name: 'Home Library',
+        ownerId: 'u_me',
+        ownerName: 'Me',
+        access: {
+          'me@example.com': 'owner',
+          'partner@example.com': 'editor',
+        },
+        collaboratorEmails: ['me@example.com', 'partner@example.com'],
+      });
+
+      fake.seedDoc('libraries/lib_club', {
+        name: 'Neighborhood Book Club',
+        ownerId: 'u_club_host',
+        ownerName: 'Club Host',
+        access: {
+          'host@example.com': 'owner',
+          'me@example.com': 'viewer',
+          'secret-peer@example.com': 'viewer',
+        },
+        collaboratorEmails: [
+          'host@example.com',
+          'me@example.com',
+          'secret-peer@example.com',
+        ],
+      });
+
+      const known = await listKnownCollaborators('u_me', 'me@example.com');
+      expect(known.contacts).toEqual([
+        {
+          email: 'host@example.com',
+          displayName: 'Club Host',
+        },
+        {
+          email: 'partner@example.com',
+          displayName: 'Priya Partner',
+          photoURL: 'https://images.example.com/priya.png',
+        },
+      ]);
+      expect(
+        known.contacts.find(c => c.email === 'secret-peer@example.com'),
+      ).toBeUndefined();
     });
   });
 });

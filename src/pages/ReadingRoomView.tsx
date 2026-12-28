@@ -20,6 +20,7 @@ import {
 import {LibraryCard} from './reading-room/LibraryCard';
 import {LibrarySkeleton} from './reading-room/LibrarySkeleton';
 import {LibraryFilterControls} from './reading-room/LibraryFilterControls';
+import {PendingLibraryInvitesBanner} from './reading-room/PendingLibraryInvitesBanner';
 import {ReadingBento} from '../components/book/ReadingBento';
 import {useBookFilters} from '../hooks/useBookFilters';
 import {Button} from '../components/ui/button';
@@ -304,6 +305,8 @@ export function ReadingRoomView() {
     >
       <PullToSyncContainer disabled={!isOnline} onSync={handlePullSync}>
         <div className="layout-page-content space-y-12">
+          <PendingLibraryInvitesBanner enabled={isOnline} />
+
           {/* Tier 1: Personal Reading Room (Curated Bento Experience + Shared Workspace Tabs) */}
           <section aria-labelledby="reading-room-heading" className="space-y-6">
             <div className="layout-header border-none pb-0 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">

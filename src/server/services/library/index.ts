@@ -34,10 +34,16 @@ import {
   libraryMetadataCache,
 } from './libraryMetadataCache';
 import {
+  acceptLibraryInvite,
   captureLibraryAccess,
+  type CollaboratorStatusEntry,
   getCollaboratorStatuses,
   getVirtualLibraryId,
+  type KnownCollaboratorSuggestion,
+  leaveLibrary,
+  listKnownCollaborators,
   removeCollaborator,
+  resetShareRateLimitForTests,
   upsertCollaborator,
   verifyLibraryAccess,
 } from './libraryShareService';
@@ -51,11 +57,13 @@ import {
 } from './libraryShelfCareService';
 
 export type {
+  CollaboratorStatusEntry,
   CoverAsset,
   CoverAssetFetcher,
   HeroCandidate,
   HeroRefreshDecision,
   HeroRefreshTask,
+  KnownCollaboratorSuggestion,
   LibraryApiRecord,
   RenderLibraryHeroDeps,
   RenderLibraryHeroOptions,
@@ -63,6 +71,7 @@ export type {
 };
 
 export {
+  acceptLibraryInvite,
   allowDuplicateGroup,
   allowedDuplicateConverter,
   auditPlaceholderCovers,
@@ -79,13 +88,16 @@ export {
   getLibrary,
   getUserLibraries,
   getVirtualLibraryId,
+  leaveLibrary,
   libraryDocConverter,
   LibraryMetadataCache,
   libraryMetadataCache,
   listAllowedDuplicates,
+  listKnownCollaborators,
   removeCollaborator,
   renderLibraryHero,
   resetMetadata,
+  resetShareRateLimitForTests,
   scheduleHeroRefresh,
   updateLibrary,
   upgradeCatalogCoverUrl,

@@ -60,6 +60,7 @@ describe('RequireLibraryPermission', () => {
       canDeleteBook: false,
       canDeleteLibrary: false,
       canView: true,
+      isPendingInvite: false,
       loading: false,
       isError: false,
     });
@@ -91,6 +92,7 @@ describe('RequireLibraryPermission', () => {
       canDeleteBook: true,
       canDeleteLibrary: true,
       canView: true,
+      isPendingInvite: false,
       loading: false,
       isError: false,
     });
@@ -116,6 +118,8 @@ describe('RequireLibraryPermission', () => {
         /You don't have the necessary permissions \(admin\) to view this page\./i,
       ),
     ).toBeInTheDocument();
+    expect(screen.getByText('reader@example.com')).toBeInTheDocument();
+    expect(screen.getByText('Return to Reading Room')).toBeInTheDocument();
     expect(screen.queryByText('Shelf Care Content')).not.toBeInTheDocument();
   });
 
@@ -136,6 +140,7 @@ describe('RequireLibraryPermission', () => {
       canDeleteBook: true,
       canDeleteLibrary: true,
       canView: true,
+      isPendingInvite: false,
       loading: false,
       isError: false,
     });
@@ -167,6 +172,7 @@ describe('RequireLibraryPermission', () => {
       canDeleteBook: true,
       canDeleteLibrary: true,
       canView: true,
+      isPendingInvite: false,
       loading: false,
       isError: false,
     });
@@ -202,6 +208,7 @@ describe('RequireLibraryPermission', () => {
       canDeleteBook: false,
       canDeleteLibrary: false,
       canView: false,
+      isPendingInvite: false,
       loading: false,
       isError: true,
     });

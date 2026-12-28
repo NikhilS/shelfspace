@@ -5,7 +5,7 @@ import {useAuth} from '../../stores/authStore';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {useLibraryPermissions} from '../../hooks/useLibraryPermissions';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
-import {AlertCircle, ArrowLeft} from 'lucide-react';
+import {AlertCircle, ArrowLeft, LogOut} from 'lucide-react';
 import {Button} from '../ui/button';
 import {BookshelfBookendsIllustration} from '../ui/empty-state-illustrations';
 import {SuspenseFallbackRouter} from './SuspenseFallbackRouter';
@@ -28,7 +28,7 @@ export function RequireLibraryPermission({
   const navigate = useNavigate();
   const isOnline = useOnlineStatus();
   const libraryId = params.id || params.libraryId;
-  const {user, isOptimisticShell = false} = useAuth() ?? {};
+  const {user, logOut, isOptimisticShell = false} = useAuth() ?? {};
   const {isAdmin, isLoadingPermissions} = useAppPermissions();
   const {canEdit, isOwner, canView, role, loading, isError} =
     useLibraryPermissions(libraryId, user?.uid);
@@ -143,26 +143,52 @@ export function RequireLibraryPermission({
       requireAdmin && !isAdmin ? 'admin' : requires;
 
     return (
-      <div className="flex-1 bg-surface flex flex-col items-center justify-center p-6 text-center text-on-surface">
-        <div className="max-w-md w-full bg-surface-variant/30 border border-outline-variant/30 rounded-2xl p-8 space-y-6">
-          <div className="w-16 h-16 bg-error/10 text-error rounded-full flex items-center justify-center mx-auto mb-4">
-            <AlertCircle className="w-8 h-8" />
+      <div className="flex-1 bg-surface flex flex-col items-center justify-center p-6 text-center text-on-surface min-h-[60vh]">
+        <div className="max-w-md w-full bg-surface-container-low border border-outline-variant/40 rounded-2xl p-8 space-y-5 shadow-elevation-1">
+          <div className="w-14 h-14 bg-error/10 text-error rounded-full flex items-center justify-center mx-auto">
+            <AlertCircle className="w-7 h-7" />
           </div>
-          <h1 className="text-3xl font-sans font-bold text-on-surface">
-            Access Denied
-          </h1>
-          <p className="text-on-surface-variant leading-relaxed">
-            You don&apos;t have the necessary permissions (
-            {requiredPermissionLabel}) to view this page.
-          </p>
-          <div className="pt-4">
+          <div className="space-y-2">
+            <h1 className="text-2xl sm:text-3xl font-display font-semibold text-on-surface">
+              Access Denied
+            </h1>
+            <p className="text-sm text-on-surface-variant leading-relaxed">
+              You don&apos;t have the necessary permissions (
+              {requiredPermissionLabel}) to view this page.
+            </p>
+          </div>
+
+          {user?.email && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-surface border border-outline-variant/50 text-xs font-sans text-on-surface-variant">
+              Signed in as{' '}
+              <strong className="font-medium text-on-surface">
+                {user.email}
+              </strong>
+            </div>
+          )}
+
+          <div className="pt-1 flex flex-col gap-2">
             <Button
-              onClick={() => window.history.back()}
+              type="button"
+              onClick={() => void navigate('/')}
               variant="default"
-              className="w-full"
+              className="w-full gap-2 rounded-lg font-sans font-semibold"
             >
-              Go Back
+              <ArrowLeft className="w-4 h-4" />
+              <span>Return to Reading Room</span>
             </Button>
+
+            {typeof logOut === 'function' && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void logOut()}
+                className="w-full gap-2 rounded-lg font-sans font-medium text-xs"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Switch Account</span>
+              </Button>
+            )}
           </div>
         </div>
       </div>

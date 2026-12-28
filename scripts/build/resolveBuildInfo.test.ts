@@ -9,6 +9,18 @@ import {resolveBuildInfo} from './resolveBuildInfo';
 describe('resolveBuildInfo', () => {
   const tempDirs: string[] = [];
 
+  function isolatedGitEnv(
+    extra: Record<string, string> = {},
+  ): NodeJS.ProcessEnv {
+    const env = {...process.env, ...extra};
+    delete env.GIT_DIR;
+    delete env.GIT_WORK_TREE;
+    delete env.GIT_INDEX_FILE;
+    delete env.GIT_PREFIX;
+    delete env.GIT_COMMON_DIR;
+    return env;
+  }
+
   afterEach(() => {
     for (const dir of tempDirs.splice(0)) {
       fs.rmSync(dir, {recursive: true, force: true});
@@ -19,26 +31,24 @@ describe('resolveBuildInfo', () => {
     const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'shelfspace-git-'));
     tempDirs.push(tmpRepo);
 
-    execFileSync('git', ['init'], {cwd: tmpRepo, stdio: 'ignore'});
-    execFileSync('git', ['config', 'user.email', 'test@example.com'], {
+    const gitOpts = {
       cwd: tmpRepo,
-      stdio: 'ignore',
-    });
-    execFileSync('git', ['config', 'user.name', 'Test User'], {
-      cwd: tmpRepo,
-      stdio: 'ignore',
-    });
+      stdio: 'ignore' as const,
+      env: isolatedGitEnv(),
+    };
+    execFileSync('git', ['init'], gitOpts);
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], gitOpts);
+    execFileSync('git', ['config', 'user.name', 'Test User'], gitOpts);
 
     fs.writeFileSync(path.join(tmpRepo, 'README.md'), 'hello\n', 'utf-8');
-    execFileSync('git', ['add', 'README.md'], {cwd: tmpRepo, stdio: 'ignore'});
+    execFileSync('git', ['add', 'README.md'], gitOpts);
     execFileSync('git', ['commit', '-m', 'Initial commit'], {
       cwd: tmpRepo,
       stdio: 'ignore',
-      env: {
-        ...process.env,
+      env: isolatedGitEnv({
         GIT_AUTHOR_DATE: '2026-06-15T14:30:00Z',
         GIT_COMMITTER_DATE: '2026-06-15T14:30:00Z',
-      },
+      }),
     });
 
     const info = resolveBuildInfo({cwd: tmpRepo, env: {}});
@@ -55,27 +65,25 @@ describe('resolveBuildInfo', () => {
     );
     tempDirs.push(tmpRepo);
 
-    execFileSync('git', ['init'], {cwd: tmpRepo, stdio: 'ignore'});
-    execFileSync('git', ['config', 'user.email', 'test@example.com'], {
+    const gitOpts = {
       cwd: tmpRepo,
-      stdio: 'ignore',
-    });
-    execFileSync('git', ['config', 'user.name', 'Test User'], {
-      cwd: tmpRepo,
-      stdio: 'ignore',
-    });
+      stdio: 'ignore' as const,
+      env: isolatedGitEnv(),
+    };
+    execFileSync('git', ['init'], gitOpts);
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], gitOpts);
+    execFileSync('git', ['config', 'user.name', 'Test User'], gitOpts);
 
     const filePath = path.join(tmpRepo, 'app.ts');
     fs.writeFileSync(filePath, 'export const v = 1;\n', 'utf-8');
-    execFileSync('git', ['add', 'app.ts'], {cwd: tmpRepo, stdio: 'ignore'});
+    execFileSync('git', ['add', 'app.ts'], gitOpts);
     execFileSync('git', ['commit', '-m', 'Base commit'], {
       cwd: tmpRepo,
       stdio: 'ignore',
-      env: {
-        ...process.env,
+      env: isolatedGitEnv({
         GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z',
         GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z',
-      },
+      }),
     });
 
     fs.writeFileSync(filePath, 'export const v = 2;\n', 'utf-8');

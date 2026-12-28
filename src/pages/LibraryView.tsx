@@ -8,6 +8,12 @@ import {
   Plus,
   RefreshCw,
   ArrowLeft,
+  Share2,
+  Settings,
+  Users,
+  Check,
+  X,
+  Mail,
 } from 'lucide-react';
 import {
   BookshelfBookendsIllustration,
@@ -28,6 +34,7 @@ import {preloadRouteChunk} from '../lib/routePreload';
 // Hooks
 import {useLibraryData} from '../hooks/useLibraryData';
 import {getAccessFromLibrary} from '../lib/permissions';
+import {purgeRevokedLibraryCache} from '../lib/libraryCacheEviction';
 import {useBookFilters} from '../hooks/useBookFilters';
 import {useSelection} from '../hooks/useSelection';
 import {usePickOfTheDay} from '../hooks/usePickOfTheDay';
@@ -108,6 +115,7 @@ export function LibraryView() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isAdvancedSettingsOpen, setIsAdvancedSettingsOpen] = useState(false);
   const [libraryToDelete, setLibraryToDelete] = useState(false);
+  const [isRespondingInvite, setIsRespondingInvite] = useState(false);
 
   // Sync open request parameters
   const [searchParams, setSearchParams] = useSearchParams();
@@ -246,9 +254,55 @@ export function LibraryView() {
     }
   };
 
+  const handleAcceptDirectInvite = async () => {
+    if (!id || !library) {
+      return;
+    }
+    setIsRespondingInvite(true);
+    try {
+      await trpcVanilla.library.acceptInvite.mutate({libraryId: id});
+      await refetch();
+      void utils.library.list?.invalidate?.();
+      void utils.readingTracker?.getUnreadLibraryBooks?.invalidate?.();
+      void utils.readingTracker?.getRecommendations?.invalidate?.();
+      toast.success(`Added "${toTitleCase(library.name)}" to your libraries`);
+    } catch (err) {
+      console.error('Failed to accept library invitation:', err);
+      toast.error('Failed to accept library invitation');
+    } finally {
+      setIsRespondingInvite(false);
+    }
+  };
+
+  const handleLeaveLibrary = async () => {
+    if (!id || !library) {
+      return;
+    }
+    setIsRespondingInvite(true);
+    try {
+      await trpcVanilla.library.leave.mutate({libraryId: id});
+      purgeRevokedLibraryCache(id, utils);
+      toast.success(
+        library.inviteStatus === 'pending'
+          ? `Declined invitation to "${toTitleCase(library.name)}"`
+          : `Left "${toTitleCase(library.name)}"`,
+      );
+      void navigate('/');
+    } catch (err) {
+      console.error('Failed to leave library:', err);
+      toast.error('Failed to leave library');
+    } finally {
+      setIsRespondingInvite(false);
+    }
+  };
+
   const access = getAccessFromLibrary(library, user?.uid, user?.email);
   const isOwner = access.isOwner;
   const canEdit = access.canEdit;
+  const isPendingInvite = access.isPendingInvite;
+  const collaboratorCount =
+    library?.collaboratorCount ??
+    Object.values(library?.access || {}).filter(r => r !== 'owner').length;
 
   const {isRefreshingHero, handleSelectHeroStyle, handleReshuffleHero} =
     useLibraryHeroController({
@@ -531,35 +585,156 @@ export function LibraryView() {
                   ))}
               </div>
 
-              {/* Right Action: Primary Add Books Action (Opens shared Quick Search Dialog) */}
-              {canEdit && (
-                <button
-                  type="button"
-                  disabled={!isOnline}
-                  onClick={() => isOnline && setIsQuickAddOpen(true)}
-                  onMouseEnter={() => {
-                    if (isOnline) {
-                      preloadRouteChunk('addBook');
-                      void loadQuickAddBookDialog();
+              {/* Right Actions: Share / Collaborators, Settings, and Primary Add Books CTA */}
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                {!library.isVirtual && (
+                  <button
+                    type="button"
+                    disabled={!isOnline}
+                    onClick={() => isOnline && setIsSettingsOpen(true)}
+                    onMouseEnter={() => {
+                      if (isOnline) {
+                        void loadLibrarySettingsModals();
+                      }
+                    }}
+                    onFocus={() => {
+                      if (isOnline) {
+                        void loadLibrarySettingsModals();
+                      }
+                    }}
+                    data-testid="library-share-action-btn"
+                    className="flex items-center gap-1.5 px-2.5 sm:px-3 h-9 rounded-lg border border-outline-variant/70 bg-surface hover:bg-surface-container disabled:opacity-50 disabled:cursor-not-allowed text-xs font-sans font-medium text-on-surface transition-all shrink-0 cursor-pointer"
+                    title={
+                      !isOnline
+                        ? 'Unavailable while offline'
+                        : isOwner
+                          ? 'Share library and manage collaborators'
+                          : 'Shared library details'
                     }
-                  }}
-                  onFocus={() => {
-                    if (isOnline) {
-                      preloadRouteChunk('addBook');
-                      void loadQuickAddBookDialog();
+                  >
+                    {isOwner ? (
+                      <Share2 className="w-3.5 h-3.5 text-primary shrink-0" />
+                    ) : (
+                      <Users className="w-3.5 h-3.5 text-primary shrink-0" />
+                    )}
+                    <span className="hidden md:inline">
+                      {isOwner ? 'Share' : 'Shared'}
+                    </span>
+                    {isOwner && collaboratorCount > 0 && (
+                      <span className="px-1.5 py-0 font-mono tabular-nums text-[10px] font-semibold bg-primary/10 text-primary rounded-sm">
+                        {collaboratorCount}
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                {canEdit && !library.isVirtual && (
+                  <button
+                    type="button"
+                    disabled={!isOnline}
+                    onClick={() => isOnline && setIsAdvancedSettingsOpen(true)}
+                    onMouseEnter={() => {
+                      if (isOnline) {
+                        void loadLibrarySettingsModals();
+                      }
+                    }}
+                    onFocus={() => {
+                      if (isOnline) {
+                        void loadLibrarySettingsModals();
+                      }
+                    }}
+                    data-testid="library-settings-action-btn"
+                    aria-label="Library Settings"
+                    title={
+                      !isOnline
+                        ? 'Unavailable while offline'
+                        : 'Library Settings'
                     }
-                  }}
-                  onTouchStart={() => isOnline && preloadRouteChunk('addBook')}
-                  className="flex items-center gap-1.5 px-3 sm:px-4 h-9 rounded-lg bg-primary text-on-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-sans font-semibold transition-all shadow-xs shrink-0 cursor-pointer"
-                  title={!isOnline ? 'Unavailable while offline' : 'Add Books'}
-                >
-                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                  <span className="hidden sm:inline">Add Books</span>
-                  <span className="sm:hidden">Add</span>
-                </button>
-              )}
+                    className="flex items-center justify-center w-9 h-9 rounded-lg border border-outline-variant/70 bg-surface hover:bg-surface-container disabled:opacity-50 disabled:cursor-not-allowed text-on-surface-variant hover:text-on-surface transition-all shrink-0 cursor-pointer"
+                  >
+                    <Settings className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                )}
+
+                {canEdit && (
+                  <button
+                    type="button"
+                    disabled={!isOnline}
+                    onClick={() => isOnline && setIsQuickAddOpen(true)}
+                    onMouseEnter={() => {
+                      if (isOnline) {
+                        preloadRouteChunk('addBook');
+                        void loadQuickAddBookDialog();
+                      }
+                    }}
+                    onFocus={() => {
+                      if (isOnline) {
+                        preloadRouteChunk('addBook');
+                        void loadQuickAddBookDialog();
+                      }
+                    }}
+                    onTouchStart={() =>
+                      isOnline && preloadRouteChunk('addBook')
+                    }
+                    className="flex items-center gap-1.5 px-3 sm:px-4 h-9 rounded-lg bg-primary text-on-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-sans font-semibold transition-all shadow-xs shrink-0 cursor-pointer"
+                    title={
+                      !isOnline ? 'Unavailable while offline' : 'Add Books'
+                    }
+                  >
+                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span className="hidden sm:inline">Add Books</span>
+                    <span className="sm:hidden">Add</span>
+                  </button>
+                )}
+              </div>
             </div>
           </m.div>
+
+          {isPendingInvite && isOnline && (
+            <div
+              data-testid="library-inline-invite-banner"
+              className="w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-4"
+            >
+              <div className="rounded-xl bg-surface-container-low border border-primary/30 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+                <div className="flex items-center gap-2.5 text-xs sm:text-sm font-sans text-on-surface">
+                  <Mail className="w-4 h-4 text-primary shrink-0" />
+                  <span>
+                    <strong>
+                      {library.invitedBy || library.ownerName || 'A curator'}
+                    </strong>{' '}
+                    invited you to{' '}
+                    {library.callerRole === 'editor' ? 'co-edit' : 'view'} this
+                    library. Accept to add it to your shelves.
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isRespondingInvite}
+                    onClick={() => void handleAcceptDirectInvite()}
+                    className="h-8 px-3 rounded-lg text-xs font-semibold gap-1.5"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>
+                      {isRespondingInvite ? 'Joining…' : 'Accept Invitation'}
+                    </span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isRespondingInvite}
+                    onClick={() => void handleLeaveLibrary()}
+                    className="h-8 px-2.5 rounded-lg text-xs gap-1 text-on-surface-variant hover:text-error"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Decline</span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {isOnline && id && libraryEnrichment.isVisible && (
             <EnrichmentStatusCard
@@ -722,16 +897,23 @@ export function LibraryView() {
                       );
                     } else {
                       toast.success(
-                        `Shared with ${newEmail} as ${toTitleCase(role)}`,
+                        `Invited ${newEmail} as ${toTitleCase(role)}`,
                       );
                     }
+                    return {
+                      email: newEmail,
+                      role,
+                      allowlistStatus: res?.allowlistStatus,
+                    };
                   } catch (error) {
                     console.error('Failed to share library:', error);
                     toast.error('Failed to update collaborator access');
+                    throw error;
                   }
                 }}
                 handleRemoveShare={handleRemoveShare}
                 handleUpdateRole={handleUpdateRole}
+                handleLeaveLibrary={handleLeaveLibrary}
                 handleRenameLibrary={handleRenameLibrary}
                 handleDeleteLibrary={() => setLibraryToDelete(true)}
                 confirmDeleteLibrary={confirmDeleteLibrary}

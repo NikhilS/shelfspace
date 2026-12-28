@@ -25,6 +25,8 @@ import type {
 } from '../schemas/book';
 import type {
   StoredLibraryDoc,
+  CollaboratorInviteStatus,
+  StoredCollaboratorInvite,
   StoredAllowedDuplicateDoc,
   LibraryHeroStyle,
   HeroRenditionKey,
@@ -126,6 +128,8 @@ export type {
   StoredUserReadingStateDoc,
   UserReadingStateBookSnapshot,
   StoredLibraryDoc,
+  CollaboratorInviteStatus,
+  StoredCollaboratorInvite,
   StoredAllowedDuplicateDoc,
   StoredEnrichmentJobDoc,
   StoredUserProfileDoc,
@@ -193,6 +197,10 @@ export interface Library {
   isVirtual?: boolean;
   callerRole?: 'owner' | 'editor' | 'viewer' | 'admin' | null;
   ownershipType?: 'owned' | 'shared' | 'global_admin';
+  inviteStatus?: CollaboratorInviteStatus;
+  invitedBy?: string;
+  invitedAt?: string;
+  collaboratorCount?: number;
   isOwner?: boolean;
   canEdit?: boolean;
 }

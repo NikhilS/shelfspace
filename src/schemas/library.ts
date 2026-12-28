@@ -6,6 +6,27 @@ import {canonicalEnrichmentTypeEnum} from './enrichmentJob';
 export const libraryAccessRoleEnum = z.enum(['owner', 'editor', 'viewer']);
 export type LibraryAccessRole = z.infer<typeof libraryAccessRoleEnum>;
 
+/** Collaborator invitation lifecycle state (`pending` until accepted, then `active`). */
+export const collaboratorInviteStatusEnum = z.enum(['pending', 'active']);
+export type CollaboratorInviteStatus = z.infer<
+  typeof collaboratorInviteStatusEnum
+>;
+
+/** Stored per-collaborator invitation metadata on `/libraries/{libraryId}`. */
+export const storedCollaboratorInviteSchema = z
+  .object({
+    status: collaboratorInviteStatusEnum,
+    invitedAt: z.string().max(100),
+    invitedBy: z.string().max(200).optional(),
+    acceptedAt: z.string().max(100).optional(),
+    uid: safeIdSchema.optional(),
+  })
+  .strict();
+
+export type StoredCollaboratorInvite = z.infer<
+  typeof storedCollaboratorInviteSchema
+>;
+
 /**
  * Library hero cover art styles. Every style is rendered once on the server into
  * static WebP renditions (see `src/server/services/library/hero-art`).
@@ -102,6 +123,9 @@ export const storedLibraryDocSchema = z
     ownerId: safeIdSchema,
     ownerName: z.string().max(200).optional(),
     access: z.record(z.string(), libraryAccessRoleEnum).optional(),
+    collaboratorInvites: z
+      .record(z.string(), storedCollaboratorInviteSchema)
+      .optional(),
     collaboratorEmails: z.array(z.string().max(254)).max(200).optional(),
     activeJobId: safeIdSchema.nullable().optional(),
     heroConfig: libraryHeroConfigSchema.nullable().optional(),
@@ -129,8 +153,13 @@ export type StoredAllowedDuplicateDoc = z.infer<
   typeof storedAllowedDuplicateDocSchema
 >;
 
-/** Scope filter for listing owned, shared, or all (admin) libraries. */
-export const libraryScopeSchema = z.enum(['owned', 'shared', 'all']);
+/** Scope filter for listing owned, active shared, pending invitations, or all (admin) libraries. */
+export const libraryScopeSchema = z.enum([
+  'owned',
+  'shared',
+  'pending_invites',
+  'all',
+]);
 export type LibraryScope = z.infer<typeof libraryScopeSchema>;
 
 /** Input schema for `library.list` queries. */
@@ -138,7 +167,7 @@ export const libraryListSchema = z
   .object({
     scopes: z
       .array(libraryScopeSchema)
-      .max(3)
+      .max(4)
       .optional()
       .default(['owned', 'shared']),
   })

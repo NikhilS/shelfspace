@@ -8,13 +8,16 @@ import {
 } from '../../../schemas/library';
 import {safeEmailSchema, safeIdSchema} from '../../../schemas/common';
 import {
+  acceptLibraryInvite,
   allowDuplicateGroup,
   createLibrary,
   deleteLibrary,
   getCollaboratorStatuses,
   getLibrary,
   getUserLibraries,
+  leaveLibrary,
   listAllowedDuplicates,
+  listKnownCollaborators,
   removeCollaborator,
   renderLibraryHero,
   resetMetadata,
@@ -83,9 +86,6 @@ export const libraryRouter = router({
         libraryId: safeIdSchema,
         name: z.string().trim().min(1).max(120).optional(),
         heroConfig: libraryHeroConfigSchema.nullable().optional(),
-        access: z
-          .record(safeEmailSchema, z.enum(['owner', 'editor', 'viewer']))
-          .optional(),
       }),
     )
     .mutation(async ({ctx, input}) => {
@@ -125,7 +125,11 @@ export const libraryRouter = router({
         input.libraryId,
         input.email,
         input.role,
-        {skipAccessCheck: true},
+        {
+          skipAccessCheck: true,
+          callerIsAdmin: Boolean(ctx.isAdmin),
+          callerDisplayName: ctx.user.displayName || ctx.user.name,
+        },
       );
     }),
 
@@ -144,6 +148,36 @@ export const libraryRouter = router({
         input.email,
         {skipAccessCheck: true},
       );
+    }),
+
+  acceptInvite: protectedProcedure
+    .input(z.object({libraryId: safeIdSchema}))
+    .mutation(async ({ctx, input}) => {
+      return await acceptLibraryInvite(
+        ctx.user.uid,
+        ctx.user.email,
+        input.libraryId,
+      );
+    }),
+
+  leave: protectedProcedure
+    .input(z.object({libraryId: safeIdSchema}))
+    .mutation(async ({ctx, input}) => {
+      return await leaveLibrary(ctx.user.uid, ctx.user.email, input.libraryId);
+    }),
+
+  listKnownCollaborators: protectedProcedure
+    .input(
+      z
+        .object({
+          excludeLibraryId: safeIdSchema.optional(),
+        })
+        .optional(),
+    )
+    .query(async ({ctx, input}) => {
+      return await listKnownCollaborators(ctx.user.uid, ctx.user.email, {
+        excludeLibraryId: input?.excludeLibraryId,
+      });
     }),
 
   getCollaborators: libraryProcedure('owner')

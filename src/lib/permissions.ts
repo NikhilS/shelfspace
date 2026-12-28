@@ -7,6 +7,7 @@ export interface LibraryAccess {
   canDeleteBook: boolean;
   canDeleteLibrary: boolean;
   canView: boolean;
+  isPendingInvite: boolean;
 }
 
 const ROLE_RANK: Record<'owner' | 'editor' | 'viewer', number> = {
@@ -52,6 +53,7 @@ export function getAccessFromLibrary(
       canDeleteBook: false,
       canDeleteLibrary: false,
       canView: false,
+      isPendingInvite: false,
     };
   }
 
@@ -82,12 +84,17 @@ export function getAccessFromLibrary(
     }
   }
 
+  const isOwner = role === 'owner';
+  const isPendingInvite = !isOwner && library.inviteStatus === 'pending';
+  const canEdit = !isPendingInvite && (isOwner || role === 'editor');
+
   return {
     role,
-    isOwner: role === 'owner',
-    canEdit: role === 'owner' || role === 'editor',
-    canDeleteBook: role === 'owner' || role === 'editor',
-    canDeleteLibrary: role === 'owner',
-    canView: role === 'owner' || role === 'editor' || role === 'viewer',
+    isOwner,
+    canEdit,
+    canDeleteBook: canEdit,
+    canDeleteLibrary: !isPendingInvite && isOwner,
+    canView: isOwner || role === 'editor' || role === 'viewer',
+    isPendingInvite,
   };
 }

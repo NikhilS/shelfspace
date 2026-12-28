@@ -112,5 +112,54 @@ describe('useLibraryPermissions', () => {
     expect(result.current.canDeleteBook).toBe(false);
     expect(result.current.canDeleteLibrary).toBe(false);
     expect(result.current.isOwner).toBe(false);
+    expect(result.current.isPendingInvite).toBe(false);
+  });
+
+  it('evicts stale warm cache immediately and denies access when library.get fails with FORBIDDEN', () => {
+    useEntityCacheStore.getState().upsertLibrary({
+      id: 'lib-revoked',
+      name: 'Revoked Shelf',
+      ownerId: 'u-owner',
+      ownerName: 'Owner',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      access: {
+        'reader@example.com': 'editor',
+      },
+    });
+    useEntityCacheStore.getState().hydrateLibraryBooks('lib-revoked', [
+      {
+        id: 'b-secret',
+        libraryId: 'lib-revoked',
+        title: 'Private Notes',
+        author: 'Owner',
+        format: 'physical',
+        addedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]);
+
+    mockLibraryGetQuery.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      error: {
+        data: {code: 'FORBIDDEN'},
+        message: 'Access denied',
+      },
+    });
+
+    const {result} = renderHook(() =>
+      useLibraryPermissions('lib-revoked', 'u-reader'),
+    );
+
+    expect(result.current.role).toBeNull();
+    expect(result.current.canView).toBe(false);
+    expect(result.current.canEdit).toBe(false);
+    expect(result.current.isError).toBe(true);
+    expect(
+      useEntityCacheStore.getState().librariesById['lib-revoked'],
+    ).toBeUndefined();
+    expect(
+      useEntityCacheStore.getState().bookIdsByLibrary['lib-revoked'],
+    ).toBeUndefined();
   });
 });

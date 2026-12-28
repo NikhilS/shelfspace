@@ -252,10 +252,17 @@ export const useEntityCacheStore = create<EntityCacheState>()(
               delete nextBooksByKey[key];
             }
           }
+          const nextReviewsByBookKey = {...state.reviewsByBookKey};
+          for (const key of Object.keys(nextReviewsByBookKey)) {
+            if (key.startsWith(prefix)) {
+              delete nextReviewsByBookKey[key];
+            }
+          }
           return {
             librariesById: nextLibraries,
             bookIdsByLibrary: nextBookIdsByLibrary,
             booksByKey: nextBooksByKey,
+            reviewsByBookKey: nextReviewsByBookKey,
           };
         });
       },

@@ -2,14 +2,17 @@ import {getAdminDb, formatFirestoreAdminError} from '../firebaseAdmin';
 import {FieldValue} from 'firebase-admin/firestore';
 import {TRPCError} from '@trpc/server';
 import {
+  safeIdSchema,
   validateFirestoreReadPayload,
   validateFirestoreWritePayload,
 } from '../../../schemas/common';
 import {
+  type CollaboratorInviteStatus,
   type LibraryScope,
   libraryHeroConfigSchema,
   storedLibraryDocSchema,
   type LibraryHeroConfig,
+  type StoredCollaboratorInvite,
   type StoredLibraryDoc,
 } from '../../../schemas/library';
 import {
@@ -18,7 +21,11 @@ import {
 } from '../../auth';
 import type {Library} from '../../../types';
 import {verifyLibraryAccess} from './index';
-import {evaluateRoleFromLibraryData} from './libraryShareService';
+import {
+  canonicalizeEmailForMatch,
+  evaluateRoleFromLibraryData,
+  resolveCollaboratorEntry,
+} from './libraryShareService';
 import {libraryMetadataCache} from './libraryMetadataCache';
 import {normalizeFirestoreTimestamp} from '../book';
 import {buildDefaultHeroConfig} from './hero-art';
@@ -26,31 +33,77 @@ import {deleteAllLibraryStorageBlobs} from './coverStorageCleanup';
 import {serverLogger} from '../../logging/logger';
 
 /**
- * Redacts collaborator PII (`access` map) when returning library metadata to a `viewer`.
- * Owners, editors, and platform admins retain collaborator visibility; viewers see ONLY
- * their own entry (never other collaborators' emails).
+ * Redacts collaborator PII (`access` map) when returning library metadata to non-owners.
+ * Owners and platform admins retain collaborator visibility; editors and viewers see ONLY
+ * their own entry (never peer collaborators' emails).
  */
 function redactAccessMapForCaller(
   accessMap: Record<string, 'owner' | 'editor' | 'viewer'>,
   callerRole: 'owner' | 'editor' | 'viewer' | 'admin' | null,
   normalizedCallerEmail: string | undefined,
 ): Record<string, 'owner' | 'editor' | 'viewer'> {
-  if (
-    callerRole === 'owner' ||
-    callerRole === 'editor' ||
-    callerRole === 'admin'
-  ) {
+  if (callerRole === 'owner' || callerRole === 'admin') {
     return accessMap;
   }
   if (!normalizedCallerEmail) {
     return {};
   }
+  const callerCanonical = canonicalizeEmailForMatch(normalizedCallerEmail);
   for (const [rawEmail, role] of Object.entries(accessMap)) {
-    if (rawEmail.trim().toLowerCase() === normalizedCallerEmail) {
+    if (canonicalizeEmailForMatch(rawEmail) === callerCanonical) {
       return {[normalizedCallerEmail]: role};
     }
   }
   return {};
+}
+
+export function deriveHumanDisplayName(
+  userName: string | undefined,
+  userEmail: string | undefined,
+): string {
+  const trimmedName = userName?.trim();
+  if (trimmedName && !trimmedName.includes('@')) {
+    return trimmedName;
+  }
+  if (trimmedName && trimmedName.includes('@')) {
+    const local = trimmedName.split('@')[0]?.trim();
+    if (local) {
+      return local;
+    }
+  }
+  const emailLocal = userEmail?.trim().split('@')[0]?.trim();
+  if (emailLocal) {
+    return emailLocal;
+  }
+  return 'Curator';
+}
+
+function sanitizeOwnerNameForViewer(
+  rawOwnerName: string | undefined,
+  isOwnerOrAdmin: boolean,
+): string | undefined {
+  if (!rawOwnerName) {
+    return undefined;
+  }
+  if (!isOwnerOrAdmin && rawOwnerName.includes('@')) {
+    return rawOwnerName.split('@')[0]?.trim() || 'Curator';
+  }
+  return rawOwnerName;
+}
+
+function countNonOwnerCollaborators(
+  accessMap?: Record<string, 'owner' | 'editor' | 'viewer'>,
+): number {
+  if (!accessMap) {
+    return 0;
+  }
+  let count = 0;
+  for (const role of Object.values(accessMap)) {
+    if (role !== 'owner') {
+      count++;
+    }
+  }
+  return count;
 }
 
 export interface LibraryApiRecord {
@@ -60,6 +113,10 @@ export interface LibraryApiRecord {
   ownerName?: string;
   callerRole: 'owner' | 'editor' | 'viewer' | 'admin';
   ownershipType?: 'owned' | 'shared' | 'global_admin';
+  inviteStatus?: CollaboratorInviteStatus;
+  invitedBy?: string;
+  invitedAt?: string;
+  collaboratorCount?: number;
   access?: Record<string, 'owner' | 'editor' | 'viewer'>;
   heroConfig?: LibraryHeroConfig | null;
   bookCount?: number;
@@ -79,6 +136,10 @@ export function computeCollaboratorEmails(
     const clean = rawEmail.trim().toLowerCase();
     if (clean.length > 0 && clean.length <= 254) {
       seen.add(clean);
+      const canonical = canonicalizeEmailForMatch(clean);
+      if (canonical.length > 0 && canonical.length <= 254) {
+        seen.add(canonical);
+      }
     }
   }
   return Array.from(seen).slice(0, 200);
@@ -158,6 +219,47 @@ export const libraryDocConverter = {
         .slice(0, 200);
     } else {
       delete candidate.collaboratorEmails;
+    }
+
+    if (
+      raw.collaboratorInvites &&
+      typeof raw.collaboratorInvites === 'object' &&
+      !Array.isArray(raw.collaboratorInvites)
+    ) {
+      const cleanInvites: Record<string, StoredCollaboratorInvite> = {};
+      for (const [rawKey, rawVal] of Object.entries(
+        raw.collaboratorInvites as Record<string, unknown>,
+      )) {
+        if (!rawVal || typeof rawVal !== 'object' || Array.isArray(rawVal)) {
+          continue;
+        }
+        const entry = rawVal as Record<string, unknown>;
+        const cleanKey = rawKey.trim().toLowerCase();
+        if (!cleanKey) {
+          continue;
+        }
+        const invitedAt =
+          normalizeFirestoreTimestamp(entry.invitedAt) ??
+          (typeof entry.invitedAt === 'string' && entry.invitedAt.trim()
+            ? entry.invitedAt.trim()
+            : new Date().toISOString());
+        const acceptedAt = normalizeFirestoreTimestamp(entry.acceptedAt);
+        cleanInvites[cleanKey] = {
+          status: entry.status === 'pending' ? 'pending' : 'active',
+          invitedAt,
+          ...(typeof entry.invitedBy === 'string' && entry.invitedBy.trim()
+            ? {invitedBy: entry.invitedBy.trim().slice(0, 200)}
+            : {}),
+          ...(acceptedAt ? {acceptedAt} : {}),
+          ...(typeof entry.uid === 'string' &&
+          safeIdSchema.safeParse(entry.uid).success
+            ? {uid: entry.uid.trim()}
+            : {}),
+        };
+      }
+      candidate.collaboratorInvites = cleanInvites;
+    } else {
+      delete candidate.collaboratorInvites;
     }
 
     if (
@@ -284,17 +386,29 @@ export async function getUserLibraries(
       const wantOwned = activeScopes.includes('owned') && Boolean(userId);
       const trimmedEmail = userEmail?.trim() || '';
       const lowerEmail = trimmedEmail.toLowerCase();
-      const wantShared =
-        activeScopes.includes('shared') && lowerEmail.length > 0;
+      const canonicalEmail = lowerEmail
+        ? canonicalizeEmailForMatch(lowerEmail)
+        : '';
+      const wantSharedOrPending =
+        (activeScopes.includes('shared') ||
+          activeScopes.includes('pending_invites')) &&
+        lowerEmail.length > 0;
 
       const [ownedSnap, sharedIndexedSnap] = await Promise.all([
         wantOwned
           ? librariesRef.where('ownerId', '==', userId).get()
           : Promise.resolve(undefined),
-        wantShared
-          ? librariesRef
-              .where('collaboratorEmails', 'array-contains', lowerEmail)
-              .get()
+        wantSharedOrPending
+          ? canonicalEmail !== lowerEmail
+            ? librariesRef
+                .where('collaboratorEmails', 'array-contains-any', [
+                  lowerEmail,
+                  canonicalEmail,
+                ])
+                .get()
+            : librariesRef
+                .where('collaboratorEmails', 'array-contains', lowerEmail)
+                .get()
           : Promise.resolve(undefined),
       ]);
 
@@ -329,49 +443,70 @@ export async function getUserLibraries(
         const ownerId = storedLib.ownerId;
         const accessMap: Record<string, 'owner' | 'editor' | 'viewer'> =
           storedLib.access || {};
+        const collaboratorCount = countNonOwnerCollaborators(accessMap);
 
         let callerRole: 'owner' | 'editor' | 'viewer' | 'admin' | null = null;
         let ownershipType: 'owned' | 'shared' | 'global_admin' = 'owned';
+        let inviteStatus: CollaboratorInviteStatus = 'active';
+        let invitedBy: string | undefined;
+        let invitedAt: string | undefined;
 
-        const matchedSharedRole = (() => {
-          if (!userEmail) {
-            return undefined;
-          }
-          if (accessMap[userEmail]) {
-            return accessMap[userEmail];
-          }
-          if (normalizedEmail && accessMap[normalizedEmail]) {
-            return accessMap[normalizedEmail];
-          }
-          if (normalizedEmail) {
-            for (const [rawKey, roleVal] of Object.entries(accessMap)) {
-              if (rawKey.trim().toLowerCase() === normalizedEmail) {
-                return roleVal;
-              }
-            }
-          }
-          return undefined;
-        })();
+        const collabMatch =
+          ownerId === userId
+            ? null
+            : resolveCollaboratorEntry(userEmail, userId, storedLib);
 
         if (ownerId === userId) {
+          if (
+            !activeScopes.includes('owned') &&
+            !activeScopes.includes('all')
+          ) {
+            return;
+          }
           callerRole = 'owner';
           ownershipType = 'owned';
-        } else if (matchedSharedRole) {
-          callerRole = isCallerAdmin ? 'owner' : matchedSharedRole;
+          inviteStatus = 'active';
+        } else if (collabMatch) {
+          inviteStatus = collabMatch.inviteStatus;
+          invitedBy = collabMatch.invite?.invitedBy;
+          invitedAt = collabMatch.invite?.invitedAt;
+
+          const includeAll = activeScopes.includes('all') && isCallerAdmin;
+          const includeActiveShared =
+            inviteStatus === 'active' && activeScopes.includes('shared');
+          const includePendingInvites =
+            inviteStatus === 'pending' &&
+            activeScopes.includes('pending_invites');
+
+          if (!includeAll && !includeActiveShared && !includePendingInvites) {
+            return;
+          }
+
+          callerRole = isCallerAdmin ? 'owner' : collabMatch.role;
           ownershipType = 'shared';
-        } else if (isCallerAdmin) {
+        } else if (isCallerAdmin && activeScopes.includes('all')) {
           callerRole = 'admin';
           ownershipType = 'global_admin';
+          inviteStatus = 'active';
         }
 
         if (callerRole) {
+          const isOwnerOrAdmin =
+            callerRole === 'owner' || callerRole === 'admin';
           result.push({
             id: docSnap.id,
             name: storedLib.name || 'Untitled Library',
             ownerId: ownerId || userId,
-            ownerName: storedLib.ownerName || undefined,
+            ownerName: sanitizeOwnerNameForViewer(
+              storedLib.ownerName || undefined,
+              isOwnerOrAdmin,
+            ),
             callerRole,
             ownershipType,
+            inviteStatus,
+            ...(invitedBy ? {invitedBy} : {}),
+            ...(invitedAt ? {invitedAt} : {}),
+            collaboratorCount,
             access: redactAccessMapForCaller(
               accessMap,
               callerRole,
@@ -464,6 +599,11 @@ export async function getLibrary(
   const ownerId = storedLib.ownerId || userId;
   const accessMap: Record<string, 'owner' | 'editor' | 'viewer'> =
     storedLib.access || {};
+  const collaboratorCount = countNonOwnerCollaborators(accessMap);
+  const collabMatch =
+    ownerId === userId || libraryId === `virtual_${userId}`
+      ? null
+      : resolveCollaboratorEntry(userEmail, userId, storedLib);
 
   const callerRole: 'owner' | 'editor' | 'viewer' | null =
     options?.callerRole ??
@@ -478,27 +618,42 @@ export async function getLibrary(
   );
   const {
     collaboratorEmails: storedCollaboratorEmails,
+    collaboratorInvites: storedCollaboratorInvites,
     heroRenderLeaseUntilMs: storedLease,
     ...restStoredLib
   } = storedLib;
   void storedLease;
-  const includeCollaboratorEmails =
-    callerRole === 'owner' || callerRole === 'editor';
+  void storedCollaboratorInvites;
+  const isOwner = callerRole === 'owner';
+  const inviteStatus: CollaboratorInviteStatus = isOwner
+    ? 'active'
+    : (collabMatch?.inviteStatus ?? 'active');
+  const canEdit =
+    inviteStatus !== 'pending' &&
+    (callerRole === 'owner' || callerRole === 'editor');
 
   return {
     ...restStoredLib,
-    ...(includeCollaboratorEmails && storedCollaboratorEmails
+    ...(isOwner && storedCollaboratorEmails
       ? {collaboratorEmails: storedCollaboratorEmails}
       : {}),
     id: libraryId,
     name: storedLib.name,
     ownerId,
-    ownerName: storedLib.ownerName || '',
+    ownerName: sanitizeOwnerNameForViewer(storedLib.ownerName, isOwner) || '',
     access: safeAccessMap,
+    collaboratorCount,
+    inviteStatus,
+    ...(collabMatch?.invite?.invitedBy
+      ? {invitedBy: collabMatch.invite.invitedBy}
+      : {}),
+    ...(collabMatch?.invite?.invitedAt
+      ? {invitedAt: collabMatch.invite.invitedAt}
+      : {}),
     isVirtual: Boolean(storedLib.isVirtual || libraryId.startsWith('virtual_')),
     callerRole,
-    isOwner: callerRole === 'owner',
-    canEdit: callerRole === 'owner' || callerRole === 'editor',
+    isOwner,
+    canEdit,
     createdAt: storedLib.createdAt || new Date().toISOString(),
     updatedAt: storedLib.updatedAt,
   };
@@ -538,7 +693,7 @@ export async function createLibrary(
     const payload = {
       name: trimmedName,
       ownerId: userId,
-      ownerName: userName || userEmail || 'Anonymous',
+      ownerName: deriveHumanDisplayName(userName, userEmail),
       access,
       collaboratorEmails,
       heroConfig: defaultHeroConfig,

@@ -20,6 +20,9 @@ if [ "$SAW_STDIN" -eq 1 ] && [ "$HAS_NON_DELETE_REF" -eq 0 ]; then
   exit 0
 fi
 
+# Clear git hook environment overrides so child tests invoking `git init` in temp dirs stay isolated
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+
 echo "[pre-push] Running secret scan, split TypeScript compile, lint, and Vitest suite..."
 npm run security:scan
 npm run compile
