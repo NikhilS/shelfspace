@@ -13,7 +13,7 @@ import type {StoredBookDoc, UserReadingState} from '../../../types';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
 import {
   deleteOwnedCoverBlobs,
-  scheduleLibraryHeroEvolution,
+  scheduleHeroRefresh,
   libraryMetadataCache,
 } from '../library';
 import {
@@ -333,7 +333,7 @@ export async function mergeDuplicates(
       await deleteOwnedCoverBlobs(libraryId, deletedDupCoverUrls, {
         excludeUrls: survivorKeptUrls,
       });
-      scheduleLibraryHeroEvolution({
+      scheduleHeroRefresh({
         kind: 'removed',
         libraryId,
         bookIds: deletedDupIds,

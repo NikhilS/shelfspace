@@ -1,40 +1,28 @@
 import {z} from 'zod';
 import {
-  router,
-  protectedProcedure,
-  aiProtectedProcedure,
-  libraryProcedure,
-} from '../trpc';
-import {assertLibraryAccess} from '../../auth';
-import {
-  getUserLibraries,
-  getLibrary,
-  createLibrary,
-  updateLibrary,
-  curateLibraryHero,
-  generateAndSaveAiHero,
-  upsertCollaborator,
-  removeCollaborator,
-  getCollaboratorStatuses,
-  deleteLibrary,
-  listAllowedDuplicates,
-  allowDuplicateGroup,
-  resetMetadata,
-  uploadImage,
-} from '../../services/library';
-import {
-  libraryCurateHeroSchema,
   libraryHeroConfigSchema,
-  libraryHeroStyleEnum,
   libraryListSchema,
+  libraryRenderHeroSchema,
   libraryResetMetadataSchema,
   libraryUploadImageSchema,
 } from '../../../schemas/library';
+import {safeEmailSchema, safeIdSchema} from '../../../schemas/common';
 import {
-  safeIdSchema,
-  safeEmailSchema,
-  safeImageUrlSchema,
-} from '../../../schemas/common';
+  allowDuplicateGroup,
+  createLibrary,
+  deleteLibrary,
+  getCollaboratorStatuses,
+  getLibrary,
+  getUserLibraries,
+  listAllowedDuplicates,
+  removeCollaborator,
+  renderLibraryHero,
+  resetMetadata,
+  updateLibrary,
+  uploadImage,
+  upsertCollaborator,
+} from '../../services/library';
+import {libraryProcedure, protectedProcedure, router} from '../trpc';
 
 export const libraryRouter = router({
   list: protectedProcedure
@@ -78,7 +66,6 @@ export const libraryRouter = router({
     .input(
       z.object({
         name: z.string().trim().min(1).max(120),
-        heroImageUrl: safeImageUrlSchema.nullable().optional(),
       }),
     )
     .mutation(async ({ctx, input}) => {
@@ -95,7 +82,6 @@ export const libraryRouter = router({
       z.object({
         libraryId: safeIdSchema,
         name: z.string().trim().min(1).max(120).optional(),
-        heroImageUrl: safeImageUrlSchema.nullable().optional(),
         heroConfig: libraryHeroConfigSchema.nullable().optional(),
         access: z
           .record(safeEmailSchema, z.enum(['owner', 'editor', 'viewer']))
@@ -113,36 +99,15 @@ export const libraryRouter = router({
       );
     }),
 
-  curateHero: libraryProcedure('editor')
-    .input(libraryCurateHeroSchema)
-    .mutation(async ({input}) => {
-      return await curateLibraryHero(input.libraryId, {
+  renderHero: libraryProcedure('editor')
+    .input(libraryRenderHeroSchema)
+    .mutation(async ({ctx, input}) => {
+      const hasAiPlan = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
+      return await renderLibraryHero(input.libraryId, {
         style: input.style,
         reshuffle: input.reshuffle,
+        hasAiPlan,
       });
-    }),
-
-  generateAndSaveAiHero: aiProtectedProcedure
-    .input(
-      z.object({
-        libraryId: safeIdSchema,
-        sampledThemes: z.array(z.string().trim().max(120)).max(8).optional(),
-        style: libraryHeroStyleEnum.optional(),
-      }),
-    )
-    .mutation(async ({ctx, input}) => {
-      await assertLibraryAccess(ctx.user, input.libraryId, 'editor', {
-        allowAdminOverride: ctx.allowAdminOverride,
-      });
-      return await generateAndSaveAiHero(
-        ctx.user.uid,
-        ctx.user.email,
-        input.libraryId,
-        {
-          sampledThemes: input.sampledThemes,
-          style: input.style,
-        },
-      );
     }),
 
   upsertCollaborator: libraryProcedure('owner')

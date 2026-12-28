@@ -32,8 +32,7 @@ const SLOW_LANE_PROCEDURES = new Set<string>([
   'book.batchUpsert',
   'book.saveConstellationTopology',
   'book.saveClusterCoordinates',
-  'library.curateHero',
-  'library.generateAndSaveAiHero',
+  'library.renderHero',
   'library.resetMetadata',
 ]);
 

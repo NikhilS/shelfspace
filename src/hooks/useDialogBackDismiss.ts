@@ -6,9 +6,14 @@ interface DialogStackEntry {
 }
 
 const activeDialogStack: DialogStackEntry[] = [];
-const suppressedDialogPopIds = new Set<string>();
+const pendingBackDecayTimers: Array<ReturnType<typeof setTimeout>> = [];
 let dialogCounter = 0;
 let popstateListenerAttached = false;
+let pendingCleanupDialogId: string | null = null;
+let pendingCleanupScheduled = false;
+let pendingProgrammaticBackCount = 0;
+
+const PROGRAMMATIC_BACK_DECAY_MS = 500;
 
 export interface UseDialogBackDismissOptions {
   forceEnable?: boolean;
@@ -40,9 +45,73 @@ function extractHistoryDialogId(state: unknown): string | null {
   return null;
 }
 
-function handleGlobalPopState(): void {
+function consumeProgrammaticBack(): boolean {
+  if (pendingProgrammaticBackCount <= 0) {
+    return false;
+  }
+  pendingProgrammaticBackCount -= 1;
+  const timer = pendingBackDecayTimers.shift();
+  if (timer !== undefined) {
+    clearTimeout(timer);
+  }
+  return true;
+}
+
+function flushPendingHistoryBack(): void {
+  pendingCleanupScheduled = false;
+  const dialogId = pendingCleanupDialogId;
+  pendingCleanupDialogId = null;
+
+  if (!dialogId || typeof window === 'undefined') {
+    return;
+  }
+
+  const activeHistoryDialogId = extractHistoryDialogId(window.history.state);
+  if (activeHistoryDialogId !== dialogId) {
+    return;
+  }
+
+  pendingProgrammaticBackCount += 1;
+  const timer = setTimeout(() => {
+    const idx = pendingBackDecayTimers.indexOf(timer);
+    if (idx !== -1) {
+      pendingBackDecayTimers.splice(idx, 1);
+    }
+    if (pendingProgrammaticBackCount > 0) {
+      pendingProgrammaticBackCount -= 1;
+    }
+  }, PROGRAMMATIC_BACK_DECAY_MS);
+  pendingBackDecayTimers.push(timer);
+
+  try {
+    window.history.back();
+  } catch {
+    const idx = pendingBackDecayTimers.indexOf(timer);
+    if (idx !== -1) {
+      pendingBackDecayTimers.splice(idx, 1);
+    }
+    clearTimeout(timer);
+    if (pendingProgrammaticBackCount > 0) {
+      pendingProgrammaticBackCount -= 1;
+    }
+  }
+}
+
+function schedulePendingHistoryBack(dialogId: string): void {
+  pendingCleanupDialogId = dialogId;
+  if (pendingCleanupScheduled) {
+    return;
+  }
+  pendingCleanupScheduled = true;
+  queueMicrotask(flushPendingHistoryBack);
+}
+
+function handleGlobalPopState(event: PopStateEvent): void {
+  if (consumeProgrammaticBack()) {
+    return;
+  }
+
   if (activeDialogStack.length === 0) {
-    suppressedDialogPopIds.clear();
     return;
   }
 
@@ -51,8 +120,9 @@ function handleGlobalPopState(): void {
     return;
   }
 
-  if (suppressedDialogPopIds.has(currentTop.id)) {
-    suppressedDialogPopIds.delete(currentTop.id);
+  // Defense-in-depth: if popstate explicitly landed back on the top dialog's
+  // own history entry (e.g. after a nested child dialog closed), keep it open.
+  if (extractHistoryDialogId(event.state) === currentTop.id) {
     return;
   }
 
@@ -72,7 +142,15 @@ function ensurePopstateListener(): void {
 
 export function resetDialogBackStackForTests(): void {
   activeDialogStack.length = 0;
-  suppressedDialogPopIds.clear();
+  pendingCleanupDialogId = null;
+  pendingCleanupScheduled = false;
+  pendingProgrammaticBackCount = 0;
+  while (pendingBackDecayTimers.length > 0) {
+    const timer = pendingBackDecayTimers.pop();
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
 }
 
 /**
@@ -119,14 +197,32 @@ export function useDialogBackDismiss(
         ? (window.history.state as Record<string, unknown>)
         : {};
 
-    try {
-      window.history.pushState(
-        {...baseState, __bookishDialogId: dialogId},
-        '',
-        window.location.href,
-      );
-    } catch {
-      // Ignore history push restrictions in sandboxed environments
+    const activeHistoryDialogId = extractHistoryDialogId(window.history.state);
+    const shouldReusePendingEntry =
+      pendingCleanupDialogId !== null &&
+      activeHistoryDialogId === pendingCleanupDialogId;
+
+    if (shouldReusePendingEntry) {
+      pendingCleanupDialogId = null;
+      try {
+        window.history.replaceState(
+          {...baseState, __bookishDialogId: dialogId},
+          '',
+          window.location.href,
+        );
+      } catch {
+        // Ignore history replace restrictions in sandboxed environments
+      }
+    } else {
+      try {
+        window.history.pushState(
+          {...baseState, __bookishDialogId: dialogId},
+          '',
+          window.location.href,
+        );
+      } catch {
+        // Ignore history push restrictions in sandboxed environments
+      }
     }
 
     return () => {
@@ -139,16 +235,11 @@ export function useDialogBackDismiss(
         return;
       }
 
-      const activeHistoryDialogId = extractHistoryDialogId(
+      const currentHistoryDialogId = extractHistoryDialogId(
         window.history.state,
       );
-      if (activeHistoryDialogId === dialogId) {
-        suppressedDialogPopIds.add(dialogId);
-        try {
-          window.history.back();
-        } catch {
-          suppressedDialogPopIds.delete(dialogId);
-        }
+      if (currentHistoryDialogId === dialogId) {
+        schedulePendingHistoryBack(dialogId);
       }
     };
   }, [isOpen, forceEnable]);

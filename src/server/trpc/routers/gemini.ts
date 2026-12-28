@@ -78,21 +78,6 @@ export const geminiRouter = router({
       return await extractBooksFromCsv(input.csvText, {allowAiFallback});
     }),
 
-  generateLibraryHeroImage: aiProtectedProcedure
-    .input(
-      z.object({
-        libraryName: z.string().trim().min(1).max(120),
-        sampledThemes: z.array(z.string().trim().max(120)).max(8).optional(),
-      }),
-    )
-    .mutation(async ({input}) => {
-      const {generateLibraryHeroImage} = await loadGeminiService();
-      return await generateLibraryHeroImage(
-        input.libraryName,
-        input.sampledThemes,
-      );
-    }),
-
   generateClusterThemes: aiProtectedProcedure
     .input(
       z.object({

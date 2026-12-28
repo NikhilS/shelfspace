@@ -505,16 +505,11 @@ export async function syncChanges(
   }
 
   const rawHeroConfig = resolvedLibData?.heroConfig as
-    {updatedAt?: unknown} | null | undefined;
+    {renderedAt?: unknown} | null | undefined;
   const libraryHeroUpdatedAt =
-    typeof rawHeroConfig?.updatedAt === 'string' &&
-    rawHeroConfig.updatedAt.length > 0
-      ? rawHeroConfig.updatedAt
-      : undefined;
-  const rawHeroImageUrl = resolvedLibData?.heroImageUrl;
-  const libraryHeroImageUrl =
-    typeof rawHeroImageUrl === 'string' || rawHeroImageUrl === null
-      ? rawHeroImageUrl
+    typeof rawHeroConfig?.renderedAt === 'string' &&
+    rawHeroConfig.renderedAt.length > 0
+      ? rawHeroConfig.renderedAt
       : undefined;
 
   return {
@@ -532,7 +527,6 @@ export async function syncChanges(
       ? {totalCount: activeBookIds ? activeBookIds.length : liveBookCount}
       : {}),
     ...(libraryHeroUpdatedAt !== undefined ? {libraryHeroUpdatedAt} : {}),
-    ...(libraryHeroImageUrl !== undefined ? {libraryHeroImageUrl} : {}),
   };
 }
 

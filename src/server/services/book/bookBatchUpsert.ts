@@ -14,7 +14,7 @@ import {getAdminDb} from '../firebaseAdmin';
 import {
   deleteOwnedCoverBlobs,
   uploadSpineDataUriToStorage,
-  scheduleLibraryHeroEvolution,
+  scheduleHeroRefresh,
   libraryMetadataCache,
 } from '../library';
 import {ALL_ENRICHMENT_KINDS} from '../../../constants/enrichment';
@@ -799,7 +799,7 @@ export async function batchUpsert(
     }
     libraryMetadataCache.recordDeletedBooks(libraryId, actuallyDeletedBookIds);
     await deleteOwnedCoverBlobs(libraryId, deletedCoverUrls);
-    scheduleLibraryHeroEvolution({
+    scheduleHeroRefresh({
       kind: 'removed',
       libraryId,
       bookIds: actuallyDeletedBookIds,
@@ -815,7 +815,7 @@ export async function batchUpsert(
     )
     .map(op => op.bookId);
   if (coverUpsertBookIds.length > 0) {
-    scheduleLibraryHeroEvolution({
+    scheduleHeroRefresh({
       kind: 'added',
       libraryId,
       bookIds: coverUpsertBookIds,

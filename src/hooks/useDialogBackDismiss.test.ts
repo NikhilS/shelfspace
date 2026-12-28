@@ -1,3 +1,4 @@
+import {StrictMode} from 'react';
 import {renderHook, act} from '@testing-library/react';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {
@@ -55,7 +56,7 @@ describe('useDialogBackDismiss', () => {
     expect(dismissOuter).toHaveBeenCalledTimes(1);
   });
 
-  it('cleans up pushed history entry via history.back() when closed programmatically', () => {
+  it('cleans up pushed history entry via history.back() when closed programmatically', async () => {
     const backSpy = vi.spyOn(window.history, 'back');
     const onDismiss = vi.fn();
 
@@ -65,9 +66,70 @@ describe('useDialogBackDismiss', () => {
     );
 
     rerender({open: false});
+    await Promise.resolve();
 
     expect(backSpy).toHaveBeenCalledTimes(1);
     expect(onDismiss).not.toHaveBeenCalled();
+    backSpy.mockRestore();
+  });
+
+  it('survives React.StrictMode double-effect mount without calling history.back() or self-dismissing', async () => {
+    const backSpy = vi.spyOn(window.history, 'back');
+    const replaceSpy = vi.spyOn(window.history, 'replaceState');
+    const onDismiss = vi.fn();
+
+    renderHook(
+      () => useDialogBackDismiss(true, onDismiss, {forceEnable: true}),
+      {wrapper: StrictMode},
+    );
+
+    await Promise.resolve();
+
+    expect(backSpy).not.toHaveBeenCalled();
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    // Real Back gesture still dismisses the dialog
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+
+    backSpy.mockRestore();
+    replaceSpy.mockRestore();
+  });
+
+  it('does not dismiss outer stacked dialog when inner dialog closes programmatically and triggers popstate', async () => {
+    const dismissOuter = vi.fn();
+    const dismissInner = vi.fn();
+
+    renderHook(() =>
+      useDialogBackDismiss(true, dismissOuter, {forceEnable: true}),
+    );
+    const outerState: unknown = window.history.state;
+
+    const inner = renderHook(
+      ({open}) => useDialogBackDismiss(open, dismissInner, {forceEnable: true}),
+      {initialProps: {open: true}},
+    );
+
+    const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {
+      window.dispatchEvent(new PopStateEvent('popstate', {state: outerState}));
+    });
+
+    inner.rerender({open: false});
+    await Promise.resolve();
+
+    expect(backSpy).toHaveBeenCalledTimes(1);
+    expect(dismissInner).not.toHaveBeenCalled();
+    expect(dismissOuter).not.toHaveBeenCalled();
+
+    // Subsequent user Back gesture still dismisses outer dialog
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate', {state: {}}));
+    });
+    expect(dismissOuter).toHaveBeenCalledTimes(1);
+
     backSpy.mockRestore();
   });
 });

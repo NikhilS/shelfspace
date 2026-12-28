@@ -7,7 +7,7 @@ import {
   listAllowedDuplicates,
   allowDuplicateGroup,
   resetMetadata,
-  curateLibraryHero,
+  renderLibraryHero,
   updateLibrary,
 } from '../../services/library';
 import {assertLibraryAccess} from '../../auth/permissions';
@@ -20,7 +20,7 @@ vi.mock('../../services/library', async importOriginal => {
     ...actual,
     getUserLibraries: vi.fn(),
     updateLibrary: vi.fn(),
-    curateLibraryHero: vi.fn(),
+    renderLibraryHero: vi.fn(),
     resetMetadata: vi.fn(),
     upsertCollaborator: vi.fn(),
     removeCollaborator: vi.fn(),
@@ -214,46 +214,49 @@ describe('libraryRouter', () => {
     ).resolves.toEqual({success: true, id: 'dup-1'});
   });
 
-  it('calls LibraryService.curateLibraryHero and updateLibrary with heroConfig', async () => {
+  it('calls renderLibraryHero with hasAiPlan and updateLibrary with heroConfig', async () => {
     vi.mocked(assertLibraryAccess).mockResolvedValue({
       role: 'editor',
       userId: 'user-123',
     });
     const mockHeroConfig = {
-      style: 'studio_knolling' as const,
-      items: [
+      style: 'duotone_press' as const,
+      seed: 19,
+      source: 'rendered' as const,
+      renderId: 'r_duotone_19',
+      renditions: {
+        panorama: 'https://storage.example.com/duotone-panorama.webp',
+        standard: 'https://storage.example.com/duotone-standard.webp',
+        compact: 'https://storage.example.com/duotone-compact.webp',
+      },
+      featured: [
         {
           bookId: 'b1',
           title: 'Ways of Seeing',
           coverUrl: 'https://covers.example.com/seeing.jpg',
-          accentHex: '#2C3E50',
-          clusterId: 0,
         },
       ],
-      totalClusters: 2,
-      seed: 19,
     };
-    vi.mocked(curateLibraryHero).mockResolvedValueOnce({
+    vi.mocked(renderLibraryHero).mockResolvedValueOnce({
       heroConfig: mockHeroConfig,
-      heroImageUrl: null,
-      sampledThemes: ['Art & Design'],
     });
     vi.mocked(updateLibrary).mockResolvedValueOnce({
       success: true,
     });
 
     const caller = libraryRouter.createCaller(mockCtx);
-    const curated = await caller.curateHero({
+    const rendered = await caller.renderHero({
       libraryId: 'lib-1',
-      style: 'studio_knolling',
+      style: 'duotone_press',
       reshuffle: true,
     });
 
-    expect(curateLibraryHero).toHaveBeenCalledWith('lib-1', {
-      style: 'studio_knolling',
+    expect(renderLibraryHero).toHaveBeenCalledWith('lib-1', {
+      style: 'duotone_press',
       reshuffle: true,
+      hasAiPlan: true,
     });
-    expect(curated.heroConfig).toEqual(mockHeroConfig);
+    expect(rendered.heroConfig).toEqual(mockHeroConfig);
 
     await caller.update({
       libraryId: 'lib-1',

@@ -5,6 +5,8 @@ export {
   decideWithLimiter,
   type DecisionBatchRequest,
   GEMINI_DECISION_MODEL,
+  GEMINI_IMAGE_FALLBACK_MODEL,
+  GEMINI_IMAGE_MODEL,
   geminiDecisionProvider,
   GeminiDecisionProvider,
   geminiEmbeddingProvider,
@@ -39,7 +41,6 @@ export {
   tryDeterministicCsvColumnMap,
 } from './vision';
 export {
-  generateLibraryHeroImage,
   type VerifyCoverImageDecisionResult,
   type VerifyCoverImageInput,
   verifyCoverImageWithDecisions,

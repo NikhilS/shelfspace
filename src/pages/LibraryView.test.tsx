@@ -70,11 +70,6 @@ vi.mock('../lib/trpc', () => ({
       },
     },
     gemini: {
-      generateLibraryHeroImage: {
-        useMutation: () => ({
-          mutateAsync: vi.fn().mockResolvedValue(''),
-        }),
-      },
       getPickOfTheDay: {
         useMutation: () => ({
           mutateAsync: vi.fn().mockResolvedValue({}),
@@ -122,6 +117,9 @@ vi.mock('../lib/trpc', () => ({
     },
   },
   trpcVanilla: {
+    library: {
+      renderHero: {mutate: vi.fn().mockResolvedValue(null)},
+    },
     libraryApi: {
       list: {query: vi.fn()},
     },
@@ -174,9 +172,7 @@ describe('LibraryView', () => {
     // Wait for the library to finish loading
     const topCatCard = await screen.findByText(/Top Categories/i);
     expect(topCatCard).toBeInTheDocument();
-    expect(
-      screen.getByTestId('archival-parchment-banner-header'),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('hero-art-header')).toBeInTheDocument();
   });
 
   it('renders responsive navigation tabs with adaptive labels and compact badge count', async () => {

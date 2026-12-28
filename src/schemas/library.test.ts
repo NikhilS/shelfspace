@@ -129,7 +129,7 @@ describe('Library API Zod Validation Schemas', () => {
 
   describe('storedLibraryDocSchema & storedUserProfileDocSchema', () => {
     it('validates stored library documents and user profile documents', async () => {
-      const {storedLibraryDocSchema, libraryCurateHeroSchema} =
+      const {storedLibraryDocSchema, libraryRenderHeroSchema} =
         await import('./library');
       const {storedUserProfileDocSchema} = await import('./user');
 
@@ -139,7 +139,6 @@ describe('Library API Zod Validation Schemas', () => {
         ownerId: 'user_1',
         ownerName: 'Ada Lovelace',
         access: {'ada@example.com': 'owner', 'charles@example.com': 'editor'},
-        heroImageUrl: null,
         bookCount: 42,
         isVirtual: false,
         createdAt: '2026-10-25T00:00:00.000Z',
@@ -160,31 +159,40 @@ describe('Library API Zod Validation Schemas', () => {
         name: 'Curated Studio',
         ownerId: 'user_1',
         heroConfig: {
-          style: 'vitsoe_rail',
-          items: [
+          style: 'spectrum',
+          seed: 42,
+          source: 'rendered',
+          renderId: 'r_lib_2',
+          renditions: {
+            panorama: 'https://storage.example.com/panorama.webp',
+            standard: 'https://storage.example.com/standard.webp',
+            compact: 'https://storage.example.com/compact.webp',
+          },
+          featured: [
             {
               bookId: 'book_1',
               title: 'Interaction of Color',
               author: 'Josef Albers',
-              publishedDate: '1963',
               coverUrl: 'https://covers.openlibrary.org/b/id/123-L.jpg',
-              accentHex: '#8C3B2B',
-              clusterId: 0,
             },
           ],
-          totalClusters: 3,
-          seed: 42,
+          composition: {
+            genres: ['Art & Design'],
+            regions: ['Europe'],
+          },
+          renderedBookCount: 28,
+          renderedAt: '2026-12-27T00:00:00.000Z',
         },
       });
       expect(heroLibRes.success).toBe(true);
 
-      const curateInput = libraryCurateHeroSchema.parse({
+      const renderInput = libraryRenderHeroSchema.parse({
         libraryId: 'lib_2',
-        style: 'swiss_grid',
+        style: 'duotone_press',
         reshuffle: true,
       });
-      expect(curateInput.style).toBe('swiss_grid');
-      expect(curateInput.reshuffle).toBe(true);
+      expect(renderInput.style).toBe('duotone_press');
+      expect(renderInput.reshuffle).toBe(true);
     });
   });
 });

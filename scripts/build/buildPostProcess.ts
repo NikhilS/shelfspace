@@ -38,7 +38,6 @@ const CORE_OFFLINE_MODULE_PATTERNS: readonly RegExp[] = [
   /\/src\/components\/layout\/CommandPaletteDialog\.tsx$/,
   /\/src\/components\/book\/ExportBooksDialog\.tsx$/,
   /\/src\/components\/book\/LibraryHeroArtStage\.tsx$/,
-  /\/src\/components\/book\/hero-styles\/.*\.tsx$/,
   /\/src\/components\/ui\/lazy-markdown\.tsx$/,
   /\/src\/components\/ui\/empty-state-illustrations\.tsx$/,
   /\/src\/components\/ui\/workbench-spot-illustrations\.tsx$/,

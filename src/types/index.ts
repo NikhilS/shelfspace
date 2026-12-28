@@ -27,7 +27,11 @@ import type {
   StoredLibraryDoc,
   StoredAllowedDuplicateDoc,
   LibraryHeroStyle,
-  HeroShowcaseItem,
+  HeroRenditionKey,
+  HeroRenditions,
+  HeroPlaceholder,
+  HeroFeaturedBook,
+  HeroComposition,
   LibraryHeroConfig,
 } from '../schemas/library';
 import type {StoredEnrichmentJobDoc} from '../schemas/enrichmentJob';
@@ -127,7 +131,11 @@ export type {
   StoredUserProfileDoc,
   UserProfile,
   LibraryHeroStyle,
-  HeroShowcaseItem,
+  HeroRenditionKey,
+  HeroRenditions,
+  HeroPlaceholder,
+  HeroFeaturedBook,
+  HeroComposition,
   LibraryHeroConfig,
   StoredAllowlistUserDoc,
   StoredWaitlistEntryDoc,
@@ -179,7 +187,6 @@ export interface Library {
   activeJobId?: string | null;
   createdAt: Timestamp | string;
   updatedAt?: Timestamp | string;
-  heroImageUrl?: string | null;
   heroConfig?: LibraryHeroConfig | null;
   bookCount?: number;
   pendingStagedCount?: number;

@@ -8,7 +8,6 @@ const mockUseAuth = vi.fn<() => unknown>();
 const mockUseAppPermissions = vi.fn<() => unknown>();
 const mockLibraryListUseQuery = vi.fn<(...args: unknown[]) => unknown>();
 const mockCreateMutateAsync = vi.fn<(...args: unknown[]) => unknown>();
-const mockHeroMutateAsync = vi.fn<(...args: unknown[]) => unknown>();
 const mockInvalidateLibraryList = vi.fn<(...args: unknown[]) => unknown>();
 const mockSetLibraryGetData = vi.fn<(...args: unknown[]) => unknown>();
 const mockTrpcVanillaUpdateMutate = vi.fn<(...args: unknown[]) => unknown>();
@@ -54,13 +53,6 @@ vi.mock('../../lib/trpc', () => ({
             opts?.onSuccess?.();
             return res;
           },
-        }),
-      },
-    },
-    gemini: {
-      generateLibraryHeroImage: {
-        useMutation: () => ({
-          mutateAsync: (...args: unknown[]) => mockHeroMutateAsync(...args),
         }),
       },
     },
@@ -197,7 +189,7 @@ describe('useLibraries auth-gating, scope toggling, and hydration', () => {
     expect(result.current.scopes).toEqual(['owned', 'shared']);
   });
 
-  it('creates a library using the default Studio Line Illustration style without triggering background AI generation', async () => {
+  it('creates a library using the default bundled Studio Poster style without triggering background AI generation', async () => {
     mockUseAuth.mockReturnValue({
       user: {uid: 'u1', email: 'reader@example.com'},
       isOptimisticShell: false,
@@ -205,7 +197,13 @@ describe('useLibraries auth-gating, scope toggling, and hydration', () => {
     mockUseAppPermissions.mockReturnValue({hasAiPlan: true});
     mockCreateMutateAsync.mockResolvedValue({
       id: 'lib-new',
-      heroConfig: {style: 'archival_illustration', items: [], seed: 17},
+      heroConfig: {
+        style: 'studio_poster',
+        seed: 17,
+        source: 'bundled',
+        bundledIndex: 5,
+        featured: [],
+      },
     });
 
     const {result} = renderHook(() => useLibraries());
@@ -218,7 +216,6 @@ describe('useLibraries auth-gating, scope toggling, and hydration', () => {
     expect(mockToastSuccess).toHaveBeenCalledWith(
       'Library created successfully',
     );
-    expect(mockHeroMutateAsync).not.toHaveBeenCalled();
     expect(mockTrpcVanillaUpdateMutate).not.toHaveBeenCalled();
     expect(mockUploadBase64Image).not.toHaveBeenCalled();
   });

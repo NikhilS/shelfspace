@@ -1,5 +1,5 @@
 import type React from 'react';
-import {useCallback, useEffect, useMemo, useRef} from 'react';
+import {useCallback, useEffect, useRef} from 'react';
 import {Link, useLocation, useNavigate} from 'react-router-dom';
 import {
   Book as BookIcon,
@@ -8,13 +8,9 @@ import {
   Shield,
   ArrowUpRight,
 } from 'lucide-react';
-import {type Book, type Library} from '../../types';
+import {type Library} from '../../types';
 import {toTitleCase} from '../../lib/utils';
 import {useAuth} from '../../stores/authStore';
-import {
-  makeEntityBookKey,
-  useEntityCacheStore,
-} from '../../stores/entityCacheStore';
 import {useQueryClient} from '@tanstack/react-query';
 import {trpc} from '../../lib/trpc';
 import {Badge} from '../../components/ui/badge';
@@ -39,52 +35,6 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
   const utils = trpc.useUtils();
   const utilsRef = useRef(utils);
   utilsRef.current = utils;
-
-  const libraryBookIds = useEntityCacheStore(
-    state => state.bookIdsByLibrary[lib.id],
-  );
-  const configuredStyle = lib.heroConfig?.style;
-  const targetHeroPoolSize =
-    configuredStyle === 'archival_illustration' ||
-    configuredStyle === 'ai_illustration'
-      ? 0
-      : configuredStyle === 'cover_mosaic'
-        ? 9
-        : 12;
-  const persistedHeroCount = lib.heroConfig?.items?.length ?? 0;
-
-  const warmFallbackBooks = useMemo<Book[] | undefined>(() => {
-    if (
-      targetHeroPoolSize === 0 ||
-      persistedHeroCount >= targetHeroPoolSize ||
-      !libraryBookIds ||
-      libraryBookIds.length === 0
-    ) {
-      return undefined;
-    }
-    const booksByKey = useEntityCacheStore.getState().booksByKey;
-    const sampleLimit = Math.min(
-      libraryBookIds.length,
-      configuredStyle === 'cover_mosaic' ||
-        configuredStyle === 'collector_spines'
-        ? 96
-        : 64,
-    );
-    const hydrated: Book[] = [];
-    for (let i = 0; i < sampleLimit; i++) {
-      const book = booksByKey[makeEntityBookKey(lib.id, libraryBookIds[i])];
-      if (book) {
-        hydrated.push(book);
-      }
-    }
-    return hydrated.length > 0 ? hydrated : undefined;
-  }, [
-    configuredStyle,
-    lib.id,
-    libraryBookIds,
-    persistedHeroCount,
-    targetHeroPoolSize,
-  ]);
 
   const seedLibraryCache = useCallback(() => {
     const currentUtils = utilsRef.current;
@@ -237,7 +187,6 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
               <LibraryHeroArtStage
                 variant="card"
                 library={lib}
-                books={warmFallbackBooks}
                 collectionIndex={index}
               />
             </div>

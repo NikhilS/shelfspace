@@ -412,7 +412,6 @@ export function hydrateEntityStoreFromPersistedQuery(
           ...lib,
           ...existing,
           heroConfig: existing.heroConfig ?? lib.heroConfig,
-          heroImageUrl: existing.heroImageUrl ?? lib.heroImageUrl,
           access: existing.access ?? lib.access,
         });
       }

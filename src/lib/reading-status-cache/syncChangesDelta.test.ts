@@ -33,18 +33,24 @@ function makeLibrary(overrides: Partial<Library> = {}): Library {
     bookCount: 1205,
     createdAt: '2026-01-01T00:00:00.000Z',
     heroConfig: {
-      style: 'vitsoe_rail',
-      items: [
+      style: 'cover_mosaic',
+      seed: 1,
+      source: 'rendered',
+      renderId: 'r_initial',
+      renditions: {
+        panorama: 'https://storage.example.com/1-panorama.webp',
+        standard: 'https://storage.example.com/1-standard.webp',
+        compact: 'https://storage.example.com/1-compact.webp',
+      },
+      featured: [
         {
           bookId: 'b-1',
           title: 'Book b-1',
           author: 'Author',
           coverUrl: 'https://example.com/1.jpg',
-          accentHex: '#334155',
         },
       ],
-      seed: 1,
-      updatedAt: '2026-01-01T00:00:00.000Z',
+      renderedAt: '2026-01-01T00:00:00.000Z',
     },
     ...overrides,
   };
@@ -167,7 +173,7 @@ describe('Unified syncChangesDelta client cache consolidation', () => {
     };
 
     // Lightweight syncChanges delta updates b-1 (omitting heavy fields), inserts b-1206, deletes b-2,
-    // and reports a newer heroConfig.updatedAt from background scheduleLibraryHeroEvolution.
+    // and reports a newer heroConfig.renderedAt from background scheduleHeroRefresh.
     const result = applySyncChangesDeltaDetailed(
       'lib-1',
       {
@@ -245,18 +251,24 @@ describe('Unified syncChangesDelta client cache consolidation', () => {
     // 4. Reconciling hero evolution via deduplicated library.get updates entityStore, library.get, and library.list
     const evolvedLibrary = makeLibrary({
       heroConfig: {
-        style: 'vitsoe_rail',
-        items: [
+        style: 'cover_mosaic',
+        seed: 2,
+        source: 'rendered',
+        renderId: 'r_evolved',
+        renditions: {
+          panorama: 'https://storage.example.com/2-panorama.webp',
+          standard: 'https://storage.example.com/2-standard.webp',
+          compact: 'https://storage.example.com/2-compact.webp',
+        },
+        featured: [
           {
             bookId: 'b-1206',
             title: 'Dune Messiah',
             author: 'Author',
             coverUrl: 'https://example.com/messiah.jpg',
-            accentHex: '#9a3412',
           },
         ],
-        seed: 2,
-        updatedAt: '2026-02-01T12:00:00.000Z',
+        renderedAt: '2026-02-01T12:00:00.000Z',
       },
     });
     const fetchLibrary = vi.fn(async () => evolvedLibrary);
@@ -267,15 +279,15 @@ describe('Unified syncChangesDelta client cache consolidation', () => {
     ]);
 
     expect(fetchLibrary).toHaveBeenCalledTimes(1);
-    expect(firstRes?.heroConfig?.updatedAt).toBe('2026-02-01T12:00:00.000Z');
-    expect(secondRes?.heroConfig?.updatedAt).toBe('2026-02-01T12:00:00.000Z');
-    expect(libraryGetSlot?.heroConfig?.items[0]?.bookId).toBe('b-1206');
-    expect(libraryListSlot.libraries[0]?.heroConfig?.items[0]?.bookId).toBe(
+    expect(firstRes?.heroConfig?.renderedAt).toBe('2026-02-01T12:00:00.000Z');
+    expect(secondRes?.heroConfig?.renderedAt).toBe('2026-02-01T12:00:00.000Z');
+    expect(libraryGetSlot?.heroConfig?.featured[0]?.bookId).toBe('b-1206');
+    expect(libraryListSlot.libraries[0]?.heroConfig?.featured[0]?.bookId).toBe(
       'b-1206',
     );
     expect(
       useEntityCacheStore.getState().librariesById['lib-1']?.heroConfig
-        ?.items[0]?.bookId,
+        ?.featured[0]?.bookId,
     ).toBe('b-1206');
   });
 });

@@ -83,7 +83,7 @@ libraryProcedure('viewer').query(...)    // Owner, Editor, or Viewer (Read-only)
 4. **3-Lane Transport (`splitLink` + Compressed Bulk & Slow Streaming) & Single-Layer Retries:** `src/lib/trpc.ts` routes calls across three isolated lanes:
    - **Fast Metadata Lane (`httpBatchLink`):** Lightweight auth, user, library metadata, single-book reads, mutations, reading shelf, staging, and OAuth procedures—gzip/brotli compressed and batched together.
    - **Bulk Compressed Lane (`httpBatchLink`):** Larger catalog & topology reads (`book.list`, `book.syncChanges`, `book.getBookDetailsChunk` with optional `fields` projection, `book.getConstellationTopology`) kept compressed without blocking fast metadata requests.
-   - **Slow AI/Catalog Lane (`httpBatchStreamLink`):** Long-running `gemini.*`, `catalog.*`, `enrichment.*`, `readingTracker.getRecommendations`, `readingTracker.searchUnified`, and `library.generateAndSaveAiHero` calls streamed incrementally as uncompressed JSONL (`compression()` bypassed when `trpc-accept: application/jsonl` is present).
+   - **Slow AI/Catalog Lane (`httpBatchStreamLink`):** Long-running `gemini.*`, `catalog.*`, `enrichment.*`, `readingTracker.getRecommendations`, `readingTracker.searchUnified`, and `library.renderHero` calls streamed incrementally as uncompressed JSONL (`compression()` bypassed when `trpc-accept: application/jsonl` is present).
    - TanStack Query disables retries (`retry: false`), confining idempotent GET transport retries to `customFetch` and transient upstream retries to server `ProviderQuotaScheduler`.
 5. **Standardized Error Bubbling:** Use `TRPCError` with semantic codes:
    - `BAD_REQUEST`: Failed input validation or malformed identifier/ISBN.

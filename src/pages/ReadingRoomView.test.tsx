@@ -62,11 +62,6 @@ vi.mock('../lib/trpc', () => ({
       },
     },
     gemini: {
-      generateLibraryHeroImage: {
-        useMutation: () => ({
-          mutateAsync: vi.fn().mockResolvedValue(''),
-        }),
-      },
       getPickOfTheDay: {
         useMutation: () => ({
           mutateAsync: vi.fn().mockResolvedValue([
@@ -353,9 +348,7 @@ describe('Dashboard', () => {
     });
     renderDashboard();
     const cardTitle = await screen.findByText('Test Library');
-    expect(
-      screen.getByTestId('archival-parchment-banner-card'),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('hero-art-card')).toBeInTheDocument();
     fireEvent.click(cardTitle);
     expect(mockNavigate).toHaveBeenCalledWith('/library/lib1', {
       state: {from: '/'},

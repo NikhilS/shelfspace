@@ -21,7 +21,7 @@ import {verifyLibraryAccess} from './index';
 import {evaluateRoleFromLibraryData} from './libraryShareService';
 import {libraryMetadataCache} from './libraryMetadataCache';
 import {normalizeFirestoreTimestamp} from '../book';
-import {hashStringToSeed} from './heroCoverVerifier';
+import {buildDefaultHeroConfig} from './hero-art';
 import {deleteAllLibraryStorageBlobs} from './coverStorageCleanup';
 import {serverLogger} from '../../logging/logger';
 
@@ -61,7 +61,6 @@ export interface LibraryApiRecord {
   callerRole: 'owner' | 'editor' | 'viewer' | 'admin';
   ownershipType?: 'owned' | 'shared' | 'global_admin';
   access?: Record<string, 'owner' | 'editor' | 'viewer'>;
-  heroImageUrl?: string | null;
   heroConfig?: LibraryHeroConfig | null;
   bookCount?: number;
   pendingStagedCount?: number;
@@ -177,10 +176,15 @@ export const libraryDocConverter = {
     } else {
       delete candidate.ownerName;
     }
-    if (typeof raw.heroImageUrl === 'string' || raw.heroImageUrl === null) {
-      candidate.heroImageUrl = raw.heroImageUrl;
+    delete candidate.heroImageUrl;
+    if (
+      typeof raw.heroRenderLeaseUntilMs === 'number' &&
+      Number.isFinite(raw.heroRenderLeaseUntilMs) &&
+      raw.heroRenderLeaseUntilMs >= 0
+    ) {
+      candidate.heroRenderLeaseUntilMs = Math.floor(raw.heroRenderLeaseUntilMs);
     } else {
-      delete candidate.heroImageUrl;
+      delete candidate.heroRenderLeaseUntilMs;
     }
     if (raw.heroConfig === null) {
       candidate.heroConfig = null;
@@ -191,11 +195,11 @@ export const libraryDocConverter = {
     ) {
       const rawCfg = raw.heroConfig as Record<string, unknown>;
       const normalizedCfg: Record<string, unknown> = {...rawCfg};
-      const cfgUpdatedAt = normalizeFirestoreTimestamp(rawCfg.updatedAt);
-      if (cfgUpdatedAt !== undefined) {
-        normalizedCfg.updatedAt = cfgUpdatedAt;
+      const cfgRenderedAt = normalizeFirestoreTimestamp(rawCfg.renderedAt);
+      if (cfgRenderedAt !== undefined) {
+        normalizedCfg.renderedAt = cfgRenderedAt;
       } else {
-        delete normalizedCfg.updatedAt;
+        delete normalizedCfg.renderedAt;
       }
       const parsedCfg = libraryHeroConfigSchema.safeParse(normalizedCfg);
       if (parsedCfg.success) {
@@ -373,7 +377,6 @@ export async function getUserLibraries(
               callerRole,
               normalizedEmail,
             ),
-            heroImageUrl: storedLib.heroImageUrl || undefined,
             heroConfig: storedLib.heroConfig ?? undefined,
             bookCount: storedLib.bookCount,
             pendingStagedCount: storedLib.pendingStagedCount,
@@ -473,8 +476,12 @@ export async function getLibrary(
     callerRole,
     normalizedCallerEmail,
   );
-  const {collaboratorEmails: storedCollaboratorEmails, ...restStoredLib} =
-    storedLib;
+  const {
+    collaboratorEmails: storedCollaboratorEmails,
+    heroRenderLeaseUntilMs: storedLease,
+    ...restStoredLib
+  } = storedLib;
+  void storedLease;
   const includeCollaboratorEmails =
     callerRole === 'owner' || callerRole === 'editor';
 
@@ -504,7 +511,7 @@ export async function createLibrary(
   userId: string,
   userEmail: string | undefined,
   userName: string | undefined,
-  input: {name: string; heroImageUrl?: string | null},
+  input: {name: string},
 ): Promise<{id: string; library: Library}> {
   if (!userId) {
     throw new TRPCError({code: 'UNAUTHORIZED', message: 'Not authenticated'});
@@ -524,19 +531,16 @@ export async function createLibrary(
     const db = getAdminDb();
     const libRef = db.collection('libraries').doc();
     const createdId = libRef.id;
-    const defaultHeroConfig: LibraryHeroConfig = {
-      style: 'archival_illustration',
-      items: [],
-      seed: hashStringToSeed(`${createdId}:${trimmedName}`),
-      updatedAt: now,
-    };
+    const defaultHeroConfig = buildDefaultHeroConfig(
+      `${createdId}:${trimmedName}`,
+      now,
+    );
     const payload = {
       name: trimmedName,
       ownerId: userId,
       ownerName: userName || userEmail || 'Anonymous',
       access,
       collaboratorEmails,
-      heroImageUrl: input.heroImageUrl || null,
       heroConfig: defaultHeroConfig,
       bookCount: 0,
       createdAt: now,
@@ -579,7 +583,7 @@ export async function createLibrary(
 }
 
 /**
- * Updates an existing library (name, heroImageUrl, access roles).
+ * Updates an existing library (name, heroConfig, access roles).
  * Modifying `access` requires 'owner' permission and registers unapproved invitees on the waitlist.
  */
 export async function updateLibrary(
@@ -588,7 +592,6 @@ export async function updateLibrary(
   libraryId: string,
   updates: {
     name?: string;
-    heroImageUrl?: string | null;
     heroConfig?: LibraryHeroConfig | null;
     access?: Record<string, 'owner' | 'editor' | 'viewer'>;
   },
@@ -621,9 +624,6 @@ export async function updateLibrary(
 
   if (updates.name !== undefined) {
     updatePayload.name = updates.name.trim();
-  }
-  if (updates.heroImageUrl !== undefined) {
-    updatePayload.heroImageUrl = updates.heroImageUrl;
   }
   if (updates.heroConfig !== undefined) {
     updatePayload.heroConfig = updates.heroConfig;

@@ -757,18 +757,25 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
     expect(discoveredCollections.size).toBeGreaterThan(0);
   });
 
-  it('strictly rejects deprecated legacy fields on libraries and books while allowing nullable temporalMetadata and raster base64 hero banners', () => {
-    const largeBase64Banner = `data:image/jpeg;base64,${'A'.repeat(120_000)}`;
+  it('strictly rejects deprecated legacy fields on libraries and books while stripping retired heroImageUrl and validating nullable temporalMetadata', () => {
     const hydratedLib = libraryDocConverter.fromFirestore('lib-clean-1', {
       name: 'Historical Archive',
       ownerId: 'user-1',
       ownerName: 'Ada Lovelace',
-      heroImageUrl: largeBase64Banner,
+      heroImageUrl: 'https://legacy.example.com/old-banner.png',
+      heroConfig: {
+        style: 'studio_poster',
+        seed: 42,
+        source: 'bundled',
+        bundledIndex: 0,
+        featured: [],
+      },
       createdAt: fakeTimestamp,
     });
 
     expect(hydratedLib.id).toBe('lib-clean-1');
-    expect(hydratedLib.heroImageUrl).toBe(largeBase64Banner);
+    expect('heroImageUrl' in hydratedLib).toBe(false);
+    expect(hydratedLib.heroConfig?.style).toBe('studio_poster');
 
     expect(() =>
       libraryDocConverter.fromFirestore('lib-legacy-shared', {
@@ -778,13 +785,20 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
       }),
     ).toThrow(SchemaValidationError);
 
-    expect(() =>
-      libraryDocConverter.fromFirestore('lib-bad-url', {
-        name: 'Oversized HTTP URL',
+    // Invalid heroConfig shape is safely stripped during read hydration
+    const strippedLegacyHeroLib = libraryDocConverter.fromFirestore(
+      'lib-legacy-hero',
+      {
+        name: 'Legacy Hero Archive',
         ownerId: 'user-1',
-        heroImageUrl: `https://example.com/${'a'.repeat(2500)}.jpg`,
-      }),
-    ).toThrow(SchemaValidationError);
+        heroConfig: {
+          style: 'vitsoe_rail',
+          items: [],
+          seed: 1,
+        },
+      },
+    );
+    expect(strippedLegacyHeroLib.heroConfig).toBeUndefined();
 
     const hydratedBook = bookDocConverter.fromFirestore(
       'book-clean-1',

@@ -63,7 +63,6 @@ const HARDCODED_HEX_COLOR_REGEX =
 
 const BARREL_PACKAGES = [
   'src/types',
-  'src/components/book/hero-styles',
   'src/components/enrichment',
   'src/lib/clustering',
   'src/lib/reading-status-cache',
@@ -294,11 +293,7 @@ describe('codebaseConventions', () => {
     const violations: string[] = [];
     for (const filePath of walkFiles(SRC_ROOT)) {
       const relPath = toPosixRelative(filePath);
-      if (
-        !relPath.endsWith('.tsx') ||
-        isTestOrFixtureFile(relPath) ||
-        relPath.startsWith('src/components/book/archival-illustration/')
-      ) {
+      if (!relPath.endsWith('.tsx') || isTestOrFixtureFile(relPath)) {
         continue;
       }
       const content = fs.readFileSync(filePath, 'utf8');
@@ -312,7 +307,7 @@ describe('codebaseConventions', () => {
     expect(violations).toEqual([]);
   });
 
-  it('enforces barrel encapsulation for all 17 barrel packages from external production files', () => {
+  it('enforces barrel encapsulation for all 16 barrel packages from external production files', () => {
     const violations: string[] = [];
     for (const {relPath, sf} of getProdTsSourceFiles()) {
       const fileDir = path.posix.dirname(relPath);

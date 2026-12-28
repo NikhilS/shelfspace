@@ -261,7 +261,7 @@ export interface DrainSyncChangesResult {
  * Drains paginated `book.syncChanges` deltas starting from `sinceUpdatedAtMs`
  * using `exactCursor: true` on continuation pages, applying each page to
  * unified client caches and reconciling `library.get` when background
- * `scheduleLibraryHeroEvolution` updated the library's hero config.
+ * `scheduleHeroRefresh` updated the library's hero config.
  */
 export async function drainSyncChangesPages(params: {
   targetLibId: string;

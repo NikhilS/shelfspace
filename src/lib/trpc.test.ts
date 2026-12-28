@@ -86,8 +86,7 @@ describe('trpc transport & auth header helpers', () => {
     expect(isSlowLaneProcedure('book.getBookDetailsChunk')).toBe(true);
     expect(isSlowLaneProcedure('book.batchUpsert')).toBe(true);
     expect(isSlowLaneProcedure('book.saveConstellationTopology')).toBe(true);
-    expect(isSlowLaneProcedure('library.curateHero')).toBe(true);
-    expect(isSlowLaneProcedure('library.generateAndSaveAiHero')).toBe(true);
+    expect(isSlowLaneProcedure('library.renderHero')).toBe(true);
   });
 
   it('returns cached JWT header synchronously without invoking async getIdToken when primed', async () => {

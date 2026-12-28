@@ -40,7 +40,6 @@ export interface SyncChangesDeltaPayload {
   hasMore?: boolean;
   totalCount?: number;
   libraryHeroUpdatedAt?: string;
-  libraryHeroImageUrl?: string | null;
 }
 
 export interface ApplySyncChangesDeltaResult {
@@ -99,7 +98,7 @@ function applyReadingOverlayToBook(
 
 /**
  * Determines whether a `book.syncChanges` response indicates that background
- * `scheduleLibraryHeroEvolution` mutated `heroConfig` or `heroImageUrl` on the server,
+ * `scheduleHeroRefresh` mutated `heroConfig` on the server,
  * warranting a lightweight `library.get` delta reconciliation.
  */
 export function shouldReconcileLibraryHero(
@@ -116,26 +115,21 @@ export function shouldReconcileLibraryHero(
       Library | undefined);
 
   if (delta.libraryHeroUpdatedAt) {
-    const cachedHeroUpdatedAt = cachedLib?.heroConfig?.updatedAt;
+    const cachedHeroRenderedAt = cachedLib?.heroConfig?.renderedAt;
     if (
-      !cachedHeroUpdatedAt ||
-      cachedHeroUpdatedAt !== delta.libraryHeroUpdatedAt
+      !cachedHeroRenderedAt ||
+      cachedHeroRenderedAt !== delta.libraryHeroUpdatedAt
     ) {
       return true;
     }
   }
 
-  if (delta.libraryHeroImageUrl !== undefined && cachedLib) {
-    const cachedImg = cachedLib.heroImageUrl ?? null;
-    if (cachedImg !== delta.libraryHeroImageUrl) {
-      return true;
-    }
-  }
-
   const deletedIds = delta.deletedBookIds ?? [];
-  if (deletedIds.length > 0 && cachedLib?.heroConfig?.items?.length) {
+  if (deletedIds.length > 0 && cachedLib?.heroConfig?.featured?.length) {
     const deletedSet = new Set(deletedIds);
-    if (cachedLib.heroConfig.items.some(item => deletedSet.has(item.bookId))) {
+    if (
+      cachedLib.heroConfig.featured.some(item => deletedSet.has(item.bookId))
+    ) {
       return true;
     }
   }
@@ -144,7 +138,7 @@ export function shouldReconcileLibraryHero(
 }
 
 /**
- * Commits a fresh `library.get` payload (e.g. after background `scheduleLibraryHeroEvolution`)
+ * Commits a fresh `library.get` payload (e.g. after background `scheduleHeroRefresh`)
  * into `useEntityCacheStore`, `library.get`, and all warm `library.list` projections without
  * triggering `book.list` invalidation storms.
  */
@@ -182,10 +176,6 @@ export function commitLibraryMetadataDelta(
               library.heroConfig !== undefined
                 ? library.heroConfig
                 : entry.heroConfig,
-            heroImageUrl:
-              library.heroImageUrl !== undefined
-                ? library.heroImageUrl
-                : entry.heroImageUrl,
             pendingStagedCount:
               library.pendingStagedCount !== undefined
                 ? library.pendingStagedCount
@@ -224,8 +214,8 @@ export function resetHeroReconciliationsForTests(): void {
 }
 
 /**
- * Reconciles background `scheduleLibraryHeroEvolution` updates by fetching `library.get`
- * once (deduplicated per library) and projecting updated `heroConfig` / `heroImageUrl`
+ * Reconciles background `scheduleHeroRefresh` updates by fetching `library.get`
+ * once (deduplicated per library) and projecting updated `heroConfig`
  * into the normalized client cache.
  */
 export async function reconcileLibraryHeroDelta(params: {

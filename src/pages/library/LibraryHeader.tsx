@@ -1,8 +1,6 @@
-import {Suspense, lazy, useEffect, useMemo, useState} from 'react';
+import {Suspense, lazy, useMemo, useState} from 'react';
 import {Link} from 'react-router-dom';
-import {AnimatePresence, m} from 'motion/react';
-import {type Library, type Book, type LibraryHeroStyle} from '../../types';
-import {toTitleCase} from '../../lib/utils';
+import {m} from 'motion/react';
 import {
   ArrowLeft,
   ChevronDown,
@@ -12,26 +10,30 @@ import {
   RefreshCw,
   Shuffle,
 } from 'lucide-react';
+import {LibraryHeroArtStage} from '../../components/book/LibraryHeroArtStage';
 import {Badge} from '../../components/ui/badge';
 import {Button} from '../../components/ui/button';
-import {useOnlineStatus} from '../../hooks/useOnlineStatus';
-import {EDITORIAL_EASE, usePrefersReducedMotion} from '../../lib/motion';
-import {useCoverTransitionStore} from '../../stores/coverTransitionStore';
-import {prepareReturnFromLibraryTransition} from '../../lib/libraryTransition';
-import {LibraryHeroArtStage} from '../../components/book/LibraryHeroArtStage';
 import {
-  LIBRARY_HERO_STYLE_OPTIONS,
-  resolveEffectiveHeroAppearance,
-} from '../../components/book/hero-styles';
+  DEFAULT_HERO_STYLE,
+  getHeroStyleDescriptor,
+} from '../../constants/heroStyles';
+import {useOnlineStatus} from '../../hooks/useOnlineStatus';
+import {countPlausibleBookCovers} from '../../lib/heroArt';
+import {prepareReturnFromLibraryTransition} from '../../lib/libraryTransition';
+import {EDITORIAL_EASE, usePrefersReducedMotion} from '../../lib/motion';
+import {toTitleCase} from '../../lib/utils';
+import {useCoverTransitionStore} from '../../stores/coverTransitionStore';
+import type {Book, Library, LibraryHeroStyle} from '../../types';
 
 function loadHeroStylePickerDialog() {
-  return import('./HeroStylePickerDialog').then(m => ({
-    default: m.HeroStylePickerDialog,
+  return import('./HeroStylePickerDialog').then(mod => ({
+    default: mod.HeroStylePickerDialog,
   }));
 }
+
 function loadLibraryHeroLightboxDialog() {
-  return import('./LibraryHeroLightboxDialog').then(m => ({
-    default: m.LibraryHeroLightboxDialog,
+  return import('./LibraryHeroLightboxDialog').then(mod => ({
+    default: mod.LibraryHeroLightboxDialog,
   }));
 }
 
@@ -69,29 +71,6 @@ export function LibraryHeader({
   const [isStylePickerOpen, setIsStylePickerOpen] = useState(false);
   const [isHeroLightboxOpen, setIsHeroLightboxOpen] = useState(false);
 
-  const initialAppearance = useMemo(
-    () =>
-      resolveEffectiveHeroAppearance({
-        library,
-        fallbackBooks: books,
-        maxVisible:
-          library.heroConfig?.style === 'cover_mosaic'
-            ? 42
-            : library.heroConfig?.style === 'collector_spines'
-              ? 36
-              : 20,
-      }),
-    [library, books],
-  );
-
-  const [usesDarkPhotoScrim, setUsesDarkPhotoScrim] = useState(
-    initialAppearance.usesDarkPhotoScrim,
-  );
-
-  useEffect(() => {
-    setUsesDarkPhotoScrim(initialAppearance.usesDarkPhotoScrim);
-  }, [initialAppearance.usesDarkPhotoScrim]);
-
   const transitionPhase = useCoverTransitionStore(state => {
     const active = state.activeLibraryTransition;
     if (!active || active.libraryId !== library.id) {
@@ -111,44 +90,49 @@ export function LibraryHeader({
         ? Math.max(books.length, library.bookCount)
         : books.length;
 
-  const selectedStyleId = initialAppearance.configuredStyle;
-  const selectedStyleOption =
-    LIBRARY_HERO_STYLE_OPTIONS.find(opt => opt.id === selectedStyleId) ??
-    LIBRARY_HERO_STYLE_OPTIONS[0];
+  const availableCoverCount = useMemo(() => {
+    const loadedCovers = countPlausibleBookCovers(books);
+    const totalBooks = library.bookCount ?? books.length;
+    if (books.length >= totalBooks) {
+      return loadedCovers;
+    }
+    return Math.max(loadedCovers, totalBooks);
+  }, [books, library.bookCount]);
 
-  const isAiStyleSelected = selectedStyleId === 'ai_illustration';
+  const selectedStyleId: LibraryHeroStyle =
+    library.heroConfig?.style ?? DEFAULT_HERO_STYLE;
+  const selectedDescriptor = getHeroStyleDescriptor(selectedStyleId);
+
   const shuffleHandler = onReshuffleHero ?? onRefreshHero;
   const isLegacyRefreshOnly = !onReshuffleHero && Boolean(onRefreshHero);
-  const requiresAiForRefresh = isAiStyleSelected || isLegacyRefreshOnly;
+  const requiresAiForRefresh =
+    selectedDescriptor.requiresAiPlan || isLegacyRefreshOnly;
   const isRefreshDisabled =
     isRefreshingHero || !isOnline || (requiresAiForRefresh && !hasAiPlan);
 
-  const isArchivalLineArtSelected = selectedStyleId === 'archival_illustration';
-  const refreshLabel =
-    isAiStyleSelected || isLegacyRefreshOnly
-      ? 'Refresh Banner'
-      : isArchivalLineArtSelected
-        ? 'Next Illustration Scene'
-        : 'Reshuffle Hero Books';
+  const refreshLabel = isLegacyRefreshOnly
+    ? 'Refresh Banner'
+    : selectedDescriptor.refreshLabel;
 
   const refreshTitle = !isOnline
     ? 'Unavailable while offline'
     : requiresAiForRefresh && !hasAiPlan
-      ? 'Requires AI Plan (Admin-enabled)'
+      ? 'Requires AI Plan'
       : isRefreshingHero
-        ? 'Updating showcase...'
+        ? 'Composing cover art…'
         : refreshLabel;
 
   const useRefreshSpinnerIcon =
-    isRefreshingHero || isAiStyleSelected || isLegacyRefreshOnly;
+    isRefreshingHero ||
+    selectedDescriptor.kind === 'illustrated' ||
+    isLegacyRefreshOnly;
 
-  // Bottom controls sit cleanly in the calm background-dissolve zone
   const controlSurfaceClasses =
     'text-on-surface bg-surface/92 hover:bg-surface active:bg-surface-container border-outline-variant/75';
 
   return (
     <div className="w-full min-h-[304px] sm:min-h-[364px] md:min-h-[420px] lg:min-h-[456px] relative flex flex-col justify-between bg-background overflow-hidden">
-      {/* Tall Full-Bleed Ambient Hero Stage with Perceptual Vertical Mask Dissolve into Page Canvas */}
+      {/* True Full-Bleed Hero Stage (zero side or top vignette borders; smooth bottom melt into page canvas) */}
       <m.div
         initial={shouldAnimateThreshold ? {opacity: 0, scale: 1.015} : false}
         animate={{opacity: 1, scale: 1}}
@@ -165,35 +149,15 @@ export function LibraryHeader({
         className="pointer-events-none select-none absolute inset-x-0 top-0 bottom-3 sm:bottom-4 overflow-hidden z-0"
       >
         <div className="w-full h-full hero-stage-dissolve-mask">
-          <AnimatePresence mode="wait" initial={false}>
-            <m.div
-              key={`${selectedStyleId}:${library.heroConfig?.seed ?? 0}:${library.heroImageUrl ?? ''}`}
-              initial={reducedMotion ? false : {opacity: 0}}
-              animate={{opacity: 1}}
-              exit={reducedMotion ? undefined : {opacity: 0}}
-              transition={
-                reducedMotion
-                  ? {duration: 0}
-                  : {duration: 0.22, ease: EDITORIAL_EASE}
-              }
-              className="w-full h-full"
-            >
-              <LibraryHeroArtStage
-                variant="header"
-                library={library}
-                books={books}
-                onDarkScrimChange={setUsesDarkPhotoScrim}
-              />
-            </m.div>
-          </AnimatePresence>
+          <LibraryHeroArtStage variant="header" library={library} />
         </div>
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[58%] bg-gradient-to-b from-transparent via-background/70 to-background"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[56%] bg-gradient-to-b from-transparent via-background/70 to-background"
         />
       </m.div>
 
-      {/* Top Bar: Back to Reading Room Navigation */}
+      {/* Top Bar: Dark-Glass Back to Reading Room Navigation over Full-Bleed Artwork */}
       <m.div
         initial={shouldAnimateThreshold ? {opacity: 0, y: -4} : false}
         animate={{opacity: 1, y: 0}}
@@ -203,18 +167,14 @@ export function LibraryHeader({
         <Link
           to="/"
           onClick={prepareReturnFromLibraryTransition}
-          className={`pointer-events-auto inline-flex items-center gap-1.5 font-label-caps-sm text-label-caps-sm sm:text-xs font-sans font-medium px-3 py-1.5 rounded-lg transition-all backdrop-blur-md shadow-2xs border ${
-            usesDarkPhotoScrim
-              ? 'text-white/95 hover:text-white bg-black/45 hover:bg-black/65 border-white/20'
-              : 'text-on-surface hover:text-primary bg-surface/92 hover:bg-surface border-outline-variant/75'
-          }`}
+          className="pointer-events-auto inline-flex items-center gap-1.5 font-label-caps-sm text-label-caps-sm sm:text-xs font-sans font-medium px-3 py-1.5 rounded-lg transition-all backdrop-blur-md shadow-2xs border text-white/95 hover:text-white bg-black/50 hover:bg-black/70 border-white/20"
         >
           <ArrowLeft className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
           <span>Reading Room</span>
         </Link>
       </m.div>
 
-      {/* Bottom Title & Curatorial Metadata + Hero Art Controls (resting in calm dissolve zone) */}
+      {/* Bottom Title, Book Count & Hero Art Controls */}
       <div className="relative z-20 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pb-3.5 sm:pb-5 md:pb-6 mt-auto pointer-events-none text-on-surface">
         <m.div
           initial={shouldAnimateThreshold ? {opacity: 0, y: 6} : false}
@@ -272,17 +232,21 @@ export function LibraryHeader({
                   onFocus={() => void loadHeroStylePickerDialog()}
                   aria-haspopup="dialog"
                   aria-expanded={isStylePickerOpen}
-                  aria-label={`Hero Art Style: ${selectedStyleOption.shortLabel}`}
+                  aria-label={`Hero Art Style: ${selectedDescriptor.shortLabel}`}
                   title={
                     !isOnline
                       ? 'Unavailable while offline'
-                      : `Hero style: ${selectedStyleOption.label}`
+                      : isRefreshingHero
+                        ? 'Composing cover art…'
+                        : `Hero style: ${selectedDescriptor.label}`
                   }
                   className={`h-7 sm:h-8 px-2.5 rounded-lg border backdrop-blur-sm text-xs font-sans font-medium flex items-center gap-1.5 shadow-2xs whitespace-nowrap disabled:opacity-50 ${controlSurfaceClasses}`}
                 >
                   <Palette className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden sm:inline">
-                    {selectedStyleOption.shortLabel}
+                    {isRefreshingHero
+                      ? 'Composing…'
+                      : selectedDescriptor.shortLabel}
                   </span>
                   <ChevronDown className="w-3 h-3 opacity-80 shrink-0" />
                 </Button>
@@ -331,19 +295,16 @@ export function LibraryHeader({
         </m.div>
       </div>
 
-      {/* Expanded Exhibition Lightbox (mounted ahead of HeroStylePickerDialog so style picker stacks cleanly on top) */}
       {isHeroLightboxOpen && (
         <Suspense fallback={null}>
           <LazyLibraryHeroLightboxDialog
             isOpen={isHeroLightboxOpen}
             onClose={() => setIsHeroLightboxOpen(false)}
             library={library}
-            books={books}
             displayBookCount={displayVolumeCount}
             isOwner={isOwner}
             canEdit={canEdit}
             isOnline={isOnline}
-            hasAiPlan={hasAiPlan}
             isRefreshingHero={isRefreshingHero}
             onOpenStylePicker={
               canEdit && onSelectHeroStyle
@@ -366,6 +327,7 @@ export function LibraryHeader({
             onClose={() => setIsStylePickerOpen(false)}
             selectedStyle={selectedStyleId}
             hasAiPlan={hasAiPlan}
+            availableCoverCount={availableCoverCount}
             onSelectStyle={onSelectHeroStyle}
           />
         </Suspense>

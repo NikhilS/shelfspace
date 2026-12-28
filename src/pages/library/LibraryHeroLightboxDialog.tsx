@@ -1,5 +1,11 @@
-import type React from 'react';
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {Link} from 'react-router-dom';
 import {m} from 'motion/react';
 import {
@@ -12,6 +18,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import {LibraryHeroArtStage} from '../../components/book/LibraryHeroArtStage';
+import {Button, buttonVariants} from '../../components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -19,26 +27,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../../components/ui/dialog';
-import {Button, buttonVariants} from '../../components/ui/button';
-import type {Book, Library} from '../../types';
+import {getHeroStyleDescriptor} from '../../constants/heroStyles';
+import {resolveLibraryHeroArt} from '../../lib/heroArt';
 import {cn, toTitleCase} from '../../lib/utils';
-import {LibraryHeroArtStage} from '../../components/book/LibraryHeroArtStage';
-import {
-  type EffectiveHeroAppearance,
-  LIBRARY_HERO_STYLE_OPTIONS,
-  resolveEffectiveHeroAppearance,
-} from '../../components/book/hero-styles';
+import type {HeroComposition, Library, LibraryHeroStyle} from '../../types';
 
 export interface LibraryHeroLightboxDialogProps {
   isOpen: boolean;
   onClose: () => void;
   library: Library;
-  books: Book[];
   displayBookCount: number;
   isOwner: boolean;
   canEdit: boolean;
   isOnline: boolean;
-  hasAiPlan: boolean;
   isRefreshingHero: boolean;
   onOpenStylePicker?: () => void;
   onReshuffleOrRefresh?: () => void;
@@ -55,58 +56,70 @@ function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
-function buildDownloadFilename(libraryName: string): string {
+function buildDownloadFilename(
+  libraryName: string,
+  style: LibraryHeroStyle,
+): string {
   const slug =
     libraryName
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'library';
-  return `${slug}-sanctuary.png`;
+  return `${slug}-${style.replace(/_/g, '-')}.webp`;
+}
+
+function formatCompositionSummary(
+  composition?: HeroComposition,
+): string | null {
+  if (!composition) {
+    return null;
+  }
+  const genreSummary = composition.genres.slice(0, 3).join(' · ');
+  const regionCount = composition.regions.length;
+  const regionSummary =
+    regionCount === 0
+      ? ''
+      : regionCount <= 2
+        ? composition.regions.join(' · ')
+        : `${regionCount} regions`;
+
+  if (genreSummary && regionSummary) {
+    return `${genreSummary} — ${regionSummary}`;
+  }
+  return genreSummary || regionSummary || null;
 }
 
 /**
- * Museum-Grade Expanded Exhibition Lightbox for Library Hero Artwork.
- * Presents both `Illustrated Sanctuary` paintings (at full 16:9 unobstructed aspect
- * with interactive optical zoom & pan) and the 5 live cluster-curated cover/spine
- * installations at full gallery scale, paired with a curatorial placard and
- * clickable featured editions index.
+ * Expanded exhibition lightbox for static full-bleed library hero artwork.
+ * Supports 1.75x optical zoom & drag-pan and direct WebP artwork download
+ * across every cover and illustrated style, paired with composition metadata
+ * and clickable featured books.
  */
 export function LibraryHeroLightboxDialog({
   isOpen,
   onClose,
   library,
-  books,
   displayBookCount,
   isOwner,
   canEdit,
   isOnline,
-  hasAiPlan,
   isRefreshingHero,
   onOpenStylePicker,
   onReshuffleOrRefresh,
-  refreshLabel = 'Reshuffle Hero Books',
-  refreshTitle = 'Reshuffle Hero Books',
+  refreshLabel = 'Reshuffle Covers',
+  refreshTitle = 'Reshuffle Covers',
   isRefreshDisabled = false,
   useRefreshSpinnerIcon = false,
 }: LibraryHeroLightboxDialogProps) {
-  const fallbackAppearance = useMemo(
-    () =>
-      resolveEffectiveHeroAppearance({
-        library,
-        fallbackBooks: books,
-        maxVisible:
-          library.heroConfig?.style === 'cover_mosaic'
-            ? 42
-            : library.heroConfig?.style === 'collector_spines'
-              ? 36
-              : 18,
-      }),
-    [library, books],
+  const art = useMemo(() => resolveLibraryHeroArt(library), [library]);
+  const styleDescriptor = getHeroStyleDescriptor(art.style);
+  const compositionSummary = useMemo(
+    () => formatCompositionSummary(art.composition),
+    [art.composition],
   );
+  const featuredItems = art.featured.slice(0, 24);
 
-  const [liveAppearance, setLiveAppearance] =
-    useState<EffectiveHeroAppearance | null>(null);
   const [isZoomed, setIsZoomed] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [panOffset, setPanOffset] = useState<{x: number; y: number}>({
@@ -129,24 +142,7 @@ export function LibraryHeroLightboxDialog({
       setIsDragging(false);
       setPanOffset({x: 0, y: 0});
     }
-  }, [isOpen, library.heroImageUrl, library.heroConfig?.style]);
-
-  const effectiveAppearance = liveAppearance ?? fallbackAppearance;
-  const activeStyleOption =
-    LIBRARY_HERO_STYLE_OPTIONS.find(
-      opt => opt.id === effectiveAppearance.activeStyle,
-    ) ?? LIBRARY_HERO_STYLE_OPTIONS[0];
-  const configuredStyleOption =
-    LIBRARY_HERO_STYLE_OPTIONS.find(
-      opt => opt.id === effectiveAppearance.configuredStyle,
-    ) ?? activeStyleOption;
-
-  const isPhotoStage =
-    effectiveAppearance.showPhotoBackdrop && Boolean(library.heroImageUrl);
-  const isIllustrationStage =
-    isPhotoStage || effectiveAppearance.activeStyle === 'archival_illustration';
-  const featuredItems = effectiveAppearance.allCandidateItems.slice(0, 20);
-  const totalThemes = library.heroConfig?.totalClusters;
+  }, [isOpen, art.artKey]);
 
   const toggleZoom = useCallback(() => {
     setIsZoomed(prev => {
@@ -158,10 +154,7 @@ export function LibraryHeroLightboxDialog({
   }, []);
 
   const handleStagePointerDown = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!isPhotoStage) {
-        return;
-      }
+    (e: PointerEvent<HTMLDivElement>) => {
       if (!isZoomed) {
         dragStateRef.current = {
           pointerId: e.pointerId,
@@ -186,11 +179,11 @@ export function LibraryHeroLightboxDialog({
         moved: false,
       };
     },
-    [isPhotoStage, isZoomed, panOffset.x, panOffset.y],
+    [isZoomed, panOffset.x, panOffset.y],
   );
 
   const handleStagePointerMove = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
+    (e: PointerEvent<HTMLDivElement>) => {
       const drag = dragStateRef.current;
       if (!drag || drag.pointerId !== e.pointerId || !isZoomed) {
         return;
@@ -223,26 +216,19 @@ export function LibraryHeroLightboxDialog({
   );
 
   const handleStagePointerUp = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
+    (e: PointerEvent<HTMLDivElement>) => {
       const drag = dragStateRef.current;
       dragStateRef.current = null;
       setIsDragging(false);
-      if (!drag || drag.pointerId !== e.pointerId || !isPhotoStage) {
+      if (!drag || drag.pointerId !== e.pointerId) {
         return;
       }
       if (!drag.moved) {
         toggleZoom();
       }
     },
-    [isPhotoStage, toggleZoom],
+    [toggleZoom],
   );
-
-  const canDownloadPhoto =
-    isPhotoStage &&
-    typeof library.heroImageUrl === 'string' &&
-    library.heroImageUrl.startsWith('data:image/');
-
-  void hasAiPlan;
 
   return (
     <Dialog
@@ -257,24 +243,22 @@ export function LibraryHeroLightboxDialog({
         showCloseButton={false}
         className="p-0 sm:p-0 gap-0 sm:max-w-5xl sm:w-[calc(100vw-3rem)] max-h-[92dvh] overflow-hidden flex flex-col bg-surface border-outline-variant/80"
       >
-        {/* 1. Full-Scale Unobstructed Museum Artwork Frame */}
+        {/* 1. Full-Scale Artwork Frame with Interactive Zoom & Pan */}
         <div className="p-3 sm:p-5 pb-0 sm:pb-0 bg-surface">
           <div
             data-testid="library-hero-lightbox-stage"
-            onPointerDown={isPhotoStage ? handleStagePointerDown : undefined}
-            onPointerMove={isPhotoStage ? handleStagePointerMove : undefined}
-            onPointerUp={isPhotoStage ? handleStagePointerUp : undefined}
+            onPointerDown={handleStagePointerDown}
+            onPointerMove={handleStagePointerMove}
+            onPointerUp={handleStagePointerUp}
             className={`relative w-full min-h-[230px] aspect-[16/10] sm:aspect-[16/9] max-h-[54dvh] sm:max-h-[58vh] rounded-xl overflow-hidden border border-outline-variant/65 bg-surface-container-low ${
-              isPhotoStage
-                ? isZoomed
-                  ? 'cursor-grab active:cursor-grabbing touch-none'
-                  : 'cursor-zoom-in'
-                : ''
+              isZoomed
+                ? 'cursor-grab active:cursor-grabbing touch-none'
+                : 'cursor-zoom-in'
             }`}
           >
             <m.div
               animate={
-                isPhotoStage && isZoomed
+                isZoomed
                   ? {
                       scale: ZOOM_SCALE,
                       x: `${panOffset.x}%`,
@@ -289,35 +273,29 @@ export function LibraryHeroLightboxDialog({
               }
               className="w-full h-full"
             >
-              <LibraryHeroArtStage
-                variant="lightbox"
-                library={library}
-                books={books}
-                onAppearanceChange={setLiveAppearance}
-                onBookNavigate={() => onClose()}
-              />
+              <LibraryHeroArtStage variant="lightbox" library={library} />
             </m.div>
 
             {isRefreshingHero && (
               <div className="pointer-events-none absolute inset-0 bg-surface/35 backdrop-blur-[2px] flex items-center justify-center">
                 <div className="px-3.5 py-2 rounded-lg bg-surface/95 border border-outline-variant/75 shadow-elevation-2 flex items-center gap-2 text-xs font-sans font-medium text-on-surface">
                   <RefreshCw className="w-3.5 h-3.5 animate-spin text-tertiary" />
-                  <span>Curating fresh showcase…</span>
+                  <span>Composing cover art…</span>
                 </div>
               </div>
             )}
           </div>
         </div>
 
-        {/* 2. Curatorial Exhibition Placard & Live Studio Controls */}
+        {/* 2. Curatorial Placard & Controls */}
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/55">
           <DialogHeader className="space-y-1 min-w-0 flex-1">
             <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums uppercase tracking-widest text-on-surface-variant flex-wrap">
-              <span>{activeStyleOption.label}</span>
-              {typeof totalThemes === 'number' && totalThemes > 1 && (
+              <span>{styleDescriptor.label}</span>
+              {compositionSummary && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span>{`${totalThemes} shelf themes`}</span>
+                  <span>{compositionSummary}</span>
                 </>
               )}
             </div>
@@ -341,52 +319,48 @@ export function LibraryHeroLightboxDialog({
                   ·
                 </span>
                 <span className="hidden sm:inline text-on-surface-variant/85">
-                  {activeStyleOption.inspiration}
+                  {styleDescriptor.description}
                 </span>
               </div>
             </DialogDescription>
           </DialogHeader>
 
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
-            {isPhotoStage && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={toggleZoom}
-                aria-label={
-                  isZoomed ? 'Reset artwork zoom' : 'Zoom into artwork'
-                }
-                className="h-8 px-3 rounded-lg text-xs font-sans font-medium flex items-center gap-1.5 whitespace-nowrap"
-              >
-                {isZoomed ? (
-                  <>
-                    <ZoomOut className="w-3.5 h-3.5 shrink-0" />
-                    <span>Fit View</span>
-                  </>
-                ) : (
-                  <>
-                    <ZoomIn className="w-3.5 h-3.5 shrink-0" />
-                    <span>Zoom</span>
-                  </>
-                )}
-              </Button>
-            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={toggleZoom}
+              aria-label={isZoomed ? 'Reset artwork zoom' : 'Zoom into artwork'}
+              className="h-8 px-3 rounded-lg text-xs font-sans font-medium flex items-center gap-1.5 whitespace-nowrap"
+            >
+              {isZoomed ? (
+                <>
+                  <ZoomOut className="w-3.5 h-3.5 shrink-0" />
+                  <span>Fit View</span>
+                </>
+              ) : (
+                <>
+                  <ZoomIn className="w-3.5 h-3.5 shrink-0" />
+                  <span>Zoom</span>
+                </>
+              )}
+            </Button>
 
-            {canDownloadPhoto && library.heroImageUrl && (
-              <a
-                href={library.heroImageUrl}
-                download={buildDownloadFilename(library.name)}
-                aria-label="Download hero illustration"
-                className={cn(
-                  buttonVariants({variant: 'outline', size: 'sm'}),
-                  'h-8 px-3 rounded-lg text-xs font-sans font-medium flex items-center gap-1.5 whitespace-nowrap',
-                )}
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden md:inline">Save Art</span>
-              </a>
-            )}
+            <a
+              href={art.renditions.panorama}
+              download={buildDownloadFilename(library.name, art.style)}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Download hero artwork"
+              className={cn(
+                buttonVariants({variant: 'outline', size: 'sm'}),
+                'h-8 px-3 rounded-lg text-xs font-sans font-medium flex items-center gap-1.5 whitespace-nowrap',
+              )}
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">Save Art</span>
+            </a>
 
             {canEdit && onOpenStylePicker && (
               <Button
@@ -399,7 +373,7 @@ export function LibraryHeroLightboxDialog({
                 className="h-8 px-3 rounded-lg text-xs font-sans font-medium flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Palette className="w-3.5 h-3.5 shrink-0" />
-                <span>{configuredStyleOption.shortLabel}</span>
+                <span>{styleDescriptor.shortLabel}</span>
                 <ChevronDown className="w-3 h-3 opacity-75 shrink-0" />
               </Button>
             )}
@@ -443,12 +417,12 @@ export function LibraryHeroLightboxDialog({
           </div>
         </div>
 
-        {/* 3. Featured Shelf Editions Strip */}
+        {/* 3. Featured Books Strip */}
         {featuredItems.length > 0 && (
           <div className="px-4 sm:px-6 py-3 bg-surface-container-low/65 overflow-x-auto">
             <div className="flex items-center gap-4 min-w-max">
               <span className="font-mono tabular-nums text-[10px] uppercase tracking-widest text-on-surface-variant shrink-0">
-                {isIllustrationStage ? 'Shelf Inspiration' : 'Featured Books'}
+                Featured Books
               </span>
               <span
                 aria-hidden="true"
@@ -469,6 +443,8 @@ export function LibraryHeroLightboxDialog({
                       src={item.coverUrl}
                       alt=""
                       aria-hidden="true"
+                      width={20}
+                      height={28}
                       loading="lazy"
                       referrerPolicy="no-referrer"
                       className="w-5 h-7 rounded-[2px] object-cover border border-outline-variant/70 bg-surface shrink-0 group-hover:scale-105 transition-transform duration-150"

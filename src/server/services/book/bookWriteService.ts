@@ -22,7 +22,7 @@ import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
 import {
   deleteOwnedCoverBlobs,
   uploadSpineDataUriToStorage,
-  scheduleLibraryHeroEvolution,
+  scheduleHeroRefresh,
   libraryMetadataCache,
 } from '../library';
 import {batchUpsert} from './bookBatchUpsert';
@@ -189,7 +189,7 @@ export async function createBook(
       typeof cleanCore.coverUrl === 'string' ||
       typeof cleanCore.coverUrlRaw === 'string'
     ) {
-      scheduleLibraryHeroEvolution({
+      scheduleHeroRefresh({
         kind: 'added',
         libraryId,
         bookIds: [bookId],
@@ -433,13 +433,13 @@ export async function updateBook(
       typeof updates.coverUrl === 'string' &&
       updates.coverUrl.trim().length > 0
     ) {
-      scheduleLibraryHeroEvolution({
+      scheduleHeroRefresh({
         kind: 'added',
         libraryId,
         bookIds: [bookId],
       });
     } else if (updates.coverUrl === null || updates.coverUrl === '') {
-      scheduleLibraryHeroEvolution({
+      scheduleHeroRefresh({
         kind: 'removed',
         libraryId,
         bookIds: [bookId],
@@ -799,7 +799,7 @@ export async function deleteBook(
       libraryMetadataCache.adjustBookCount(libraryId, -1);
       libraryMetadataCache.recordDeletedBooks(libraryId, [bookId]);
       await deleteOwnedCoverBlobs(libraryId, txResult.coverUrlsToDelete);
-      scheduleLibraryHeroEvolution({
+      scheduleHeroRefresh({
         kind: 'removed',
         libraryId,
         bookIds: [bookId],

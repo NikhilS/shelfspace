@@ -43,7 +43,7 @@ The database follows a hierarchical subcollection structure designed to guarante
   ├── isVirtual?: boolean (true for virtual_{userId} personal reading shelves)
   ├── access: { [email: string]: "owner" | "editor" | "viewer" }
   ├── collaboratorEmails: string[] (Lowercased collaborator emails for O(1) array-contains shared-library lookup)
-  ├── heroImageUrl: string | null
+  ├── heroConfig?: LibraryHeroConfig | null (Pre-rendered WebP renditions, inline LQIP placeholder, and featured books)
   ├── bookCount: number
   ├── createdAt: Timestamp / ISO date string
   ├── updatedAt: Timestamp / ISO date string

@@ -545,7 +545,7 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
       ).toBeUndefined();
     });
 
-    it('reconciles background scheduleLibraryHeroEvolution updates via library.get delta sync when libraryHeroUpdatedAt advances', async () => {
+    it('reconciles background scheduleHeroRefresh updates via library.get delta sync when libraryHeroUpdatedAt advances', async () => {
       const {resetWarmSyncStateForTests} = await import('./useLibraryData');
       resetWarmSyncStateForTests();
       const {trpcVanilla} = await import('../lib/trpc');
@@ -560,10 +560,12 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
         bookCount: 1,
         createdAt: '2026-01-01T00:00:00.000Z',
         heroConfig: {
-          style: 'vitsoe_rail',
-          items: [],
+          style: 'spotlight',
           seed: 1,
-          updatedAt: '2026-11-15T09:00:00.000Z',
+          source: 'bundled',
+          bundledIndex: 0,
+          featured: [],
+          renderedAt: '2026-11-15T09:00:00.000Z',
         },
       });
 
@@ -605,8 +607,16 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
         bookCount: 1,
         createdAt: '2026-01-01T00:00:00.000Z',
         heroConfig: {
-          style: 'vitsoe_rail',
-          items: [
+          style: 'spotlight',
+          seed: 2,
+          source: 'rendered',
+          renderId: 'r_synced',
+          renditions: {
+            panorama: 'https://storage.example.com/dune-panorama.webp',
+            standard: 'https://storage.example.com/dune-standard.webp',
+            compact: 'https://storage.example.com/dune-compact.webp',
+          },
+          featured: [
             {
               bookId: 'book-1',
               title: 'Dune',
@@ -614,8 +624,7 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
               coverUrl: 'https://example.com/dune.jpg',
             },
           ],
-          seed: 2,
-          updatedAt: '2026-11-15T11:00:00.000Z',
+          renderedAt: '2026-11-15T11:00:00.000Z',
         },
       } as unknown as Awaited<
         ReturnType<typeof trpcVanilla.library.get.query>
@@ -633,11 +642,11 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
 
       expect(
         useEntityCacheStore.getState().librariesById['lib-hero-sync']
-          ?.heroConfig?.updatedAt,
+          ?.heroConfig?.renderedAt,
       ).toBe('2026-11-15T11:00:00.000Z');
       expect(
         useEntityCacheStore.getState().librariesById['lib-hero-sync']
-          ?.heroConfig?.items[0]?.bookId,
+          ?.heroConfig?.featured[0]?.bookId,
       ).toBe('book-1');
     });
   });

@@ -1,5 +1,7 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {toast} from 'sonner';
+import {getHeroStyleDescriptor} from '../../constants/heroStyles';
+import {countPlausibleBookCovers} from '../../lib/heroArt';
 import {trpc, trpcVanilla} from '../../lib/trpc';
 import {useEntityCacheStore} from '../../stores/entityCacheStore';
 import type {
@@ -25,10 +27,30 @@ export interface LibraryHeroController {
   handleReshuffleHero: () => Promise<void>;
 }
 
+function formatHeroRenderError(err: unknown, styleLabel: string): string {
+  const rawMsg = err instanceof Error ? err.message : String(err);
+  if (
+    rawMsg.includes('GEMINI_API_KEY') ||
+    rawMsg.includes('API_KEY_INVALID') ||
+    rawMsg.includes('key not valid') ||
+    rawMsg.includes('Secrets')
+  ) {
+    return 'Gemini API Key is missing or invalid. Configure a valid key in Settings > Secrets.';
+  }
+  if (
+    rawMsg.includes('needs at least') ||
+    rawMsg.includes('requires an active AI plan') ||
+    rawMsg.includes('already being composed')
+  ) {
+    return rawMsg;
+  }
+  return `Unable to compose ${styleLabel} cover art: ${rawMsg}`;
+}
+
 /**
- * Coordinates library hero style switching, live showcase reshuffling, lazy one-time
- * curation for unconfigured shelves, and AI sanctuary painting with normalized
- * `useEntityCacheStore` + React Query cache commits.
+ * Coordinates server-side full-bleed hero rendering (`library.renderHero`) for
+ * style switching, reshuffling, and one-time lazy rendering on unconfigured
+ * libraries, committing updates into `useEntityCacheStore` and React Query.
  */
 export function useLibraryHeroController({
   libraryId,
@@ -41,246 +63,121 @@ export function useLibraryHeroController({
 }: UseLibraryHeroControllerOptions): LibraryHeroController {
   const utils = trpc.useUtils();
   const [isRefreshingHero, setIsRefreshingHero] = useState(false);
-  const autoCuratedLibrariesRef = useRef<Set<string>>(new Set());
+  const autoRenderedLibrariesRef = useRef<Set<string>>(new Set());
+  void hasAiPlan;
 
-  const commitLibraryHeroPatch = useCallback(
-    (patch: {
-      heroConfig?: LibraryHeroConfig | null;
-      heroImageUrl?: string | null;
-    }) => {
+  const commitHeroConfig = useCallback(
+    (heroConfig: LibraryHeroConfig) => {
       if (!libraryId || !library) {
         return;
       }
-      const nextLibrary = {
+      const nextLibrary: Library = {
         ...library,
-        ...(patch.heroConfig !== undefined
-          ? {heroConfig: patch.heroConfig}
-          : {}),
-        ...(patch.heroImageUrl !== undefined
-          ? {heroImageUrl: patch.heroImageUrl ?? undefined}
-          : {}),
+        heroConfig,
       };
       useEntityCacheStore.getState().upsertLibrary(nextLibrary);
       utils.library.get.setData({libraryId}, prev =>
-        prev
-          ? {
-              ...prev,
-              ...(patch.heroConfig !== undefined
-                ? {heroConfig: patch.heroConfig}
-                : {}),
-              ...(patch.heroImageUrl !== undefined
-                ? {heroImageUrl: patch.heroImageUrl ?? undefined}
-                : {}),
-            }
-          : prev,
+        prev ? {...prev, heroConfig} : nextLibrary,
       );
       void utils.library.list?.invalidate?.();
     },
     [libraryId, library, utils.library.get, utils.library.list],
   );
 
-  const sampledThemes = useMemo(() => {
-    const genreCounts = new Map<string, number>();
-    for (const book of books) {
-      const g = book.primaryGenre?.trim();
-      if (g) {
-        genreCounts.set(g, (genreCounts.get(g) ?? 0) + 1);
-      }
-    }
-    return Array.from(genreCounts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([genre]) => genre);
-  }, [books]);
-
-  const generateAndPersistAiHero = useCallback(
-    async (styleOverride?: LibraryHeroStyle) => {
-      if (!libraryId || !library || !hasAiPlan || !isOnline) {
+  const runHeroRender = useCallback(
+    async (style: LibraryHeroStyle, reshuffle: boolean) => {
+      if (!libraryId || !library || !canEdit || !isOnline || isRefreshingHero) {
         return;
       }
-      setIsRefreshingHero(true);
-      const toastId = toast.loading('Painting library sanctuary...');
-      try {
-        const result = await trpcVanilla.library.generateAndSaveAiHero.mutate({
-          libraryId,
-          ...(sampledThemes.length > 0 ? {sampledThemes} : {}),
-          style: styleOverride ?? 'ai_illustration',
-        });
-        if (result?.heroImageUrl) {
-          commitLibraryHeroPatch({
-            heroImageUrl: result.heroImageUrl,
-            heroConfig: result.heroConfig,
-          });
-          toast.success('Library sanctuary updated!', {id: toastId});
-        } else {
-          toast.error('Failed to generate a new hero illustration.', {
-            id: toastId,
-          });
-        }
-      } catch (error) {
-        console.error('Error refreshing hero image:', error);
-        const errMsg = error instanceof Error ? error.message : String(error);
-        const isKeyErr =
-          errMsg.includes('GEMINI_API_KEY') ||
-          errMsg.includes('key not valid') ||
-          errMsg.includes('API_KEY_INVALID') ||
-          errMsg.includes('INVALID_ARGUMENT') ||
-          errMsg.includes('API key') ||
-          errMsg.includes('Secrets');
+      const descriptor = getHeroStyleDescriptor(style);
+      const loadingLabel =
+        descriptor.kind === 'illustrated'
+          ? `Painting ${descriptor.label}…`
+          : `Composing ${descriptor.label}…`;
 
-        if (isKeyErr) {
-          toast.error(
-            'Gemini API Key is invalid or pending. Please configure a valid key in Settings > Secrets.',
-            {id: toastId, duration: 6000},
+      setIsRefreshingHero(true);
+      const toastId = toast.loading(loadingLabel);
+      try {
+        const res = await trpcVanilla.library.renderHero.mutate({
+          libraryId,
+          style,
+          reshuffle,
+        });
+        if (res?.heroConfig) {
+          commitHeroConfig(res.heroConfig);
+          toast.success(
+            reshuffle
+              ? `Refreshed ${descriptor.label}`
+              : `Updated cover style to ${descriptor.label}`,
+            {id: toastId},
           );
         } else {
-          toast.error(`Failed to generate hero illustration: ${errMsg}`, {
-            id: toastId,
-          });
+          toast.dismiss(toastId);
         }
+      } catch (err) {
+        console.error('Failed to render library hero:', err);
+        toast.error(formatHeroRenderError(err, descriptor.label), {
+          id: toastId,
+          duration: 5500,
+        });
       } finally {
         setIsRefreshingHero(false);
       }
     },
-    [
-      libraryId,
-      library,
-      hasAiPlan,
-      isOnline,
-      sampledThemes,
-      commitLibraryHeroPatch,
-    ],
+    [libraryId, library, canEdit, isOnline, isRefreshingHero, commitHeroConfig],
   );
 
   const handleSelectHeroStyle = useCallback(
     async (style: LibraryHeroStyle) => {
-      if (!libraryId || !library || !canEdit || !isOnline || isRefreshingHero) {
-        return;
-      }
-
-      if (style === 'ai_illustration' && !library.heroImageUrl) {
-        await generateAndPersistAiHero('ai_illustration');
-        return;
-      }
-
-      const previousHeroConfig = library.heroConfig ?? null;
-      commitLibraryHeroPatch({
-        heroConfig: {
-          ...(previousHeroConfig ?? {
-            items: [],
-            seed: 1,
-          }),
-          style,
-        },
-      });
-
-      setIsRefreshingHero(true);
-      try {
-        const res = await trpcVanilla.library.curateHero.mutate({
-          libraryId,
-          style,
-          reshuffle: false,
-        });
-        if (res?.heroConfig) {
-          commitLibraryHeroPatch({heroConfig: res.heroConfig});
-        }
-      } catch (err) {
-        console.error('Failed to update hero style:', err);
-        commitLibraryHeroPatch({heroConfig: previousHeroConfig});
-        toast.error('Unable to update hero art style');
-      } finally {
-        setIsRefreshingHero(false);
-      }
+      await runHeroRender(style, false);
     },
-    [
-      libraryId,
-      library,
-      canEdit,
-      isOnline,
-      isRefreshingHero,
-      commitLibraryHeroPatch,
-      generateAndPersistAiHero,
-    ],
+    [runHeroRender],
   );
 
   const handleReshuffleHero = useCallback(async () => {
-    if (!libraryId || !library || !canEdit || !isOnline || isRefreshingHero) {
-      return;
-    }
+    const activeStyle = library?.heroConfig?.style ?? 'studio_poster';
+    await runHeroRender(activeStyle, true);
+  }, [library?.heroConfig?.style, runHeroRender]);
 
-    const currentStyle: LibraryHeroStyle =
-      library.heroConfig?.style ??
-      (library.heroImageUrl && books.every(b => !b.coverUrl)
-        ? 'ai_illustration'
-        : 'vitsoe_rail');
-
-    if (currentStyle === 'ai_illustration') {
-      await generateAndPersistAiHero('ai_illustration');
-      return;
-    }
-
-    setIsRefreshingHero(true);
-    try {
-      const res = await trpcVanilla.library.curateHero.mutate({
-        libraryId,
-        style: currentStyle,
-        reshuffle: true,
-      });
-      if (res?.heroConfig) {
-        commitLibraryHeroPatch({heroConfig: res.heroConfig});
-        toast.success(
-          currentStyle === 'archival_illustration'
-            ? 'Switched to next illustration scene'
-            : 'Shuffled hero showcase',
-        );
-      }
-    } catch (err) {
-      console.error('Failed to reshuffle hero showcase:', err);
-      toast.error('Unable to reshuffle hero books');
-    } finally {
-      setIsRefreshingHero(false);
-    }
-  }, [
-    libraryId,
-    library,
-    books,
-    canEdit,
-    isOnline,
-    isRefreshingHero,
-    commitLibraryHeroPatch,
-    generateAndPersistAiHero,
-  ]);
-
-  // Lazy one-time background curation for existing libraries that have covers but no persisted heroConfig yet
+  // One-time silent background render for existing libraries that lack a valid heroConfig
   useEffect(() => {
     if (
       !libraryId ||
       !library ||
+      libraryId.startsWith('virtual_') ||
       !canEdit ||
       !isOnline ||
       isBooksLoading ||
       library.heroConfig ||
-      autoCuratedLibrariesRef.current.has(libraryId)
+      autoRenderedLibrariesRef.current.has(libraryId)
     ) {
       return;
     }
-    const hasAnyCover = books.some(b => Boolean(b.coverUrl));
-    if (!hasAnyCover) {
+
+    const coverCount = countPlausibleBookCovers(books);
+    if (
+      coverCount < 3 ||
+      typeof trpcVanilla.library?.renderHero?.mutate !== 'function'
+    ) {
       return;
     }
-    autoCuratedLibrariesRef.current.add(libraryId);
-    void trpcVanilla.library.curateHero
+    const initialStyle: LibraryHeroStyle =
+      coverCount >= 16 ? 'cover_mosaic' : 'spotlight';
+
+    autoRenderedLibrariesRef.current.add(libraryId);
+    void trpcVanilla.library.renderHero
       .mutate({
         libraryId,
+        style: initialStyle,
         reshuffle: false,
       })
       .then(res => {
         if (res?.heroConfig) {
-          commitLibraryHeroPatch({heroConfig: res.heroConfig});
+          commitHeroConfig(res.heroConfig);
         }
       })
       .catch(() => {
-        // Silent background curation fallback
+        // Silent background upgrade fallback; bundled Studio Poster remains visible
       });
   }, [
     libraryId,
@@ -289,7 +186,7 @@ export function useLibraryHeroController({
     isOnline,
     isBooksLoading,
     books,
-    commitLibraryHeroPatch,
+    commitHeroConfig,
   ]);
 
   return {

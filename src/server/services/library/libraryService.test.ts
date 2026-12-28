@@ -251,13 +251,14 @@ describe('LibraryService — FakeFirestore Integration & Collaborator Indexes', 
       const createdDoc = fake.inspectDoc(`libraries/${created.id}`);
       expect(createdDoc?.collaboratorEmails).toEqual(['owner@example.com']);
       expect(createdDoc?.heroConfig).toMatchObject({
-        style: 'archival_illustration',
-        items: [],
+        style: 'studio_poster',
+        source: 'bundled',
+        featured: [],
       });
       expect(typeof (createdDoc?.heroConfig as {seed?: unknown})?.seed).toBe(
         'number',
       );
-      expect(created.library.heroConfig?.style).toBe('archival_illustration');
+      expect(created.library.heroConfig?.style).toBe('studio_poster');
 
       fake.seedDoc('appSettings/allowlist/users/friend@example.com', {
         email: 'friend@example.com',

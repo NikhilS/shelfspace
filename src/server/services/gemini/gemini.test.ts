@@ -10,7 +10,6 @@ import {
   extractBookSeriesBatch,
   getPickOfTheDay,
 } from './enrichment';
-import {generateLibraryHeroImage} from './covers';
 import {extractBooksFromCsv, extractBooksFromImage} from './vision';
 
 describe('gemini service unit suite', () => {
@@ -262,24 +261,11 @@ describe('gemini service unit suite', () => {
     ]);
   });
 
-  it('extracts base64 hero image, CSV rows with format/ISBN normalization, and vision image books', async () => {
-    vi.spyOn(
-      clientMod.geminiStructuredProvider,
-      'generateContent',
-    ).mockResolvedValueOnce({
-      candidates: [
-        {
-          content: {
-            parts: [
-              {inlineData: {mimeType: 'image/png', data: 'iVBORw0KGgo='}},
-            ],
-          },
-        },
-      ],
-    } as never);
-
-    const hero = await generateLibraryHeroImage('Sanctuary');
-    expect(hero).toBe('data:image/png;base64,iVBORw0KGgo=');
+  it('extracts CSV rows with format/ISBN normalization and vision image books', async () => {
+    expect(clientMod.GEMINI_IMAGE_MODEL).toBe('gemini-nano-banana-3');
+    expect(clientMod.GEMINI_IMAGE_FALLBACK_MODEL).toBe(
+      'gemini-nano-banana-2.1',
+    );
 
     // Zero-token deterministic fast-path for standard headers (does not call Gemini)
     const csvBooks = await extractBooksFromCsv(

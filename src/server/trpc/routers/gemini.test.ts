@@ -21,7 +21,6 @@ vi.mock('../../services/gemini', async importOriginal => {
     ...actual,
     extractBooksFromImage: vi.fn(),
     extractBooksFromCsv: vi.fn(),
-    generateLibraryHeroImage: vi.fn(),
     generateClusterThemes: vi.fn(),
     getPickOfTheDay: vi.fn(),
     generateBookInsights: vi.fn(),
@@ -55,7 +54,10 @@ describe('geminiRouter tRPC procedures & security boundaries', () => {
   it('rejects unauthenticated callers with UNAUTHORIZED', async () => {
     const caller = geminiRouter.createCaller(unauthCtx);
     await expect(
-      caller.generateLibraryHeroImage({libraryName: 'My Library'}),
+      caller.extractBooksFromImage({
+        base64Image: 'abc',
+        mimeType: 'image/jpeg',
+      }),
     ).rejects.toMatchObject({code: 'UNAUTHORIZED'});
   });
 
@@ -70,7 +72,10 @@ describe('geminiRouter tRPC procedures & security boundaries', () => {
     };
     const caller = geminiRouter.createCaller(noAiCtx);
     await expect(
-      caller.generateLibraryHeroImage({libraryName: 'My Library'}),
+      caller.extractBooksFromImage({
+        base64Image: 'abc',
+        mimeType: 'image/jpeg',
+      }),
     ).rejects.toMatchObject({code: 'FORBIDDEN'});
 
     // Fail-closed: undefined hasAiPlan for a non-admin caller is also rejected
@@ -83,7 +88,10 @@ describe('geminiRouter tRPC procedures & security boundaries', () => {
     };
     const undefCaller = geminiRouter.createCaller(undefinedAiCtx);
     await expect(
-      undefCaller.generateLibraryHeroImage({libraryName: 'My Library'}),
+      undefCaller.extractBooksFromImage({
+        base64Image: 'abc',
+        mimeType: 'image/jpeg',
+      }),
     ).rejects.toMatchObject({code: 'FORBIDDEN'});
   });
 
@@ -124,21 +132,14 @@ describe('geminiRouter tRPC procedures & security boundaries', () => {
     ).rejects.toThrow(/500KB/);
   });
 
-  it('delegates generateLibraryHeroImage and generateClusterThemes', async () => {
+  it('delegates generateClusterThemes', async () => {
     const caller = geminiRouter.createCaller(authCtx);
-    vi.mocked(geminiService.generateLibraryHeroImage).mockResolvedValue(
-      'data:image/png;base64,hero',
-    );
     vi.mocked(geminiService.generateClusterThemes).mockResolvedValue({
       0: {
         name: 'Cosmic Dread',
         thesis: 'Shared existential terror before ancient cosmic forces.',
       },
     });
-
-    expect(
-      await caller.generateLibraryHeroImage({libraryName: 'Archive'}),
-    ).toBe('data:image/png;base64,hero');
 
     expect(
       await caller.generateClusterThemes({

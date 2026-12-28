@@ -15,6 +15,8 @@ import {
 import {serverLogger} from '../../logging/logger';
 
 export const GEMINI_DECISION_MODEL = 'gemini-decision-2' as const;
+export const GEMINI_IMAGE_MODEL = 'gemini-nano-banana-3' as const;
+export const GEMINI_IMAGE_FALLBACK_MODEL = 'gemini-nano-banana-2.1' as const;
 export const MAX_DECISION_QUESTIONS = 1000;
 export const MIN_DECISION_OPTIONS = 2;
 export const MAX_DECISION_OPTIONS = 255;
