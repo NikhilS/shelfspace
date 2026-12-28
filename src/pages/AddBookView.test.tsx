@@ -258,7 +258,7 @@ describe('AddBookView', () => {
 
     fireEvent.click(captureButton);
 
-    await screen.findByText('Found 1 Books');
+    await screen.findByText('Found 1 Book');
     expect(screen.getByText('Book One')).toBeInTheDocument();
 
     const addButton = screen.getByRole('button', {name: /Add Selected/i});
@@ -283,7 +283,7 @@ describe('AddBookView', () => {
     );
 
     await waitFor(() => {
-      expect(screen.queryByText('Found 1 Books')).not.toBeInTheDocument();
+      expect(screen.queryByText('Found 1 Book')).not.toBeInTheDocument();
     });
 
     const video2 = await waitFor(() => {
@@ -306,7 +306,7 @@ describe('AddBookView', () => {
     ]);
     fireEvent.click(captureButton2);
 
-    await screen.findByText('Found 1 Books');
+    await screen.findByText('Found 1 Book');
     expect(screen.getByText('Book Two')).toBeInTheDocument();
 
     const addButton2 = screen.getByRole('button', {name: /Add Selected/i});

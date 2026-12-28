@@ -257,9 +257,10 @@ export function ScanIsbnTab({
 
       {scannedBooks.length > 0 && (
         <div className="w-full space-y-4">
-          <div className="flex items-center justify-between sticky top-16 bg-surface/80 backdrop-blur-xl py-3 px-2 z-10 border-b border-outline-variant/40 mb-2 rounded-t-xl -mx-2">
-            <h3 className="font-sans text-xl sm:text-2xl font-bold text-on-surface tracking-tight">
-              Scanned {scannedBooks.length} Books
+          <div className="flex items-center justify-between gap-2 sticky top-[52px] sm:top-16 bg-surface/95 backdrop-blur-xl py-3 px-3 z-10 border-b border-outline-variant/40 rounded-xl">
+            <h3 className="font-display text-lg sm:text-2xl font-bold text-on-surface tracking-tight">
+              Scanned {scannedBooks.length}{' '}
+              {scannedBooks.length === 1 ? 'Book' : 'Books'}
             </h3>
             <div className="flex gap-2 sm:gap-4 items-center">
               <label className="hidden sm:flex items-center gap-2 text-sm font-bold text-on-surface cursor-pointer mr-2 hover:bg-surface-container-low/80 px-3 py-1.5 rounded-lg transition-colors">

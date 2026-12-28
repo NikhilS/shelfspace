@@ -331,8 +331,8 @@ export function AddBookView() {
           </InlineNoticeBanner>
         )}
 
-        <div className="bg-surface rounded-2xl sm:rounded-3xl w-full flex flex-col overflow-hidden shadow-xs border border-outline-variant/40 relative">
-          <div className="px-4 sm:px-6 py-4 bg-surface-container-lowest border-b border-outline-variant/30 flex flex-col gap-3.5 w-full">
+        <div className="bg-surface rounded-2xl sm:rounded-3xl w-full flex flex-col overflow-x-clip shadow-xs border border-outline-variant/40 relative">
+          <div className="px-4 sm:px-6 py-4 bg-surface-container-lowest border-b border-outline-variant/30 rounded-t-2xl sm:rounded-t-3xl flex flex-col gap-3.5 w-full">
             <div className="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-3 w-full">
               <SegmentedControl<TabId>
                 ariaLabel="Add book method"
@@ -475,7 +475,7 @@ export function AddBookView() {
 
           <div
             {...getTabPanelAriaProps('add-book-method', activeTab)}
-            className="flex-1 overflow-y-auto p-4 sm:p-8 bg-surface-container-lowest custom-scrollbar min-h-[500px]"
+            className="flex-1 p-4 sm:p-8 bg-surface-container-lowest rounded-b-2xl sm:rounded-b-3xl min-h-[500px]"
           >
             <Suspense
               fallback={

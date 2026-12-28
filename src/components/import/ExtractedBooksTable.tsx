@@ -178,10 +178,11 @@ export function ExtractedBooksTable({
 
   return (
     <div className="w-full space-y-4">
-      <div className="flex flex-col gap-2 sticky top-16 bg-surface/80 backdrop-blur-xl py-3 px-2 z-10 border-b border-outline-variant/40 mb-2 rounded-t-xl -mx-2">
-        <div className="flex items-center justify-between">
-          <h3 className="font-sans text-xl sm:text-2xl font-bold text-on-surface tracking-tight">
-            Found {extractedBooks.length} Books
+      <div className="flex flex-col gap-2 sticky top-[52px] sm:top-16 bg-surface/95 backdrop-blur-xl py-3 px-3 z-10 border-b border-outline-variant/40 rounded-xl">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-display text-lg sm:text-2xl font-bold text-on-surface tracking-tight">
+            Found {extractedBooks.length}{' '}
+            {extractedBooks.length === 1 ? 'Book' : 'Books'}
           </h3>
           <div className="flex gap-2 sm:gap-4 items-center">
             <label className="hidden sm:flex items-center gap-2 text-sm font-bold text-on-surface cursor-pointer mr-2 hover:bg-surface-container-low/80 px-3 py-1.5 rounded-full transition-colors">
@@ -277,7 +278,7 @@ export function ExtractedBooksTable({
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
                   <h4
-                    className="font-sans font-bold text-sm sm:text-lg text-on-surface truncate tracking-tight"
+                    className="font-display font-semibold text-sm sm:text-base text-on-surface line-clamp-2 leading-snug tracking-tight"
                     title={book.title}
                   >
                     {toTitleCase(book.title)}
