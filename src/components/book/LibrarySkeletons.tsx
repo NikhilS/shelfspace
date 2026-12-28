@@ -513,58 +513,69 @@ export function TimelineViewSkeleton({
   );
 }
 
-// BOOK DETAILS CONTENT SKELETON: Reusable two-column skeleton for BookContent and BookDetailsSkeleton
+// BOOK DETAILS CONTENT SKELETON: Exhibition Monograph skeleton matching BookContent geometry
 export function BookDetailsContentSkeleton() {
   return (
     <div
       data-testid="book-details-content-skeleton"
-      className="layout-page-content py-6 sm:py-8 space-y-6 animate-pulse"
+      className="layout-page-content py-6 sm:py-8 lg:py-10 animate-pulse"
     >
-      {/* Back Breadcrumb Row */}
-      <div className="flex items-center justify-between">
-        <div className="h-8 w-36 bg-surface-variant/35 rounded-lg" />
-        <div className="flex items-center gap-2">
-          <div className="h-8 w-24 bg-surface-container rounded-lg border border-outline-variant/30" />
-          <div className="h-8 w-24 bg-surface-container rounded-lg border border-outline-variant/30" />
-        </div>
-      </div>
-
-      {/* Two-Column Archival Dossier Layout */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-8 bg-surface border border-outline-variant/30 rounded-xl p-6 sm:p-8">
-        {/* Left Column: 2:3 Book Cover + Status Controls */}
-        <div className="md:col-span-4 lg:col-span-3 space-y-4">
-          <div className="aspect-[2/3] w-full max-w-[240px] mx-auto md:mx-0 bg-surface-container-high rounded-lg border border-outline-variant/30 shadow-xs" />
-          <div className="h-10 w-full max-w-[240px] mx-auto md:mx-0 bg-surface-container rounded-lg border border-outline-variant/30" />
-          <div className="h-9 w-full max-w-[240px] mx-auto md:mx-0 bg-surface-container-low rounded-lg border border-outline-variant/20" />
-        </div>
-
-        {/* Right Column: Title, Author, Metadata Grid, Synopsis */}
-        <div className="md:col-span-8 lg:col-span-9 space-y-6">
-          <div className="space-y-3 border-b border-outline-variant/25 pb-5">
-            <div className="h-4 w-28 bg-surface-variant/30 rounded" />
-            <div className="h-8 sm:h-10 w-3/4 bg-surface-variant/45 rounded-lg" />
-            <div className="h-5 w-1/3 bg-surface-variant/30 rounded" />
-          </div>
-
-          {/* Synopsis Placeholder Lines */}
-          <div className="space-y-2.5">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-9 lg:gap-12 items-start">
+        {/* Left Column: 2:3 Cover Stage + Desktop Edition Colophon */}
+        <div className="md:col-span-4 flex flex-col gap-5 items-center md:items-stretch">
+          <div className="aspect-[2/3] w-[44%] max-w-[188px] sm:w-[48%] sm:max-w-[216px] md:w-full md:max-w-none mx-auto bg-surface-container-high rounded-xl border border-outline-variant/45 shadow-xs" />
+          <div className="hidden md:block rounded-xl border border-outline-variant/40 bg-surface-container-low/70 p-4 space-y-3">
+            <div className="h-3 w-28 bg-surface-variant/35 rounded" />
             <div className="h-3.5 w-full bg-surface-variant/25 rounded" />
-            <div className="h-3.5 w-11/12 bg-surface-variant/25 rounded" />
-            <div className="h-3.5 w-4/5 bg-surface-variant/25 rounded" />
-            <div className="h-3.5 w-3/5 bg-surface-variant/20 rounded" />
+            <div className="h-3.5 w-5/6 bg-surface-variant/25 rounded" />
+            <div className="h-3.5 w-3/4 bg-surface-variant/25 rounded" />
+          </div>
+        </div>
+
+        {/* Right Column: Editorial Header, Personal Reading Bar, Open-Paper Synopsis & Atlas */}
+        <div className="md:col-span-8 flex flex-col gap-6 min-w-0">
+          <div className="space-y-3 text-center md:text-left">
+            <div className="flex items-center justify-center md:justify-start gap-2">
+              <div className="h-6 w-24 bg-surface-container-high rounded-md" />
+              <div className="h-6 w-20 bg-surface-container rounded-md" />
+            </div>
+            <div className="h-8 sm:h-11 w-4/5 mx-auto md:mx-0 bg-surface-variant/45 rounded-lg" />
+            <div className="h-5 w-2/5 mx-auto md:mx-0 bg-surface-variant/30 rounded" />
           </div>
 
-          {/* Archival Metadata Specs Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4">
-            {[1, 2, 3, 4].map(spec => (
-              <div
-                key={spec}
-                className="p-3.5 rounded-lg bg-surface-container-low border border-outline-variant/25 space-y-2"
-              >
-                <div className="h-3 w-16 bg-surface-variant/30 rounded" />
-                <div className="h-4 w-24 bg-surface-variant/45 rounded" />
-              </div>
-            ))}
+          {/* Personal Reading Bar Skeleton */}
+          <div className="h-14 w-full rounded-2xl bg-surface border border-outline-variant/50 p-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <div className="h-8 w-24 bg-surface-container rounded-xl" />
+              <div className="h-8 w-20 bg-surface-container rounded-xl" />
+              <div className="h-8 w-20 bg-surface-container rounded-xl" />
+            </div>
+            <div className="hidden sm:block h-6 w-28 bg-surface-variant/30 rounded-md" />
+          </div>
+
+          {/* Open-Paper Synopsis Placeholder */}
+          <div className="border-t border-outline-variant/45 pt-6 space-y-3">
+            <div className="h-6 w-24 bg-surface-variant/40 rounded" />
+            <div className="space-y-2.5 max-w-[68ch]">
+              <div className="h-3.5 w-full bg-surface-variant/25 rounded" />
+              <div className="h-3.5 w-11/12 bg-surface-variant/25 rounded" />
+              <div className="h-3.5 w-5/6 bg-surface-variant/25 rounded" />
+              <div className="h-3.5 w-2/3 bg-surface-variant/20 rounded" />
+            </div>
+          </div>
+
+          {/* Story World Atlas Cards Placeholder */}
+          <div className="border-t border-outline-variant/45 pt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="h-32 rounded-xl bg-surface border border-outline-variant/40 p-4 space-y-2.5">
+              <div className="h-4 w-20 bg-surface-variant/35 rounded" />
+              <div className="h-3.5 w-3/4 bg-surface-variant/25 rounded" />
+              <div className="h-3 w-1/2 bg-surface-variant/20 rounded" />
+            </div>
+            <div className="h-32 rounded-xl bg-surface border border-outline-variant/40 p-4 space-y-2.5">
+              <div className="h-4 w-20 bg-surface-variant/35 rounded" />
+              <div className="h-3.5 w-3/4 bg-surface-variant/25 rounded" />
+              <div className="h-3 w-1/2 bg-surface-variant/20 rounded" />
+            </div>
           </div>
         </div>
       </div>
@@ -572,30 +583,32 @@ export function BookDetailsContentSkeleton() {
   );
 }
 
-// BOOK DETAILS SKELETON: Two-column archival dossier skeleton for BookDetailsView
+// BOOK DETAILS SKELETON: Route-level suspense skeleton matching BookDetailsView top bar + monograph spread
 export function BookDetailsSkeleton({
   isWarm = false,
   cachedLibrary,
-  cachedBooks = [],
-  currentUserId,
 }: WarmSkeletonContextProps) {
-  const showRealHeader = Boolean(isWarm && cachedLibrary);
+  const showWarmBackLabel = Boolean(isWarm && cachedLibrary?.name);
 
   return (
     <div
       data-testid="book-details-skeleton"
+      data-warm={isWarm ? 'true' : 'false'}
       className="flex-grow flex flex-col min-h-screen w-full bg-background"
     >
-      {showRealHeader && cachedLibrary ? (
-        <WarmLibraryHeaderShell
-          library={cachedLibrary}
-          books={cachedBooks}
-          isOwner={Boolean(
-            currentUserId && cachedLibrary.ownerId === currentUserId,
+      <div className="w-full h-12 bg-background/90 border-b border-outline-variant/60">
+        <div className="layout-container h-full flex items-center justify-between">
+          {showWarmBackLabel && cachedLibrary ? (
+            <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-sans font-medium text-on-surface-variant">
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{toTitleCase(cachedLibrary.name)}</span>
+            </div>
+          ) : (
+            <div className="h-7 w-32 bg-surface-variant/35 rounded-lg animate-pulse" />
           )}
-        />
-      ) : null}
-
+          <div className="h-7 w-24 bg-surface-container rounded-lg animate-pulse" />
+        </div>
+      </div>
       <BookDetailsContentSkeleton />
     </div>
   );

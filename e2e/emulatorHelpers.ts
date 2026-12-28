@@ -149,7 +149,12 @@ export interface SeedBookOptions {
   addedBy: string;
   isbn?: string;
   primaryGenre?: string;
+  subgenres?: string[];
+  series?: string;
+  pageCount?: number;
   publishedDate?: string;
+  synopsis?: string;
+  authorBio?: string;
   missingFlags?: string[];
   updatedAt?: string;
 }
@@ -172,18 +177,47 @@ export async function seedBook(options: SeedBookOptions): Promise<void> {
     dedupeKey: `${titleLower}::${authorLower}`,
     searchTokens: [titleLower, authorLower].filter(Boolean),
     ...(options.publishedDate ? {publishedDate: options.publishedDate} : {}),
+    ...(typeof options.pageCount === 'number'
+      ? {pageCount: options.pageCount}
+      : {}),
+    ...(options.series ? {series: options.series} : {}),
     ...(options.primaryGenre
       ? {
           primaryGenre: options.primaryGenre,
           primaryGenreLower: options.primaryGenre.toLowerCase(),
         }
       : {}),
-    missingFlags: options.missingFlags ?? ['temporal', 'geo', 'synopsis'],
+    ...(options.subgenres && options.subgenres.length > 0
+      ? {subgenres: options.subgenres}
+      : {}),
+    ...(options.synopsis || options.authorBio
+      ? {
+          bookDetailsMetadata: {
+            ...(options.synopsis ? {hasSynopsis: true} : {}),
+            ...(options.authorBio ? {hasAuthorBio: true} : {}),
+          },
+        }
+      : {}),
+    missingFlags: options.missingFlags ?? [
+      'temporal',
+      'geo',
+      ...(options.synopsis ? [] : ['synopsis']),
+    ],
     format: 'physical',
     addedBy: options.addedBy,
     addedAt: updatedAtTs,
     updatedAt: updatedAtTs,
   });
+
+  if (options.synopsis || options.authorBio) {
+    await db
+      .doc(`libraries/${options.libraryId}/bookDetails/${options.bookId}`)
+      .set({
+        ...(options.synopsis ? {synopsis: options.synopsis} : {}),
+        ...(options.authorBio ? {authorBio: options.authorBio} : {}),
+        updatedAt: new Date().toISOString(),
+      });
+  }
 }
 
 export async function patchBookTemporalMetadata(

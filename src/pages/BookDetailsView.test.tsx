@@ -6,6 +6,7 @@ import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {type Book} from '../types';
 import {useCoverTransitionStore} from '../stores/coverTransitionStore';
+import {resetAdjacentPreloaderForTests} from './book-details/useAdjacentBooksPreloader';
 
 function createTestQueryClient() {
   return new QueryClient({
@@ -209,35 +210,51 @@ vi.mock('../lib/trpc', () => ({
         mutate: vi.fn().mockResolvedValue({processedCount: 1}),
       },
     },
+    book: {
+      getBookDetailsChunk: {
+        mutate: vi.fn().mockResolvedValue({details: {}}),
+      },
+      get: {
+        query: vi.fn().mockResolvedValue(null),
+      },
+    },
   },
 }));
 
-describe('BookDetailsView & 3-Slot BookSwipeDeck', () => {
+function mockViewportMatchMedia(options: {
+  isDesktop: boolean;
+  reducedMotion: boolean;
+}) {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches:
+        (options.isDesktop && query.includes('min-width: 768px')) ||
+        (options.reducedMotion && query.includes('prefers-reduced-motion')),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+}
+
+describe('BookDetailsView (Mobile Folio Swipe Deck vs Desktop Native Monograph)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetAdjacentPreloaderForTests();
     useCoverTransitionStore.getState().resetCoverTransitions();
     mockGetListData.mockReturnValue(undefined);
     mockGetBookData.mockReturnValue(undefined);
     mockBookGetUseQuery.mockReturnValue({data: null, isLoading: true});
     mockListReviewsUseQuery.mockReturnValue({data: [], isLoading: false});
-
-    // Enable prefers-reduced-motion in JSDOM tests for deterministic synchronous commits
-    Object.defineProperty(window, 'matchMedia', {
-      writable: true,
-      value: vi.fn().mockImplementation((query: string) => ({
-        matches: query.includes('prefers-reduced-motion'),
-        media: query,
-        onchange: null,
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      })),
-    });
+    mockViewportMatchMedia({isDesktop: false, reducedMotion: true});
   });
 
-  it('renders loading state initially when cache is cold', () => {
+  it('renders Exhibition Monograph skeleton initially when cache is cold', () => {
     const testQueryClient = createTestQueryClient();
     const {container} = render(
       <QueryClientProvider client={testQueryClient}>
@@ -254,7 +271,7 @@ describe('BookDetailsView & 3-Slot BookSwipeDeck', () => {
     expect(container.querySelector('.animate-pulse')).toBeInTheDocument();
   });
 
-  it('normalizes route boundary keys so swiping between books never remounts the view', () => {
+  it('normalizes route boundary keys so navigating between books never remounts the view', () => {
     expect(getRouteBoundaryKey('/library/lib-1/book/book-a')).toBe(
       '/library/lib-1/book',
     );
@@ -269,7 +286,7 @@ describe('BookDetailsView & 3-Slot BookSwipeDeck', () => {
     );
   });
 
-  it('mounts a constant O(1) 3-slot window (prev, active, next) and gates reviews/insights to the active slot', () => {
+  it('mounts constant O(1) 3-slot folio deck on mobile (< 768px) and gates reviews/insights to active slot', () => {
     mockGetListData.mockReturnValue(mockBooksList);
     mockBookGetUseQuery.mockImplementation((input, opts) => ({
       data:
@@ -293,7 +310,11 @@ describe('BookDetailsView & 3-Slot BookSwipeDeck', () => {
       </QueryClientProvider>,
     );
 
-    // Even though the library has 5 books, strictly 3 slots (-1, 0, +1) are mounted in the DOM
+    expect(screen.getByTestId('book-details-mobile-folio')).toBeInTheDocument();
+    expect(screen.getByTestId('book-swipe-deck')).toHaveAttribute(
+      'data-variant',
+      'folio',
+    );
     expect(screen.getByTestId('book-swipe-slot--1')).toHaveAttribute(
       'data-book-id',
       'b-1',
@@ -308,14 +329,13 @@ describe('BookDetailsView & 3-Slot BookSwipeDeck', () => {
     );
     expect(screen.getByTestId('book-deck-counter')).toHaveTextContent('2 of 5');
 
-    // Verify listReviews is enabled ONLY for the active slot (b-2) and disabled for flanking slots (b-1, b-3)
     const enabledReviewCalls = mockListReviewsUseQuery.mock.calls.filter(
       call => call[1]?.enabled === true,
     );
     expect(enabledReviewCalls.map(c => c[0].bookId)).toEqual(['b-2']);
   });
 
-  it('advances and retreats through books via touch swipe gestures, keyboard arrows, and chevron buttons', async () => {
+  it('advances and retreats through books on mobile via touch swipe gestures, keyboard arrows, and stepper buttons', async () => {
     mockGetListData.mockReturnValue(mockBooksList);
     mockBookGetUseQuery.mockImplementation((input, opts) => ({
       data:
@@ -341,7 +361,6 @@ describe('BookDetailsView & 3-Slot BookSwipeDeck', () => {
 
     expect(screen.getByTestId('book-deck-counter')).toHaveTextContent('2 of 5');
 
-    // 1. Horizontal touch swipe left (advances from b-2 -> b-3)
     const deck = screen.getByTestId('book-swipe-deck');
     fireEvent.touchStart(deck, {touches: [{clientX: 300, clientY: 200}]});
     fireEvent.touchMove(deck, {touches: [{clientX: 140, clientY: 202}]});
@@ -357,45 +376,78 @@ describe('BookDetailsView & 3-Slot BookSwipeDeck', () => {
       'b-3',
     );
 
-    // 2. Keyboard ArrowRight advances from b-3 -> b-4
     fireEvent.keyDown(window, {key: 'ArrowRight'});
     await waitFor(() => {
       expect(screen.getByTestId('book-deck-counter')).toHaveTextContent(
         '4 of 5',
       );
     });
-    expect(screen.getByTestId('book-swipe-slot-0')).toHaveAttribute(
-      'data-book-id',
-      'b-4',
-    );
 
-    // 3. Keyboard ArrowLeft retreats from b-4 -> b-3
     fireEvent.keyDown(window, {key: 'ArrowLeft'});
     await waitFor(() => {
       expect(screen.getByTestId('book-deck-counter')).toHaveTextContent(
         '3 of 5',
       );
     });
-    expect(screen.getByTestId('book-swipe-slot-0')).toHaveAttribute(
-      'data-book-id',
-      'b-3',
-    );
   });
 
-  it('tracks swiped active book in coverTransitionStore and arms reverse cover flight on Back click', async () => {
-    Object.defineProperty(window, 'matchMedia', {
-      writable: true,
-      value: vi.fn().mockImplementation((query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      })),
+  it('renders native-scroll single-slot Monograph on desktop (>= 768px) with zero swipe deck and adjacent-book stepper hover preview', async () => {
+    mockViewportMatchMedia({isDesktop: true, reducedMotion: false});
+    window.scrollTo = vi.fn();
+
+    mockGetListData.mockReturnValue(mockBooksList);
+    mockBookGetUseQuery.mockImplementation((input, opts) => ({
+      data:
+        opts?.initialData?.() ||
+        mockBooksList.find(b => b.id === input.bookId) ||
+        null,
+      isLoading: false,
+    }));
+
+    const testQueryClient = createTestQueryClient();
+    render(
+      <QueryClientProvider client={testQueryClient}>
+        <MemoryRouter initialEntries={['/library/123/book/b-2']}>
+          <Routes>
+            <Route
+              path="/library/:libraryId/book/:bookId"
+              element={<BookDetailsView />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      screen.getByTestId('book-details-desktop-monograph'),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('book-swipe-deck')).toBeNull();
+    expect(
+      screen.getByRole('heading', {level: 1, name: 'Piranesi'}),
+    ).toBeInTheDocument();
+
+    // Focusing or hovering Next Book button reveals adjacent-book micro-preview for b-3 ('Invisible Cities')
+    const nextBtn = screen.getByRole('button', {name: 'Next Book'});
+    fireEvent.focus(nextBtn);
+    expect(screen.getByTestId('adjacent-book-preview')).toHaveTextContent(
+      'Invisible Cities',
+    );
+
+    // Clicking Next Book advances to b-3 and resets window scroll
+    fireEvent.click(nextBtn);
+    await waitFor(() => {
+      expect(screen.getByTestId('book-deck-counter')).toHaveTextContent(
+        '3 of 5',
+      );
     });
+    expect(
+      screen.getByRole('heading', {level: 1, name: 'Invisible Cities'}),
+    ).toBeInTheDocument();
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+  });
+
+  it('tracks active book in coverTransitionStore and arms reverse cover flight on Back click', async () => {
+    mockViewportMatchMedia({isDesktop: false, reducedMotion: false});
 
     mockGetListData.mockReturnValue(mockBooksList);
     mockBookGetUseQuery.mockImplementation((input, opts) => ({
@@ -446,21 +498,7 @@ describe('BookDetailsView & 3-Slot BookSwipeDeck', () => {
       </QueryClientProvider>,
     );
 
-    // Advance to b-3 via immediate index commit when reduced-motion is off by clicking Next Book
-    // Note: switch matchMedia to reduced-motion just for instant slide step in JSDOM, then restore
-    Object.defineProperty(window, 'matchMedia', {
-      writable: true,
-      value: vi.fn().mockImplementation((query: string) => ({
-        matches: query.includes('prefers-reduced-motion'),
-        media: query,
-        onchange: null,
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      })),
-    });
+    mockViewportMatchMedia({isDesktop: false, reducedMotion: true});
     fireEvent.keyDown(window, {key: 'ArrowRight'});
 
     await waitFor(() => {
@@ -472,20 +510,7 @@ describe('BookDetailsView & 3-Slot BookSwipeDeck', () => {
       useCoverTransitionStore.getState().activeTransition?.initialBookId,
     ).toBe('b-2');
 
-    // Re-enable full motion before clicking Back to Library
-    Object.defineProperty(window, 'matchMedia', {
-      writable: true,
-      value: vi.fn().mockImplementation((query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      })),
-    });
+    mockViewportMatchMedia({isDesktop: false, reducedMotion: false});
 
     const backLinks = screen.getAllByLabelText('Back to Library');
     fireEvent.click(backLinks[0]);

@@ -51,6 +51,7 @@ export function commitReadingStatusDeltaInternal(
     bookId,
     reviewedAt,
     rating,
+    userId,
     startedAt,
     finishedAt,
     bookSnapshot,
@@ -151,8 +152,83 @@ export function commitReadingStatusDeltaInternal(
     if (rating !== undefined) {
       next.userRating = rating;
     }
+    if (startedAt !== undefined) {
+      next.startedAt = startedAt ?? undefined;
+    }
+    if (finishedAt !== undefined) {
+      next.finishedAt = finishedAt ?? undefined;
+    }
     return next;
   });
+
+  if (rating !== undefined && userId) {
+    cancelSlotIfWarm(utils.book?.listReviews, {libraryId, bookId});
+    utils.book?.listReviews?.setData?.({libraryId, bookId}, (old: unknown) => {
+      if (!old) {
+        return old;
+      }
+      const patchReviews = (
+        list: Array<{
+          id: string;
+          userId: string;
+          userName: string;
+          rating: number;
+          text: string;
+          createdAt: string;
+        }>,
+      ) => {
+        let changed = false;
+        const nextList = list.map(entry => {
+          if (entry.userId !== userId) {
+            return entry;
+          }
+          changed = true;
+          const updated = {...entry, rating};
+          useEntityCacheStore
+            .getState()
+            .upsertBookReview(libraryId, bookId, updated);
+          return updated;
+        });
+        return {changed, nextList};
+      };
+
+      if (Array.isArray(old)) {
+        const typedOld = old as Array<{
+          id: string;
+          userId: string;
+          userName: string;
+          rating: number;
+          text: string;
+          createdAt: string;
+        }>;
+        const {changed, nextList} = patchReviews(typedOld);
+        return changed ? nextList : typedOld;
+      }
+      if (
+        typeof old === 'object' &&
+        Array.isArray((old as {reviews?: unknown}).reviews)
+      ) {
+        const {changed, nextList} = patchReviews(
+          (
+            old as {
+              reviews: Array<{
+                id: string;
+                userId: string;
+                userName: string;
+                rating: number;
+                text: string;
+                createdAt: string;
+              }>;
+            }
+          ).reviews,
+        );
+        return changed
+          ? {...(old as Record<string, unknown>), reviews: nextList}
+          : old;
+      }
+      return old;
+    });
+  }
 
   // 2. Patch `book.list`
   cancelSlotIfWarm(utils.book?.list, {libraryId});

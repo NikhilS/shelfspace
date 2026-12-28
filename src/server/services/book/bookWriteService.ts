@@ -1,9 +1,10 @@
 import {TRPCError} from '@trpc/server';
 import {FieldValue} from 'firebase-admin/firestore';
-import type {
-  BookCreateInput,
-  BookDeleteInput,
-  BookUpdateInput,
+import {
+  storedReviewDocSchema,
+  type BookCreateInput,
+  type BookDeleteInput,
+  type BookUpdateInput,
 } from '../../../schemas/book';
 import {
   isFirestoreFieldValueSentinel,
@@ -556,16 +557,60 @@ export async function updateBookStatus(
       stateKey.startsWith('book:') && typeof payload.cleanIsbn === 'string'
         ? `ext:${payload.cleanIsbn}`
         : undefined;
-    if (supersededExtKey && supersededExtKey !== stateKey) {
-      const extSnap = await readingStatesCol.doc(supersededExtKey).get();
-      if (extSnap.exists) {
-        const batch = db.batch();
-        batch.set(readingStatesCol.doc(stateKey), payload, {merge: true});
+    const canSyncCatalogReviewRating =
+      typeof options?.rating === 'number' &&
+      !libraryId.startsWith('virtual_') &&
+      !bookIdParam.startsWith('ext:') &&
+      safeIdSchema.safeParse(resolvedBookId).success;
+    const reviewRef = canSyncCatalogReviewRating
+      ? db
+          .collection('libraries')
+          .doc(libraryId)
+          .collection('books')
+          .doc(resolvedBookId)
+          .collection('reviews')
+          .doc(userId)
+      : undefined;
+
+    const [extSnap, reviewSnap] = await Promise.all([
+      supersededExtKey && supersededExtKey !== stateKey
+        ? readingStatesCol.doc(supersededExtKey).get()
+        : Promise.resolve(undefined),
+      reviewRef ? reviewRef.get() : Promise.resolve(undefined),
+    ]);
+
+    const hasExtDelete = Boolean(extSnap?.exists && supersededExtKey);
+    const hasReviewRatingSync = Boolean(
+      reviewRef && reviewSnap?.exists && typeof options?.rating === 'number',
+    );
+
+    if (hasExtDelete || hasReviewRatingSync) {
+      const batch = db.batch();
+      batch.set(readingStatesCol.doc(stateKey), payload, {merge: true});
+      if (hasExtDelete && supersededExtKey) {
         batch.delete(readingStatesCol.doc(supersededExtKey));
-        await batch.commit();
-      } else {
-        await readingStatesCol.doc(stateKey).set(payload, {merge: true});
       }
+      if (
+        hasReviewRatingSync &&
+        reviewRef &&
+        typeof options?.rating === 'number'
+      ) {
+        const reviewRatingPatch = {
+          rating: options.rating,
+          updatedAt: FieldValue.serverTimestamp(),
+        };
+        validateFirestoreWritePayload(
+          storedReviewDocSchema.omit({id: true}).partial(),
+          reviewRatingPatch,
+          {
+            entity: 'StoredReviewDoc',
+            documentPath: `reviews/${userId}`,
+            operation: 'update',
+          },
+        );
+        batch.set(reviewRef, reviewRatingPatch, {merge: true});
+      }
+      await batch.commit();
     } else {
       await readingStatesCol.doc(stateKey).set(payload, {merge: true});
     }

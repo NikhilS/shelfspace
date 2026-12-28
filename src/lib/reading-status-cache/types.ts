@@ -40,6 +40,8 @@ export interface OptimisticReadingStatusParams {
   libraryId: string;
   bookId: string;
   status: string | null | undefined;
+  rating?: number;
+  userId?: string;
   reviewedAtIso?: string | null;
   bookHint?: Partial<Book> & {libraryName?: string};
 }
@@ -57,6 +59,7 @@ export interface CommitReadingStatusDeltaParams {
   status: string | null | undefined;
   reviewedAt?: string | null;
   rating?: number;
+  userId?: string;
   startedAt?: string | null;
   finishedAt?: string | null;
   bookSnapshot?: Partial<UserReadingStateBookSnapshot>;

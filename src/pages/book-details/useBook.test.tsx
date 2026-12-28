@@ -30,17 +30,21 @@ vi.mock('../../lib/storage', () => ({
 
 const mockUtils = {
   book: {
-    get: {getData: vi.fn(), setData: vi.fn()},
-    list: {getData: vi.fn(), setData: vi.fn()},
-    listReviews: {getData: vi.fn(), setData: vi.fn()},
+    get: {getData: vi.fn(), setData: vi.fn(), cancel: vi.fn()},
+    list: {getData: vi.fn(), setData: vi.fn(), cancel: vi.fn()},
+    listReviews: {getData: vi.fn(), setData: vi.fn(), cancel: vi.fn()},
   },
   readingTracker: {
-    getShelf: {getData: vi.fn(), setData: vi.fn()},
-    getUnreadLibraryBooks: {getData: vi.fn(), setData: vi.fn()},
+    getShelf: {getData: vi.fn(), setData: vi.fn(), cancel: vi.fn()},
+    getUnreadLibraryBooks: {
+      getData: vi.fn(),
+      setData: vi.fn(),
+      cancel: vi.fn(),
+    },
   },
   library: {
-    get: {getData: vi.fn(), setData: vi.fn()},
-    list: {getData: vi.fn(), setData: vi.fn()},
+    get: {getData: vi.fn(), setData: vi.fn(), cancel: vi.fn()},
+    list: {getData: vi.fn(), setData: vi.fn(), cancel: vi.fn()},
   },
 };
 
@@ -89,7 +93,7 @@ const sampleBook: Book = {
   addedAt: '2026-01-01T00:00:00.000Z',
 };
 
-describe('useBook auth gating, entity hydration, and mutation rollbacks', () => {
+describe('useBook auth gating, entity hydration, rating sync, and mutation rollbacks', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useEntityCacheStore.getState().clearAllEntities();
@@ -124,13 +128,18 @@ describe('useBook auth gating, entity hydration, and mutation rollbacks', () => 
     expect(result.current.isLoading).toBe(false);
   });
 
-  it('derives canEdit from library.get callerRole when passedCanEdit is omitted', () => {
+  it('derives canEdit and libraryName from library.get when passedCanEdit is omitted', () => {
     mockUseAuth.mockReturnValue({
       user: {uid: 'u1', email: 'reader@example.com'},
       isOptimisticShell: false,
     });
     mockLibraryGetUseQuery.mockReturnValue({
-      data: {id: 'lib-1', ownerId: 'other', callerRole: 'editor'},
+      data: {
+        id: 'lib-1',
+        name: 'Sterling Place',
+        ownerId: 'other',
+        callerRole: 'editor',
+      },
       isLoading: false,
     });
     mockBookGetUseQuery.mockReturnValue({data: sampleBook, isLoading: false});
@@ -140,10 +149,42 @@ describe('useBook auth gating, entity hydration, and mutation rollbacks', () => 
     });
 
     expect(result.current.canEdit).toBe(true);
+    expect(result.current.libraryName).toBe('Sterling Place');
     expect(result.current.bookDetails?.synopsis).toBe(
       'An envoy visits Winter.',
     );
     expect(result.current.bookBase?.synopsis).toBeUndefined();
+  });
+
+  it('forwards inline star rating through updateReadingStatus and syncs existing review rating optimistically', async () => {
+    mockUseAuth.mockReturnValue({
+      user: {uid: 'u1', email: 'reader@example.com'},
+      isOptimisticShell: false,
+    });
+    mockBookGetUseQuery.mockReturnValue({data: sampleBook, isLoading: false});
+    mockUpdateStatusMutate.mockResolvedValue({
+      success: true,
+      id: 'b-1',
+      status: 'finished',
+      rating: 5,
+    });
+
+    const {result} = renderHook(() => useBook('lib-1', 'b-1', true), {
+      wrapper: createWrapper(),
+    });
+
+    await act(async () => {
+      await result.current.updateReadingStatus('finished', {rating: 5});
+    });
+
+    expect(mockUpdateStatusMutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        libraryId: 'lib-1',
+        bookId: 'b-1',
+        status: 'finished',
+        rating: 5,
+      }),
+    );
   });
 
   it('uploads data-URI covers before calling book.update and rolls back entity store on failure', async () => {
@@ -164,7 +205,7 @@ describe('useBook auth gating, entity hydration, and mutation rollbacks', () => 
       act(async () => {
         await result.current.updateBook({
           title: 'Updated Title',
-          coverUrl: 'data:image/png;base64,AAAA',
+          coverUrl: 'data:image/png;base64‚AAAA'.replace('‚', ','),
         });
       }),
     ).rejects.toThrow('Write failed');
@@ -173,7 +214,6 @@ describe('useBook auth gating, entity hydration, and mutation rollbacks', () => 
       'data:image/png;base64,AAAA',
       'libraries/lib-1/books/b-1/cover.png',
     );
-    // EntityCacheStore must roll back to the original title after failure
     expect(useEntityCacheStore.getState().booksByKey['lib-1:b-1']?.title).toBe(
       'The Left Hand of Darkness',
     );

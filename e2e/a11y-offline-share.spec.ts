@@ -131,8 +131,15 @@ test.describe('WCAG Accessibility (Light & Dark) & Offline SW / Share Target', (
       title: 'Piranesi',
       author: 'Susanna Clarke',
       addedBy: 'a11y-reader-1',
+      isbn: '9781635575637',
+      pageCount: 272,
       primaryGenre: 'Fantasy',
+      subgenres: ['Mythic Fiction'],
       publishedDate: '2020',
+      synopsis:
+        'Piranesi lives in the House. Perhaps he always has. In his notebooks, day after day, he makes a clear and careful record of its wonders: the labyrinth of halls, the thousands upon thousands of statues, the tides that thunder up staircases, the clouds that move in slow procession through the upper halls. On Tuesdays and Fridays Piranesi sees his friend, the Other. At other times he brings tributes of food to the Dead. Keep exploring the endless tides and silent vestibules of this haunting architectural world where memory and solitude meet across centuries of stone.',
+      authorBio:
+        'Susanna Clarke is an award-winning English author celebrated for Jonathan Strange & Mr Norrell and Piranesi, blending classical myth, quiet architectural wonder, and luminous nineteenth-century prose traditions across decades of literary craft and scholarly imagination.',
     });
     await seedBook({
       libraryId: 'lib-a11y',
@@ -219,6 +226,44 @@ test.describe('WCAG Accessibility (Light & Dark) & Offline SW / Share Target', (
     ).toBeVisible();
     await assertZeroAxeViolations(page, '/library/lib-a11y', 'light');
     await assertZeroAxeViolations(page, '/library/lib-a11y', 'dark');
+
+    // Audit Exhibition Monograph Book Details (Desktop & Mobile Folio, including Read full synopsis pill contrast)
+    await page.goto('/library/lib-a11y/book/book-a11y-1', {
+      waitUntil: 'domcontentloaded',
+    });
+    await expect(
+      page.getByRole('heading', {level: 1, name: /Piranesi/i}),
+    ).toBeVisible();
+    await assertZeroAxeViolations(
+      page,
+      '/library/lib-a11y/book/book-a11y-1 (desktop)',
+      'light',
+    );
+    await assertZeroAxeViolations(
+      page,
+      '/library/lib-a11y/book/book-a11y-1 (desktop)',
+      'dark',
+    );
+
+    const prevViewport = page.viewportSize() ?? {width: 1280, height: 800};
+    await page.setViewportSize({width: 390, height: 844});
+    await expect(page.getByTestId('book-details-mobile-folio')).toBeVisible();
+    await assertZeroAxeViolations(
+      page,
+      '/library/lib-a11y/book/book-a11y-1 (mobile-folio)',
+      'light',
+    );
+    await assertZeroAxeViolations(
+      page,
+      '/library/lib-a11y/book/book-a11y-1 (mobile-folio)',
+      'dark',
+    );
+    await page.setViewportSize(prevViewport);
+
+    await page.goto('/library/lib-a11y', {waitUntil: 'domcontentloaded'});
+    await expect(
+      page.getByRole('heading', {name: /Archival Folio Room/i}),
+    ).toBeVisible();
 
     // Audit QuickAddBookDialog modal in light and dark themes
     await page.getByRole('button', {name: /Add Books/i}).click();

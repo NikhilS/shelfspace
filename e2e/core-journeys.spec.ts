@@ -140,6 +140,29 @@ test.describe('Core reader journeys & non-admin Shelf Care', () => {
     await expect(bookHeading).toBeVisible();
     await bookHeading.click();
     await expect(page).toHaveURL(new RegExp(`/library/${libraryId}/book/`));
+    await expect(
+      page.getByTestId('book-details-desktop-monograph'),
+    ).toBeVisible();
+
+    // 2b. Inline 1-tap quick star rating auto-promotes unset book to Finished, plus write & edit own note
+    await page.getByRole('button', {name: 'Rate 5 out of 5 stars'}).click();
+    await expect(
+      page.getByTestId('reading-status-pill-finished'),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    await page.getByTestId('write-review-btn').click();
+    await page
+      .getByPlaceholder(/Capture a favorite passage/i)
+      .fill('First reading impression.');
+    await page.getByRole('button', {name: 'Save Review'}).click();
+    await expect(page.getByText('First reading impression.')).toBeVisible();
+
+    await page.getByTestId('edit-own-review-btn').click();
+    await page
+      .getByPlaceholder(/Capture a favorite passage/i)
+      .fill('Updated monograph note.');
+    await page.getByRole('button', {name: 'Update Note'}).click();
+    await expect(page.getByText('Updated monograph note.')).toBeVisible();
 
     // 3. Edit the book title and save
     await page.getByRole('button', {name: /Edit Details/i}).click();

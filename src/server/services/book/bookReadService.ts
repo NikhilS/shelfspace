@@ -200,7 +200,7 @@ export async function getBook(
           ),
         }
       : {};
-  // Never ship 3072-float embeddings on book.get / PrefetchAdjacentBooks responses
+  // Never ship 3072-float embeddings on book.get / adjacent preloader responses
   delete heavyData.embedding;
 
   const merged = mergeBookAndDetails(bookSnap.id, bookData, heavyData);

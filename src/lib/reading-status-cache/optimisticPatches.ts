@@ -34,11 +34,15 @@ export function applyOptimisticReadingStatusPatch(
 
   triggerHaptics(15);
 
-  const {libraryId, bookId, reviewedAtIso, bookHint} = params;
+  const {libraryId, bookId, rating, userId, reviewedAtIso, bookHint} = params;
   const normalizedStatus = normalizeReadingStatus(params.status);
 
   const prevBookGet = utils.book?.get?.getData?.({libraryId, bookId});
   const prevBookList = utils.book?.list?.getData?.({libraryId});
+  const prevListReviews = utils.book?.listReviews?.getData?.({
+    libraryId,
+    bookId,
+  });
   const prevShelfAll = utils.readingTracker?.getShelf?.getData?.({
     shelf: 'all',
   });
@@ -51,6 +55,8 @@ export function applyOptimisticReadingStatusPatch(
       libraryId,
       bookId,
       status: normalizedStatus,
+      ...(rating !== undefined ? {rating} : {}),
+      ...(userId ? {userId} : {}),
       reviewedAt: reviewedAtIso,
       bookHint,
     },
@@ -72,6 +78,9 @@ export function applyOptimisticReadingStatusPatch(
     }
     if (prevBookList !== undefined) {
       utils.book?.list?.setData?.({libraryId}, prevBookList);
+    }
+    if (prevListReviews !== undefined) {
+      utils.book?.listReviews?.setData?.({libraryId, bookId}, prevListReviews);
     }
     if (prevShelfAll !== undefined) {
       utils.readingTracker?.getShelf?.setData?.({shelf: 'all'}, prevShelfAll);

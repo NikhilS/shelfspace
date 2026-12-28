@@ -138,24 +138,26 @@ The main browser thread must remain silky smooth ($60\text{fps}$). Any mathemati
 
 ---
 
-## 5. Constant-$O(1)$ 3-Slot Motion Deck & Gesture Physics
+## 5. Responsive Book Details Navigation, Constant-$O(1)$ 3-Slot Folio Deck & Directional Pre-Caching
 
-To maintain locked 60/120fps frame pacing when swiping through book collections in `BookDetailsView` and `CurrentlyReadingCard`, **book(ish)** uses a custom, zero-re-render **3-Slot GPU Motion Deck** (`src/components/book/BookSwipeDeck.tsx`) rather than third-party imperative carousel libraries:
+To deliver native document ergonomics on desktop and locked 60/120fps touch page-turns on mobile without third-party imperative carousel libraries:
 
-1. **Constant $O(1)$ Virtual Window (`prev`, `active`, `next`):**
-   - Regardless of collection size, at most **3 physical slot containers** (`offset: -1 | 0 | 1`) are mounted in the DOM, keyed by `bookId`.
-   - During a touch drag or spring animation, pointer deltas drive a single `MotionValue` (`dragX`) via GPU `translate3d` with **zero React state updates**.
-   - On spring completion, `dragX` resets to `0` and `activeIndex` updates in a single atomic frame—allowing React to reuse the already-mounted flanking DOM node in place without unmounting or layout shift.
-2. **Route-Boundary Key Stabilization (`getRouteBoundaryKey`):**
+1. **Responsive Dual-Mode Shell (`BookDetailsView.tsx`):**
+   - **Desktop Monograph (`>= 768px`):** Renders a single mounted `BookContent` participating in native browser document scroll (`window.scrollY`) with a sticky left `BookCoverStage` + `EditionColophon`, top-bar Editorial Folio Stepper (with hover/focus adjacent-book cover/title micro-preview), and `ArrowLeft` / `ArrowRight` keyboard navigation.
+   - **Mobile Folio Deck (`< 768px`) & Dashboard Cards (`CurrentlyReadingCard`, `SuggestedNextReadsCard`):** Uses the constant-$O(1)$ **3-Slot GPU Motion Deck** (`src/components/book/BookSwipeDeck.tsx`). In `variant="folio"`, `BookSwipeDeck` drives compositor-only parallax depth (`scale`, `opacity`), a `12px` stone folio gutter, dynamic vertical spine-edge shadows via `useTransform(dragX)`, and a `20px` OS edge-gesture guard.
+2. **Constant $O(1)$ Virtual Window (`prev`, `active`, `next`):**
+   - Regardless of collection size, at most **3 physical slot containers** (`offset: -1 | 0 | 1`) are mounted in the mobile deck DOM, keyed by `bookId`.
+   - During a touch drag or spring animation, pointer deltas drive a single `MotionValue` (`dragX`) on the compositor thread with **zero React state updates**, firing `onIndexPreview` immediately at gesture commit so the header counter and directional preloader advance mid-flight before atomic spring settle.
+3. **Route-Boundary Key Stabilization (`getRouteBoundaryKey`):**
    - `PageWrapper` in `src/App.tsx` normalizes `/library/:libraryId/book/:bookId` paths to `/library/:libraryId/book`, and `ScrollToTop` skips window scroll resets on intra-library book transitions so URL updates never remount `BookDetailsView`.
-3. **Two-Tier Slot Lifecycle (Preview Shell vs. Active Editorial Spread):**
-   - Flanking slots (`isActive === false`) render synchronously from the TanStack Query cache (`utils.book.get.getData` / `utils.book.list.getData`) with `listReviews`, `Markdown` AST parsing, and `ReviewSection` disabled until the slot settles into `isActive === true`.
+4. **Two-Tier Slot Lifecycle & Banner-First Read-Only Mounts:**
+   - Flanking mobile slots (`isActive === false`) render synchronously from the TanStack Query / `useEntityCacheStore` cache with `listReviews`, `AiInsightsPanel`, and `ReviewSection` gated to `isActive === true`, while rendering `<LazyMarkdown>` consistently on synopsis/bio to prevent post-settle text reflow.
    - **Banner-First Read-Only Mounts:** Neither `BookDetailsView` (`useBookInsights`) nor exploratory views (`TimelineView`, `WorldMapView`, `ConstellationView`, `LibraryOverview`, `ShelfCareView`) auto-trigger enrichment writes on route mount. When metadata is missing, the view displays an action banner and starts durable enrichment only upon explicit user click.
-4. **Idle-Deferred Data & Bitmap Pre-Warming:**
-   - `PrefetchAdjacentBooks` defers tRPC prefetching and `new Image().decode()` cover pre-warming for `[index - 2, index + 2]` to `requestIdleCallback` after the swipe spring settles.
-5. **Zero-Overhead Shared-Element Cover Transitions (`useCoverTransitionStore` & `SharedCoverFrame`):**
+5. **Directional Sliding-Window Pre-Caching (`useAdjacentBooksPreloader`):**
+   - `src/pages/book-details/useAdjacentBooksPreloader.ts` immediately pre-decodes exact `/api/media/cover` responsive `srcSet` bitmaps for `±1` flanking books (`new Image().decode()`), biases a persistent non-cancelling lookahead window (`[+1, -1, +2, +3, +4, -2]`) in the reader's travel direction, and batches missing `synopsis` / `authorBio` / `clusterCoordinates` into a single `book.getBookDetailsChunk` RPC when list metadata is warm (falling back to `book.get.prefetch` on cold direct-URL entry).
+6. **Zero-Overhead Shared-Element Cover Transitions (`useCoverTransitionStore` & `SharedCoverFrame`):**
    - `SharedCoverFrame` renders a plain `<div>` for 99.9% of shelf items via the granular `useShelfCoverLayoutId(surface, libraryId, bookId)` selector, upgrading only the single active `(surface, libraryId, bookId)` slot inside `flushSync` (`navigateWithCoverTransition`) so 1,000-book virtualized shelves incur zero idle Motion layout observers.
-   - `BookSwipeDeck` notifies `setDeckDragging(true | false)` so `BookContent` detaches `layoutId` during horizontal drags and calls `syncActiveDetailBook(libraryId, nextBookId)` on commit—allowing `prepareReturnWithCoverTransition` and `ScrollToTop` (`useLayoutEffect` pre-paint `scrollY` restoration) to reverse-morph whichever book the reader swiped to back into its shelf slot.
+   - `BookSwipeDeck` notifies `setDeckDragging(true | false)` so `BookCoverStage` detaches `layoutId` during horizontal drags and `BookDetailsView` calls `syncActiveDetailBook(libraryId, nextBookId)` on commit—allowing `prepareReturnWithCoverTransition` and `ScrollToTop` (`useLayoutEffect` pre-paint `scrollY` restoration) to reverse-morph whichever book the reader navigated to back into its shelf slot.
 
 ---
 

@@ -1,25 +1,68 @@
-import {useState, useEffect, useRef, useCallback} from 'react';
-import {useParams, useNavigate, useLocation} from 'react-router-dom';
-import {BookContent} from './book-details/BookContent';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {useLocation, useNavigate, useParams} from 'react-router-dom';
+import {ChevronLeft, ChevronRight} from 'lucide-react';
+import {ArchivalCoverImage} from '../components/book/ArchivalCoverImage';
 import {
   BookSwipeDeck,
   type BookSwipeDeckHandle,
 } from '../components/book/BookSwipeDeck';
-import {useLibraryPermissions} from '../hooks/useLibraryPermissions';
-import {useAuth} from '../stores/authStore';
-import {PrefetchAdjacentBooks} from '../components/book/PrefetchAdjacentBooks';
-import {ChevronLeft, ChevronRight} from 'lucide-react';
 import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {Button} from '../components/ui/button';
 import {MagnifyingBookmarkIllustration} from '../components/ui/empty-state-illustrations';
-import {type Book} from '../types';
-import {trpc} from '../lib/trpc';
-import {useCoverTransitionStore} from '../stores/coverTransitionStore';
+import {useLibraryPermissions} from '../hooks/useLibraryPermissions';
 import {prepareReturnWithCoverTransition} from '../lib/bookCoverTransition';
+import {trpc} from '../lib/trpc';
+import {cn, toTitleCase} from '../lib/utils';
+import {useAuth} from '../stores/authStore';
+import {useCoverTransitionStore} from '../stores/coverTransitionStore';
+import {
+  selectBookWithOverlay,
+  useEntityCacheStore,
+} from '../stores/entityCacheStore';
+import type {Book} from '../types';
+import {BookContent} from './book-details/BookContent';
+import {useAdjacentBooksPreloader} from './book-details/useAdjacentBooksPreloader';
 
 interface BookDetailsLocationState {
   from?: string;
   bookList?: string[];
+}
+
+const DESKTOP_MONOGRAPH_MEDIA_QUERY = '(min-width: 768px)';
+
+function readIsDesktopMonograph(): boolean {
+  if (
+    typeof window === 'undefined' ||
+    typeof window.matchMedia !== 'function'
+  ) {
+    return false;
+  }
+  return Boolean(window.matchMedia(DESKTOP_MONOGRAPH_MEDIA_QUERY).matches);
+}
+
+function useIsDesktopMonograph(): boolean {
+  const [isDesktop, setIsDesktop] = useState<boolean>(readIsDesktopMonograph);
+
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return undefined;
+    }
+    const mql = window.matchMedia(DESKTOP_MONOGRAPH_MEDIA_QUERY);
+    const handleChange = () => {
+      setIsDesktop(Boolean(mql.matches));
+    };
+    handleChange();
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', handleChange);
+      return () => mql.removeEventListener('change', handleChange);
+    }
+    return undefined;
+  }, []);
+
+  return isDesktop;
 }
 
 export function BookDetailsView() {
@@ -31,53 +74,99 @@ export function BookDetailsView() {
       ? (location.state as BookDetailsLocationState)
       : null;
   const utils = trpc.useUtils();
-
+  const utilsRef = useRef(utils);
+  utilsRef.current = utils;
   const {user} = useAuth();
+  const isDesktopMonograph = useIsDesktopMonograph();
 
   const backUrl =
     (typeof locationState?.from === 'string' && locationState.from) ||
     (libraryId?.startsWith('virtual_') ? '/' : `/library/${libraryId}`);
 
-  // Fetch only library permissions for canEdit; do NOT subscribe to the entire books collection
   const {canEdit} = useLibraryPermissions(libraryId, user?.uid);
 
-  // Check tRPC Query cache for existing books (present if navigated from bookshelf)
   const cachedData = libraryId
     ? utils.book.list.getData({libraryId})
     : undefined;
 
-  const cachedBooks = Array.isArray(cachedData)
-    ? (cachedData as Book[])
-    : (cachedData as {books?: Book[]})?.books;
+  const cachedBooks = useMemo<Book[] | undefined>(() => {
+    if (Array.isArray(cachedData)) {
+      return cachedData as Book[];
+    }
+    return (cachedData as {books?: Book[]} | undefined)?.books;
+  }, [cachedData]);
 
-  // Single-subscriber pattern:
-  // If navigated with state.bookList, use it.
-  // Else if books are cached from bookshelf view, use cached IDs for carousel navigation.
-  // Else (cold direct URL visit), use [bookId] without subscribing to the collection.
   const stateBookList = Array.isArray(locationState?.bookList)
     ? locationState.bookList.filter(
         (id): id is string => typeof id === 'string',
       )
     : undefined;
-  const bookList: string[] =
-    stateBookList ||
-    (cachedBooks && cachedBooks.length > 0
-      ? cachedBooks.map(b => b.id)
-      : bookId
-        ? [bookId]
-        : []);
+
+  const bookList: string[] = useMemo(() => {
+    if (stateBookList && stateBookList.length > 0) {
+      return stateBookList;
+    }
+    if (cachedBooks && cachedBooks.length > 0) {
+      return cachedBooks.map(b => b.id);
+    }
+    return bookId ? [bookId] : [];
+  }, [bookId, cachedBooks, stateBookList]);
 
   const computedIndex = bookList.findIndex(id => id === bookId);
   const activeIndex = computedIndex >= 0 ? computedIndex : 0;
 
   const deckRef = useRef<BookSwipeDeckHandle | null>(null);
   const [committedIndex, setCommittedIndex] = useState(activeIndex);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [hoveredStepDir, setHoveredStepDir] = useState<'prev' | 'next' | null>(
+    null,
+  );
 
-  // Sync committedIndex and coverTransitionStore active book when URL/history navigation changes
+  const displayedIndex =
+    previewIndex !== null && previewIndex >= 0 && previewIndex < bookList.length
+      ? previewIndex
+      : committedIndex;
+
+  // Directional sliding-window preloader (proxy cover bitmaps + batched bookDetails chunks)
+  useAdjacentBooksPreloader({
+    libraryId,
+    bookList,
+    activeIndex: committedIndex,
+    previewIndex,
+    cachedBooks,
+  });
+
+  const resolveBookSummary = useCallback(
+    (targetBookId: string | undefined): Book | undefined => {
+      if (!libraryId || !targetBookId) {
+        return undefined;
+      }
+      const fromDetail = utilsRef.current.book?.get?.getData?.({
+        libraryId,
+        bookId: targetBookId,
+      }) as Book | undefined;
+      if (fromDetail) {
+        return fromDetail;
+      }
+      const fromList = cachedBooks?.find(b => b.id === targetBookId);
+      if (fromList) {
+        return fromList;
+      }
+      return selectBookWithOverlay(
+        useEntityCacheStore.getState(),
+        libraryId,
+        targetBookId,
+      );
+    },
+    [cachedBooks, libraryId],
+  );
+
   useEffect(() => {
     setCommittedIndex(activeIndex);
+    setPreviewIndex(null);
+    setHoveredStepDir(null);
     if (libraryId && bookId) {
-      const matched = cachedBooks?.find(b => b.id === bookId);
+      const matched = resolveBookSummary(bookId);
       useCoverTransitionStore.getState().syncActiveDetailBook(
         libraryId,
         bookId,
@@ -99,20 +188,25 @@ export function BookDetailsView() {
           : undefined,
       );
     }
-  }, [activeIndex, bookId, cachedBooks, libraryId]);
+  }, [activeIndex, bookId, libraryId, resolveBookSummary]);
 
   const handleDeckDragStateChange = useCallback((isDragging: boolean) => {
     useCoverTransitionStore.getState().setDeckDragging(isDragging);
+    if (!isDragging) {
+      setPreviewIndex(null);
+    }
   }, []);
 
   const handleIndexCommit = useCallback(
     (newIndex: number) => {
+      setPreviewIndex(null);
       setCommittedIndex(newIndex);
+      setHoveredStepDir(null);
 
       if (newIndex >= 0 && newIndex < bookList.length && libraryId) {
         const nextBookId = bookList[newIndex];
         if (nextBookId) {
-          const matched = cachedBooks?.find(b => b.id === nextBookId);
+          const matched = resolveBookSummary(nextBookId);
           useCoverTransitionStore.getState().syncActiveDetailBook(
             libraryId,
             nextBookId,
@@ -142,7 +236,30 @@ export function BookDetailsView() {
         }
       }
     },
-    [backUrl, bookId, bookList, cachedBooks, libraryId, navigate],
+    [backUrl, bookId, bookList, libraryId, navigate, resolveBookSummary],
+  );
+
+  const stepBy = useCallback(
+    (delta: -1 | 1) => {
+      if (!isDesktopMonograph && deckRef.current) {
+        if (delta === -1) {
+          deckRef.current.slidePrev();
+        } else {
+          deckRef.current.slideNext();
+        }
+        return;
+      }
+
+      const targetIndex = committedIndex + delta;
+      if (targetIndex < 0 || targetIndex >= bookList.length) {
+        return;
+      }
+      handleIndexCommit(targetIndex);
+      if (typeof window !== 'undefined') {
+        window.scrollTo(0, 0);
+      }
+    },
+    [bookList.length, committedIndex, handleIndexCommit, isDesktopMonograph],
   );
 
   const handleNavigateBack = useCallback(() => {
@@ -150,7 +267,7 @@ export function BookDetailsView() {
     void navigate(backUrl, {replace: true});
   }, [backUrl, navigate]);
 
-  // Keyboard navigation support for desktop (ArrowLeft / ArrowRight)
+  // Desktop & Mobile keyboard navigation (ArrowLeft / ArrowRight)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -158,29 +275,31 @@ export function BookDetailsView() {
         target?.tagName === 'INPUT' ||
         target?.tagName === 'TEXTAREA' ||
         target?.tagName === 'SELECT' ||
-        target?.isContentEditable
+        target?.isContentEditable ||
+        (typeof target?.closest === 'function' &&
+          Boolean(target.closest('[role="dialog"]')))
       ) {
         return;
       }
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        deckRef.current?.slidePrev();
+        stepBy(-1);
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        deckRef.current?.slideNext();
+        stepBy(1);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [stepBy]);
 
   if (!libraryId || bookList.length === 0) {
     const isVirtualShelf = Boolean(libraryId?.startsWith('virtual_'));
     return (
-      <div className="h-full w-full bg-surface flex flex-col">
-        <div className="w-full bg-surface/90 backdrop-blur-md border-b border-surface-variant/40 z-20 shrink-0 shadow-xs">
-          <div className="layout-container py-1.5 flex items-center justify-between">
+      <div className="min-h-[calc(100dvh-4rem)] w-full bg-background flex flex-col">
+        <div className="w-full bg-background/90 backdrop-blur-md border-b border-outline-variant/60 z-20 shrink-0">
+          <div className="layout-container py-2 flex items-center justify-between">
             <BackToLibrary
               libraryId={libraryId}
               customTo={backUrl}
@@ -190,7 +309,7 @@ export function BookDetailsView() {
         </div>
         <div className="layout-page-content flex flex-col items-center justify-center min-h-[40vh] text-center">
           <MagnifyingBookmarkIllustration className="mb-3" />
-          <p className="font-display font-semibold text-xl text-primary mb-1.5">
+          <p className="font-display font-semibold text-xl text-on-surface mb-1.5">
             We Couldn&apos;t Find That Book
           </p>
           <p className="text-sm text-on-surface-variant mb-6 max-w-sm">
@@ -208,113 +327,171 @@ export function BookDetailsView() {
     );
   }
 
-  return (
-    <>
-      <PrefetchAdjacentBooks
-        libraryId={libraryId}
-        bookList={bookList}
-        currentIndex={committedIndex}
-        radius={2}
-      />
+  const activeBookId = bookList[committedIndex] || bookId || bookList[0];
+  const adjacentPreviewId =
+    hoveredStepDir === 'prev' && displayedIndex > 0
+      ? bookList[displayedIndex - 1]
+      : hoveredStepDir === 'next' && displayedIndex < bookList.length - 1
+        ? bookList[displayedIndex + 1]
+        : undefined;
+  const adjacentPreviewBook = resolveBookSummary(adjacentPreviewId);
 
-      <div className="h-[calc(100dvh-52px)] sm:h-[calc(100dvh-4rem)] w-full bg-surface overflow-hidden relative flex flex-col">
-        {/* Top Navigation Bar with Back to Library */}
-        <div className="w-full bg-surface/90 backdrop-blur-md border-b border-surface-variant/40 z-20 shrink-0 shadow-xs">
-          <div className="layout-container py-1.5 flex items-center justify-between">
-            <BackToLibrary
-              libraryId={libraryId}
-              customTo={backUrl}
-              onClick={prepareReturnWithCoverTransition}
-            />
-            {bookList.length > 1 && (
-              <div className="flex items-center gap-2">
-                <span
-                  data-testid="book-deck-counter"
-                  className="text-xs font-sans font-mono tabular-nums text-on-surface-variant font-medium"
-                >
-                  {committedIndex + 1} of {bookList.length}
-                </span>
-                <div className="flex items-center gap-0.5 border border-outline-variant/30 rounded-lg p-0.5 bg-surface-container-low">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => deckRef.current?.slidePrev()}
-                    disabled={committedIndex <= 0}
-                    className="w-7 h-7 min-w-[28px] min-h-[28px] rounded-md flex items-center justify-center text-on-surface-variant hover:text-primary disabled:opacity-30 disabled:hover:text-on-surface-variant disabled:cursor-not-allowed transition-colors"
-                    aria-label="Previous Book"
-                    title="Previous Book (Left Arrow)"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => deckRef.current?.slideNext()}
-                    disabled={committedIndex >= bookList.length - 1}
-                    className="w-7 h-7 min-w-[28px] min-h-[28px] rounded-md flex items-center justify-center text-on-surface-variant hover:text-primary disabled:opacity-30 disabled:hover:text-on-surface-variant disabled:cursor-not-allowed transition-colors"
-                    aria-label="Next Book"
-                    title="Next Book (Right Arrow)"
-                  >
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </Button>
+  const topNavigationBar = (
+    <div
+      className={cn(
+        'w-full bg-background/90 backdrop-blur-md border-b border-outline-variant/60 z-20 shrink-0',
+        isDesktopMonograph && 'sticky top-16',
+      )}
+    >
+      <div className="layout-container py-1.5 flex items-center justify-between gap-3">
+        <BackToLibrary
+          libraryId={libraryId}
+          customTo={backUrl}
+          onClick={prepareReturnWithCoverTransition}
+        />
+
+        {bookList.length > 1 && (
+          <div
+            className="relative flex items-center gap-2.5"
+            onMouseLeave={() => setHoveredStepDir(null)}
+          >
+            <span
+              data-testid="book-deck-counter"
+              className="text-xs font-mono tabular-nums text-on-surface-variant font-medium select-none"
+            >
+              {displayedIndex + 1} of {bookList.length}
+            </span>
+
+            <div className="flex items-center gap-0.5 border border-outline-variant/65 rounded-xl p-0.5 bg-surface shadow-2xs">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => stepBy(-1)}
+                onMouseEnter={() => setHoveredStepDir('prev')}
+                onPointerEnter={() => setHoveredStepDir('prev')}
+                onFocus={() => setHoveredStepDir('prev')}
+                onBlur={() => setHoveredStepDir(null)}
+                disabled={displayedIndex <= 0}
+                className="w-8 h-8 min-w-[34px] min-h-[34px] rounded-lg flex items-center justify-center text-on-surface-variant hover:text-primary disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                aria-label="Previous Book"
+                title="Previous Book (Left Arrow)"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => stepBy(1)}
+                onMouseEnter={() => setHoveredStepDir('next')}
+                onPointerEnter={() => setHoveredStepDir('next')}
+                onFocus={() => setHoveredStepDir('next')}
+                onBlur={() => setHoveredStepDir(null)}
+                disabled={displayedIndex >= bookList.length - 1}
+                className="w-8 h-8 min-w-[34px] min-h-[34px] rounded-lg flex items-center justify-center text-on-surface-variant hover:text-primary disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                aria-label="Next Book"
+                title="Next Book (Right Arrow)"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </Button>
+            </div>
+
+            {/* Desktop Adjacent Book Micro-Preview Popover */}
+            {isDesktopMonograph && adjacentPreviewBook && (
+              <div
+                data-testid="adjacent-book-preview"
+                aria-hidden="true"
+                className="pointer-events-none hidden md:flex items-center gap-2.5 absolute right-0 top-full mt-2 w-64 rounded-xl border border-outline-variant/75 bg-surface p-2.5 shadow-lg z-30"
+              >
+                <div className="w-9 aspect-[2/3] rounded-md overflow-hidden border border-outline-variant/50 bg-surface-container shrink-0">
+                  <ArchivalCoverImage
+                    src={adjacentPreviewBook.coverUrl}
+                    alt={adjacentPreviewBook.title}
+                    author={adjacentPreviewBook.author}
+                    variant="micro"
+                    loading="lazy"
+                    className="w-full h-full"
+                    showSpineHighlight={false}
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="metadata-eyebrow text-[9px] text-tertiary">
+                    {hoveredStepDir === 'prev' ? 'Previous' : 'Next'}
+                  </p>
+                  <p className="font-display text-xs font-semibold text-on-surface truncate">
+                    {toTitleCase(adjacentPreviewBook.title)}
+                  </p>
+                  <p className="font-sans text-[11px] text-on-surface-variant truncate">
+                    {toTitleCase(adjacentPreviewBook.author)}
+                  </p>
                 </div>
               </div>
             )}
           </div>
-        </div>
+        )}
+      </div>
+    </div>
+  );
 
-        {/* 3-Slot GPU Motion Deck Area */}
-        <div className="flex-1 min-h-0 w-full relative">
-          {/* Desktop Previous Book Chevron */}
-          {committedIndex > 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              onClick={() => deckRef.current?.slidePrev()}
-              className="hidden xl:flex fixed left-6 top-1/2 -translate-y-1/2 z-20 min-w-[44px] min-h-[44px] w-11 h-11 rounded-lg bg-surface-container-high/90 hover:bg-surface-container-highest text-primary border border-outline-variant/30 shadow-md items-center justify-center transition-all opacity-75 hover:opacity-100"
-              title="Previous Book (Left Arrow)"
-              aria-label="Previous Book"
-            >
-              <ChevronLeft className="w-6 h-6" />
-            </Button>
-          )}
-
-          {/* Desktop Next Book Chevron */}
-          {committedIndex < bookList.length - 1 && (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              onClick={() => deckRef.current?.slideNext()}
-              className="hidden xl:flex fixed right-6 top-1/2 -translate-y-1/2 z-20 min-w-[44px] min-h-[44px] w-11 h-11 rounded-lg bg-surface-container-high/90 hover:bg-surface-container-highest text-primary border border-outline-variant/30 shadow-md items-center justify-center transition-all opacity-75 hover:opacity-100"
-              title="Next Book (Right Arrow)"
-              aria-label="Next Book"
-            >
-              <ChevronRight className="w-6 h-6" />
-            </Button>
-          )}
-
-          <BookSwipeDeck
-            ref={deckRef}
-            bookIds={bookList}
-            activeIndex={activeIndex}
-            onIndexCommit={handleIndexCommit}
-            onDragStateChange={handleDeckDragStateChange}
-            renderSlide={({bookId: slideBookId, isActive}) => (
-              <BookContent
-                libraryId={libraryId}
-                bookId={slideBookId}
-                isActive={isActive}
-                onNavigateBack={handleNavigateBack}
-                canEdit={canEdit}
-              />
-            )}
+  // Desktop (>= 768px): Native window-scroll single-slot Exhibition Monograph (zero swipe deck)
+  if (isDesktopMonograph) {
+    return (
+      <div
+        data-testid="book-details-desktop-monograph"
+        className="min-h-[calc(100dvh-4rem)] w-full bg-background flex flex-col"
+      >
+        {topNavigationBar}
+        <div className="flex-1 w-full">
+          <BookContent
+            key={activeBookId}
+            libraryId={libraryId}
+            bookId={activeBookId}
+            isActive={true}
+            isMobileFolio={false}
+            backUrl={backUrl}
+            bookList={bookList}
+            cachedBooks={cachedBooks}
+            onNavigateBack={handleNavigateBack}
+            canEdit={canEdit}
           />
         </div>
       </div>
-    </>
+    );
+  }
+
+  // Mobile (< 768px): Full-Viewport 60/120fps Touch Folio Swipe Deck
+  return (
+    <div
+      data-testid="book-details-mobile-folio"
+      className="h-[calc(100dvh-52px)] sm:h-[calc(100dvh-4rem)] w-full bg-background overflow-hidden relative flex flex-col"
+    >
+      {topNavigationBar}
+
+      <div className="flex-1 min-h-0 w-full relative">
+        <BookSwipeDeck
+          ref={deckRef}
+          variant="folio"
+          bookIds={bookList}
+          activeIndex={activeIndex}
+          onIndexPreview={setPreviewIndex}
+          onIndexCommit={handleIndexCommit}
+          onDragStateChange={handleDeckDragStateChange}
+          renderSlide={({bookId: slideBookId, isActive}) => (
+            <BookContent
+              libraryId={libraryId}
+              bookId={slideBookId}
+              isActive={isActive}
+              isMobileFolio={true}
+              backUrl={backUrl}
+              bookList={bookList}
+              cachedBooks={cachedBooks}
+              onNavigateBack={handleNavigateBack}
+              canEdit={canEdit}
+            />
+          )}
+        />
+      </div>
+    </div>
   );
 }

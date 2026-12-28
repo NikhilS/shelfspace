@@ -442,6 +442,22 @@ export function useBookInsights(
     [book, generateBookInsightsMutation],
   );
 
+  const clearInsight = useCallback(() => {
+    insightAbortRef.current?.abort();
+    insightAbortRef.current = null;
+    if (!currentBookId) {
+      return;
+    }
+    setInsightsByBookId(prev => ({
+      ...prev,
+      [currentBookId]: {
+        activeInsight: null,
+        insightContent: null,
+        isGenerating: false,
+      },
+    }));
+  }, [currentBookId]);
+
   return {
     activeInsight,
     insightContent,
@@ -453,6 +469,7 @@ export function useBookInsights(
     triggerManualEnrichment,
     triggerMissingDetails,
     setActiveInsight,
+    clearInsight,
     handleGenerateInsight,
   };
 }

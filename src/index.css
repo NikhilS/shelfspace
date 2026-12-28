@@ -345,9 +345,73 @@ progress.enrichment-progress-bar[data-accent='success'] {
   }
 }
 
+@property --shelf-fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --shelf-fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes shelf-reveal-fade-start {
+  to {
+    --shelf-fade-start: var(--shelf-fade-size);
+  }
+}
+
+@keyframes shelf-hide-fade-end {
+  from {
+    --shelf-fade-end: var(--shelf-fade-size);
+  }
+}
+
 @layer utilities {
   [data-no-swipe='true'] {
     touch-action: pan-y;
+  }
+
+  [data-horizontal-scroll='true'],
+  [data-horizontal-scroll='true'] [data-no-swipe='true'] {
+    touch-action: pan-x pan-y;
+    overscroll-behavior-x: contain;
+  }
+
+  .horizontal-shelf-rail {
+    --shelf-fade-size: 2.25rem;
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to right, black, transparent) 0 0 / var(--shelf-fade-start)
+        100% no-repeat no-clip,
+      linear-gradient(to right, transparent, black) 100% 0 / var(--shelf-fade-end)
+        100% no-repeat no-clip;
+    transition:
+      --shelf-fade-start 180ms ease,
+      --shelf-fade-end 180ms ease;
+  }
+
+  .horizontal-shelf-rail[data-can-scroll-left='true'] {
+    --shelf-fade-start: var(--shelf-fade-size);
+  }
+
+  .horizontal-shelf-rail[data-can-scroll-right='true'] {
+    --shelf-fade-end: var(--shelf-fade-size);
+  }
+
+  @supports (animation-timeline: scroll(self inline)) {
+    .horizontal-shelf-rail {
+      transition: none;
+      animation:
+        shelf-reveal-fade-start linear both,
+        shelf-hide-fade-end linear both;
+      animation-timeline: scroll(self inline);
+      animation-range:
+        0 var(--shelf-fade-size),
+        calc(100% - var(--shelf-fade-size)) 100%;
+    }
   }
 
   .architectural-shadow {

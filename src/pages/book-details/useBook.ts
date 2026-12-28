@@ -316,6 +316,46 @@ export function useBook(
     return [];
   }, [trpcReviewsQuery.data]);
 
+  const libraryName = useMemo<string | undefined>(() => {
+    if (!libraryId) {
+      return undefined;
+    }
+    if (libraryId.startsWith('virtual_')) {
+      return 'Personal Reading Room';
+    }
+    const queryName = (libraryQuery.data as {name?: unknown} | undefined)?.name;
+    if (typeof queryName === 'string' && queryName.trim()) {
+      return queryName.trim();
+    }
+    const cachedSingle = utils.library?.get?.getData?.({libraryId}) as
+      {name?: unknown} | undefined;
+    if (typeof cachedSingle?.name === 'string' && cachedSingle.name.trim()) {
+      return cachedSingle.name.trim();
+    }
+    const entityLib = useEntityCacheStore.getState().librariesById[libraryId];
+    if (typeof entityLib?.name === 'string' && entityLib.name.trim()) {
+      return entityLib.name.trim();
+    }
+    const cachedList = utils.library?.list?.getData?.() as
+      | Array<{id?: string; name?: string}>
+      | {libraries?: Array<{id?: string; name?: string}>}
+      | undefined;
+    const librariesArray = Array.isArray(cachedList)
+      ? cachedList
+      : cachedList?.libraries;
+    const matchedLib = librariesArray?.find(l => l.id === libraryId);
+    if (typeof matchedLib?.name === 'string' && matchedLib.name.trim()) {
+      return matchedLib.name.trim();
+    }
+    if (
+      typeof rawBook?.libraryName === 'string' &&
+      rawBook.libraryName.trim()
+    ) {
+      return rawBook.libraryName.trim();
+    }
+    return undefined;
+  }, [libraryId, libraryQuery.data, rawBook?.libraryName, utils]);
+
   const isLoading =
     (trpcBookQuery.isLoading ||
       Boolean(libraryId && bookId && isLive && isOptimisticShell)) &&
@@ -369,9 +409,13 @@ export function useBook(
   });
 
   const updateReadingStatusMutation = useMutation({
-    mutationFn: async (
-      status: 'unset' | 'want_to_read' | 'reading' | 'finished' | 'abandoned',
-    ) => {
+    mutationFn: async ({
+      status,
+      rating,
+    }: {
+      status: 'unset' | 'want_to_read' | 'reading' | 'finished' | 'abandoned';
+      rating?: number;
+    }) => {
       if (!libraryId || !bookId || !user) {
         return undefined;
       }
@@ -383,10 +427,11 @@ export function useBook(
         libraryId,
         bookId,
         status,
+        ...(typeof rating === 'number' ? {rating} : {}),
         ...(snapshotHint ? {bookSnapshot: snapshotHint} : {}),
       });
     },
-    onMutate: async newStatus => {
+    onMutate: async ({status: newStatus, rating}) => {
       if (!user || !libraryId || !bookId) {
         return {};
       }
@@ -394,24 +439,27 @@ export function useBook(
         libraryId,
         bookId,
         status: newStatus,
+        ...(typeof rating === 'number' ? {rating} : {}),
+        userId: user.uid,
         bookHint: book ?? undefined,
       });
 
       return {rollback};
     },
-    onError: (_err, _newStatus, context) => {
+    onError: (_err, _vars, context) => {
       context?.rollback?.();
     },
-    onSuccess: (result, requestedStatus) => {
+    onSuccess: (result, requested) => {
       if (!libraryId || !bookId) {
         return;
       }
       commitReadingStatusDelta(utils, {
         libraryId,
         bookId,
-        status: result?.status ?? requestedStatus,
+        status: result?.status ?? requested.status,
         reviewedAt: result?.reviewedAt,
-        rating: result?.rating,
+        rating: result?.rating ?? requested.rating,
+        ...(user?.uid ? {userId: user.uid} : {}),
         startedAt: result?.startedAt,
         finishedAt: result?.finishedAt,
         bookSnapshot: result?.bookSnapshot,
@@ -436,46 +484,53 @@ export function useBook(
       if (!user || !libraryId || !bookId) {
         return {};
       }
-      const tempId = `temp-${Date.now()}`;
-      const rev: Review = {
-        id: tempId,
-        userId: user.uid,
-        userName: user.displayName || user.email || 'Unknown User',
-        rating: newReview.rating,
-        text: newReview.text,
-        createdAt: new Date().toISOString(),
-      };
-
       const prevReviews = utils.book?.listReviews?.getData?.({
         libraryId,
         bookId,
       });
-      utils.book?.listReviews?.setData?.({libraryId, bookId}, old => ({
-        reviews: [
-          {
-            id: rev.id,
-            userId: rev.userId,
-            userName: rev.userName,
-            rating: rev.rating,
-            text: rev.text,
-            createdAt:
-              typeof rev.createdAt === 'string'
-                ? rev.createdAt
-                : new Date().toISOString(),
-          },
-          ...(old?.reviews || []),
-        ],
-      }));
-      return {prevReviews};
+      const prevBookGet = utils.book?.get?.getData?.({libraryId, bookId});
+      const nowIso = new Date().toISOString();
+
+      utils.book?.listReviews?.setData?.({libraryId, bookId}, old => {
+        const existingList = Array.isArray(old?.reviews) ? old.reviews : [];
+        const existingOwn = existingList.find(r => r.userId === user.uid);
+        const optimisticEntry = {
+          id: existingOwn?.id || user.uid,
+          userId: user.uid,
+          userName:
+            existingOwn?.userName ||
+            user.displayName ||
+            user.email ||
+            'Unknown User',
+          rating: newReview.rating,
+          text: newReview.text,
+          createdAt: nowIso,
+        };
+        const remaining = existingList.filter(
+          r => r.userId !== user.uid && !String(r.id).startsWith('temp-'),
+        );
+        return {
+          reviews: [optimisticEntry, ...remaining],
+        };
+      });
+      utils.book?.get?.setData?.({libraryId, bookId}, old =>
+        old ? {...old, userRating: newReview.rating} : old,
+      );
+      return {prevReviews, prevBookGet};
     },
     onError: (_err, _newReview, context) => {
-      if (!libraryId || !bookId || !context?.prevReviews) {
+      if (!libraryId || !bookId) {
         return;
       }
-      utils.book?.listReviews?.setData?.(
-        {libraryId, bookId},
-        context.prevReviews,
-      );
+      if (context?.prevReviews !== undefined) {
+        utils.book?.listReviews?.setData?.(
+          {libraryId, bookId},
+          context.prevReviews,
+        );
+      }
+      if (context?.prevBookGet !== undefined) {
+        utils.book?.get?.setData?.({libraryId, bookId}, context.prevBookGet);
+      }
     },
     onSuccess: (result, submitted) => {
       if (!libraryId || !bookId || !user) {
@@ -581,6 +636,7 @@ export function useBook(
     book,
     bookBase,
     bookDetails,
+    libraryName,
     reviews,
     isLoading,
     canEdit,
@@ -589,8 +645,14 @@ export function useBook(
     },
     updateReadingStatus: async (
       status: 'unset' | 'want_to_read' | 'reading' | 'finished' | 'abandoned',
+      options?: {rating?: number},
     ): Promise<void> => {
-      await updateReadingStatusMutation.mutateAsync(status);
+      await updateReadingStatusMutation.mutateAsync({
+        status,
+        ...(typeof options?.rating === 'number'
+          ? {rating: options.rating}
+          : {}),
+      });
     },
     addReview: async (rating: number, text: string): Promise<void> => {
       await addReviewMutation.mutateAsync({rating, text});
@@ -600,27 +662,6 @@ export function useBook(
     },
     updateBookOptimistically: (partialBook: Partial<FullBookRecord>) => {
       applyOptimisticBookPatch(partialBook);
-    },
-    setReviewsOptimistically: (newReviews: Review[]) => {
-      if (!libraryId || !bookId) {
-        return;
-      }
-      utils.book?.listReviews?.setData?.(
-        {libraryId, bookId},
-        {
-          reviews: newReviews.map(r => ({
-            id: r.id,
-            userId: r.userId,
-            userName: r.userName,
-            rating: r.rating,
-            text: r.text,
-            createdAt:
-              typeof r.createdAt === 'string'
-                ? r.createdAt
-                : new Date().toISOString(),
-          })),
-        },
-      );
     },
   };
 }

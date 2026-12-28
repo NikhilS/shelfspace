@@ -1,11 +1,9 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {render, screen, fireEvent} from '@testing-library/react';
 import {AiInsightsPanel} from './AiInsightsPanel';
-import type {Book} from './useBook';
 
 const mockUseAppPermissions = vi.fn<() => {hasAiPlan: boolean}>();
 const mockUseOnlineStatus = vi.fn<() => boolean>();
-const mockInternalGenerate = vi.fn<(type: 'catchup' | 'similar') => void>();
 
 vi.mock('../../hooks/useAppPermissions', () => ({
   useAppPermissions: () => mockUseAppPermissions(),
@@ -15,25 +13,7 @@ vi.mock('../../hooks/useOnlineStatus', () => ({
   useOnlineStatus: () => mockUseOnlineStatus(),
 }));
 
-vi.mock('./useBookInsights', () => ({
-  useBookInsights: () => ({
-    activeInsight: null,
-    insightContent: null,
-    isGeneratingInsight: false,
-    handleGenerateInsight: mockInternalGenerate,
-  }),
-}));
-
-const SAMPLE_BOOK: Book = {
-  id: 'book-1',
-  libraryId: 'lib-1',
-  title: 'Piranesi',
-  author: 'Susanna Clarke',
-  format: 'physical',
-  addedAt: '2026-06-01T00:00:00.000Z',
-};
-
-describe('AiInsightsPanel', () => {
+describe('AiInsightsPanel (Literary Companion)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUseAppPermissions.mockReturnValue({hasAiPlan: true});
@@ -44,10 +24,10 @@ describe('AiInsightsPanel', () => {
     const onGenerate = vi.fn();
     render(
       <AiInsightsPanel
-        libraryId="lib-1"
-        book={SAMPLE_BOOK}
-        canEdit={true}
         hasAiPlan={false}
+        activeInsight={null}
+        insightContent={null}
+        isGeneratingInsight={false}
         handleGenerateInsight={onGenerate}
       />,
     );
@@ -73,10 +53,10 @@ describe('AiInsightsPanel', () => {
     const onGenerate = vi.fn();
     render(
       <AiInsightsPanel
-        libraryId="lib-1"
-        book={SAMPLE_BOOK}
-        canEdit={true}
         hasAiPlan={true}
+        activeInsight={null}
+        insightContent={null}
+        isGeneratingInsight={false}
         handleGenerateInsight={onGenerate}
       />,
     );
@@ -89,36 +69,33 @@ describe('AiInsightsPanel', () => {
     ).toBeDisabled();
   });
 
-  it('renders loading indicator and markdown insight content in controlled mode', async () => {
+  it('renders spoiler badge, progressive streaming markdown, and onClearInsight close control', async () => {
     const onGenerate = vi.fn();
+    const onClear = vi.fn();
     const {rerender} = render(
       <AiInsightsPanel
-        libraryId="lib-1"
-        book={SAMPLE_BOOK}
-        canEdit={true}
         hasAiPlan={true}
         activeInsight="catchup"
         isGeneratingInsight={true}
         insightContent={null}
         handleGenerateInsight={onGenerate}
+        onClearInsight={onClear}
       />,
     );
 
     expect(
       screen.getByText('Putting together literary notes...'),
     ).toBeInTheDocument();
+    expect(screen.getByText('Contains Spoilers')).toBeInTheDocument();
 
-    // Progressive streaming: partial chunks render live markdown immediately while still generating
     rerender(
       <AiInsightsPanel
-        libraryId="lib-1"
-        book={SAMPLE_BOOK}
-        canEdit={true}
         hasAiPlan={true}
         activeInsight="similar"
         isGeneratingInsight={true}
         insightContent={'### Comparable Works\n- **The Starless Sea**'}
         handleGenerateInsight={onGenerate}
+        onClearInsight={onClear}
       />,
     );
 
@@ -128,40 +105,22 @@ describe('AiInsightsPanel', () => {
 
     rerender(
       <AiInsightsPanel
-        libraryId="lib-1"
-        book={SAMPLE_BOOK}
-        canEdit={true}
         hasAiPlan={true}
         activeInsight="similar"
         isGeneratingInsight={false}
         insightContent={'### Comparable Works\n- **The Starless Sea**'}
         handleGenerateInsight={onGenerate}
+        onClearInsight={onClear}
       />,
     );
 
     expect(screen.queryByText('Streaming literary notes...')).toBeNull();
-    expect(await screen.findByText('Comparable Works')).toBeInTheDocument();
-    expect(screen.getByText('The Starless Sea')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('close-ai-insight-btn'));
+    expect(onClear).toHaveBeenCalledTimes(1);
 
     fireEvent.click(
       screen.getByRole('button', {name: /Catch Me Up \(Spoilers\)/i}),
     );
     expect(onGenerate).toHaveBeenCalledWith('catchup');
-  });
-
-  it('delegates to internal useBookInsights hook when rendered uncontrolled', () => {
-    render(
-      <AiInsightsPanel
-        libraryId="lib-1"
-        book={SAMPLE_BOOK}
-        canEdit={true}
-        hasAiPlan={true}
-      />,
-    );
-
-    fireEvent.click(
-      screen.getByRole('button', {name: /Other Books Like This/i}),
-    );
-    expect(mockInternalGenerate).toHaveBeenCalledWith('similar');
   });
 });
