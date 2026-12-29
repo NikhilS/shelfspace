@@ -471,16 +471,21 @@ export function TimelineView() {
                 onCameraSnapshotChange={setCameraSnapshot}
               />
             ) : (
-              <div className="bg-surface-container-lowest rounded-3xl border border-outline-variant/40 flex flex-col items-center justify-center py-24 px-6 text-center">
-                <ChronicleSundialIllustration className="mb-3" />
-                <h4 className="text-base font-display font-semibold text-on-surface">
+              <div className="bento-card flex flex-col items-center justify-center py-20 sm:py-24 px-6 text-center">
+                <div className="w-32 h-24 rounded-2xl bg-surface-container-low/75 border border-outline-variant/45 flex items-center justify-center mb-4">
+                  <ChronicleSundialIllustration className="w-28 h-20" />
+                </div>
+                <span className="metadata-eyebrow text-tertiary mb-1">
+                  Chronological Archive
+                </span>
+                <h4 className="text-lg font-display font-bold tracking-tight text-on-surface">
                   {hasActiveFilter
                     ? 'No Books Match Your Timeline Filters'
                     : mode === 'published'
                       ? 'No Publication Years Found'
                       : 'No Historical Eras Mapped Yet'}
                 </h4>
-                <p className="text-xs text-on-surface-variant max-w-sm mt-1 leading-relaxed">
+                <p className="text-xs sm:text-sm text-on-surface-variant max-w-sm mt-1.5 leading-relaxed">
                   {hasActiveFilter
                     ? 'Try clearing your search term, preset, or reading status filter.'
                     : selectedPreset === 'bce'

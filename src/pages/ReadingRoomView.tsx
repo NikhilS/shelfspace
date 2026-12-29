@@ -1,16 +1,26 @@
-import {Suspense, lazy, useCallback, useEffect, useMemo, useState} from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {m} from 'motion/react';
+import {useQuery} from '@tanstack/react-query';
 import {useAuth} from '../stores/authStore';
 import {useAppStore} from '../stores/appStore';
 import {Navigate, useNavigate, useSearchParams} from 'react-router-dom';
 import {Plus, RefreshCw, Search, LayoutDashboard, BookOpen} from 'lucide-react';
-import {trpc} from '../lib/trpc';
+import {trpc, trpcVanilla} from '../lib/trpc';
 import {PullToSyncContainer} from '../components/layout/PullToSyncContainer';
 import {
   BookshelfBookendsIllustration,
   FallenBookendIllustration,
 } from '../components/ui/empty-state-illustrations';
 import {formatCompactNumber} from '../lib/utils';
+import {getEffectiveFinishedTimestampMs} from '../lib/readingRecency';
 import {ErrorBoundary} from '../components/layout/ErrorBoundary';
 import {useLibraries} from './reading-room/useLibraries';
 import {
@@ -48,6 +58,32 @@ const DASHBOARD_WORKSPACE_TAB_PREFIX = 'reading-room-workspace';
 const EMPTY_SELECTED_BOOKS = new Set<string>();
 function noop(): void {}
 
+function getOnboardingStorageKey(uid: string): string {
+  return `bookish:onboarding-completed:${uid}`;
+}
+
+function readLocalOnboardingCompleted(uid?: string): boolean {
+  if (!uid) {
+    return false;
+  }
+  try {
+    return localStorage.getItem(getOnboardingStorageKey(uid)) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function writeLocalOnboardingCompleted(uid?: string): void {
+  if (!uid) {
+    return;
+  }
+  try {
+    localStorage.setItem(getOnboardingStorageKey(uid), 'true');
+  } catch {
+    // Ignore storage errors in restricted browsing modes
+  }
+}
+
 function loadLibraryCollectionModule() {
   return import('./library/LibraryCollection');
 }
@@ -65,9 +101,9 @@ const LazyQuickAddBookDialog = lazy(() =>
     default: m.QuickAddBookDialog,
   })),
 );
-const LazyReadingListsDialog = lazy(() =>
-  import('./reading-room/ReadingListsDialog').then(m => ({
-    default: m.ReadingListsDialog,
+const LazyWelcomeOnboardingDialog = lazy(() =>
+  import('./reading-room/WelcomeOnboardingDialog').then(m => ({
+    default: m.WelcomeOnboardingDialog,
   })),
 );
 
@@ -110,21 +146,125 @@ export function ReadingRoomView() {
     'want_to_read' | 'reading' | 'finished' | 'abandoned'
   >('want_to_read');
 
+  // First-time Welcome Showcase onboarding tour state
+  const [isTourOpen, setIsTourOpen] = useState(false);
+  const [hasCompletedOnboardingLocal, setHasCompletedOnboardingLocal] =
+    useState(() => readLocalOnboardingCompleted(user?.uid));
+  const autoOpenedTourUidRef = useRef<string | null>(null);
+  const autoSyncedExistingUidRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setHasCompletedOnboardingLocal(readLocalOnboardingCompleted(user?.uid));
+  }, [user?.uid]);
+
+  const canQueryOnboardingProfile = Boolean(
+    user?.uid &&
+    isOnline &&
+    !hasCompletedOnboardingLocal &&
+    typeof trpcVanilla?.user?.getProfile?.query === 'function',
+  );
+
+  const onboardingProfileQuery = useQuery({
+    queryKey: ['userOnboardingProfile', user?.uid ?? 'anon'],
+    enabled: canQueryOnboardingProfile,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      return await trpcVanilla.user.getProfile.query();
+    },
+  });
+
+  const markOnboardingComplete = useCallback(() => {
+    if (!user?.uid) {
+      return;
+    }
+    writeLocalOnboardingCompleted(user.uid);
+    setHasCompletedOnboardingLocal(true);
+    if (
+      isOnline &&
+      typeof trpcVanilla?.user?.completeOnboarding?.mutate === 'function'
+    ) {
+      void trpcVanilla.user.completeOnboarding.mutate().catch(() => {
+        // Local storage mirror already prevents repeat auto-open
+      });
+    }
+  }, [isOnline, user?.uid]);
+
   // Reading Shelf status & ownership filters for the shared "All Books" workspace tab
   const [collectionShelfTab, setCollectionShelfTab] =
     useState<ShelfFilterTab>('all');
   const [ownershipFilter, setOwnershipFilter] =
     useState<OwnershipFilter>('all');
 
-  const [listsModalState, setListsModalState] = useState<{
-    isOpen: boolean;
-    initialTab: ShelfFilterTab;
-    initialGenre: string | null;
-  }>({
-    isOpen: false,
-    initialTab: 'all',
-    initialGenre: null,
-  });
+  const libraryList = useMemo(() => {
+    if (Array.isArray(libraries)) {
+      return libraries;
+    }
+    if (
+      libraries &&
+      typeof libraries === 'object' &&
+      'libraries' in libraries &&
+      Array.isArray((libraries as {libraries: unknown}).libraries)
+    ) {
+      return (libraries as {libraries: typeof libraries}).libraries;
+    }
+    return [];
+  }, [libraries]);
+
+  // Auto-mark existing readers complete or auto-open the Welcome Showcase once for brand-new readers
+  useEffect(() => {
+    if (!user?.uid || isLoading || isLoadingShelf) {
+      return;
+    }
+
+    // Existing active readers never get an unsolicited onboarding popup
+    if (allItems.length > 0 || libraryList.length > 0) {
+      if (!hasCompletedOnboardingLocal) {
+        writeLocalOnboardingCompleted(user.uid);
+        setHasCompletedOnboardingLocal(true);
+      }
+      if (
+        onboardingProfileQuery.data &&
+        !onboardingProfileQuery.data.onboardingCompletedAt &&
+        autoSyncedExistingUidRef.current !== user.uid &&
+        isOnline &&
+        typeof trpcVanilla?.user?.completeOnboarding?.mutate === 'function'
+      ) {
+        autoSyncedExistingUidRef.current = user.uid;
+        void trpcVanilla.user.completeOnboarding.mutate().catch(() => {});
+      }
+      return;
+    }
+
+    if (hasCompletedOnboardingLocal) {
+      return;
+    }
+
+    if (onboardingProfileQuery.data?.onboardingCompletedAt) {
+      writeLocalOnboardingCompleted(user.uid);
+      setHasCompletedOnboardingLocal(true);
+      return;
+    }
+
+    if (
+      onboardingProfileQuery.isSuccess &&
+      onboardingProfileQuery.data?.onboardingCompletedAt === null &&
+      autoOpenedTourUidRef.current !== user.uid
+    ) {
+      autoOpenedTourUidRef.current = user.uid;
+      setIsTourOpen(true);
+    }
+  }, [
+    user?.uid,
+    isLoading,
+    isLoadingShelf,
+    allItems.length,
+    libraryList.length,
+    hasCompletedOnboardingLocal,
+    onboardingProfileQuery.data,
+    onboardingProfileQuery.isSuccess,
+    isOnline,
+  ]);
 
   // Scoped books for the shared "All Books" collection view
   const shelfFilteredBooks = useMemo(() => {
@@ -189,24 +329,41 @@ export function ReadingRoomView() {
   );
 
   const shelfParam = searchParams.get('shelf');
+  const actionParam = searchParams.get('action');
   useEffect(() => {
-    if (!shelfParam) {
+    if (!shelfParam && !actionParam) {
       return;
     }
-    const validTabs: ShelfFilterTab[] = [
-      'all',
-      'reading',
-      'want_to_read',
-      'finished',
-      'abandoned',
-    ];
-    if (validTabs.includes(shelfParam as ShelfFilterTab)) {
-      openAllBooksOnShelf(shelfParam as ShelfFilterTab);
-    }
     const nextParams = new URLSearchParams(searchParams);
-    nextParams.delete('shelf');
+    if (shelfParam) {
+      const validTabs: ShelfFilterTab[] = [
+        'all',
+        'reading',
+        'want_to_read',
+        'finished',
+        'abandoned',
+      ];
+      if (validTabs.includes(shelfParam as ShelfFilterTab)) {
+        openAllBooksOnShelf(shelfParam as ShelfFilterTab);
+      }
+      nextParams.delete('shelf');
+    }
+    if (actionParam === 'create-library') {
+      setIsCreating(true);
+      nextParams.delete('action');
+    } else if (actionParam === 'track-book') {
+      setQuickAddStatus('reading');
+      setIsQuickAddOpen(true);
+      nextParams.delete('action');
+    }
     setSearchParams(nextParams, {replace: true});
-  }, [shelfParam, searchParams, setSearchParams, openAllBooksOnShelf]);
+  }, [
+    shelfParam,
+    actionParam,
+    searchParams,
+    setSearchParams,
+    openAllBooksOnShelf,
+  ]);
 
   const handlePullSync = useCallback(async () => {
     await Promise.all([
@@ -227,14 +384,30 @@ export function ReadingRoomView() {
     setIsQuickAddOpen(true);
   };
 
-  const libraryList = Array.isArray(libraries)
-    ? libraries
-    : libraries &&
-        typeof libraries === 'object' &&
-        'libraries' in libraries &&
-        Array.isArray((libraries as {libraries: unknown}).libraries)
-      ? (libraries as {libraries: typeof libraries}).libraries
-      : [];
+  const currentYear = useMemo(() => new Date().getFullYear(), []);
+  const finishedThisYearCount = useMemo(() => {
+    let count = 0;
+    for (const item of allItems) {
+      if (item.readingStatus !== 'finished') {
+        continue;
+      }
+      const finMs = getEffectiveFinishedTimestampMs(item);
+      if (finMs > 0 && new Date(finMs).getFullYear() === currentYear) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [allItems, currentYear]);
+
+  const hasSharedLibraries = useMemo(
+    () =>
+      libraryList.some(
+        lib =>
+          lib.ownershipType === 'shared' ||
+          (Boolean(lib.ownerId) && lib.ownerId !== user?.uid),
+      ),
+    [libraryList, user?.uid],
+  );
 
   if (!user) {
     return <Navigate to="/login" />;
@@ -242,6 +415,15 @@ export function ReadingRoomView() {
 
   const readerName =
     user.displayName?.split(' ')[0] || user.email?.split('@')[0] || 'Reader';
+
+  const isUnifiedZeroState =
+    !isLoading &&
+    !isLoadingShelf &&
+    !error &&
+    allItems.length === 0 &&
+    libraryList.length === 0 &&
+    scopes.includes('owned') &&
+    !scopes.includes('all');
 
   // Reading Status + Ownership filter bar injected into the top of the shared LibraryCollection card
   const readingCollectionHeaderSlot = (
@@ -307,54 +489,90 @@ export function ReadingRoomView() {
         <div className="layout-page-content space-y-12">
           <PendingLibraryInvitesBanner enabled={isOnline} />
 
-          {/* Tier 1: Personal Reading Room (Curated Bento Experience + Shared Workspace Tabs) */}
+          {/* Tier 1: Personal Literary Salon Masthead + Curated Bento / All Books */}
           <section aria-labelledby="reading-room-heading" className="space-y-6">
-            <div className="layout-header border-none pb-0 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-              <div>
+            <div className="layout-header border-none pb-0 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
+              <div className="min-w-0">
                 <span className="metadata-eyebrow block mb-1">
-                  Your Reading Life
+                  Personal Reading Room
                 </span>
-                <h1 id="reading-room-heading" className="layout-header-title">
+                <h1
+                  id="reading-room-heading"
+                  className="layout-header-title text-balance"
+                >
                   {readerName}&apos;s Reading Room
                 </h1>
-                <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-on-surface-variant mt-1.5 font-sans">
+
+                {/* Interactive Reading Ledger Strip */}
+                <div
+                  data-testid="reading-ledger-strip"
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs sm:text-sm text-on-surface-variant mt-2 font-sans"
+                >
                   <button
                     type="button"
                     onClick={() => openAllBooksOnShelf('reading')}
-                    className="hover:text-primary transition-colors cursor-pointer"
+                    className="hover:text-primary transition-colors cursor-pointer inline-flex items-baseline gap-1.5"
                   >
-                    <strong className="font-mono tabular-nums text-on-surface">
+                    <strong className="font-mono tabular-nums text-on-surface font-semibold">
                       {shelfCounts.reading}
-                    </strong>{' '}
-                    Currently Reading
+                    </strong>
+                    <span>Currently Reading</span>
                   </button>
-                  <span aria-hidden="true">·</span>
+
+                  <span
+                    aria-hidden="true"
+                    className="text-outline-variant select-none"
+                  >
+                    |
+                  </span>
+
                   <button
                     type="button"
                     onClick={() => openAllBooksOnShelf('want_to_read')}
-                    className="hover:text-primary transition-colors cursor-pointer"
+                    className="hover:text-primary transition-colors cursor-pointer inline-flex items-baseline gap-1.5"
                   >
-                    <strong className="font-mono tabular-nums text-on-surface">
+                    <strong className="font-mono tabular-nums text-on-surface font-semibold">
                       {shelfCounts.want_to_read}
-                    </strong>{' '}
-                    Want to Read
+                    </strong>
+                    <span>Want to Read</span>
                   </button>
-                  <span aria-hidden="true">·</span>
+
+                  <span
+                    aria-hidden="true"
+                    className="text-outline-variant select-none"
+                  >
+                    |
+                  </span>
+
                   <button
                     type="button"
                     onClick={() => openAllBooksOnShelf('finished')}
-                    className="hover:text-primary transition-colors cursor-pointer"
+                    className="hover:text-primary transition-colors cursor-pointer inline-flex items-baseline gap-1.5"
                   >
-                    <strong className="font-mono tabular-nums text-on-surface">
+                    <strong className="font-mono tabular-nums text-on-surface font-semibold">
                       {shelfCounts.finished}
-                    </strong>{' '}
-                    Read
+                    </strong>
+                    <span>Read</span>
                   </button>
+
+                  {finishedThisYearCount > 0 && (
+                    <button
+                      type="button"
+                      data-testid="reading-ledger-year-count"
+                      onClick={() => openAllBooksOnShelf('finished')}
+                      className="inline-flex items-baseline gap-1 px-2 py-0.5 rounded-md bg-tertiary/10 text-tertiary hover:bg-tertiary/15 transition-colors cursor-pointer text-xs font-medium"
+                    >
+                      <strong className="font-mono tabular-nums font-semibold">
+                        {finishedThisYearCount}
+                      </strong>
+                      <span>in {currentYear}</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {/* Shared Workspace Mode Switcher (Overview | All Books — No Shelf Care) + Track a Book CTA */}
-              <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
+              {/* Single-row Workspace Switcher (Overview | All Books) + Find a Book CTA */}
+              <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-2.5 w-full lg:w-auto shrink-0">
                 <SegmentedControl<DashboardWorkspaceTab>
                   ariaLabel="Reading Room Workspace View"
                   tabPrefix={DASHBOARD_WORKSPACE_TAB_PREFIX}
@@ -380,7 +598,12 @@ export function ReadingRoomView() {
                     },
                     {
                       value: 'collection',
-                      label: 'All Books',
+                      label: (
+                        <>
+                          <span className="sm:hidden">Books</span>
+                          <span className="hidden sm:inline">All Books</span>
+                        </>
+                      ),
                       icon: (
                         <BookOpen
                           className="w-3.5 h-3.5 shrink-0"
@@ -411,9 +634,9 @@ export function ReadingRoomView() {
                   disabled={!isOnline}
                   title={!isOnline ? 'Unavailable while offline' : undefined}
                   onClick={() => openTrackBookDialog('want_to_read')}
-                  className="flex items-center gap-2 min-h-[40px] px-4 sm:px-5 bg-primary text-on-primary font-sans font-semibold rounded-lg hover:bg-primary/90 shadow-xs transition-all whitespace-nowrap disabled:opacity-50"
+                  className="flex items-center gap-1.5 sm:gap-2 min-h-[38px] sm:min-h-[40px] px-3 sm:px-4 bg-primary text-on-primary font-sans text-xs sm:text-sm font-semibold rounded-lg hover:bg-primary/90 shadow-xs transition-all whitespace-nowrap shrink-0 disabled:opacity-50"
                 >
-                  <Search className="w-4 h-4 stroke-[2.25]" />
+                  <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.25] shrink-0" />
                   <span>Find a Book</span>
                 </Button>
               </div>
@@ -504,6 +727,7 @@ export function ReadingRoomView() {
                   librariesCount={libraryList.length}
                   primaryLibraryId={libraryList[0]?.id}
                   onCreateLibrary={() => setIsCreating(true)}
+                  onOpenTour={() => setIsTourOpen(true)}
                   isLoading={isLoadingShelf}
                   onStatusChange={updateItemStatus}
                   onTrackBook={openTrackBookDialog}
@@ -513,8 +737,8 @@ export function ReadingRoomView() {
             </div>
           </section>
 
-          {/* Tier 2: Compact Libraries Section (On the Overview Tab) */}
-          {filters.currentTab === 'overview' && (
+          {/* Tier 2: Owned & Shared Libraries Section (Suppressed in unified zero-state to eliminate duplicate empty cards) */}
+          {filters.currentTab === 'overview' && !isUnifiedZeroState && (
             <section
               aria-labelledby="libraries-section-heading"
               className="pt-10 border-t border-outline-variant/60 space-y-5"
@@ -551,12 +775,12 @@ export function ReadingRoomView() {
                 )}
               </div>
 
-              {/* 3-State Filter Controls for User & Admin Scopes */}
               <LibraryFilterControls
                 scopes={scopes}
                 onToggleScope={toggleScope}
                 isAdmin={isAdmin}
                 totalCount={libraryList.length}
+                hasSharedLibraries={hasSharedLibraries}
               />
 
               <ErrorBoundary name="Dashboard Libraries">
@@ -724,19 +948,26 @@ export function ReadingRoomView() {
               </Suspense>
             )}
 
-            {listsModalState.isOpen && (
+            {isTourOpen && (
               <Suspense fallback={null}>
-                <LazyReadingListsDialog
-                  isOpen={listsModalState.isOpen}
-                  onClose={() =>
-                    setListsModalState(prev => ({...prev, isOpen: false}))
-                  }
-                  allItems={allItems}
-                  counts={shelfCounts}
-                  initialTab={listsModalState.initialTab}
-                  initialGenre={listsModalState.initialGenre}
-                  onStatusChange={updateItemStatus}
-                  onOpenTrackBook={() => openTrackBookDialog('want_to_read')}
+                <LazyWelcomeOnboardingDialog
+                  isOpen={isTourOpen}
+                  readerName={readerName}
+                  isOnline={isOnline}
+                  onDismiss={() => {
+                    markOnboardingComplete();
+                    setIsTourOpen(false);
+                  }}
+                  onCreateLibrary={() => {
+                    markOnboardingComplete();
+                    setIsTourOpen(false);
+                    setIsCreating(true);
+                  }}
+                  onTrackBook={shelf => {
+                    markOnboardingComplete();
+                    setIsTourOpen(false);
+                    openTrackBookDialog(shelf);
+                  }}
                 />
               </Suspense>
             )}

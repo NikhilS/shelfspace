@@ -301,9 +301,13 @@ describe('Dashboard', () => {
       screen.getAllByText(/From Your Libraries/i).length,
     ).toBeGreaterThanOrEqual(1);
 
-    // Filter to On Your Shelves and select The Dispossessed pill tab
+    // Filter to On Your Shelves and select The Dispossessed recommendation dot
     fireEvent.click(screen.getByRole('tab', {name: /On Your Shelves/i}));
-    fireEvent.click(screen.getByRole('tab', {name: 'The Dispossessed'}));
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /Recommendation \d+ of \d+: The Dispossessed/i,
+      }),
+    );
     const dispossessedHeading = await screen.findByRole('heading', {
       name: 'The Dispossessed',
     });
@@ -332,9 +336,11 @@ describe('Dashboard', () => {
       });
     });
 
-    // Clicking the Hyperion pill in the strip switches to the other unread book
-    const hyperionPill = screen.getByRole('tab', {name: 'Hyperion'});
-    fireEvent.click(hyperionPill);
+    // Clicking the Hyperion dot indicator switches to the other unread book
+    const hyperionDot = screen.getByRole('button', {
+      name: /Recommendation \d+ of \d+: Hyperion/i,
+    });
+    fireEvent.click(hyperionDot);
     expect(
       await screen.findByRole('heading', {name: 'Hyperion'}),
     ).toBeInTheDocument();
@@ -490,7 +496,7 @@ describe('Dashboard', () => {
     );
   });
 
-  it('renders the Getting Started onboarding studio and Empty Libraries guide when a new user has zero tracked books and zero libraries', async () => {
+  it('renders a single unified zero-state ReadingOnboardingStudio (suppressing duplicate empty-libraries-guide) and replays the Welcome Showcase tour', async () => {
     const {trpc} = await import('../lib/trpc');
     const shelfMock = vi.mocked(trpc.readingTracker.getShelf.useQuery);
     const listMock = vi.mocked(trpc.library.list.useQuery);
@@ -530,12 +536,15 @@ describe('Dashboard', () => {
       expect(
         screen.getByText('Welcome to Your Reading Room'),
       ).toBeInTheDocument();
-      expect(screen.getByTestId('empty-libraries-guide')).toBeInTheDocument();
+      // Duplicate empty-libraries-guide is suppressed in unified zero-state
       expect(
-        screen.getByText('Catalog Your Home Bookshelves'),
-      ).toBeInTheDocument();
+        screen.queryByTestId('empty-libraries-guide'),
+      ).not.toBeInTheDocument();
+
+      // Replay Welcome Showcase tour via Quick Tour button
+      fireEvent.click(screen.getByTestId('onboarding-replay-tour-btn'));
       expect(
-        screen.getByText(/Browse Friends & Family Libraries/i),
+        await screen.findByTestId('welcome-onboarding-dialog'),
       ).toBeInTheDocument();
     } finally {
       if (prevShelfImpl) {

@@ -129,27 +129,37 @@ describe('ReadingBento', () => {
     expect(timelineLink).toHaveAttribute('href', '/reading/timeline');
   });
 
-  it('scopes displayed books and exploratory links to a specific library when libraryId is provided', () => {
+  it('surfaces 1-tap nightstand Pick Up Next candidates when zero books are currently reading and Want to Read exists', () => {
+    const tbrBooks: TrackedBookItem[] = [
+      {
+        id: 'b-tbr-1',
+        libraryId: 'lib-1',
+        libraryName: 'Sterling Place',
+        isVirtual: false,
+        ownershipStatus: 'owned',
+        readingStatus: 'want_to_read',
+        title: 'Invisible Cities',
+        author: 'Italo Calvino',
+        primaryGenre: 'Literary Fiction',
+        addedAt: '2026-01-04',
+      },
+    ];
+
     render(
       <MemoryRouter>
-        <ReadingBento libraryId="lib-1" books={sampleBooks} />
+        <ReadingBento
+          mode="personal-reading"
+          books={tbrBooks}
+          onStatusChange={vi.fn().mockResolvedValue(undefined)}
+        />
       </MemoryRouter>,
     );
 
+    expect(screen.getByTestId('nightstand-pick-up-next')).toBeInTheDocument();
     expect(
-      screen.getByTestId('reading-bento-library-lib-1'),
-    ).toBeInTheDocument();
-    // Only lib-1 books ('Project Hail Mary' and 'Dune') are included; 'Piranesi' (virtual_u1) is excluded
-    expect(
-      screen.getAllByText('Project Hail Mary').length,
-    ).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('Last 1 Read')).toBeInTheDocument();
-    expect(screen.getByText('1 book read')).toBeInTheDocument();
-    expect(screen.queryByText('Piranesi')).not.toBeInTheDocument();
-    expect(screen.getByText('Explore Library Reading')).toBeInTheDocument();
-
-    const timelineLink = screen.getByText('Historical Timeline').closest('a');
-    expect(timelineLink).toHaveAttribute('href', '/library/lib-1/timeline');
+      screen.getAllByRole('button', {name: /Start reading Invisible Cities/i}),
+    ).toHaveLength(2);
+    expect(screen.getByTestId('want-to-read-start-btn')).toBeInTheDocument();
   });
 
   it('includes unread library books in SuggestedNextReadsCard when an unread library book exists', () => {
@@ -203,9 +213,10 @@ describe('ReadingBento', () => {
     expect(screen.queryByText(/From Your Libraries/)).not.toBeInTheDocument();
   });
 
-  it('renders ReadingOnboardingStudio instead of empty cards when zero books are tracked in personal-reading mode', () => {
+  it('renders ReadingOnboardingStudio with Quick Tour replay button instead of empty cards when zero books are tracked', () => {
     const onTrackBook = vi.fn();
     const onCreateLibrary = vi.fn();
+    const onOpenTour = vi.fn();
 
     render(
       <MemoryRouter>
@@ -216,6 +227,7 @@ describe('ReadingBento', () => {
           librariesCount={0}
           onTrackBook={onTrackBook}
           onCreateLibrary={onCreateLibrary}
+          onOpenTour={onOpenTour}
         />
       </MemoryRouter>,
     );
@@ -223,6 +235,9 @@ describe('ReadingBento', () => {
     expect(screen.getByTestId('reading-onboarding-studio')).toBeInTheDocument();
     expect(
       screen.getByText('Welcome to Your Reading Room'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId('onboarding-replay-tour-btn'),
     ).toBeInTheDocument();
     expect(
       screen.getByTestId('onboarding-path-create-library'),

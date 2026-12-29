@@ -519,12 +519,17 @@ export function WorldMapInspector({
           </div>
         ) : (
           <div
-            className="text-center py-12 px-4 my-auto space-y-3"
+            className="text-center py-10 px-4 my-auto flex flex-col items-center space-y-3"
             id="map-selection-placeholder"
           >
-            <CartographyCompassIllustration className="mx-auto" />
+            <div className="w-32 h-24 rounded-2xl bg-surface-container-low/75 border border-outline-variant/45 flex items-center justify-center">
+              <CartographyCompassIllustration className="w-28 h-20" />
+            </div>
             <div>
-              <h3 className="font-display text-base font-semibold text-on-surface">
+              <span className="metadata-eyebrow text-tertiary block mb-1">
+                Atlas Inspector
+              </span>
+              <h3 className="font-display text-base font-bold tracking-tight text-on-surface">
                 Explore a Place on the Map
               </h3>
               <p className="font-sans text-xs text-on-surface-variant max-w-xs mx-auto leading-relaxed mt-1">

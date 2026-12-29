@@ -1,9 +1,8 @@
-import {useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {Plus, ArrowRight, Play} from 'lucide-react';
 import {toTitleCase} from '../../lib/utils';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
-import {MonographCoverFallback} from './MonographCoverFallback';
+import {ArchivalCoverImage} from './ArchivalCoverImage';
 import {SharedCoverFrame} from './SharedCoverFrame';
 import {navigateWithCoverTransition} from '../../lib/bookCoverTransition';
 import {Button} from '../ui/button';
@@ -16,7 +15,7 @@ import type {
 } from '../../types';
 
 export interface ComputeEligibleUnreadBooksParams {
-  isLibraryScoped: boolean;
+  isLibraryScoped?: boolean;
   scopedItems: TrackedBookItem[];
   rawUnreadLibraryBooks: UnreadLibraryBookItem[];
   sourceList: Array<Book | TrackedBookItem>;
@@ -25,8 +24,12 @@ export interface ComputeEligibleUnreadBooksParams {
 export function computeEligibleUnreadLibraryBooks(
   params: ComputeEligibleUnreadBooksParams,
 ): UnreadLibraryBookItem[] {
-  const {isLibraryScoped, scopedItems, rawUnreadLibraryBooks, sourceList} =
-    params;
+  const {
+    isLibraryScoped = false,
+    scopedItems,
+    rawUnreadLibraryBooks,
+    sourceList,
+  } = params;
   if (isLibraryScoped) {
     return [];
   }
@@ -108,8 +111,6 @@ export function computeEligibleUnreadLibraryBooks(
 export interface ReadingBentoWantToReadCardProps {
   wantToReadBooks: TrackedBookItem[];
   compactRow?: boolean;
-  isLibraryScoped: boolean;
-  libraryId?: string;
   onTrackBook: (
     defaultShelf: 'want_to_read' | 'reading' | 'finished' | 'abandoned',
   ) => void;
@@ -124,30 +125,52 @@ export interface ReadingBentoWantToReadCardProps {
 export function ReadingBentoWantToReadCard({
   wantToReadBooks,
   compactRow = false,
-  isLibraryScoped,
-  libraryId,
   onTrackBook,
   onOpenShelf,
   onStatusChange,
 }: ReadingBentoWantToReadCardProps) {
   const navigate = useNavigate();
   const isOnline = useOnlineStatus();
-  const [failedCovers, setFailedCovers] = useState<Set<string>>(new Set());
+
+  const openBook = (item: TrackedBookItem) => {
+    navigateWithCoverTransition({
+      navigate,
+      libraryId: item.libraryId,
+      bookId: item.id,
+      originSurface: 'want-to-read',
+      fromRouteKey: '/',
+      coverPreview: {
+        title: item.title,
+        author: item.author,
+        coverUrl: item.coverUrl,
+        publishedDate: item.publishedDate,
+        primaryGenre: item.primaryGenre,
+        subgenres: item.subgenres,
+        series: item.series,
+        synopsis: item.synopsis,
+        readingStatus: item.readingStatus,
+        ownershipStatus: item.ownershipStatus,
+        format: item.format,
+        isbn: item.isbn,
+      },
+    });
+  };
 
   return (
     <div
-      className={`bento-card p-4 sm:p-5 ${
+      data-testid="want-to-read-card"
+      className={`bento-card p-5 sm:p-6 ${
         compactRow ? 'w-full flex flex-col justify-between' : ''
       }`}
     >
-      <div className="flex items-center justify-between gap-3 mb-3.5">
+      <div className="flex items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-2">
           <span className="metadata-eyebrow">Up Next · Want to Read</span>
           <span className="font-mono tabular-nums text-xs text-on-surface-variant">
             ({wantToReadBooks.length})
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <Button
             type="button"
             variant="ghost"
@@ -155,7 +178,7 @@ export function ReadingBentoWantToReadCard({
             disabled={!isOnline}
             title={!isOnline ? 'Unavailable while offline' : undefined}
             onClick={() => onTrackBook('want_to_read')}
-            className="h-7 px-2.5 text-xs font-sans font-semibold text-on-surface-variant hover:text-primary gap-1 disabled:opacity-50"
+            className="min-h-[32px] px-2.5 text-xs font-sans font-semibold text-on-surface-variant hover:text-primary gap-1 disabled:opacity-50"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add</span>
@@ -166,7 +189,7 @@ export function ReadingBentoWantToReadCard({
               variant="ghost"
               size="sm"
               onClick={() => onOpenShelf('want_to_read')}
-              className="h-7 px-2.5 text-xs font-sans font-semibold text-primary hover:text-primary/80 gap-1"
+              className="min-h-[32px] px-2.5 text-xs font-sans font-semibold text-primary hover:text-primary/80 gap-1"
             >
               <span>View All</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -181,7 +204,7 @@ export function ReadingBentoWantToReadCard({
             compactRow ? 'my-auto' : ''
           }`}
         >
-          <p>
+          <p className="text-pretty">
             Your reading list is wide open. Save a few books you&apos;d love to
             pick up next.
           </p>
@@ -192,7 +215,7 @@ export function ReadingBentoWantToReadCard({
             disabled={!isOnline}
             title={!isOnline ? 'Unavailable while offline' : undefined}
             onClick={() => onTrackBook('want_to_read')}
-            className="h-8 px-3 text-xs font-semibold shrink-0 self-start sm:self-auto disabled:opacity-50"
+            className="min-h-[34px] px-3 text-xs font-semibold shrink-0 self-start sm:self-auto disabled:opacity-50"
           >
             Add to Want to Read
           </Button>
@@ -201,92 +224,68 @@ export function ReadingBentoWantToReadCard({
         <div
           className={
             compactRow
-              ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5'
-              : 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3.5'
+              ? 'grid grid-cols-2 sm:grid-cols-4 gap-4'
+              : 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4'
           }
         >
           {wantToReadBooks.slice(0, compactRow ? 4 : 6).map(item => (
-            <div
+            <article
               key={`${item.libraryId}-${item.id}`}
-              onClick={() =>
-                navigateWithCoverTransition({
-                  navigate,
-                  libraryId: item.libraryId,
-                  bookId: item.id,
-                  originSurface: 'want-to-read',
-                  fromRouteKey:
-                    isLibraryScoped && libraryId
-                      ? `/library/${libraryId}`
-                      : '/',
-                  coverPreview: {
-                    title: item.title,
-                    author: item.author,
-                    coverUrl: item.coverUrl,
-                    publishedDate: item.publishedDate,
-                    primaryGenre: item.primaryGenre,
-                    subgenres: item.subgenres,
-                    series: item.series,
-                    synopsis: item.synopsis,
-                    readingStatus: item.readingStatus,
-                    ownershipStatus: item.ownershipStatus,
-                    format: item.format,
-                    isbn: item.isbn,
-                  },
-                })
-              }
-              className="group flex flex-col p-2.5 rounded-lg bg-surface hover:bg-surface-container-low border border-outline-variant/40 transition-colors cursor-pointer"
+              className="group flex flex-col min-w-0"
             >
               <SharedCoverFrame
                 surface="want-to-read"
                 libraryId={item.libraryId}
                 bookId={item.id}
-                className="relative aspect-[2/3] w-full rounded overflow-hidden bg-surface-container mb-2 border border-outline-variant/40 book-cover-shadow"
+                onClick={() => openBook(item)}
+                className="relative aspect-[2/3] w-full rounded-lg overflow-hidden bg-surface-container mb-2.5 border border-outline-variant/50 book-cover-shadow cursor-pointer"
               >
-                {item.coverUrl && !failedCovers.has(item.id) ? (
-                  <img
-                    src={item.coverUrl}
-                    alt={item.title}
-                    onError={() =>
-                      setFailedCovers(prev => new Set(prev).add(item.id))
-                    }
-                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform"
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <MonographCoverFallback
-                    title={item.title}
-                    author={item.author}
-                    variant="compact"
-                    className="w-full h-full"
-                  />
-                )}
+                <ArchivalCoverImage
+                  src={item.coverUrl}
+                  alt={item.title}
+                  author={item.author}
+                  variant="compact"
+                  showSpineHighlight={true}
+                  className="w-full h-full"
+                  imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
+                />
+              </SharedCoverFrame>
+
+              <button
+                type="button"
+                onClick={() => openBook(item)}
+                className="text-left min-w-0 cursor-pointer focus-visible:outline-none focus-visible:underline"
+              >
+                <h4 className="font-display text-xs font-semibold text-on-surface group-hover:text-primary truncate">
+                  {toTitleCase(item.title)}
+                </h4>
+                <p className="font-sans text-[11px] text-on-surface-variant truncate mt-0.5">
+                  {toTitleCase(item.author)}
+                </p>
+              </button>
+
+              <div className="mt-2 pt-1">
                 <button
                   type="button"
+                  data-testid="want-to-read-start-btn"
                   disabled={!isOnline}
+                  aria-label={`Start reading ${item.title}`}
                   title={
                     !isOnline ? 'Unavailable while offline' : 'Start Reading'
                   }
-                  onClick={e => {
-                    e.stopPropagation();
+                  onClick={() => {
                     if (!isOnline) {
                       return;
                     }
                     void onStatusChange(item.libraryId, item.id, 'reading');
                   }}
-                  className="absolute bottom-1.5 right-1.5 opacity-0 group-hover:opacity-100 transition-opacity bg-primary text-on-primary text-[10px] font-sans font-semibold px-2 py-1 rounded shadow-xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="inline-flex items-center gap-1 px-2.5 min-h-[28px] rounded-md bg-surface-container-low hover:bg-primary hover:text-on-primary text-on-surface-variant border border-outline-variant/55 hover:border-primary font-sans text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <Play className="w-2.5 h-2.5 fill-current" />
-                  <span>Read</span>
+                  <span>Start</span>
                 </button>
-              </SharedCoverFrame>
-              <h4 className="font-display text-xs font-semibold text-on-surface group-hover:text-primary truncate">
-                {toTitleCase(item.title)}
-              </h4>
-              <p className="font-sans text-[11px] text-on-surface-variant truncate">
-                {toTitleCase(item.author)}
-              </p>
-            </div>
+              </div>
+            </article>
           ))}
         </div>
       )}

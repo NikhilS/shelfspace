@@ -139,9 +139,14 @@ export function ConstellationView() {
           </p>
         </div>
       ) : plotData.length < CONSTELLATION_MIN_BOOKS ? (
-        <div className="flex flex-col items-center justify-center min-h-[60vh] bg-surface-container-low rounded-2xl border border-outline-variant/50 p-8 text-center">
-          <ConstellationSkyIllustration className="mb-3" />
-          <h2 className="font-display text-xl font-semibold text-on-surface mb-1.5">
+        <div className="bento-card flex flex-col items-center justify-center min-h-[58vh] p-8 sm:p-10 text-center">
+          <div className="w-36 h-26 rounded-2xl bg-surface-container-low/75 border border-outline-variant/45 flex items-center justify-center mb-4">
+            <ConstellationSkyIllustration className="w-30 h-22" />
+          </div>
+          <span className="metadata-eyebrow text-tertiary mb-1">
+            Semantic Star Chart
+          </span>
+          <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-on-surface mb-1.5">
             A Few More Books Needed
           </h2>
           <p className="font-sans text-sm text-on-surface-variant max-w-md leading-relaxed mb-5">
@@ -158,7 +163,7 @@ export function ConstellationView() {
                   : `/library/${libraryId}/add`,
               )
             }
-            className="gap-2 rounded-lg font-sans font-semibold disabled:opacity-50"
+            className="gap-2 rounded-xl font-sans font-semibold disabled:opacity-50"
           >
             <Plus className="w-4 h-4" />
             <span>{isReadingMode ? 'Track More Books' : 'Add More Books'}</span>

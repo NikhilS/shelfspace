@@ -98,22 +98,22 @@ export function ReadSwipeView() {
 
             <div
               data-testid="swipe-session-stats"
-              className="font-mono text-xs font-medium text-on-surface-variant tabular-nums shrink-0 pt-1 sm:pt-0"
+              className="inline-flex items-center self-start sm:self-auto rounded-xl bg-surface-container-low border border-outline-variant/55 px-3 py-1.5 font-mono text-xs font-medium text-on-surface-variant tabular-nums shrink-0"
             >
               <span className="font-semibold text-on-surface">
                 {remainingInQueueCount}
-              </span>{' '}
-              Remaining
+              </span>
+              &nbsp;Remaining
               <span className="mx-1.5 text-outline-variant">·</span>
               <span className="font-semibold text-on-surface">
                 {reviewedCount}
-              </span>{' '}
-              Reviewed
+              </span>
+              &nbsp;Reviewed
               <span className="mx-1.5 text-outline-variant">·</span>
               <span className="font-semibold text-success">
                 {markedReadCount}
-              </span>{' '}
-              Marked Read
+              </span>
+              &nbsp;Marked Read
             </div>
           </div>
         </div>
@@ -239,10 +239,20 @@ export function ReadSwipeView() {
                   <span>I&apos;ve Read It</span>
                 </Button>
               </div>
-              <p className="mt-2.5 font-sans text-[11px] text-on-surface-variant/80 text-center select-none">
-                Drag card or use <kbd className="font-mono text-[10px]">←</kbd>{' '}
-                Not Yet · <kbd className="font-mono text-[10px]">W</kbd> Want to
-                Read · <kbd className="font-mono text-[10px]">→</kbd> Read
+              <p className="mt-2.5 font-sans text-[11px] text-on-surface-variant text-center select-none">
+                Drag card or use{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/60 font-mono text-[10px] text-on-surface">
+                  ←
+                </kbd>{' '}
+                Not Yet ·{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/60 font-mono text-[10px] text-on-surface">
+                  W
+                </kbd>{' '}
+                Want to Read ·{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/60 font-mono text-[10px] text-on-surface">
+                  →
+                </kbd>{' '}
+                Read
               </p>
             </div>
           ) : (

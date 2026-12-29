@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import {toTitleCase} from '../../lib/utils';
 import {Button} from '../ui/button';
-import {Badge} from '../ui/badge';
 import {BookLoader} from '../ui/loader';
 import {SegmentedControl} from '../ui/segmented-control';
 import {ArchivalCoverImage} from './ArchivalCoverImage';
@@ -24,11 +23,7 @@ import {ExLibrisStampIllustration} from '../ui/empty-state-illustrations';
 import {BookSwipeDeck, type BookSwipeDeckHandle} from './BookSwipeDeck';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {navigateWithCoverTransition} from '../../lib/bookCoverTransition';
-import {
-  getTabAriaProps,
-  getTabPanelAriaProps,
-  handleTablistKeyDown,
-} from '../../lib/tablistA11y';
+import {getTabPanelAriaProps} from '../../lib/tablistA11y';
 import {useCoverTransitionStore} from '../../stores/coverTransitionStore';
 import type {
   BookRecommendationItem,
@@ -63,17 +58,18 @@ export interface SuggestedNextReadsCardProps {
   className?: string;
 }
 
-const FILTER_TABS: Array<{
+const FILTER_TABS: ReadonlyArray<{
   id: RecommendationCategoryFilter;
   label: string;
+  shortLabel: string;
 }> = [
-  {id: 'all', label: 'All Suggestions'},
-  {id: 'discover', label: 'New Discoveries'},
-  {id: 'from_shelves', label: 'On Your Shelves'},
-  {id: 'series_and_authors', label: 'Series & Authors'},
+  {id: 'all', label: 'All Suggestions', shortLabel: 'All'},
+  {id: 'discover', label: 'New Discoveries', shortLabel: 'Discoveries'},
+  {id: 'from_shelves', label: 'On Your Shelves', shortLabel: 'Shelves'},
+  {id: 'series_and_authors', label: 'Series & Authors', shortLabel: 'Series'},
 ];
 
-const MOOD_OPTIONS: Array<{
+const MOOD_OPTIONS: ReadonlyArray<{
   id: RecommendationMood;
   label: string;
 }> = [
@@ -291,316 +287,300 @@ export function SuggestedNextReadsCard({
     const isSaving = savingItemIds.has(item.id);
     const isSavedTbr = isItemAlreadyWantToRead(item);
     const isStartedReading = startedReadingIds.has(item.id);
+    const metadataLine = [getSourceBadgeLabel(item), item.primaryGenre]
+      .filter(Boolean)
+      .join(' · ');
+    const authorByline = [
+      toTitleCase(item.author),
+      item.series,
+      item.libraryName ? toTitleCase(item.libraryName) : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
 
     return (
-      <div className="flex flex-col sm:flex-row gap-4 sm:gap-5 items-center sm:items-start py-1">
-        {/* Book Cover */}
-        <SharedCoverFrame
-          surface="suggested-reads"
-          libraryId={isShelfBook && isSlideActive ? item.libraryId : undefined}
-          bookId={isShelfBook && isSlideActive ? item.bookId : undefined}
-          onClick={isShelfBook ? () => openLibraryBook(item) : undefined}
-          className={`w-24 sm:w-28 aspect-[2/3] shrink-0 rounded-lg book-cover-shadow border border-outline-variant/60 overflow-hidden relative ${
-            isShelfBook ? 'cursor-pointer group' : ''
-          }`}
-        >
-          <ArchivalCoverImage
-            src={item.coverUrl}
-            alt={item.title}
-            author={item.author}
-            variant="compact"
-            draggable={false}
-            showSpineHighlight={true}
-            className="w-full h-full"
-            imgClassName="group-hover:scale-[1.03] transition-transform duration-300 select-none"
-          />
-        </SharedCoverFrame>
-
-        {/* Editorial Recommendation Details */}
-        <div className="flex-1 min-w-0 text-center sm:text-left">
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-1.5">
-            <Badge
-              variant="outline"
-              size="sm"
-              className="rounded px-2 py-0.5 text-[11px] font-sans font-semibold bg-surface-container-high/80 text-primary border-outline-variant/60"
-            >
-              {item.matchTag}
-            </Badge>
-            <span className="text-[11px] font-sans text-on-surface-variant">
-              {getSourceBadgeLabel(item)}
-            </span>
-            {item.primaryGenre && (
-              <>
-                <span
-                  aria-hidden="true"
-                  className="text-xs text-on-surface-variant"
-                >
-                  ·
-                </span>
-                <span className="text-xs font-sans text-on-surface-variant">
-                  {item.primaryGenre}
-                </span>
-              </>
+      <article className="rounded-2xl bg-surface-container-low/55 border border-outline-variant/50 p-3.5 sm:p-5">
+        <div className="grid grid-cols-[88px_minmax(0,1fr)] sm:grid-cols-[112px_minmax(0,1fr)] gap-x-3.5 sm:gap-x-5 gap-y-3 items-start">
+          {/* Book Cover Plinth + Ambient Cover Aura */}
+          <div className="relative sm:row-span-2">
+            {item.coverUrl && (
+              <img
+                src={item.coverUrl}
+                alt=""
+                aria-hidden="true"
+                className="pointer-events-none select-none absolute -inset-1.5 w-[calc(100%+0.75rem)] h-[calc(100%+0.75rem)] object-cover blur-xl opacity-22 dark:opacity-20 scale-105 rounded-2xl"
+              />
             )}
+            <SharedCoverFrame
+              surface="suggested-reads"
+              libraryId={
+                isShelfBook && isSlideActive ? item.libraryId : undefined
+              }
+              bookId={isShelfBook && isSlideActive ? item.bookId : undefined}
+              onClick={isShelfBook ? () => openLibraryBook(item) : undefined}
+              className={`w-[88px] sm:w-28 aspect-[2/3] shrink-0 rounded-lg book-cover-shadow border border-outline-variant/60 overflow-hidden relative bg-surface ${
+                isShelfBook ? 'cursor-pointer group' : ''
+              }`}
+            >
+              <ArchivalCoverImage
+                src={item.coverUrl}
+                alt={item.title}
+                author={item.author}
+                variant="compact"
+                draggable={false}
+                showSpineHighlight={true}
+                className="w-full h-full"
+                imgClassName="group-hover:scale-[1.03] transition-transform duration-300 select-none"
+              />
+            </SharedCoverFrame>
           </div>
 
-          <h3
-            onClick={isShelfBook ? () => openLibraryBook(item) : undefined}
-            className={`font-display text-lg sm:text-xl font-semibold tracking-tight text-primary line-clamp-1 ${
-              isShelfBook ? 'hover:underline cursor-pointer' : ''
-            }`}
-          >
-            {toTitleCase(item.title)}
-          </h3>
-          <p className="font-sans text-xs sm:text-sm text-on-surface-variant mt-0.5">
-            {toTitleCase(item.author)}
-            {item.series ? ` · ${item.series}` : ''}
-            {item.libraryName ? ` · ${toTitleCase(item.libraryName)}` : ''}
-          </p>
+          {/* Primary Book Identity Header */}
+          <div className="col-start-2 min-w-0 text-left">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center max-w-full px-2 py-0.5 rounded-md bg-tertiary/10 text-tertiary border border-tertiary/25 text-[11px] font-sans font-semibold">
+                <span className="truncate">{item.matchTag}</span>
+              </span>
+            </div>
 
-          <div className="mt-2.5 pt-2.5 border-t border-outline-variant/40 text-left">
-            <p className="font-sans text-xs sm:text-sm text-on-surface leading-relaxed line-clamp-2">
-              &ldquo;{item.reason}&rdquo;
+            {metadataLine && (
+              <p className="font-sans text-[11px] font-medium text-on-surface-variant mt-1.5 truncate">
+                {metadataLine}
+              </p>
+            )}
+
+            <h3
+              onClick={isShelfBook ? () => openLibraryBook(item) : undefined}
+              className={`font-display text-base sm:text-xl font-bold tracking-tight text-on-surface leading-snug line-clamp-2 mt-1 ${
+                isShelfBook
+                  ? 'hover:text-primary hover:underline cursor-pointer transition-colors'
+                  : ''
+              }`}
+            >
+              {toTitleCase(item.title)}
+            </h3>
+
+            <p className="font-sans text-xs sm:text-sm text-on-surface-variant mt-0.5 line-clamp-1">
+              {authorByline}
             </p>
           </div>
 
-          <div className="mt-3.5 flex flex-wrap items-center justify-center sm:justify-start gap-2">
-            {isShelfBook && onUpdateShelfBookStatus && (
+          {/* Curator Pull-Quote & Tactile Action Row */}
+          <div className="col-span-2 sm:col-span-1 sm:col-start-2 min-w-0 text-left pt-0.5 sm:pt-0">
+            <blockquote className="pl-3 border-l-2 border-tertiary/45">
+              <p className="font-sans text-xs sm:text-sm text-on-surface leading-relaxed line-clamp-3 sm:line-clamp-2 text-pretty">
+                &ldquo;{item.reason}&rdquo;
+              </p>
+            </blockquote>
+
+            <div className="mt-3.5 flex flex-wrap items-center gap-2">
+              {isShelfBook && onUpdateShelfBookStatus && (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!isOnline || isSaving || isStartedReading}
+                  title={!isOnline ? 'Unavailable while offline' : undefined}
+                  onClick={() => void handleStartReadingShelfBook(item)}
+                  className="h-8 px-3.5 rounded-lg font-sans text-xs font-semibold gap-1.5 disabled:opacity-50"
+                >
+                  {isStartedReading ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Reading Now</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3 h-3 fill-current" />
+                      <span>Start Reading</span>
+                    </>
+                  )}
+                </Button>
+              )}
+
               <Button
                 type="button"
                 size="sm"
-                disabled={!isOnline || isSaving || isStartedReading}
+                variant={isSavedTbr || isShelfBook ? 'outline' : 'default'}
+                disabled={!isOnline || isSaving || isSavedTbr}
                 title={!isOnline ? 'Unavailable while offline' : undefined}
-                onClick={() => void handleStartReadingShelfBook(item)}
+                onClick={() => void handleSaveWantToRead(item)}
                 className="h-8 px-3.5 rounded-lg font-sans text-xs font-semibold gap-1.5 disabled:opacity-50"
               >
-                {isStartedReading ? (
+                {isSaving ? (
                   <>
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Reading Now</span>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : isSavedTbr ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-primary" />
+                    <span>On Want-to-Read Shelf</span>
                   </>
                 ) : (
                   <>
-                    <Play className="w-3 h-3 fill-current" />
-                    <span>Start Reading</span>
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Want to Read</span>
                   </>
                 )}
               </Button>
-            )}
 
-            <Button
-              type="button"
-              size="sm"
-              variant={isSavedTbr || isShelfBook ? 'outline' : 'default'}
-              disabled={!isOnline || isSaving || isSavedTbr}
-              title={!isOnline ? 'Unavailable while offline' : undefined}
-              onClick={() => void handleSaveWantToRead(item)}
-              className="h-8 px-3.5 rounded-lg font-sans text-xs font-semibold gap-1.5 disabled:opacity-50"
-            >
-              {isSaving ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Saving...</span>
-                </>
-              ) : isSavedTbr ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-primary" />
-                  <span>On Want-to-Read Shelf</span>
-                </>
-              ) : (
-                <>
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Want to Read</span>
-                </>
+              {isShelfBook && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => openLibraryBook(item)}
+                  className="h-8 px-3 rounded-lg font-sans text-xs font-semibold text-on-surface-variant hover:text-primary gap-1.5"
+                >
+                  <LibraryIcon className="w-3.5 h-3.5" />
+                  <span>View in Library</span>
+                </Button>
               )}
-            </Button>
 
-            {isShelfBook && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => openLibraryBook(item)}
-                className="h-8 px-3 rounded-lg font-sans text-xs font-semibold text-on-surface-variant hover:text-primary gap-1.5"
-              >
-                <LibraryIcon className="w-3.5 h-3.5" />
-                <span>View in Library</span>
-              </Button>
-            )}
-
-            {onDismissRecommendation && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={!isOnline || isSaving}
-                title={
-                  !isOnline
-                    ? 'Unavailable while offline'
-                    : 'Hide this suggestion and tune future picks'
-                }
-                aria-label={`Dismiss ${item.title}`}
-                data-testid="dismiss-recommendation-btn"
-                onClick={() => handleDismissItem(item)}
-                className="h-8 px-2.5 rounded-lg font-sans text-xs font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container gap-1.5 disabled:opacity-45"
-              >
-                <ThumbsDown className="w-3.5 h-3.5" />
-                <span>Not for me</span>
-              </Button>
-            )}
+              {onDismissRecommendation && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={!isOnline || isSaving}
+                  title={
+                    !isOnline
+                      ? 'Unavailable while offline'
+                      : 'Hide this suggestion and tune future picks'
+                  }
+                  aria-label={`Not for me — dismiss ${item.title}`}
+                  data-testid="dismiss-recommendation-btn"
+                  onClick={() => handleDismissItem(item)}
+                  className="h-8 px-2.5 rounded-lg font-sans text-xs font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container gap-1.5 disabled:opacity-45"
+                >
+                  <ThumbsDown className="w-3.5 h-3.5" />
+                  <span>Not for me</span>
+                </Button>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      </article>
     );
   };
 
   return (
     <div
       data-testid="suggested-next-reads-card"
-      className={`bento-card bg-gradient-to-br from-surface-container-low/80 to-surface p-5 sm:p-6 relative overflow-hidden flex flex-col justify-between ${className}`}
+      className={`bento-card bg-surface p-4 sm:p-6 relative overflow-hidden flex flex-col justify-between gap-3.5 ${className}`}
     >
-      <div className="absolute -top-1 -right-1 pointer-events-none opacity-20">
-        <ExLibrisStampIllustration className="w-16 h-14" />
-      </div>
-
-      {/* Header + Filter Bar + Stepper */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4 z-10">
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <span className="metadata-eyebrow flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-tertiary" />
-            <span>Suggested Next Reads</span>
-          </span>
-          {totalCount > 0 && (
-            <span className="font-mono tabular-nums text-xs text-on-surface-variant">
-              ({recommendations.length})
+      {/* Top Controls Well: Eyebrow + Pinned Refresh Action + Balanced Category Nav + Moods */}
+      <div className="flex flex-col gap-3">
+        {/* Row 1: Eyebrow & Count on Left, Refresh Button Pinned Cleanly Top-Right */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="metadata-eyebrow flex items-center gap-1.5 truncate">
+              <Sparkles
+                className="w-3.5 h-3.5 text-tertiary shrink-0"
+                aria-hidden="true"
+              />
+              <span className="truncate">Suggested Next Reads</span>
             </span>
-          )}
+            {totalCount > 0 && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container border border-outline-variant/55 font-mono tabular-nums text-[11px] font-semibold text-on-surface-variant shrink-0">
+                {recommendations.length}
+              </span>
+            )}
+          </div>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={!isOnline || isRefreshing}
+            onClick={onRefresh}
+            title={
+              !isOnline
+                ? 'Unavailable while offline'
+                : 'Refresh book suggestions'
+            }
+            aria-label="Refresh book suggestions"
+            className="h-8 px-2.5 rounded-lg border border-outline-variant/60 bg-surface-container-low/75 hover:bg-surface-container text-xs font-sans font-medium text-on-surface-variant hover:text-on-surface gap-1.5 shrink-0 disabled:opacity-40"
+          >
+            <RefreshCw
+              size={14}
+              strokeWidth={1.75}
+              className={isRefreshing ? 'animate-spin' : ''}
+            />
+            <span className="hidden sm:inline">Refresh</span>
+          </Button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Category Filter Tabs */}
+        {/* Row 2: Balanced Single-Row Category Switcher + Optional Desktop-Inline / Mobile-Row Moods */}
+        <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2.5">
           <SegmentedControl<RecommendationCategoryFilter>
             ariaLabel="Filter book suggestions"
             tabPrefix="suggestions-filter"
             layoutId="suggestions-filter-pill"
             value={activeFilter}
             onChange={handleFilterSelect}
-            itemClassName="px-2.5 py-1 min-h-0"
+            className="w-full sm:w-auto"
+            itemClassName="flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-1.5 min-h-[34px] [@media(pointer:coarse)]:min-h-[36px] text-xs"
             options={FILTER_TABS.map(tab => ({
               value: tab.id,
-              label: tab.label,
+              label: (
+                <>
+                  <span className="sr-only sm:not-sr-only">{tab.label}</span>
+                  <span aria-hidden="true" className="sm:hidden">
+                    {tab.shortLabel}
+                  </span>
+                </>
+              ),
             }))}
           />
 
-          {/* Stepper (1 / N) + Refresh */}
-          <div className="flex items-center gap-1.5">
-            {recommendations.length > 1 && (
-              <div
-                data-testid="suggestions-stepper"
-                className="inline-flex items-center gap-1 rounded-lg border border-outline-variant/60 bg-surface-container-low px-1 py-0.5"
-              >
-                <button
-                  type="button"
-                  data-testid="suggestions-prev"
-                  aria-label="Previous book suggestion"
-                  disabled={displayedIndex <= 0}
-                  onClick={() => deckRef.current?.slidePrev()}
-                  className="w-6 h-6 rounded flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <span
-                  data-testid="suggestions-step-indicator"
-                  className="font-mono text-[11px] font-semibold text-on-surface tabular-nums px-1 select-none"
-                >
-                  {displayedIndex + 1} / {recommendations.length}
-                </span>
-                <button
-                  type="button"
-                  data-testid="suggestions-next"
-                  aria-label="Next book suggestion"
-                  disabled={displayedIndex >= recommendations.length - 1}
-                  onClick={() => deckRef.current?.slideNext()}
-                  className="w-6 h-6 rounded flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              disabled={!isOnline || isRefreshing}
-              onClick={onRefresh}
-              title={
-                !isOnline
-                  ? 'Unavailable while offline'
-                  : 'Refresh book suggestions'
-              }
-              aria-label="Refresh book suggestions"
-              className="w-8 h-8 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-primary disabled:opacity-40"
+          {onMoodChange && (
+            <div
+              data-testid="suggestions-mood-bar"
+              className="flex items-center gap-2 overflow-x-auto hide-scrollbar py-0.5"
+              role="group"
+              aria-label="Choose reading mood"
             >
-              <RefreshCw
-                size={15}
-                strokeWidth={1.6}
-                className={isRefreshing ? 'animate-spin' : ''}
-              />
-            </Button>
-          </div>
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-on-surface-variant shrink-0">
+                Mood
+              </span>
+              <div className="flex items-center gap-1.5 pr-1">
+                {MOOD_OPTIONS.map(option => {
+                  const isSelected = activeMood === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      disabled={!isOnline && option.id !== activeMood}
+                      onClick={() => handleMoodSelect(option.id)}
+                      className={`px-2.5 py-1 min-h-[28px] [@media(pointer:coarse)]:min-h-[32px] rounded-full text-[11px] font-sans whitespace-nowrap transition-colors border cursor-pointer disabled:opacity-45 ${
+                        isSelected
+                          ? 'bg-tertiary/12 text-tertiary font-semibold border-tertiary/35 shadow-2xs'
+                          : 'bg-surface-container-low/75 text-on-surface-variant hover:text-on-surface hover:bg-surface-container border-outline-variant/50'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Compact Rectilinear Reading Mood Selector */}
-      {onMoodChange && (
-        <div
-          data-testid="suggestions-mood-bar"
-          className="flex items-center gap-2 mb-3.5 pb-3 border-b border-outline-variant/35 overflow-x-auto hide-scrollbar z-10"
-          role="group"
-          aria-label="Choose reading mood"
-        >
-          <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-on-surface-variant shrink-0">
-            Mood
-          </span>
-          <div className="flex items-center gap-1.5">
-            {MOOD_OPTIONS.map(option => {
-              const isSelected = activeMood === option.id;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  aria-pressed={isSelected}
-                  disabled={!isOnline && option.id !== activeMood}
-                  onClick={() => handleMoodSelect(option.id)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-sans whitespace-nowrap transition-colors cursor-pointer disabled:opacity-45 ${
-                    isSelected
-                      ? 'bg-primary/10 text-primary font-semibold border border-primary/30'
-                      : 'bg-surface-container-low/80 text-on-surface-variant hover:text-on-surface border border-outline-variant/45'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       {/* Body */}
-      <div
-        {...getTabPanelAriaProps('suggestions-filter', activeFilter)}
-        className="z-10"
-      >
+      <div {...getTabPanelAriaProps('suggestions-filter', activeFilter)}>
         {isLoading ? (
-          <div className="w-full flex flex-col items-center justify-center gap-3 py-8 z-10">
+          <div className="w-full rounded-2xl bg-surface-container-low/45 border border-outline-variant/45 flex flex-col items-center justify-center gap-3 py-10 px-4">
             <BookLoader size="sm" />
-            <p className="font-sans text-xs text-on-surface-variant animate-pulse">
+            <p className="font-sans text-xs text-on-surface-variant animate-pulse text-center">
               Curating next reads from your reading history and shelves...
             </p>
           </div>
         ) : !activeItem ? (
-          <div className="w-full flex flex-col items-center justify-center gap-2 py-6 text-center z-10 px-4">
+          <div className="w-full rounded-2xl bg-surface-container-low/45 border border-outline-variant/45 flex flex-col items-center justify-center gap-2 py-7 px-4 text-center">
             <ExLibrisStampIllustration className="w-14 h-12 mb-0.5" />
             <p className="font-display text-base sm:text-lg font-semibold text-on-surface">
               {activeFilter === 'from_shelves'
@@ -609,7 +589,7 @@ export function SuggestedNextReadsCard({
                   ? 'No Unfinished Series or Author Backlists Found Yet'
                   : 'Ready to Curate Your Next Read'}
             </p>
-            <p className="font-sans text-xs text-on-surface-variant max-w-md">
+            <p className="font-sans text-xs text-on-surface-variant max-w-md leading-relaxed">
               {activeFilter !== 'all' && totalCount > 0
                 ? 'Switch back to All Suggestions to browse every curated recommendation.'
                 : 'Track a few books you have read or enjoyed, and we will weave together new discoveries, series continuations, and unread gems from your shelves.'}
@@ -643,80 +623,90 @@ export function SuggestedNextReadsCard({
             </div>
           </div>
         ) : (
-          <div className="z-10 flex flex-col gap-3">
+          <div className="flex flex-col gap-3">
             {recommendations.length > 1 ? (
               <>
-                <div
-                  {...getTabPanelAriaProps(
-                    'suggestions-rec',
-                    (recommendations[displayedIndex] || activeItem).id,
-                  )}
-                >
-                  <BookSwipeDeck
-                    ref={deckRef}
-                    bookIds={itemIds}
-                    activeIndex={safeIndex}
-                    autoHeight
-                    enablePointerDrag
-                    onIndexPreview={nextIdx => setPreviewIndex(nextIdx)}
-                    onIndexCommit={committedIdx => {
-                      setPreviewIndex(null);
-                      setSelectedIndex(committedIdx);
-                    }}
-                    renderSlide={({index, isActive}) => {
-                      const slideItem = recommendations[index] || activeItem;
-                      return renderRecommendationSlide(slideItem, isActive);
-                    }}
-                  />
-                </div>
+                <BookSwipeDeck
+                  ref={deckRef}
+                  bookIds={itemIds}
+                  activeIndex={safeIndex}
+                  autoHeight
+                  enablePointerDrag
+                  onIndexPreview={nextIdx => setPreviewIndex(nextIdx)}
+                  onIndexCommit={committedIdx => {
+                    setPreviewIndex(null);
+                    setSelectedIndex(committedIdx);
+                  }}
+                  renderSlide={({index, isActive}) => {
+                    const slideItem = recommendations[index] || activeItem;
+                    return renderRecommendationSlide(slideItem, isActive);
+                  }}
+                />
 
-                {/* Synchronized Pill Strip */}
-                <div
-                  data-testid="suggestions-pill-strip"
-                  className="flex items-center gap-1.5 pt-2 border-t border-outline-variant/40 overflow-x-auto hide-scrollbar"
-                  role="tablist"
-                  aria-label="Select book recommendation"
-                >
-                  {recommendations.map((rec, idx) => {
-                    const isActive = idx === displayedIndex;
-                    return (
-                      <button
-                        key={rec.id}
-                        type="button"
-                        {...getTabAriaProps(
-                          'suggestions-rec',
-                          rec.id,
-                          isActive,
-                        )}
-                        onClick={() => {
-                          setPreviewIndex(null);
-                          setSelectedIndex(idx);
-                        }}
-                        onKeyDown={e =>
-                          handleTablistKeyDown(
-                            e,
-                            itemIds,
-                            (recommendations[displayedIndex] || activeItem).id,
-                            nextId => {
-                              const nextIdx = itemIds.indexOf(nextId);
-                              if (nextIdx >= 0) {
-                                setPreviewIndex(null);
-                                setSelectedIndex(nextIdx);
-                              }
-                            },
-                            {prefix: 'suggestions-rec'},
-                          )
-                        }
-                        className={`px-2.5 py-1 rounded text-[11px] font-sans font-medium truncate max-w-[160px] transition-colors cursor-pointer shrink-0 ${
-                          isActive
-                            ? 'bg-primary/12 text-primary font-semibold border border-primary/30'
-                            : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface border border-transparent'
-                        }`}
-                      >
-                        {toTitleCase(rec.title)}
-                      </button>
-                    );
-                  })}
+                {/* Balanced Non-Wrapping Editorial Folio Footer */}
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <div
+                    className="min-w-0 flex-1 flex items-center gap-0.5 sm:gap-1 overflow-x-auto hide-scrollbar"
+                    role="group"
+                    aria-label="Select recommendation slide"
+                  >
+                    {recommendations.map((rec, idx) => {
+                      const isActive = idx === displayedIndex;
+                      return (
+                        <button
+                          key={rec.id}
+                          type="button"
+                          aria-label={`Recommendation ${idx + 1} of ${recommendations.length}: ${toTitleCase(rec.title)}`}
+                          aria-current={isActive ? 'true' : undefined}
+                          onClick={() => {
+                            setPreviewIndex(null);
+                            setSelectedIndex(idx);
+                          }}
+                          className="py-2 px-0.5 shrink-0 flex items-center justify-center cursor-pointer"
+                        >
+                          <span
+                            className={`block h-1.5 rounded-full transition-all ${
+                              isActive
+                                ? 'w-4 sm:w-5 bg-tertiary'
+                                : 'w-1.5 bg-outline-variant hover:bg-on-surface-variant/65'
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div
+                    data-testid="suggestions-stepper"
+                    className="shrink-0 inline-flex items-center gap-0.5 rounded-xl border border-outline-variant/65 bg-surface-container-low/85 px-1 py-0.5 shadow-2xs"
+                  >
+                    <button
+                      type="button"
+                      data-testid="suggestions-prev"
+                      aria-label="Previous book suggestion"
+                      disabled={displayedIndex <= 0}
+                      onClick={() => deckRef.current?.slidePrev()}
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer shrink-0"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <span
+                      data-testid="suggestions-step-indicator"
+                      className="whitespace-nowrap shrink-0 min-w-[3.25rem] text-center font-mono text-xs font-semibold text-on-surface tabular-nums px-1.5 select-none"
+                    >
+                      {displayedIndex + 1} / {recommendations.length}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="suggestions-next"
+                      aria-label="Next book suggestion"
+                      disabled={displayedIndex >= recommendations.length - 1}
+                      onClick={() => deckRef.current?.slideNext()}
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer shrink-0"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </>
             ) : (

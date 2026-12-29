@@ -46,7 +46,7 @@ const sampleBooks: Book[] = [
 ];
 
 describe('ExplorePerspectivesStrip', () => {
-  it('renders Timeline, World Map, and Constellation links for /reading and computes metrics', () => {
+  it('renders Timeline, World Map, and Constellation gallery cards for /reading and computes metrics', () => {
     render(
       <MemoryRouter>
         <ExplorePerspectivesStrip
@@ -58,15 +58,18 @@ describe('ExplorePerspectivesStrip', () => {
     );
 
     expect(screen.getByText('Explore Your Reading')).toBeInTheDocument();
+    expect(screen.getByText('Chronology')).toBeInTheDocument();
+    expect(screen.getByText('Cartography')).toBeInTheDocument();
+    expect(screen.getByText('Star Chart')).toBeInTheDocument();
     expect(screen.getByText('2 Charted')).toBeInTheDocument();
     expect(screen.getByText('1 Places')).toBeInTheDocument();
     expect(screen.getByText('2 Genres')).toBeInTheDocument();
 
-    const timelineLink = screen.getByText('Historical Timeline').closest('a');
-    const mapLink = screen.getByText('Literary World Map').closest('a');
-    const constellationLink = screen
-      .getByText('Thematic Constellations')
-      .closest('a');
+    const timelineLink = screen.getByTestId('perspective-card-timeline');
+    const mapLink = screen.getByTestId('perspective-card-worldMap');
+    const constellationLink = screen.getByTestId(
+      'perspective-card-constellation',
+    );
 
     expect(timelineLink).toHaveAttribute('href', '/reading/timeline');
     expect(mapLink).toHaveAttribute('href', '/reading/map');
@@ -75,7 +78,7 @@ describe('ExplorePerspectivesStrip', () => {
     expect(screen.getByText('3 Perspectives')).toBeInTheDocument();
   });
 
-  it('renders Have You Read It? as the 4th card on library pages with ready-now unread count', () => {
+  it('renders Have You Read It? as the 4th gallery card on library pages with ready-now unread count', () => {
     const recentIso = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
     const libraryBooks: Book[] = [
       ...sampleBooks,
@@ -113,10 +116,11 @@ describe('ExplorePerspectivesStrip', () => {
     );
 
     expect(screen.getByText('4 Perspectives')).toBeInTheDocument();
+    expect(screen.getByText('Shelf Triage')).toBeInTheDocument();
     expect(screen.getByText('Have You Read It?')).toBeInTheDocument();
     expect(screen.getByText('2 Unread')).toBeInTheDocument();
 
-    const swipeLink = screen.getByText('Have You Read It?').closest('a');
+    const swipeLink = screen.getByTestId('perspective-card-readSwipe');
     expect(swipeLink).toHaveAttribute('href', '/library/lib-42/swipe');
   });
 

@@ -17,6 +17,7 @@ import {
   Users,
   Smartphone,
   Bell,
+  Compass,
 } from 'lucide-react';
 import {
   Dialog,
@@ -50,6 +51,7 @@ export interface UserProfileDialogProps {
   onClose: () => void;
   currentLibraryId?: string;
   onOpenExport?: () => void;
+  onOpenTour?: () => void;
 }
 
 const APPEARANCE_OPTIONS: Array<{
@@ -67,6 +69,7 @@ export function UserProfileDialog({
   onClose,
   currentLibraryId,
   onOpenExport,
+  onOpenTour,
 }: UserProfileDialogProps) {
   const {user, logOut} = useAuth();
   const {isAdmin} = useAppPermissions();
@@ -168,6 +171,11 @@ export function UserProfileDialog({
   const handleOpenExport = () => {
     onClose();
     onOpenExport?.();
+  };
+
+  const handleOpenTour = () => {
+    onClose();
+    onOpenTour?.();
   };
 
   const handleAdmin = () => {
@@ -412,6 +420,29 @@ export function UserProfileDialog({
                   <Check className="w-4 h-4 text-primary shrink-0 ml-2" />
                 )}
               </button>
+
+              {onOpenTour && (
+                <button
+                  type="button"
+                  data-testid="profile-quick-tour-btn"
+                  onClick={handleOpenTour}
+                  className="w-full flex items-center justify-between p-2.5 rounded-lg text-left hover:bg-surface-container-low active:bg-surface-container text-on-surface transition-colors min-h-[44px] cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-tertiary shrink-0">
+                      <Compass className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-sans font-medium text-on-surface">
+                        Take a Quick Tour
+                      </div>
+                      <div className="text-xs text-on-surface-variant truncate">
+                        See how shelves, reading lists &amp; maps work
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              )}
 
               {!isInstalled && (isInstallable || isIos) && (
                 <div>

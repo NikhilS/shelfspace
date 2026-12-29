@@ -26,26 +26,101 @@ test.describe('Core reader journeys & non-admin Shelf Care', () => {
       hasAiPlan: false,
     });
 
+    const initialViewport = page.viewportSize() ?? {width: 1280, height: 720};
+    await page.setViewportSize({width: 390, height: 844});
     await signInViaEmulator(page, 'owner@bookish.test', 'Password123!');
 
-    // Reading Room loaded for signed-in reader
+    // Brand-new signed-in reader on mobile -> Welcome Showcase onboarding tour auto-opens cleanly
+    const welcomeDialog = page.getByTestId('welcome-onboarding-dialog');
+    await expect(welcomeDialog).toBeVisible();
+    await expect(page.getByText('01 / 04')).toBeVisible();
+    await page.evaluate(async () => {
+      if (typeof document.getAnimations === 'function') {
+        await Promise.all(
+          document.getAnimations().map(anim => anim.finished.catch(() => {})),
+        );
+      }
+    });
+
+    // Mobile viewport check (390x844): verify dialog fits horizontally, close button aligns with step counter, and footer buttons are never clipped
+    const dialogBox = await welcomeDialog.boundingBox();
+    const nextBtnBox = await page.getByTestId('welcome-next-btn').boundingBox();
+    const closeBtnBox = await welcomeDialog
+      .getByRole('button', {name: 'Close'})
+      .boundingBox();
+    const stepLabelBox = await page.getByText('01 / 04').boundingBox();
+    expect(dialogBox).not.toBeNull();
+    expect(nextBtnBox).not.toBeNull();
+    expect(closeBtnBox).not.toBeNull();
+    expect(stepLabelBox).not.toBeNull();
+    expect(dialogBox!.x).toBeGreaterThanOrEqual(0);
+    expect(dialogBox!.x + dialogBox!.width).toBeLessThanOrEqual(391);
+    expect(nextBtnBox!.y + nextBtnBox!.height).toBeLessThanOrEqual(844);
+    expect(
+      Math.abs(
+        closeBtnBox!.y +
+          closeBtnBox!.height / 2 -
+          (stepLabelBox!.y + stepLabelBox!.height / 2),
+      ),
+    ).toBeLessThanOrEqual(6);
+
+    // WCAG 2.1 AA check on Welcome Showcase onboarding dialog
+    await page.emulateMedia({reducedMotion: 'reduce'});
+    const onboardingAxe = await new AxeBuilder({page})
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(
+      onboardingAxe.violations.filter(
+        v => v.impact === 'critical' || v.impact === 'serious',
+      ),
+    ).toEqual([]);
+
+    // Step through all 4 onboarding slides and launch directly into Create Your First Home Library
+    await page.getByTestId('welcome-next-btn').click();
+    await expect(page.getByText('02 / 04')).toBeVisible();
+    await page.getByTestId('welcome-next-btn').click();
+    await expect(page.getByText('03 / 04')).toBeVisible();
+    await page.getByTestId('welcome-next-btn').click();
+    await expect(page.getByText('04 / 04')).toBeVisible();
+
+    // 1. Launch Create Library directly from Slide 4 launchpad
+    await page.getByTestId('welcome-action-create-library').click();
+    await page
+      .getByPlaceholder(/Give your library a name/i)
+      .fill('Sterling Place Library');
+    await page.getByRole('button', {name: 'Create Collection'}).click();
+
+    // Reading Room visible on mobile -> verify Overview | Books and Find a Book share one single row
     await expect(
       page.getByRole('heading', {name: /Clara's Reading Room/i}),
     ).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const overviewTab = page.getByRole('tab', {name: /Overview/i});
+    const findBookBtn = page.getByRole('button', {name: /Find a Book/i});
+    await expect(overviewTab).toBeVisible();
+    await expect(findBookBtn).toBeVisible();
+    const overviewTabBox = await overviewTab.boundingBox();
+    const findBookBtnBox = await findBookBtn.boundingBox();
+    expect(overviewTabBox).not.toBeNull();
+    expect(findBookBtnBox).not.toBeNull();
+    expect(
+      Math.abs(
+        overviewTabBox!.y +
+          overviewTabBox!.height / 2 -
+          (findBookBtnBox!.y + findBookBtnBox!.height / 2),
+      ),
+    ).toBeLessThanOrEqual(8);
 
-    // 1. Create a new Library
-    await page.getByRole('button', {name: 'Create Library'}).click();
-    await page
-      .getByPlaceholder(/Give your library a name/i)
-      .fill('Study Reference Shelf');
-    await page.getByRole('button', {name: 'Create Collection'}).click();
+    await page.setViewportSize(initialViewport);
 
     const libraryLink = page.getByRole('link', {
-      name: /Study Reference Shelf/i,
+      name: /Sterling Place Library/i,
     });
     await expect(libraryLink).toBeVisible();
     await libraryLink.click();
     await expect(page).toHaveURL(/\/library\/[^/]+$/);
+    // Verify 3-path Empty Library Cataloging Atelier on new 0-book shelf
+    await expect(page.getByTestId('empty-library-atelier')).toBeVisible();
 
     const libraryIdMatch = page.url().match(/\/library\/([^/?#]+)/);
     expect(libraryIdMatch).not.toBeNull();
@@ -63,7 +138,7 @@ test.describe('Core reader journeys & non-admin Shelf Care', () => {
     // Navigate back to the library via SPA link and open the added book
     await page
       .getByRole('link', {
-        name: /Back to Study Reference Shelf|Back to Library/i,
+        name: /Back to Sterling Place Library|Back to Library/i,
       })
       .click();
     await expect(page).toHaveURL(new RegExp(`/library/${libraryId}$`));
@@ -112,24 +187,79 @@ test.describe('Core reader journeys & non-admin Shelf Care', () => {
     await page
       .getByTestId('bulk-import-paste-textarea')
       .fill(
-        'The Left Hand of Darkness — Ursula K. Le Guin\nInvisible Cities — Italo Calvino',
+        'The Left Hand of Darkness — Ursula K. Le Guin\nInvisible Cities — Italo Calvino\nPiranesi — Susanna Clarke',
       );
     await page.getByTestId('bulk-import-paste-submit').click();
 
-    await expect(page.getByText('Found 2 Books')).toBeVisible();
+    await expect(page.getByText('Found 3 Books')).toBeVisible();
     await expect(
       page.getByTestId('extracted-duplicates-summary'),
     ).toContainText('1 already in library');
-    // Only the 1 non-duplicate book is pre-selected by default
-    await page.getByRole('button', {name: /Add Selected \(1\)/i}).click();
+    // Only the 2 non-duplicate books are pre-selected by default
+    await page.getByRole('button', {name: /Add Selected \(2\)/i}).click();
     await expect(page.getByText('Found 1 Book')).toBeVisible();
 
     await page.setViewportSize(desktopViewport);
     await page
       .getByRole('link', {
-        name: /Back to Study Reference Shelf|Back to Library/i,
+        name: /Back to Sterling Place Library|Back to Library/i,
       })
       .click();
+    await expect(page).toHaveURL(new RegExp(`/library/${libraryId}$`));
+    await expect(page.getByTestId('shelf-reading-progress-card')).toBeVisible();
+    await expect(page.getByTestId('shelf-unread-spotlight-card')).toBeVisible();
+    await expect(page.getByTestId('top-authors-card')).toBeVisible();
+    await expect(page.getByTestId('perspective-card-timeline')).toBeVisible();
+    await expect(page.getByTestId('perspective-card-worldMap')).toBeVisible();
+    await expect(
+      page.getByTestId('perspective-card-constellation'),
+    ).toBeVisible();
+    await expect(page.getByTestId('perspective-card-readSwipe')).toBeVisible();
+
+    // Mobile (390x844) geometry check on LibraryHeader ("g" descender clearance)
+    await page.setViewportSize({width: 390, height: 844});
+    const libraryTitleMetrics = await page
+      .getByRole('heading', {level: 1, name: /Sterling Place Library/i})
+      .evaluate(el => {
+        const style = window.getComputedStyle(el);
+        return {
+          fontSize: Number.parseFloat(style.fontSize),
+          lineHeight: Number.parseFloat(style.lineHeight),
+          paddingBottom: Number.parseFloat(style.paddingBottom),
+        };
+      });
+    expect(libraryTitleMetrics.lineHeight).toBeGreaterThanOrEqual(
+      libraryTitleMetrics.fontSize * 1.22,
+    );
+    expect(libraryTitleMetrics.paddingBottom).toBeGreaterThan(0);
+    await page.setViewportSize(desktopViewport);
+
+    // WCAG 2.1 AA audit on overhauled Library Overview
+    const overviewAxe = await new AxeBuilder({page})
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(
+      overviewAxe.violations.filter(
+        v => v.impact === 'critical' || v.impact === 'serious',
+      ),
+    ).toEqual([]);
+
+    // Clicking an author in TopAuthorsCard jumps to All Books with inline Active Filter Chip (no modal popup!)
+    await page.getByTestId('top-author-row-italo calvino').click();
+    await expect(page).toHaveURL(
+      new RegExp(`/library/${libraryId}/collection\\?author=`),
+    );
+    await expect(
+      page.getByTestId('collection-status-filter-row'),
+    ).toBeVisible();
+    await expect(page.getByTestId('active-chip-author')).toBeVisible();
+    await expect(
+      page.getByRole('dialog', {name: /Filter & Sort Collection/i}),
+    ).toHaveCount(0);
+
+    // Dismiss inline author chip and return to Overview
+    await page.getByTestId('active-chip-author').click();
+    await page.getByRole('tab', {name: /Overview/i}).click();
     await expect(page).toHaveURL(new RegExp(`/library/${libraryId}$`));
     await expect(
       page.getByRole('heading', {name: /Invisible Cities/i}).first(),
@@ -146,10 +276,68 @@ test.describe('Core reader journeys & non-admin Shelf Care', () => {
     ).toBeVisible();
 
     // 2b. Inline 1-tap quick star rating auto-promotes unset book to Finished, plus write & edit own note
-    await page.getByRole('button', {name: 'Rate 5 out of 5 stars'}).click();
+    await Promise.all([
+      page.waitForResponse(
+        res =>
+          res.url().includes('/trpc/') &&
+          res.request().method() === 'POST' &&
+          res.ok(),
+      ),
+      page.getByRole('button', {name: 'Rate 5 out of 5 stars'}).click(),
+    ]);
     await expect(
       page.getByTestId('reading-status-pill-finished'),
     ).toHaveAttribute('aria-pressed', 'true');
+
+    // Navigate via SPA link to Reading Room on mobile (390x844) to verify SuggestedNextReadsCard ("1 / 2" stepper)
+    await page.setViewportSize({width: 390, height: 844});
+    await page.getByRole('link', {name: 'book(ish) — Home'}).click();
+    await expect(page).toHaveURL(/\/$/);
+    const suggestedCard = page.getByTestId('suggested-next-reads-card');
+    await expect(suggestedCard).toBeVisible();
+    const eyebrowBox = await suggestedCard
+      .getByText('Suggested Next Reads')
+      .boundingBox();
+    const refreshBtnBox = await suggestedCard
+      .getByRole('button', {name: 'Refresh book suggestions'})
+      .boundingBox();
+    const tablistOverflow = await suggestedCard
+      .getByRole('tablist', {name: 'Filter book suggestions'})
+      .evaluate(el => el.scrollWidth - el.clientWidth);
+    const stepIndicatorBox = await page
+      .getByTestId('suggestions-step-indicator')
+      .boundingBox();
+
+    expect(eyebrowBox).not.toBeNull();
+    expect(refreshBtnBox).not.toBeNull();
+    expect(stepIndicatorBox).not.toBeNull();
+    // Refresh button sits cleanly on Row 1 directly opposite Suggested Next Reads
+    expect(
+      Math.abs(
+        eyebrowBox!.y +
+          eyebrowBox!.height / 2 -
+          (refreshBtnBox!.y + refreshBtnBox!.height / 2),
+      ),
+    ).toBeLessThanOrEqual(10);
+    // All 4 category tabs fit visibly without horizontal clipping
+    expect(tablistOverflow).toBeLessThanOrEqual(1);
+    // Step indicator ("1 / 2") stays on a single horizontal line
+    expect(stepIndicatorBox!.height).toBeLessThanOrEqual(26);
+
+    const readingMobileAxe = await new AxeBuilder({page})
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(
+      readingMobileAxe.violations.filter(
+        v => v.impact === 'critical' || v.impact === 'serious',
+      ),
+    ).toEqual([]);
+
+    await page.setViewportSize(desktopViewport);
+    await page.goBack();
+    await expect(
+      page.getByTestId('book-details-desktop-monograph'),
+    ).toBeVisible();
 
     await page.getByTestId('write-review-btn').click();
     await page

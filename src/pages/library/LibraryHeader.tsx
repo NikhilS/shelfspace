@@ -90,6 +90,27 @@ export function LibraryHeader({
         ? Math.max(books.length, library.bookCount)
         : books.length;
 
+  const readBookCount = useMemo(
+    () => books.filter(b => b.readingStatus === 'finished').length,
+    [books],
+  );
+
+  const collaboratorCount = useMemo(() => {
+    if (typeof library.collaboratorCount === 'number') {
+      return library.collaboratorCount;
+    }
+    if (library.collaboratorEmails) {
+      return library.collaboratorEmails.length;
+    }
+    if (library.access) {
+      return Math.max(
+        0,
+        Object.values(library.access).filter(r => r !== 'owner').length,
+      );
+    }
+    return 0;
+  }, [library.access, library.collaboratorCount, library.collaboratorEmails]);
+
   const availableCoverCount = useMemo(() => {
     const loadedCovers = countPlausibleBookCovers(books);
     const totalBooks = library.bookCount ?? books.length;
@@ -167,9 +188,9 @@ export function LibraryHeader({
         <Link
           to="/"
           onClick={prepareReturnFromLibraryTransition}
-          className="pointer-events-auto inline-flex items-center gap-1.5 font-label-caps-sm text-label-caps-sm sm:text-xs font-sans font-medium px-3 py-1.5 rounded-lg transition-all backdrop-blur-md shadow-2xs border text-white/95 hover:text-white bg-black/50 hover:bg-black/70 border-white/20"
+          className="pointer-events-auto inline-flex items-center gap-1.5 min-h-[36px] font-label-caps-sm text-label-caps-sm sm:text-xs font-sans font-medium px-3.5 py-1.5 rounded-lg transition-all backdrop-blur-md shadow-2xs border text-white/95 hover:text-white bg-black/50 hover:bg-black/70 border-white/20"
         >
-          <ArrowLeft className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+          <ArrowLeft className="w-3.5 h-3.5" />
           <span>Reading Room</span>
         </Link>
       </m.div>
@@ -183,7 +204,7 @@ export function LibraryHeader({
         >
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-1 sm:mb-1.5 max-w-full sm:max-w-[72%]">
             <h1
-              className="font-display text-2xl sm:text-4xl md:text-[42px] font-bold tracking-tight line-clamp-1 sm:line-clamp-2 break-words leading-[1.1] text-on-surface text-balance"
+              className="font-display text-2xl sm:text-4xl md:text-[42px] font-bold tracking-tight line-clamp-2 break-words leading-[1.24] sm:leading-[1.2] pb-[0.06em] text-on-surface text-balance"
               title={library.name}
             >
               {toTitleCase(library.name)}
@@ -203,9 +224,12 @@ export function LibraryHeader({
             <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
               <p className="font-mono tabular-nums text-label-caps-sm sm:text-label-caps uppercase tracking-wider text-on-surface-variant">
                 {`${displayVolumeCount} ${displayVolumeCount === 1 ? 'book' : 'books'}`}
+                {readBookCount > 0 ? ` • ${readBookCount} read` : ''}
                 {' • '}
                 {isOwner
-                  ? 'Owned by you'
+                  ? collaboratorCount > 0
+                    ? `Shared with ${collaboratorCount}`
+                    : 'Owned by you'
                   : `Shared by ${toTitleCase(library.ownerName)}`}
               </p>
               {isSyncing && (
@@ -240,7 +264,7 @@ export function LibraryHeader({
                         ? 'Composing cover art…'
                         : `Hero style: ${selectedDescriptor.label}`
                   }
-                  className={`h-7 sm:h-8 px-2.5 rounded-lg border backdrop-blur-sm text-xs font-sans font-medium flex items-center gap-1.5 shadow-2xs whitespace-nowrap disabled:opacity-50 ${controlSurfaceClasses}`}
+                  className={`h-8 px-2.5 sm:px-3 rounded-lg border backdrop-blur-sm text-xs font-sans font-medium flex items-center gap-1.5 shadow-2xs whitespace-nowrap disabled:opacity-50 ${controlSurfaceClasses}`}
                 >
                   <Palette className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden sm:inline">
@@ -259,18 +283,18 @@ export function LibraryHeader({
                   size="icon"
                   onClick={!isRefreshDisabled ? shuffleHandler : undefined}
                   disabled={isRefreshDisabled}
-                  className={`flex items-center justify-center transition-colors w-7 h-7 sm:w-8 sm:h-8 rounded-lg border backdrop-blur-sm disabled:opacity-50 shadow-2xs ${controlSurfaceClasses}`}
+                  className={`flex items-center justify-center transition-colors w-8 h-8 rounded-lg border backdrop-blur-sm disabled:opacity-50 shadow-2xs ${controlSurfaceClasses}`}
                   title={refreshTitle}
                   aria-label={refreshLabel}
                 >
                   {useRefreshSpinnerIcon ? (
                     <RefreshCw
-                      className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${
+                      className={`w-3.5 h-3.5 ${
                         isRefreshingHero ? 'animate-spin' : ''
                       }`}
                     />
                   ) : (
-                    <Shuffle className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                    <Shuffle className="w-3.5 h-3.5" />
                   )}
                 </Button>
               )}
@@ -286,9 +310,9 @@ export function LibraryHeader({
                 aria-expanded={isHeroLightboxOpen}
                 aria-label="Expand Hero Artwork"
                 title="View full hero artwork"
-                className={`flex items-center justify-center transition-colors w-7 h-7 sm:w-8 sm:h-8 rounded-lg border backdrop-blur-sm shadow-2xs ${controlSurfaceClasses}`}
+                className={`flex items-center justify-center transition-colors w-8 h-8 rounded-lg border backdrop-blur-sm shadow-2xs ${controlSurfaceClasses}`}
               >
-                <Maximize2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                <Maximize2 className="w-3.5 h-3.5" />
               </Button>
             </div>
           </div>

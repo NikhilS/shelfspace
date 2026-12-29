@@ -44,7 +44,7 @@ vi.mock('../../lib/trpc', () => ({
   },
 }));
 
-describe('LibraryOverview - Three-Tier Information Hierarchy', () => {
+describe('LibraryOverview - Curated Shelf Monograph Hierarchy', () => {
   const mockLibrary: Library = {
     id: 'lib-1',
     name: 'Philosophy & Fiction',
@@ -82,27 +82,32 @@ describe('LibraryOverview - Three-Tier Information Hierarchy', () => {
       addedAt: '2024-01-02',
       coverUrl: 'https://example.com/meditations.jpg',
     },
+    {
+      id: 'b3',
+      title: 'Neuromancer',
+      author: 'William Gibson',
+      libraryId: 'lib-1',
+      primaryGenre: 'Science Fiction',
+      synopsis:
+        'The seminal cyberpunk vision that defined cyberspace and artificial intelligence.',
+      readingStatus: 'unset',
+      addedAt: '2024-01-03',
+      coverUrl: 'https://example.com/neuromancer.jpg',
+    },
   ];
 
   const defaultProps = {
     books: mockBooks,
     library: mockLibrary,
     user: mockUser,
-    pickOfTheDay: {
-      title: 'Neuromancer',
-      author: 'William Gibson',
-      reason: 'The seminal cyberpunk vision that defined digital space.',
-    },
-    isGeneratingPick: false,
-    generateNewPick: vi.fn(),
     setCurrentTab: vi.fn(),
     setFilterGenre: vi.fn(),
-    setIsFiltersOpen: vi.fn(),
     selectGenreAndGoToCollection: vi.fn(),
-    pickError: null,
+    selectStatusAndGoToCollection: vi.fn(),
+    selectAuthorAndGoToCollection: vi.fn(),
   };
 
-  it('renders Tier 1, Tier 2, and Tier 3 in strict hierarchical DOM order', () => {
+  it('renders Shelf Reading Ledger, Pulse & Spotlight, Collection Signature, Recent Acquisitions, and Explore Perspectives in order', () => {
     const {container} = render(
       <MemoryRouter>
         <LibraryOverview {...defaultProps} />
@@ -110,72 +115,78 @@ describe('LibraryOverview - Three-Tier Information Hierarchy', () => {
     );
 
     const sections = Array.from(container.querySelectorAll('section'));
-    const sectionLabels = sections.map(s => s.getAttribute('aria-label'));
+    const sectionLabels = sections
+      .map(s => s.getAttribute('aria-label'))
+      .filter(Boolean);
 
-    // Expected order:
-    // 0: Tier 1 - Reading Pulse and Categories
-    // 1: Tier 2 - Recent Acquisitions (On the Shelves)
-    // 2: Tier 3 - Explore Collection Visualizers (Timeline, World Map, Constellation)
     expect(sectionLabels).toEqual([
-      'Reading Pulse and Categories',
+      'Shelf reading progress',
+      'Shelf reading pulse and spotlight',
+      'Waiting on this shelf spotlight',
+      'Collection signature',
       'Recent Acquisitions',
       'Explore Collection Visualizers',
     ]);
   });
 
-  it('shows Reading Pulse in Tier 1 with Currently Reading above Top Categories when a volume is actively being read', () => {
+  it('shows Reading Pulse & Shelf Spotlight with CurrentlyReadingCard and ShelfUnreadSpotlightCard above Collection Signature', () => {
     render(
       <MemoryRouter>
         <LibraryOverview {...defaultProps} />
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Reading Pulse')).toBeInTheDocument();
-    const currentlyReadingCard = screen.getByTestId('currently-reading-card');
-    const topCategoriesHeading = screen.getByText('Top Categories');
-    expect(currentlyReadingCard).toBeInTheDocument();
-    expect(topCategoriesHeading).toBeInTheDocument();
     expect(
-      currentlyReadingCard.compareDocumentPosition(topCategoriesHeading) &
+      screen.getByText('Reading Pulse & Shelf Spotlight'),
+    ).toBeInTheDocument();
+    const currentlyReadingCard = screen.getByTestId('currently-reading-card');
+    const spotlightCard = screen.getByTestId('shelf-unread-spotlight-card');
+    const signatureHeading = screen.getByText('Collection Signature');
+    expect(currentlyReadingCard).toBeInTheDocument();
+    expect(spotlightCard).toBeInTheDocument();
+    expect(signatureHeading).toBeInTheDocument();
+    expect(
+      currentlyReadingCard.compareDocumentPosition(signatureHeading) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
       screen.getAllByText('Klara and the Sun').length,
     ).toBeGreaterThanOrEqual(1);
-    expect(
-      screen.getByText(
-        /The seminal cyberpunk vision that defined digital space/i,
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getAllByText('Neuromancer').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByTestId('top-authors-card')).toBeInTheDocument();
   });
 
-  it('shows Curator Spotlight in Tier 1 when no volumes are in progress', () => {
-    const noReadingBooks = mockBooks.map(b => ({
-      ...b,
-      readingStatus: 'finished' as const,
-    }));
+  it('shows Shelf Spotlight when no books are actively being read', () => {
+    const noReadingBooks = mockBooks.map(b =>
+      b.readingStatus === 'reading'
+        ? {...b, readingStatus: 'unset' as const}
+        : b,
+    );
     render(
       <MemoryRouter>
         <LibraryOverview {...defaultProps} books={noReadingBooks} />
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("Curator's Spotlight")).toBeInTheDocument();
+    expect(screen.getByText('Shelf Spotlight')).toBeInTheDocument();
+    expect(
+      screen.getByTestId('shelf-unread-spotlight-card'),
+    ).toBeInTheDocument();
   });
 
-  it('renders On the Shelves (Tier 2) with recent book covers and browse link', () => {
+  it('renders Recently Shelved with unboxed recent book covers and browse link', () => {
     render(
       <MemoryRouter>
         <LibraryOverview {...defaultProps} />
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('On the Shelves')).toBeInTheDocument();
-    expect(screen.getByText('Browse All 2 Books')).toBeInTheDocument();
-    expect(screen.getByText('Meditations')).toBeInTheDocument();
+    expect(screen.getByText('Recently Shelved')).toBeInTheDocument();
+    expect(screen.getByText('Browse All 3 Books')).toBeInTheDocument();
+    expect(screen.getAllByText('Meditations').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('renders Explore The Collection (Tier 3) with Timeline, World Map, Constellation, and Have You Read It? links', () => {
+  it('renders Explore The Collection with Timeline, World Map, Constellation, and Have You Read It? links', () => {
     render(
       <MemoryRouter>
         <LibraryOverview {...defaultProps} />
@@ -186,31 +197,32 @@ describe('LibraryOverview - Three-Tier Information Hierarchy', () => {
     expect(screen.getByText('Historical Timeline')).toBeInTheDocument();
     expect(screen.getByText('Literary World Map')).toBeInTheDocument();
     expect(screen.getByText('Thematic Constellations')).toBeInTheDocument();
-    expect(screen.getByText('Have You Read It?')).toBeInTheDocument();
-    expect(screen.getByText('1 Unread')).toBeInTheDocument();
+    expect(
+      screen.getAllByText('Have You Read It?').length,
+    ).toBeGreaterThanOrEqual(1);
   });
 
   it('renders the unified swipeable CurrentlyReadingCard when multiple books in the library are being read', () => {
-    const setCurrentTab = vi.fn();
+    const selectStatusAndGoToCollection = vi.fn();
     const multiReadingBooks: Book[] = [
       ...mockBooks,
       {
-        id: 'b3',
+        id: 'b4',
         title: 'The Left Hand of Darkness',
         author: 'Ursula K. Le Guin',
         libraryId: 'lib-1',
         primaryGenre: 'Science Fiction',
         readingStatus: 'reading',
-        addedAt: '2024-01-03',
+        addedAt: '2024-01-04',
       },
       {
-        id: 'b4',
+        id: 'b5',
         title: 'Invisible Cities',
         author: 'Italo Calvino',
         libraryId: 'lib-1',
         primaryGenre: 'Fiction',
         readingStatus: 'reading',
-        addedAt: '2024-01-04',
+        addedAt: '2024-01-05',
       },
     ];
 
@@ -219,7 +231,7 @@ describe('LibraryOverview - Three-Tier Information Hierarchy', () => {
         <LibraryOverview
           {...defaultProps}
           books={multiReadingBooks}
-          setCurrentTab={setCurrentTab}
+          selectStatusAndGoToCollection={selectStatusAndGoToCollection}
         />
       </MemoryRouter>,
     );
@@ -229,27 +241,28 @@ describe('LibraryOverview - Three-Tier Information Hierarchy', () => {
     expect(
       screen.getByTestId('currently-reading-step-indicator'),
     ).toHaveTextContent('1 / 3');
-    // Redundant library provenance label is hidden inside LibraryOverview
     expect(
       screen.queryByText(/In Philosophy & Fiction/i),
     ).not.toBeInTheDocument();
 
-    // View All switches to the library's collection tab
     const viewAllBtn = screen.getByTestId('currently-reading-view-all');
     expect(viewAllBtn).toHaveTextContent('View All (3)');
     viewAllBtn.click();
-    expect(setCurrentTab).toHaveBeenCalledWith('collection');
+    expect(selectStatusAndGoToCollection).toHaveBeenCalledWith('reading');
   });
 
-  it('renders the warm empty state with BookshelfBookendsIllustration and single CTA when library has 0 books', () => {
+  it('renders the 3-path Empty Library Cataloging Atelier when library has 0 books', () => {
     render(
       <MemoryRouter>
         <LibraryOverview {...defaultProps} books={[]} />
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Ready for Its First Book')).toBeInTheDocument();
+    expect(screen.getByTestId('empty-library-atelier')).toBeInTheDocument();
+    expect(screen.getByText('Ready for Its First Books')).toBeInTheDocument();
     expect(screen.getByText('Add Your First Book')).toBeInTheDocument();
-    expect(screen.queryByText('Browse Empty Shelves')).not.toBeInTheDocument();
+    expect(screen.getByText('Snap a Bookshelf Photo')).toBeInTheDocument();
+    expect(screen.getByText('Search or Scan ISBN')).toBeInTheDocument();
+    expect(screen.getByText('Import CSV or Goodreads')).toBeInTheDocument();
   });
 });

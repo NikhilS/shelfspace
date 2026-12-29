@@ -777,9 +777,14 @@ export function WorldMapLibreStage({
 
         {/* Empty State Overlay */}
         {filteredCountryPins.length === 0 && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center text-center p-6 sm:p-8 bg-surface/78 backdrop-blur-[1px]">
-            <CartographyCompassIllustration className="mb-3" />
-            <h4 className="font-display text-lg font-semibold text-on-surface text-balance">
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center text-center p-6 sm:p-8 bg-surface/82 backdrop-blur-[2px]">
+            <div className="w-32 h-24 rounded-2xl bg-surface-container-low/85 border border-outline-variant/50 flex items-center justify-center mb-3.5 shadow-2xs">
+              <CartographyCompassIllustration className="w-28 h-20" />
+            </div>
+            <span className="metadata-eyebrow text-tertiary mb-1">
+              Literary Cartography
+            </span>
+            <h4 className="font-display text-lg font-bold tracking-tight text-on-surface text-balance">
               {hasActiveFilter
                 ? 'No Places Match Your Filters'
                 : 'No Places Mapped Yet'}

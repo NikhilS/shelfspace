@@ -34,7 +34,6 @@ import {getAccessFromLibrary} from '../lib/permissions';
 import {purgeRevokedLibraryCache} from '../lib/libraryCacheEviction';
 import {useBookFilters} from '../hooks/useBookFilters';
 import {useSelection} from '../hooks/useSelection';
-import {usePickOfTheDay} from '../hooks/usePickOfTheDay';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {useLibraryEnrichment} from '../hooks/useLibraryEnrichment';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
@@ -99,13 +98,6 @@ export function LibraryView() {
 
   // Selection logic
   const selection = useSelection(id, user?.uid);
-
-  // Pick of the Day logic (scoped per library so libraries never collide on a shared 24h cache key)
-  const picker = usePickOfTheDay(
-    books,
-    filters.currentTab,
-    id ? `library-${id}` : 'library',
-  );
 
   // Local state for modals and UI
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
@@ -692,16 +684,19 @@ export function LibraryView() {
                       books={books}
                       library={library}
                       user={user}
-                      pickOfTheDay={picker.pickOfTheDay}
-                      isGeneratingPick={picker.isGeneratingPick}
-                      generateNewPick={picker.generateNewPick}
+                      canEdit={canEdit}
                       setCurrentTab={filters.setCurrentTab}
                       setFilterGenre={filters.setFilterGenre}
                       setIsFiltersOpen={filters.setIsFiltersOpen}
                       selectGenreAndGoToCollection={
                         filters.selectGenreAndGoToCollection
                       }
-                      pickError={picker.error}
+                      selectStatusAndGoToCollection={
+                        filters.selectStatusAndGoToCollection
+                      }
+                      selectAuthorAndGoToCollection={
+                        filters.selectAuthorAndGoToCollection
+                      }
                       onAddBook={() => isOnline && setIsQuickAddOpen(true)}
                     />
                   )}
@@ -727,6 +722,9 @@ export function LibraryView() {
                       setViewMode={filters.setViewMode}
                       isFiltersOpen={filters.isFiltersOpen}
                       setIsFiltersOpen={filters.setIsFiltersOpen}
+                      filterStatus={filters.filterStatus}
+                      setFilterStatus={filters.setFilterStatus}
+                      statusCounts={filters.statusCounts}
                       filterGenre={filters.filterGenre}
                       setFilterGenre={filters.setFilterGenre}
                       filterSubgenre={filters.filterSubgenre}
@@ -845,6 +843,9 @@ export function LibraryView() {
               selectedCount={selection.selectedBooks.size}
               onClear={selection.clearSelection}
               onStatusChange={selection.handleBulkStatusChange}
+              onDeleteSelected={
+                isOnline ? () => void selection.handleBulkDelete() : undefined
+              }
             />
           )}
         </div>

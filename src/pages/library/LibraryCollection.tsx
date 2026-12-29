@@ -11,7 +11,11 @@ import {
 } from 'lucide-react';
 import {LibraryShelf} from './LibraryShelf';
 import {type Book} from '../../types';
-import {type SortOption} from '../../hooks/useBookFilters';
+import {
+  type BookStatusFilter,
+  type SortOption,
+} from '../../hooks/useBookFilters';
+import {toTitleCase} from '../../lib/utils';
 import {type User} from 'firebase/auth';
 import {type NavigateFunction} from 'react-router-dom';
 import {Input} from '../../components/ui/input';
@@ -52,6 +56,16 @@ interface LibraryCollectionProps {
   setViewMode: (mode: 'standard' | 'table') => void;
   isFiltersOpen: boolean;
   setIsFiltersOpen: (open: boolean) => void;
+  filterStatus?: BookStatusFilter;
+  setFilterStatus?: (status: BookStatusFilter) => void;
+  statusCounts?: {
+    all: number;
+    unread: number;
+    want_to_read: number;
+    reading: number;
+    finished: number;
+    abandoned: number;
+  };
   filterGenre: string;
   setFilterGenre: (genre: string) => void;
   filterSubgenre?: string;
@@ -95,6 +109,9 @@ export function LibraryCollection({
   setViewMode,
   isFiltersOpen,
   setIsFiltersOpen,
+  filterStatus = '',
+  setFilterStatus,
+  statusCounts,
   filterGenre,
   setFilterGenre,
   filterSubgenre,
@@ -125,6 +142,7 @@ export function LibraryCollection({
   disablePaddingTop = false,
 }: LibraryCollectionProps) {
   const hasActiveFilters = Boolean(
+    filterStatus ||
     filterGenre ||
     filterSubgenre ||
     filterAuthor ||
@@ -133,10 +151,45 @@ export function LibraryCollection({
   );
 
   const activeFilterCount =
+    (filterStatus ? 1 : 0) +
     (filterGenre ? 1 : 0) +
     (filterSubgenre ? 1 : 0) +
     (filterAuthor ? 1 : 0) +
     (filterYearMin || filterYearMax ? 1 : 0);
+
+  const statusFilterOptions = useMemo(() => {
+    const base: Array<{
+      value: BookStatusFilter;
+      label: string;
+      count?: number;
+    }> = [
+      {value: '', label: 'All Books', count: statusCounts?.all},
+      {value: 'unread', label: 'Unread', count: statusCounts?.unread},
+      {
+        value: 'want_to_read',
+        label: 'Want to Read',
+        count: statusCounts?.want_to_read,
+      },
+      {value: 'reading', label: 'Reading', count: statusCounts?.reading},
+      {value: 'finished', label: 'Read', count: statusCounts?.finished},
+    ];
+    if ((statusCounts?.abandoned ?? 0) > 0 || filterStatus === 'abandoned') {
+      base.push({
+        value: 'abandoned',
+        label: 'Abandoned',
+        count: statusCounts?.abandoned,
+      });
+    }
+    return base;
+  }, [statusCounts, filterStatus]);
+
+  const statusFilterLabelMap: Record<Exclude<BookStatusFilter, ''>, string> = {
+    unread: 'Unread',
+    want_to_read: 'Want to Read',
+    reading: 'Currently Reading',
+    finished: 'Read',
+    abandoned: 'Abandoned',
+  };
 
   const quickGenres = useMemo(() => {
     return availableGenres.slice(0, 8);
@@ -153,6 +206,52 @@ export function LibraryCollection({
       >
         <div className="bento-card p-3 sm:p-4 flex flex-col gap-3">
           {headerSlot}
+
+          {/* Library-level Reading Status Filter Pills (when not using ReadingRoomView's custom headerSlot) */}
+          {!headerSlot && setFilterStatus && user && books.length > 0 && (
+            <div
+              data-testid="collection-status-filter-row"
+              role="group"
+              aria-label="Filter shelf by reading status"
+              className="pb-2.5 border-b border-outline-variant/50 flex items-center gap-1.5 overflow-x-auto hide-scrollbar"
+            >
+              {statusFilterOptions.map(option => {
+                const isSelected = filterStatus === option.value;
+                return (
+                  <button
+                    key={option.value || 'all'}
+                    type="button"
+                    data-testid={`collection-status-pill-${option.value || 'all'}`}
+                    aria-pressed={isSelected}
+                    onClick={() =>
+                      setFilterStatus(
+                        isSelected && option.value !== '' ? '' : option.value,
+                      )
+                    }
+                    className={`inline-flex items-center gap-1.5 px-3 min-h-[30px] rounded-lg text-xs font-sans whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                      isSelected
+                        ? 'bg-primary text-on-primary font-semibold shadow-2xs'
+                        : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container hover:text-on-surface border border-outline-variant/50'
+                    }`}
+                  >
+                    <span>{option.label}</span>
+                    {typeof option.count === 'number' && (
+                      <span
+                        className={`font-mono tabular-nums text-[11px] ${
+                          isSelected
+                            ? 'text-on-primary'
+                            : 'text-on-surface-variant'
+                        }`}
+                      >
+                        {option.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Main Controls Row: Unified Search, Filter/Sort Drawer, and View Mode */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
             {/* Search Input with clear button */}
@@ -303,6 +402,92 @@ export function LibraryCollection({
                   </Button>
                 );
               })}
+            </div>
+          )}
+
+          {/* Inline Active Filter Chips Bar (transparent, 1-tap dismissible without opening modal) */}
+          {hasActiveFilters && (
+            <div
+              data-testid="active-filter-chips"
+              className="pt-2 border-t border-outline-variant/45 flex flex-wrap items-center gap-1.5"
+            >
+              <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant mr-1">
+                Active:
+              </span>
+
+              {filterStatus && setFilterStatus && (
+                <button
+                  type="button"
+                  data-testid="active-chip-status"
+                  onClick={() => setFilterStatus('')}
+                  className="inline-flex items-center gap-1 px-2.5 min-h-[26px] rounded-md bg-tertiary/12 text-tertiary border border-tertiary/25 text-xs font-sans font-medium hover:bg-tertiary/18 transition-colors cursor-pointer"
+                >
+                  <span>Status: {statusFilterLabelMap[filterStatus]}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+
+              {filterGenre && (
+                <button
+                  type="button"
+                  data-testid="active-chip-genre"
+                  onClick={() => setFilterGenre('')}
+                  className="inline-flex items-center gap-1 px-2.5 min-h-[26px] rounded-md bg-tertiary/12 text-tertiary border border-tertiary/25 text-xs font-sans font-medium hover:bg-tertiary/18 transition-colors cursor-pointer"
+                >
+                  <span>Genre: {filterGenre}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+
+              {filterSubgenre && setFilterSubgenre && (
+                <button
+                  type="button"
+                  data-testid="active-chip-subgenre"
+                  onClick={() => setFilterSubgenre('')}
+                  className="inline-flex items-center gap-1 px-2.5 min-h-[26px] rounded-md bg-tertiary/12 text-tertiary border border-tertiary/25 text-xs font-sans font-medium hover:bg-tertiary/18 transition-colors cursor-pointer"
+                >
+                  <span>Subgenre: {filterSubgenre}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+
+              {filterAuthor && (
+                <button
+                  type="button"
+                  data-testid="active-chip-author"
+                  onClick={() => setFilterAuthor('')}
+                  className="inline-flex items-center gap-1 px-2.5 min-h-[26px] rounded-md bg-tertiary/12 text-tertiary border border-tertiary/25 text-xs font-sans font-medium hover:bg-tertiary/18 transition-colors cursor-pointer"
+                >
+                  <span>Author: {toTitleCase(filterAuthor)}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+
+              {(filterYearMin || filterYearMax) && (
+                <button
+                  type="button"
+                  data-testid="active-chip-year"
+                  onClick={() => {
+                    setFilterYearMin('');
+                    setFilterYearMax('');
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 min-h-[26px] rounded-md bg-tertiary/12 text-tertiary border border-tertiary/25 text-xs font-sans font-medium hover:bg-tertiary/18 transition-colors cursor-pointer"
+                >
+                  <span className="font-mono tabular-nums">
+                    Year: {filterYearMin || '…'}–{filterYearMax || '…'}
+                  </span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                data-testid="active-chips-clear-all"
+                onClick={clearFilters}
+                className="px-2 min-h-[26px] rounded-md text-xs font-sans font-semibold text-on-surface-variant hover:text-primary transition-colors cursor-pointer ml-1"
+              >
+                Clear all
+              </button>
             </div>
           )}
         </div>

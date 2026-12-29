@@ -7,7 +7,7 @@ export interface SpotIllustrationProps extends React.SVGProps<SVGSVGElement> {
 
 /**
  * 8. TidyShelfCheckIllustration
- * Neatly aligned book spines with a terracotta check seal for Shelf Care caught-up states.
+ * Architectural bookend, finely banded hardcover spines, and embossed Ex Libris check medallion.
  */
 export function TidyShelfCheckIllustration({
   className,
@@ -15,65 +15,117 @@ export function TidyShelfCheckIllustration({
 }: SpotIllustrationProps) {
   return (
     <svg
-      viewBox="0 0 80 64"
+      viewBox="0 0 120 88"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
-      className={cn('w-16 h-14 text-on-surface', className)}
+      className={cn('w-24 h-18 text-on-surface', className)}
       {...props}
     >
-      {/* Aligned spines */}
-      <rect
-        x="18"
-        y="16"
-        width="9"
-        height="32"
-        rx="1.5"
-        className="fill-surface stroke-current"
-        strokeWidth="1.5"
+      {/* Soft warm shelf plinth shadow */}
+      <ellipse
+        cx="60"
+        cy="74"
+        rx="44"
+        ry="6"
+        className="fill-tertiary/10 dark:fill-tertiary/18"
       />
-      <rect
-        x="29"
-        y="19"
-        width="9"
-        height="29"
-        rx="1.5"
-        className="fill-surface stroke-current"
+      {/* Left architectural brass/ink bookend */}
+      <path
+        d="M22 68V48C22 44.134 25.134 41 29 41H31V68"
+        className="fill-primary/10 stroke-current"
         strokeWidth="1.5"
+        strokeLinejoin="round"
       />
+      {/* Hardcover spines with foil bands */}
       <rect
-        x="40"
-        y="15"
-        width="10"
-        height="33"
-        rx="1.5"
+        x="31"
+        y="22"
+        width="12"
+        height="46"
+        rx="2"
         className="fill-surface stroke-current"
         strokeWidth="1.5"
       />
       <path
-        d="M13 48H62"
+        d="M34 30H40M34 60H40"
         stroke="currentColor"
-        strokeWidth="1.5"
+        strokeOpacity="0.38"
+        strokeWidth="1.3"
         strokeLinecap="round"
       />
-      {/* Warm terracotta check seal */}
-      <circle
-        cx="54"
-        cy="38"
-        r="10"
-        className="fill-surface stroke-tertiary"
-        strokeWidth="1.6"
-      />
-      <circle
-        cx="54"
-        cy="38"
-        r="7.5"
-        className="fill-tertiary/15 dark:fill-tertiary/24"
+      <rect
+        x="45"
+        y="27"
+        width="11"
+        height="41"
+        rx="2"
+        className="fill-tertiary/15 dark:fill-tertiary/25 stroke-tertiary"
+        strokeWidth="1.5"
       />
       <path
-        d="M50.2 38.2L52.8 40.8L58 35.5"
+        d="M48 34H53"
         className="stroke-tertiary"
-        strokeWidth="1.7"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      <rect
+        x="58"
+        y="20"
+        width="13"
+        height="48"
+        rx="2"
+        className="fill-surface stroke-current"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M61.5 28H67.5M61.5 59H67.5"
+        stroke="currentColor"
+        strokeOpacity="0.38"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+      <rect
+        x="73"
+        y="29"
+        width="11"
+        height="39"
+        rx="2"
+        className="fill-surface stroke-current"
+        strokeWidth="1.5"
+      />
+      {/* Shelf ledge & shadow lip */}
+      <path
+        d="M14 68H98"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+      />
+      <path
+        d="M22 72H90"
+        stroke="currentColor"
+        strokeOpacity="0.26"
+        strokeWidth="1.25"
+        strokeLinecap="round"
+      />
+      {/* Embossed Ex Libris terracotta check seal */}
+      <circle
+        cx="86"
+        cy="54"
+        r="14"
+        className="fill-surface stroke-tertiary"
+        strokeWidth="1.65"
+      />
+      <circle
+        cx="86"
+        cy="54"
+        r="10.5"
+        className="fill-tertiary/18 dark:fill-tertiary/28"
+      />
+      <path
+        d="M81 54.3L84.4 57.7L91.4 50.5"
+        className="stroke-tertiary"
+        strokeWidth="1.9"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -300,7 +352,7 @@ export function ShelfViewfinderIllustration({
 /**
  * 11. ExLibrisStampIllustration
  * Archival bookplate seal with a four-point terracotta star and monoline frame.
- * Used for CuratorPickCard empty/unavailable states and corner watermark.
+ * Used for SuggestedNextReadsCard and ShelfUnreadSpotlightCard empty/completed states.
  */
 export function ExLibrisStampIllustration({
   className,

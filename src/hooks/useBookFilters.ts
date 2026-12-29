@@ -15,6 +15,16 @@ import {getFirestoreTime} from '../lib/utils';
 import {CANONICAL_PRIMARY_GENRES} from '../constants/taxonomy';
 
 export type SortOption = 'added' | 'title' | 'author';
+export type BookStatusFilter =
+  '' | 'unread' | 'want_to_read' | 'reading' | 'finished' | 'abandoned';
+
+const VALID_STATUS_FILTERS = new Set<BookStatusFilter>([
+  'unread',
+  'want_to_read',
+  'reading',
+  'finished',
+  'abandoned',
+]);
 
 interface IndexedBookEntry {
   book: Book;
@@ -52,6 +62,12 @@ export function useBookFilters(books: Book[]) {
   const filterAuthor = searchParams.get('author') || '';
   const filterYearMin = searchParams.get('yearMin') || '';
   const filterYearMax = searchParams.get('yearMax') || '';
+  const rawStatusParam = (searchParams.get('status') || '') as BookStatusFilter;
+  const filterStatus: BookStatusFilter = VALID_STATUS_FILTERS.has(
+    rawStatusParam,
+  )
+    ? rawStatusParam
+    : '';
   const isFiltersOpen = searchParams.get('filters') === 'true';
 
   // Local input state for sub-16ms keystroke responsiveness, synced to URL after 300ms debounce
@@ -223,6 +239,26 @@ export function useBookFilters(books: Book[]) {
     return Array.from(displayAuthors).sort();
   }, [books]);
 
+  const statusCounts = useMemo(() => {
+    const counts = {
+      all: books.length,
+      unread: 0,
+      want_to_read: 0,
+      reading: 0,
+      finished: 0,
+      abandoned: 0,
+    };
+    for (let i = 0; i < books.length; i++) {
+      const s = books[i].readingStatus || 'unset';
+      if (s === 'unset') {
+        counts.unread += 1;
+      } else if (s in counts) {
+        counts[s as keyof typeof counts] += 1;
+      }
+    }
+    return counts;
+  }, [books]);
+
   const filteredIndexedBooks = useMemo(() => {
     const effectiveQuery = deferredSearchQuery.trim().toLowerCase();
     const foldedQuery = effectiveQuery
@@ -240,6 +276,17 @@ export function useBookFilters(books: Book[]) {
     const maxYearNum = filterYearMax ? parseInt(filterYearMax, 10) : null;
 
     return indexedBooks.filter(entry => {
+      if (filterStatus) {
+        const bookStatus = entry.book.readingStatus || 'unset';
+        if (filterStatus === 'unread') {
+          if (bookStatus !== 'unset') {
+            return false;
+          }
+        } else if (bookStatus !== filterStatus) {
+          return false;
+        }
+      }
+
       if (effectiveQuery) {
         const titleMatch = entry.titleLower.includes(effectiveQuery);
         const authorMatch =
@@ -303,6 +350,7 @@ export function useBookFilters(books: Book[]) {
   }, [
     indexedBooks,
     deferredSearchQuery,
+    filterStatus,
     filterGenre,
     filterSubgenre,
     filterAuthor,
@@ -415,14 +463,53 @@ export function useBookFilters(books: Book[]) {
       } else {
         params.delete('subgenre');
       }
+      params.delete('filters');
       if (!id) {
         params.set('tab', 'collection');
         setSearchParams(params, {replace: true});
         return;
       }
-      params.set('filters', 'true');
       params.delete('tab');
-      void navigate(`/library/${id}/collection?${params.toString()}`);
+      const query = params.toString();
+      void navigate(`/library/${id}/collection${query ? `?${query}` : ''}`);
+    },
+    filterStatus,
+    setFilterStatus: (status: BookStatusFilter) =>
+      setSearchParamsValue('status', status || null),
+    statusCounts,
+    selectStatusAndGoToCollection: (status: BookStatusFilter) => {
+      const params = new URLSearchParams(searchParams);
+      if (status) {
+        params.set('status', status);
+      } else {
+        params.delete('status');
+      }
+      params.delete('filters');
+      if (!id) {
+        params.set('tab', 'collection');
+        setSearchParams(params, {replace: true});
+        return;
+      }
+      params.delete('tab');
+      const query = params.toString();
+      void navigate(`/library/${id}/collection${query ? `?${query}` : ''}`);
+    },
+    selectAuthorAndGoToCollection: (author: string) => {
+      const params = new URLSearchParams(searchParams);
+      if (author) {
+        params.set('author', author);
+      } else {
+        params.delete('author');
+      }
+      params.delete('filters');
+      if (!id) {
+        params.set('tab', 'collection');
+        setSearchParams(params, {replace: true});
+        return;
+      }
+      params.delete('tab');
+      const query = params.toString();
+      void navigate(`/library/${id}/collection${query ? `?${query}` : ''}`);
     },
     filterAuthor,
     setFilterAuthor: (author: string) => setSearchParamsValue('author', author),
@@ -443,6 +530,7 @@ export function useBookFilters(books: Book[]) {
         prev => {
           const next = new URLSearchParams(prev);
           next.delete('q');
+          next.delete('status');
           next.delete('genre');
           next.delete('subgenre');
           next.delete('author');

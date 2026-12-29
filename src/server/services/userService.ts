@@ -21,6 +21,7 @@ export interface StoredUserProfileWritePayload {
   displayName?: string;
   photoURL?: string;
   dismissedRecommendations?: DismissedRecommendationEntry[];
+  onboardingCompletedAt?: string | null;
   createdAt?: unknown;
   updatedAt: unknown;
   [key: string]: unknown;
@@ -33,6 +34,7 @@ export const userProfileConverter = {
     displayName?: string;
     photoURL?: string;
     dismissedRecommendations?: DismissedRecommendationEntry[];
+    onboardingCompletedAt?: string | null;
   }): StoredUserProfileWritePayload {
     const payload: StoredUserProfileWritePayload = {
       uid: user.uid,
@@ -41,6 +43,9 @@ export const userProfileConverter = {
       photoURL: user.photoURL || '',
       ...(user.dismissedRecommendations
         ? {dismissedRecommendations: user.dismissedRecommendations}
+        : {}),
+      ...(user.onboardingCompletedAt !== undefined
+        ? {onboardingCompletedAt: user.onboardingCompletedAt}
         : {}),
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
@@ -95,6 +100,26 @@ export const userProfileConverter = {
     return payload;
   },
 
+  toOnboardingCompletedUpdatePayload(
+    uid: string,
+    onboardingCompletedAt: string,
+  ): StoredUserProfileWritePayload {
+    const payload: StoredUserProfileWritePayload = {
+      onboardingCompletedAt,
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+    validateFirestoreWritePayload(
+      storedUserProfileDocSchema.partial(),
+      payload,
+      {
+        entity: 'StoredUserProfileDoc',
+        documentPath: `/users/${uid}`,
+        operation: 'update',
+      },
+    );
+    return payload;
+  },
+
   fromFirestore(uid: string, raw: Record<string, unknown>): UserProfile {
     const createdAt = normalizeFirestoreTimestamp(raw.createdAt);
     const updatedAt = normalizeFirestoreTimestamp(raw.updatedAt);
@@ -122,6 +147,18 @@ export const userProfileConverter = {
       candidate.dismissedRecommendations = raw.dismissedRecommendations;
     } else {
       delete candidate.dismissedRecommendations;
+    }
+    if (raw.onboardingCompletedAt === null) {
+      candidate.onboardingCompletedAt = null;
+    } else {
+      const normalizedOnboarding = normalizeFirestoreTimestamp(
+        raw.onboardingCompletedAt,
+      );
+      if (normalizedOnboarding !== undefined) {
+        candidate.onboardingCompletedAt = normalizedOnboarding;
+      } else {
+        delete candidate.onboardingCompletedAt;
+      }
     }
     if (createdAt !== undefined) {
       candidate.createdAt = createdAt;
@@ -262,4 +299,59 @@ export async function addDismissedRecommendation(
     );
     return nextList;
   });
+}
+
+/**
+ * Marks the first-time Welcome Showcase onboarding tour complete on `/users/{uid}`.
+ */
+export async function completeUserOnboarding(user: {
+  uid: string;
+  email?: string;
+  displayName?: string;
+  photoURL?: string;
+}): Promise<{success: true; onboardingCompletedAt: string}> {
+  const completedAt = new Date().toISOString();
+  if (!user?.uid) {
+    return {success: true, onboardingCompletedAt: completedAt};
+  }
+
+  try {
+    const db = getAdminDb();
+    const userRef = db.collection('users').doc(user.uid);
+    const snap = await userRef.get();
+
+    if (!snap.exists) {
+      await userRef.set(
+        userProfileConverter.toCreatePayload({
+          uid: user.uid,
+          email: user.email,
+          displayName: user.displayName,
+          photoURL: user.photoURL,
+          onboardingCompletedAt: completedAt,
+        }),
+      );
+    } else {
+      const raw = (snap.data() || {}) as Record<string, unknown>;
+      const existing = normalizeFirestoreTimestamp(raw.onboardingCompletedAt);
+      if (existing) {
+        return {success: true, onboardingCompletedAt: existing};
+      }
+      await userRef.update(
+        userProfileConverter.toOnboardingCompletedUpdatePayload(
+          user.uid,
+          completedAt,
+        ),
+      );
+    }
+  } catch (err: unknown) {
+    if (err instanceof SchemaValidationError) {
+      throw err;
+    }
+    serverLogger.warn(
+      {err: formatFirestoreAdminError(err)},
+      '[UserService] completeOnboarding error:',
+    );
+  }
+
+  return {success: true, onboardingCompletedAt: completedAt};
 }

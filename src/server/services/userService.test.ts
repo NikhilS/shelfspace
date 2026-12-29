@@ -1,5 +1,9 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {syncUserProfile, getUserProfile} from './userService';
+import {
+  completeUserOnboarding,
+  syncUserProfile,
+  getUserProfile,
+} from './userService';
 import {getAdminDb} from './firebaseAdmin';
 
 vi.mock('./firebaseAdmin', () => ({
@@ -79,5 +83,69 @@ describe('UserService unit suite', () => {
 
     getMock.mockRejectedValueOnce(new Error('Read error'));
     expect(await getUserProfile('u-1')).toBeNull();
+  });
+
+  it('marks onboarding completed idempotently and normalizes onboardingCompletedAt on read', async () => {
+    expect(await completeUserOnboarding({uid: ''})).toMatchObject({
+      success: true,
+    });
+
+    // New user document created with onboardingCompletedAt
+    getMock.mockResolvedValueOnce({exists: false});
+    const createdRes = await completeUserOnboarding({
+      uid: 'u-new',
+      email: 'new@example.com',
+      displayName: 'New Reader',
+    });
+    expect(createdRes.success).toBe(true);
+    expect(typeof createdRes.onboardingCompletedAt).toBe('string');
+    expect(setMock).toHaveBeenCalledTimes(1);
+    expect(setMock.mock.calls[0][0]).toMatchObject({
+      uid: 'u-new',
+      onboardingCompletedAt: createdRes.onboardingCompletedAt,
+    });
+
+    // Existing user without onboardingCompletedAt -> updates once
+    getMock.mockResolvedValueOnce({
+      exists: true,
+      id: 'u-existing',
+      data: () => ({email: 'existing@example.com'}),
+    });
+    const updatedRes = await completeUserOnboarding({uid: 'u-existing'});
+    expect(updateMock).toHaveBeenCalledTimes(1);
+    expect(updateMock.mock.calls[0][0]).toMatchObject({
+      onboardingCompletedAt: updatedRes.onboardingCompletedAt,
+    });
+
+    // Existing user already completed -> preserves original timestamp without writing
+    getMock.mockResolvedValueOnce({
+      exists: true,
+      id: 'u-existing',
+      data: () => ({
+        email: 'existing@example.com',
+        onboardingCompletedAt: '2026-12-01T10:00:00.000Z',
+      }),
+    });
+    const idempotentRes = await completeUserOnboarding({uid: 'u-existing'});
+    expect(idempotentRes).toEqual({
+      success: true,
+      onboardingCompletedAt: '2026-12-01T10:00:00.000Z',
+    });
+    expect(updateMock).toHaveBeenCalledTimes(1);
+
+    // Read normalization preserves onboardingCompletedAt
+    getMock.mockResolvedValueOnce({
+      exists: true,
+      id: 'u-existing',
+      data: () => ({
+        email: 'existing@example.com',
+        onboardingCompletedAt: '2026-12-01T10:00:00.000Z',
+      }),
+    });
+    expect(await getUserProfile('u-existing')).toEqual({
+      uid: 'u-existing',
+      email: 'existing@example.com',
+      onboardingCompletedAt: '2026-12-01T10:00:00.000Z',
+    });
   });
 });

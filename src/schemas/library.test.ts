@@ -150,6 +150,7 @@ describe('Library API Zod Validation Schemas', () => {
         email: 'ada@example.com',
         displayName: 'Ada Lovelace',
         photoURL: 'https://example.com/ada.png',
+        onboardingCompletedAt: '2026-10-25T00:01:00.000Z',
         createdAt: '2026-10-25T00:00:00.000Z',
       });
       expect(userRes.success).toBe(true);

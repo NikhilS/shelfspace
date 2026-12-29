@@ -65,7 +65,7 @@ export function WarmLibraryHeaderShell({
       <div className="relative z-10 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pb-3.5 sm:pb-5 md:pb-6 mt-auto text-on-surface">
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-1 sm:mb-1.5 max-w-full sm:max-w-[72%]">
           <h1
-            className="font-display text-2xl sm:text-4xl md:text-[42px] font-bold tracking-tight line-clamp-1 sm:line-clamp-2 break-words leading-[1.1] text-on-surface text-balance"
+            className="font-display text-2xl sm:text-4xl md:text-[42px] font-bold tracking-tight line-clamp-2 break-words leading-[1.24] sm:leading-[1.2] pb-[0.06em] text-on-surface text-balance"
             title={library.name}
           >
             {toTitleCase(library.name)}
@@ -186,71 +186,85 @@ export function WarmLibraryTabsBar({
   );
 }
 
-// SKELETON OVERVIEW CONTENT: Simulates the Digest ribbon, Reading Pulse/Spotlight, and Perspectives
+// SKELETON OVERVIEW CONTENT: Matches ShelfReadingProgressCard + ShelfUnreadSpotlightCard + Signature Grid + Plinths
 export function LibraryOverviewSkeleton() {
   return (
     <div
       data-testid="library-overview-skeleton"
-      className="layout-page-content space-y-10 animate-pulse"
+      className="layout-page-content space-y-9 sm:space-y-10 animate-pulse"
     >
-      {/* Digest Ribbon Skeleton */}
-      <div className="h-10 w-full rounded-xl bg-surface-container-low/70 border border-outline-variant/30 flex items-center px-4 gap-4">
-        <div className="h-4 w-36 bg-surface-variant/40 rounded" />
-        <div className="hidden sm:block h-4 w-28 bg-surface-variant/30 rounded" />
-        <div className="hidden md:block h-4 w-32 bg-surface-variant/20 rounded ml-auto" />
+      {/* 1. Shelf Reading Ledger Skeleton */}
+      <div className="bg-surface p-4 sm:p-5 rounded-xl border border-outline-variant/40 space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="h-3.5 w-48 bg-surface-variant/40 rounded" />
+          <div className="h-6 w-28 bg-surface-variant/25 rounded-lg" />
+        </div>
+        <div className="h-2 w-full rounded-full bg-surface-container-highest/70" />
+        <div className="flex flex-wrap gap-2">
+          {[1, 2, 3, 4].map(i => (
+            <div
+              key={i}
+              className="h-8 w-24 rounded-lg bg-surface-container-low border border-outline-variant/40"
+            />
+          ))}
+        </div>
       </div>
 
-      {/* Tier 1: Personal & Active Cards Grid */}
+      {/* 2. Waiting on This Shelf Spotlight Skeleton */}
       <div className="space-y-4">
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <div className="h-6 w-40 bg-surface-variant/40 rounded" />
+          <div className="h-4 w-72 bg-surface-variant/25 rounded" />
+        </div>
+        <div className="bg-surface p-5 sm:p-6 rounded-xl border border-outline-variant/40 flex flex-col sm:flex-row gap-5 min-h-[220px]">
+          <div className="w-28 sm:w-32 aspect-[2/3] bg-surface-container-high rounded-lg shadow-xs shrink-0 mx-auto sm:mx-0" />
+          <div className="flex-1 space-y-3 pt-1">
+            <div className="h-3 w-28 bg-surface-container-high rounded" />
+            <div className="h-7 w-3/4 bg-surface-variant/40 rounded" />
+            <div className="h-4 w-1/3 bg-surface-variant/30 rounded" />
+            <div className="space-y-1.5 pt-2">
+              <div className="h-3 w-full bg-surface-variant/20 rounded" />
+              <div className="h-3 w-5/6 bg-surface-variant/20 rounded" />
+            </div>
+            <div className="flex gap-2.5 pt-2">
+              <div className="h-9 w-28 bg-surface-container-high rounded-lg" />
+              <div className="h-9 w-28 bg-surface-container-low rounded-lg border border-outline-variant/40" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Shelf Signature Grid Skeleton (6 + 6) */}
+      <div className="space-y-4">
+        <div className="space-y-1.5">
+          <div className="h-6 w-48 bg-surface-variant/40 rounded" />
           <div className="h-4 w-64 bg-surface-variant/25 rounded" />
         </div>
-
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6">
-          {/* Categories Chart Card */}
-          <div className="md:col-span-4 bg-surface p-5 sm:p-6 rounded-xl border border-outline-variant/30 flex flex-col min-h-[220px]">
-            <div className="flex justify-between items-center mb-5">
-              <div className="h-4 w-24 bg-surface-variant/40 rounded" />
-              <div className="h-3 w-16 bg-surface-variant/25 rounded" />
-            </div>
-            <div className="space-y-3.5 flex-grow flex flex-col justify-center">
+          {[1, 2].map(col => (
+            <div
+              key={col}
+              className="md:col-span-6 bg-surface p-5 sm:p-6 rounded-xl border border-outline-variant/40 space-y-3.5 min-h-[220px]"
+            >
+              <div className="flex justify-between items-center mb-3">
+                <div className="h-3.5 w-32 bg-surface-variant/40 rounded" />
+                <div className="h-3 w-16 bg-surface-variant/25 rounded" />
+              </div>
               {[85, 65, 45, 30].map(width => (
-                <div key={width} className="space-y-1.5">
-                  <div className="flex justify-between">
-                    <div className="h-3 bg-surface-variant/30 rounded w-20" />
-                    <div className="h-3 bg-surface-variant/30 rounded w-6" />
-                  </div>
-                  <div className="w-full h-1.5 bg-outline-variant/15 rounded-sm overflow-hidden">
-                    <div
-                      className="h-full bg-surface-variant/40 rounded-sm"
-                      style={{width: `${width}%`}}
-                    />
-                  </div>
-                </div>
+                <div
+                  key={width}
+                  className="h-8 bg-surface-container-low rounded-lg"
+                  style={{width: `${width}%`}}
+                />
               ))}
             </div>
-          </div>
-
-          {/* Spotlight Card */}
-          <div className="md:col-span-8 bg-surface p-5 sm:p-6 rounded-xl border border-outline-variant/30 flex flex-col sm:flex-row gap-5 min-h-[220px]">
-            <div className="w-24 sm:w-28 h-36 sm:h-40 bg-surface-container-high rounded-lg shadow-xs shrink-0" />
-            <div className="flex-1 space-y-3 pt-1">
-              <div className="h-3 w-20 bg-surface-container-high rounded" />
-              <div className="h-6 w-3/4 bg-surface-variant/40 rounded" />
-              <div className="h-4 w-1/3 bg-surface-variant/30 rounded" />
-              <div className="space-y-1.5 pt-2">
-                <div className="h-3 w-full bg-surface-variant/20 rounded" />
-                <div className="h-3 w-4/5 bg-surface-variant/20 rounded" />
-              </div>
-            </div>
-          </div>
+          ))}
         </div>
       </div>
 
-      {/* Perspectives / Explore Section Skeleton */}
+      {/* 4. Perspectives Section Skeleton */}
       <div className="space-y-4">
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <div className="h-6 w-48 bg-surface-variant/40 rounded" />
           <div className="h-4 w-72 bg-surface-variant/25 rounded" />
         </div>
@@ -258,7 +272,7 @@ export function LibraryOverviewSkeleton() {
           {[1, 2, 3].map(i => (
             <div
               key={i}
-              className="bg-surface p-5 rounded-xl border border-outline-variant/30 space-y-4 min-h-[140px]"
+              className="bg-surface p-5 rounded-xl border border-outline-variant/40 space-y-4 min-h-[140px]"
             >
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-lg bg-surface-container-high shrink-0" />

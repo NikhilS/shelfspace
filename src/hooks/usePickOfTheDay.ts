@@ -19,6 +19,40 @@ function getLocalDateBucket(): string {
   return `${y}-${m}-${d}`;
 }
 
+function computeDeterministicSeedHash(key: string, seed: number): number {
+  let hash = (2166136261 ^ seed) >>> 0;
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash;
+}
+
+function selectDeterministicSeedSample(
+  books: readonly PickSeedBook[],
+  refreshEpoch: number,
+  maxCount = 100,
+): PickSeedBook[] {
+  const keyed = books.map(book => ({
+    book,
+    canonicalKey: `${(book.title || '').trim().toLowerCase()}::${(book.author || '').trim().toLowerCase()}`,
+  }));
+
+  if (refreshEpoch === 0) {
+    // Deterministic canonical sort on initial load so server-side fingerprint cache hits reliably
+    keyed.sort((a, b) => a.canonicalKey.localeCompare(b.canonicalKey));
+  } else {
+    keyed.sort(
+      (a, b) =>
+        computeDeterministicSeedHash(a.canonicalKey, refreshEpoch) -
+          computeDeterministicSeedHash(b.canonicalKey, refreshEpoch) ||
+        a.canonicalKey.localeCompare(b.canonicalKey),
+    );
+  }
+
+  return keyed.slice(0, maxCount).map(entry => entry.book);
+}
+
 export function usePickOfTheDay(
   books: PickSeedBook[],
   currentTabOrEnabled: string | boolean = 'overview',
@@ -42,12 +76,7 @@ export function usePickOfTheDay(
     staleTime: 1000 * 60 * 60 * 24, // 24 hours
     refetchOnWindowFocus: false,
     queryFn: async () => {
-      const shuffled = [...books];
-      for (let i = shuffled.length - 1; i > 0; i--) {
-        const rj = Math.floor(Math.random() * (i + 1));
-        [shuffled[i], shuffled[rj]] = [shuffled[rj], shuffled[i]];
-      }
-      const sample = shuffled.slice(0, 100);
+      const sample = selectDeterministicSeedSample(books, refreshEpoch, 100);
 
       const picks = await getPickOfTheDayMutation.mutateAsync({
         books: sample.map(b => ({

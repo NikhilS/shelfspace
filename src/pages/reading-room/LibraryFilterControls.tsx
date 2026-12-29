@@ -6,6 +6,7 @@ interface LibraryFilterControlsProps {
   onToggleScope: (scope: LibraryScope) => void;
   isAdmin: boolean;
   totalCount?: number;
+  hasSharedLibraries?: boolean;
 }
 
 export function LibraryFilterControls({
@@ -13,11 +14,23 @@ export function LibraryFilterControls({
   onToggleScope,
   isAdmin,
   totalCount,
+  hasSharedLibraries = true,
 }: LibraryFilterControlsProps) {
   const isAllActive = scopes.includes('all');
 
+  // Auto-compact when a non-admin user has no shared shelves and hasn't filtered away from default
+  if (
+    !isAdmin &&
+    !hasSharedLibraries &&
+    scopes.includes('owned') &&
+    !isAllActive &&
+    !(scopes.length === 1 && scopes[0] === 'shared')
+  ) {
+    return null;
+  }
+
   return (
-    <div className="flex items-center justify-between gap-3 pt-1 pb-6 overflow-x-auto hide-scrollbar">
+    <div className="flex items-center justify-between gap-3 pb-2 overflow-x-auto hide-scrollbar">
       <div className="inline-flex items-center gap-1 p-1 bg-surface-container rounded-lg border border-outline-variant/60 shrink-0">
         {/* Control 1: My Libraries */}
         <button

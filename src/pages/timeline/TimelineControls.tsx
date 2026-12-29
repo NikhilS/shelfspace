@@ -484,7 +484,7 @@ export function TimelineScrubber({
               <span className="text-[11px] font-sans text-on-surface-variant max-w-[132px] truncate">
                 {cluster.label}
               </span>
-              <span className="text-[10px] font-mono tabular-nums text-on-surface-variant/80">
+              <span className="text-[10px] font-mono tabular-nums text-on-surface-variant">
                 {cluster.books.length}
               </span>
             </button>

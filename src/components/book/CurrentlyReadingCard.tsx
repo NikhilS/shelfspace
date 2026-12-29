@@ -1,13 +1,14 @@
 import {useState, useRef, useMemo, useLayoutEffect} from 'react';
-import {useNavigate} from 'react-router-dom';
+import {Link, useNavigate} from 'react-router-dom';
 import {
   CheckCircle2,
   Plus,
   ArrowRight,
   ChevronLeft,
   ChevronRight,
+  Play,
 } from 'lucide-react';
-import {toTitleCase} from '../../lib/utils';
+import {getFirestoreTime, toTitleCase} from '../../lib/utils';
 import {Button} from '../ui/button';
 import {Badge} from '../ui/badge';
 import {NightstandBookIllustration} from '../ui/empty-state-illustrations';
@@ -18,7 +19,12 @@ import {preloadRouteChunk} from '../../lib/routePreload';
 import {navigateWithCoverTransition} from '../../lib/bookCoverTransition';
 import {useCoverTransitionStore} from '../../stores/coverTransitionStore';
 import {BookSwipeDeck, type BookSwipeDeckHandle} from './BookSwipeDeck';
-import type {Book, TrackedBookItem, TrackedShelfStatus} from '../../types';
+import type {
+  Book,
+  TrackedBookItem,
+  TrackedShelfStatus,
+  UnreadLibraryBookItem,
+} from '../../types';
 
 export interface DefaultLibraryContext {
   id: string;
@@ -70,14 +76,28 @@ export function normalizeToTrackedBookItem(
   };
 }
 
+function formatStartedShortDate(raw?: string | null): string | null {
+  if (!raw) {
+    return null;
+  }
+  const ms = getFirestoreTime(raw);
+  if (!Number.isFinite(ms) || ms <= 0) {
+    return null;
+  }
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+  }).format(new Date(ms));
+}
+
 export interface CurrentlyReadingCardProps {
   readingBooks: Array<Book | TrackedBookItem>;
-  defaultLibrary?: DefaultLibraryContext;
   /**
-   * Controls whether the library provenance label ("In <Library Name>" / "Un-owned Volume")
-   * is displayed above the book title. Defaults to `true` in the consolidated Reading Room
-   * and `false` when rendered inside a specific Library Overview where the library context is already known.
+   * Optional candidate books (from Want to Read or unread shelves) surfaced as 1-tap
+   * "Pick Up Next" choices when nothing is currently open on the nightstand.
    */
+  upNextCandidates?: Array<Book | TrackedBookItem | UnreadLibraryBookItem>;
+  defaultLibrary?: DefaultLibraryContext;
   showLibraryProvenance?: boolean;
   onStatusChange?: (
     libraryId: string,
@@ -91,6 +111,7 @@ export interface CurrentlyReadingCardProps {
 
 export function CurrentlyReadingCard({
   readingBooks,
+  upNextCandidates = [],
   defaultLibrary,
   showLibraryProvenance = true,
   onStatusChange,
@@ -147,6 +168,7 @@ export function CurrentlyReadingCard({
       ? previewIndex
       : safeIndex;
   const activeBook = normalizedBooks[safeIndex] || null;
+  const auraBook = normalizedBooks[displayedIndex] || activeBook;
 
   const compositeBookIds = useMemo(
     () => normalizedBooks.map(book => `${book.libraryId}:${book.id}`),
@@ -182,11 +204,22 @@ export function CurrentlyReadingCard({
   };
 
   const renderBookSlide = (book: TrackedBookItem, isSlideActive = true) => {
+    const isOwnedShelfBook =
+      book.ownershipStatus !== 'unowned' &&
+      !book.isVirtual &&
+      !book.libraryId.startsWith('virtual_');
     const provenanceLabel = showLibraryProvenance
-      ? book.ownershipStatus === 'unowned' || book.isVirtual
-        ? 'Un-owned Book'
-        : `In ${toTitleCase(book.libraryName)}`
+      ? isOwnedShelfBook
+        ? `In ${toTitleCase(book.libraryName)}`
+        : 'Un-owned Book'
       : null;
+
+    const startedLabel = formatStartedShortDate(book.startedAt);
+    const pageCount =
+      typeof book.pageCount === 'number' && book.pageCount > 0
+        ? book.pageCount
+        : null;
+    const estHours = pageCount ? Math.max(1, Math.round(pageCount / 40)) : null;
 
     return (
       <div
@@ -194,7 +227,7 @@ export function CurrentlyReadingCard({
         onTouchStart={() => preloadRouteChunk('bookDetails')}
         className="flex flex-col sm:flex-row gap-5 items-center sm:items-start my-auto py-0.5"
       >
-        {/* Framed 2:3 Cover */}
+        {/* Unobstructed 2:3 Cover */}
         <SharedCoverFrame
           surface="currently-reading"
           libraryId={isSlideActive ? book.libraryId : undefined}
@@ -218,21 +251,54 @@ export function CurrentlyReadingCard({
 
         {/* Book Editorial Callout */}
         <div className="flex-1 min-w-0 text-center sm:text-left">
-          {(provenanceLabel || book.primaryGenre) && (
-            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs text-on-surface-variant mb-1.5">
-              {provenanceLabel && (
-                <span className="font-sans font-medium">{provenanceLabel}</span>
-              )}
+          {(provenanceLabel ||
+            book.primaryGenre ||
+            startedLabel ||
+            pageCount) && (
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-1 text-xs text-on-surface-variant mb-1.5">
+              {provenanceLabel &&
+                (isOwnedShelfBook ? (
+                  <Link
+                    to={`/library/${encodeURIComponent(book.libraryId)}`}
+                    className="font-sans font-medium hover:text-primary transition-colors"
+                  >
+                    {provenanceLabel}
+                  </Link>
+                ) : (
+                  <span className="font-sans font-medium">
+                    {provenanceLabel}
+                  </span>
+                ))}
               {provenanceLabel && book.primaryGenre && (
                 <span aria-hidden="true">·</span>
               )}
               {book.primaryGenre && <span>{book.primaryGenre}</span>}
+              {startedLabel && (
+                <>
+                  {(provenanceLabel || book.primaryGenre) && (
+                    <span aria-hidden="true">·</span>
+                  )}
+                  <span className="font-mono tabular-nums text-[11px]">
+                    Started {startedLabel}
+                  </span>
+                </>
+              )}
+              {pageCount && (
+                <>
+                  {(provenanceLabel || book.primaryGenre || startedLabel) && (
+                    <span aria-hidden="true">·</span>
+                  )}
+                  <span className="font-mono tabular-nums text-[11px]">
+                    {pageCount} pp{estHours ? ` (~${estHours}h)` : ''}
+                  </span>
+                </>
+              )}
             </div>
           )}
 
           <h3
             onClick={() => openBookDetails(book)}
-            className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-primary hover:underline cursor-pointer line-clamp-2 leading-snug"
+            className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-primary hover:underline cursor-pointer line-clamp-2 leading-snug text-balance"
           >
             {toTitleCase(book.title)}
           </h3>
@@ -241,7 +307,7 @@ export function CurrentlyReadingCard({
           </p>
 
           {book.synopsis && (
-            <p className="font-sans text-xs text-on-surface-variant/90 line-clamp-2 mt-3 leading-relaxed max-w-xl">
+            <p className="font-sans text-xs text-on-surface-variant/90 line-clamp-2 mt-2.5 leading-relaxed max-w-xl text-pretty">
               {book.synopsis}
             </p>
           )}
@@ -252,9 +318,9 @@ export function CurrentlyReadingCard({
               size="sm"
               onFocus={() => preloadRouteChunk('bookDetails')}
               onClick={() => openBookDetails(book)}
-              className="h-9 px-4 rounded-lg font-sans text-xs font-semibold"
+              className="min-h-[36px] px-4 rounded-lg font-sans text-xs font-semibold"
             >
-              Book Details & Notes
+              Book Details &amp; Notes
             </Button>
             {onStatusChange && (
               <Button
@@ -266,7 +332,7 @@ export function CurrentlyReadingCard({
                 onClick={() =>
                   void onStatusChange(book.libraryId, book.id, 'finished')
                 }
-                className="h-9 px-3.5 rounded-lg font-sans text-xs font-semibold gap-1.5 disabled:opacity-50"
+                className="min-h-[36px] px-3.5 rounded-lg font-sans text-xs font-semibold gap-1.5 disabled:opacity-50"
               >
                 <CheckCircle2 className="w-3.5 h-3.5 text-primary" />
                 <span>Mark Finished</span>
@@ -278,12 +344,54 @@ export function CurrentlyReadingCard({
     );
   };
 
+  const quickNextBooks = useMemo(() => {
+    const items: Array<{
+      id: string;
+      libraryId: string;
+      title: string;
+      author: string;
+      coverUrl?: string;
+    }> = [];
+    for (const candidate of upNextCandidates) {
+      const libId = candidate.libraryId;
+      if (!libId || !candidate.id) {
+        continue;
+      }
+      items.push({
+        id: candidate.id,
+        libraryId: libId,
+        title: candidate.title,
+        author: candidate.author,
+        coverUrl: candidate.coverUrl,
+      });
+      if (items.length >= 2) {
+        break;
+      }
+    }
+    return items;
+  }, [upNextCandidates]);
+
   return (
     <div
       data-testid="currently-reading-card"
-      className="bento-card p-5 sm:p-6 flex flex-col justify-between h-full min-w-0"
+      className="bento-card p-5 sm:p-6 flex flex-col justify-between h-full min-w-0 relative overflow-hidden"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+      {/* Subtle GPU Cover Aura mirroring Book Details */}
+      {auraBook?.coverUrl && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-12 -left-10 w-56 h-56 opacity-[0.10] dark:opacity-[0.17] blur-2xl select-none"
+        >
+          <ArchivalCoverImage
+            src={auraBook.coverUrl}
+            alt=""
+            variant="micro"
+            className="w-full h-full rounded-full"
+          />
+        </div>
+      )}
+
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 mb-4">
         <div className="flex items-center gap-2">
           <span className="metadata-eyebrow">Currently Reading</span>
           {normalizedBooks.length > 0 && (
@@ -295,7 +403,6 @@ export function CurrentlyReadingCard({
 
         {normalizedBooks.length > 1 && (
           <div className="flex items-center gap-3">
-            {/* Compact Prev/Next Stepper (1 / N) */}
             <div
               data-testid="currently-reading-stepper"
               className="inline-flex items-center gap-1 rounded-lg border border-outline-variant/60 bg-surface-container-low px-1 py-0.5"
@@ -306,7 +413,7 @@ export function CurrentlyReadingCard({
                 aria-label="Previous currently reading book"
                 disabled={displayedIndex <= 0}
                 onClick={() => deckRef.current?.slidePrev()}
-                className="w-6 h-6 rounded flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+                className="w-7 h-7 rounded flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
@@ -322,7 +429,7 @@ export function CurrentlyReadingCard({
                 aria-label="Next currently reading book"
                 disabled={displayedIndex >= normalizedBooks.length - 1}
                 onClick={() => deckRef.current?.slideNext()}
-                className="w-6 h-6 rounded flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+                className="w-7 h-7 rounded flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
@@ -333,7 +440,7 @@ export function CurrentlyReadingCard({
                 type="button"
                 data-testid="currently-reading-view-all"
                 onClick={() => onOpenReadingLists('reading')}
-                className="text-xs font-sans font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
+                className="text-xs font-sans font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer min-h-[32px]"
               >
                 <span>View All ({normalizedBooks.length})</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -344,22 +451,73 @@ export function CurrentlyReadingCard({
       </div>
 
       {!activeBook ? (
-        <div className="flex-1 flex flex-col items-center justify-center text-center py-8 px-4">
-          <NightstandBookIllustration className="mb-3" />
+        <div className="relative z-10 flex-1 flex flex-col items-center justify-center text-center py-4 px-2">
+          <NightstandBookIllustration className="mb-2.5" />
           <h3 className="font-display text-lg font-semibold text-on-surface mb-1">
             Nothing Open on the Nightstand
           </h3>
-          <p className="font-sans text-xs sm:text-sm text-on-surface-variant max-w-md mb-5 leading-relaxed">
-            Track what you&apos;re reading right now to keep it front and
-            center.
+          <p className="font-sans text-xs sm:text-sm text-on-surface-variant max-w-md mb-4 leading-relaxed text-pretty">
+            {quickNextBooks.length > 0
+              ? 'Open a queued volume below in one tap, or search for whatever you just started.'
+              : "Track what you're reading right now to keep it front and center."}
           </p>
+
+          {quickNextBooks.length > 0 && onStatusChange && (
+            <div
+              data-testid="nightstand-pick-up-next"
+              className="w-full max-w-md grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-4 text-left"
+            >
+              {quickNextBooks.map(candidate => (
+                <div
+                  key={`${candidate.libraryId}:${candidate.id}`}
+                  className="flex items-center gap-2.5 p-2 rounded-xl bg-surface-container-low/80 border border-outline-variant/50"
+                >
+                  <div className="w-8 aspect-[2/3] rounded overflow-hidden shrink-0 border border-outline-variant/50 book-cover-shadow">
+                    <ArchivalCoverImage
+                      src={candidate.coverUrl}
+                      alt={candidate.title}
+                      author={candidate.author}
+                      variant="micro"
+                      className="w-full h-full"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-display text-xs font-semibold text-on-surface truncate">
+                      {toTitleCase(candidate.title)}
+                    </p>
+                    <p className="font-sans text-[11px] text-on-surface-variant truncate">
+                      {toTitleCase(candidate.author)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!isOnline}
+                    aria-label={`Start reading ${candidate.title}`}
+                    onClick={() =>
+                      void onStatusChange(
+                        candidate.libraryId,
+                        candidate.id,
+                        'reading',
+                      )
+                    }
+                    className="px-2.5 min-h-[30px] rounded-md bg-primary text-on-primary font-sans text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 hover:bg-primary/90 transition-colors cursor-pointer disabled:opacity-45"
+                  >
+                    <Play className="w-2.5 h-2.5 fill-current" />
+                    <span>Start</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           {onTrackBook && (
             <Button
               type="button"
+              variant={quickNextBooks.length > 0 ? 'outline' : 'default'}
               disabled={!isOnline}
               title={!isOnline ? 'Unavailable while offline' : undefined}
               onClick={onTrackBook}
-              className="gap-2 rounded-lg font-sans font-semibold h-9 px-4 text-xs disabled:opacity-50"
+              className="gap-2 rounded-lg font-sans font-semibold min-h-[36px] px-4 text-xs disabled:opacity-50"
             >
               <Plus className="w-4 h-4" />
               <span>Start Reading a Book</span>
@@ -367,7 +525,7 @@ export function CurrentlyReadingCard({
           )}
         </div>
       ) : (
-        <div className="flex flex-col justify-between flex-1 gap-5">
+        <div className="relative z-10 flex flex-col justify-between flex-1 gap-5">
           {normalizedBooks.length > 1 ? (
             <BookSwipeDeck
               ref={deckRef}

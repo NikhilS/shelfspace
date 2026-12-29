@@ -3,7 +3,7 @@ import {useCallback, useEffect, useRef} from 'react';
 import {Link, useLocation, useNavigate} from 'react-router-dom';
 import {
   Book as BookIcon,
-  User,
+  Inbox,
   Users,
   Shield,
   ArrowUpRight,
@@ -159,6 +159,18 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
     lib.ownershipType === 'global_admin' ||
     (!isOwner && lib.callerRole === 'admin');
   const isShared = !isOwner && !isGlobalAdmin;
+  const stagedCount = lib.pendingStagedCount ?? 0;
+  const derivedCollaboratorCount =
+    typeof lib.collaboratorCount === 'number'
+      ? lib.collaboratorCount
+      : lib.collaboratorEmails
+        ? lib.collaboratorEmails.length
+        : lib.access
+          ? Math.max(
+              0,
+              Object.values(lib.access).filter(role => role !== 'owner').length,
+            )
+          : 0;
 
   return (
     <article
@@ -196,39 +208,41 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
             />
           </SharedLibraryBannerFrame>
 
-          {/* Curatorial Role Tag */}
-          <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5 pointer-events-none">
-            {isOwner && (
-              <Badge
-                variant="default"
-                size="sm"
-                className="gap-1 bg-primary/90 text-on-primary backdrop-blur-md border-white/10 shadow-xs"
-              >
-                <User className="w-3 h-3" />
-                Owner
-              </Badge>
-            )}
-            {isShared && (
-              <Badge
-                variant="secondary"
-                size="sm"
-                className="gap-1 bg-surface/95 text-on-surface backdrop-blur-md border-outline-variant/60 shadow-xs"
-              >
-                <Users className="w-3 h-3 text-primary" />
-                Shared ({toTitleCase(lib.callerRole || 'viewer')})
-              </Badge>
-            )}
-            {isGlobalAdmin && (
-              <Badge
-                variant="default"
-                size="sm"
-                className="gap-1 bg-tertiary text-on-tertiary backdrop-blur-md border-white/15 shadow-xs"
-              >
-                <Shield className="w-3 h-3" />
-                Admin View
-              </Badge>
-            )}
-          </div>
+          {/* High-Signal Hero Badges Only (No redundant 'Owner' sticker obscuring cover art) */}
+          {(stagedCount > 0 || isShared || isGlobalAdmin) && (
+            <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5 pointer-events-none">
+              {stagedCount > 0 && (
+                <Badge
+                  variant="default"
+                  size="sm"
+                  className="gap-1 bg-tertiary text-on-tertiary backdrop-blur-md border-white/15 shadow-xs font-mono tabular-nums"
+                >
+                  <Inbox className="w-3 h-3" />
+                  <span>{stagedCount} staged</span>
+                </Badge>
+              )}
+              {isShared && (
+                <Badge
+                  variant="secondary"
+                  size="sm"
+                  className="gap-1 bg-surface/95 text-on-surface backdrop-blur-md border-outline-variant/60 shadow-xs"
+                >
+                  <Users className="w-3 h-3 text-primary" />
+                  Shared · {toTitleCase(lib.callerRole || 'viewer')}
+                </Badge>
+              )}
+              {isGlobalAdmin && (
+                <Badge
+                  variant="default"
+                  size="sm"
+                  className="gap-1 bg-tertiary text-on-tertiary backdrop-blur-md border-white/15 shadow-xs"
+                >
+                  <Shield className="w-3 h-3" />
+                  Admin View
+                </Badge>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Bento Editorial Details */}
@@ -237,14 +251,16 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
             <div className="min-w-0">
               <span className="metadata-eyebrow block mb-0.5">
                 {isOwner
-                  ? 'My Reading Shelf'
+                  ? derivedCollaboratorCount > 0
+                    ? 'Shared Home Shelf'
+                    : 'Personal Shelf'
                   : `Shared by ${toTitleCase(lib.ownerName || 'Reader')}`}
               </span>
               <h3 className="font-display text-lg sm:text-xl font-semibold tracking-tight text-on-surface group-hover:text-primary transition-colors line-clamp-1">
                 {toTitleCase(lib.name)}
               </h3>
             </div>
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-outline-variant/60 bg-surface-container-low flex items-center justify-center text-on-surface-variant group-hover:bg-primary group-hover:text-on-primary group-hover:border-primary transition-all shrink-0 mt-0.5">
+            <div className="w-8 h-8 rounded-lg border border-outline-variant/60 bg-surface-container-low flex items-center justify-center text-on-surface-variant group-hover:bg-primary group-hover:text-on-primary group-hover:border-primary transition-all shrink-0 mt-0.5">
               <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
           </div>
@@ -258,10 +274,23 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
               </span>
             </div>
 
-            <span className="font-sans text-xs text-on-surface-variant truncate max-w-[160px]">
-              {isOwner
-                ? 'Full access'
-                : `By ${toTitleCase(lib.ownerName || 'User')}`}
+            <span className="font-sans text-xs text-on-surface-variant truncate max-w-[180px] inline-flex items-center gap-1">
+              {isOwner ? (
+                derivedCollaboratorCount > 0 ? (
+                  <>
+                    <Users className="w-3 h-3 text-tertiary shrink-0" />
+                    <span className="tabular-nums">
+                      Shared with {derivedCollaboratorCount}
+                    </span>
+                  </>
+                ) : (
+                  'Private shelf'
+                )
+              ) : lib.callerRole === 'editor' ? (
+                'Can edit'
+              ) : (
+                'View only'
+              )}
             </span>
           </div>
         </div>

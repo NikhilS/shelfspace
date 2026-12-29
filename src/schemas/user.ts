@@ -26,6 +26,7 @@ export const storedUserProfileDocSchema = z
       .array(dismissedRecommendationEntrySchema)
       .max(150)
       .optional(),
+    onboardingCompletedAt: z.string().max(100).nullable().optional(),
     createdAt: z.string().max(100).optional(),
     updatedAt: z.string().max(100).optional(),
   })

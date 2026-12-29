@@ -270,7 +270,7 @@ export function BookshelfBookendsIllustration({
 
 /**
  * 4. ConstellationSkyIllustration
- * Delicate connected star nodes over an open page for the Constellation Map empty state.
+ * Celestial planisphere arcs, nebula cluster halo, and connected star nodes rising over an open archival folio.
  */
 export function ConstellationSkyIllustration({
   className,
@@ -278,73 +278,110 @@ export function ConstellationSkyIllustration({
 }: SpotIllustrationProps) {
   return (
     <svg
-      viewBox="0 0 88 68"
+      viewBox="0 0 144 104"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
-      className={cn('w-20 h-16 text-on-surface', className)}
+      className={cn('w-28 h-20 text-on-surface', className)}
       {...props}
     >
-      {/* Subtle orbital arc */}
+      {/* Warm celestial cluster wash */}
+      <ellipse
+        cx="72"
+        cy="42"
+        rx="46"
+        ry="24"
+        transform="rotate(-8 72 42)"
+        className="fill-tertiary/10 dark:fill-tertiary/18 stroke-tertiary/35"
+        strokeWidth="1.15"
+        strokeDasharray="3.5 3"
+      />
+      {/* Outer planisphere orbital arc */}
       <path
-        d="M14 46C22 22 66 22 74 46"
+        d="M16 68C26 24 118 24 128 68"
         stroke="currentColor"
         strokeOpacity="0.22"
-        strokeWidth="1.3"
+        strokeWidth="1.25"
         strokeDasharray="3 3"
         strokeLinecap="round"
       />
-      {/* Constellation connecting lines */}
+      {/* Constellation asterism edges */}
       <path
-        d="M24 38L38 22L54 28L66 16M38 22L44 42L54 28"
-        stroke="currentColor"
-        strokeOpacity="0.45"
+        d="M32 52L54 28L82 36L108 20M54 28L66 56L82 36L104 54"
+        className="stroke-tertiary/75"
         strokeWidth="1.4"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+      {/* Ambient field stars */}
+      <circle cx="24" cy="26" r="1.4" fill="currentColor" fillOpacity="0.32" />
+      <circle cx="120" cy="38" r="1.5" fill="currentColor" fillOpacity="0.32" />
       {/* Star nodes */}
       <circle
-        cx="24"
-        cy="38"
-        r="3"
+        cx="32"
+        cy="52"
+        r="3.4"
         className="fill-surface stroke-current"
         strokeWidth="1.5"
       />
       <circle
-        cx="38"
-        cy="22"
-        r="3.8"
-        className="fill-tertiary/22 dark:fill-tertiary/30 stroke-tertiary"
-        strokeWidth="1.6"
-      />
-      <circle
         cx="54"
         cy="28"
+        r="4.6"
+        className="fill-tertiary/24 dark:fill-tertiary/34 stroke-tertiary"
+        strokeWidth="1.65"
+      />
+      {/* 4-point engraved landmark star */}
+      <path
+        d="M82 27L84.3 33.7L91 36L84.3 38.3L82 45L79.7 38.3L73 36L79.7 33.7L82 27Z"
+        className="fill-tertiary/28 dark:fill-tertiary/38 stroke-tertiary"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <circle
+        cx="108"
+        cy="20"
+        r="3.4"
+        className="fill-surface stroke-atlas"
+        strokeWidth="1.5"
+      />
+      <circle
+        cx="66"
+        cy="56"
         r="3.2"
         className="fill-surface stroke-current"
         strokeWidth="1.5"
       />
       <circle
-        cx="66"
-        cy="16"
-        r="2.8"
-        className="fill-tertiary/22 dark:fill-tertiary/30 stroke-tertiary"
+        cx="104"
+        cy="54"
+        r="3.6"
+        className="fill-atlas/20 dark:fill-atlas/30 stroke-atlas"
         strokeWidth="1.5"
       />
-      <circle
-        cx="44"
-        cy="42"
-        r="2.8"
-        className="fill-surface stroke-current"
-        strokeWidth="1.5"
+      {/* Base shadow */}
+      <ellipse
+        cx="72"
+        cy="93"
+        rx="38"
+        ry="5"
+        className="fill-tertiary/10 dark:fill-tertiary/18"
       />
-      {/* Open book silhouette at base */}
+      {/* Open archival grimoire / folio spread at base */}
       <path
-        d="M44 52C38 49.8 29 49.8 23 52V58C29 55.8 38 55.8 44 58C50 55.8 59 55.8 65 58V52C59 49.8 50 49.8 44 52Z"
+        d="M72 74C61 70 46 70.5 36 74.5V88.5C46 84.5 61 84 72 88C83 84 98 84.5 108 88.5V74.5C98 70.5 83 70 72 74Z"
         className="fill-surface stroke-current"
-        strokeWidth="1.4"
+        strokeWidth="1.5"
         strokeLinejoin="round"
+      />
+      <line
+        x1="72"
+        y1="74"
+        x2="72"
+        y2="88"
+        stroke="currentColor"
+        strokeOpacity="0.45"
+        strokeWidth="1.3"
       />
     </svg>
   );
@@ -352,7 +389,7 @@ export function ConstellationSkyIllustration({
 
 /**
  * 5. ChronicleSundialIllustration
- * Meandering river bend and chronological arc for the Historical Timeline empty state.
+ * Brass meridian dial arc and meandering Chronicle River valley with double-ring epoch medallions.
  */
 export function ChronicleSundialIllustration({
   className,
@@ -360,56 +397,82 @@ export function ChronicleSundialIllustration({
 }: SpotIllustrationProps) {
   return (
     <svg
-      viewBox="0 0 88 68"
+      viewBox="0 0 144 104"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
-      className={cn('w-20 h-16 text-on-surface', className)}
+      className={cn('w-28 h-20 text-on-surface', className)}
       {...props}
     >
-      {/* Sundial / meridian arc */}
+      {/* Sundial meridian dome & tick marks */}
       <path
-        d="M18 44C18 27.4315 30.536 14 46 14C61.464 14 74 27.4315 74 44"
+        d="M22 72C22 44.3858 44.3858 22 72 22C99.6142 22 122 44.3858 122 72"
         stroke="currentColor"
-        strokeOpacity="0.28"
+        strokeOpacity="0.24"
+        strokeWidth="1.35"
+        strokeDasharray="3 3"
+        strokeLinecap="round"
+      />
+      <path
+        d="M72 15V20M38 28L41.5 32M106 28L102.5 32"
+        className="stroke-tertiary/70"
         strokeWidth="1.4"
-        strokeDasharray="2.5 3"
         strokeLinecap="round"
       />
-      {/* Meandering river path */}
+      {/* Soft atlas-teal river valley ribbon */}
       <path
-        d="M46 16C34 22 56 30 42 38C28 46 58 50 44 58"
-        className="stroke-current"
-        strokeWidth="1.7"
+        d="M66 24C44 34 88 48 62 62C40 74 86 80 68 92H80C98 80 52 74 74 62C100 48 56 34 78 24H66Z"
+        className="fill-atlas/12 dark:fill-atlas/20"
+      />
+      {/* Primary meandering Chronicle River */}
+      <path
+        d="M72 24C50 34 94 48 68 62C46 74 92 80 74 92"
+        className="stroke-atlas"
+        strokeWidth="1.9"
         strokeLinecap="round"
       />
       <path
-        d="M51 18C39 24 61 32 47 40C33 48 63 52 49 58"
+        d="M77 26C55 36 99 50 73 64C51 76 97 82 79 92"
         className="stroke-tertiary/55"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+      />
+      {/* Epoch milestone medallions along the river bends */}
+      <circle
+        cx="67"
+        cy="34"
+        r="3.6"
+        className="fill-surface stroke-current"
+        strokeWidth="1.5"
+      />
+      <circle
+        cx="72"
+        cy="58"
+        r="7.5"
+        className="fill-tertiary/16 dark:fill-tertiary/26 stroke-tertiary/50"
+        strokeWidth="1.15"
+      />
+      <circle
+        cx="72"
+        cy="58"
+        r="4.2"
+        className="fill-surface stroke-tertiary"
+        strokeWidth="1.65"
+      />
+      <circle
+        cx="71"
+        cy="82"
+        r="3.6"
+        className="fill-surface stroke-current"
+        strokeWidth="1.5"
+      />
+      {/* Chronological baseline horizon */}
+      <path
+        d="M24 94H120"
+        stroke="currentColor"
+        strokeOpacity="0.3"
         strokeWidth="1.3"
         strokeLinecap="round"
-      />
-      {/* Epoch milestone markers along the bend */}
-      <circle
-        cx="43"
-        cy="22"
-        r="2.8"
-        className="fill-surface stroke-current"
-        strokeWidth="1.5"
-      />
-      <circle
-        cx="44"
-        cy="37"
-        r="3.6"
-        className="fill-tertiary/22 dark:fill-tertiary/30 stroke-tertiary"
-        strokeWidth="1.6"
-      />
-      <circle
-        cx="45"
-        cy="51"
-        r="2.8"
-        className="fill-surface stroke-current"
-        strokeWidth="1.5"
       />
     </svg>
   );
@@ -417,7 +480,7 @@ export function ChronicleSundialIllustration({
 
 /**
  * 6. CartographyCompassIllustration
- * Editorial compass rose and meridian lines for the World Map empty states.
+ * Engraved armillary globe graticule, compass rose, and literary voyage trajectory for World Map states.
  */
 export function CartographyCompassIllustration({
   className,
@@ -425,58 +488,96 @@ export function CartographyCompassIllustration({
 }: SpotIllustrationProps) {
   return (
     <svg
-      viewBox="0 0 80 64"
+      viewBox="0 0 144 104"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
-      className={cn('w-16 h-14 text-on-surface', className)}
+      className={cn('w-28 h-20 text-on-surface', className)}
       {...props}
     >
-      {/* Subtle warm shadow */}
+      {/* Subtle warm plinth shadow */}
       <ellipse
-        cx="40"
-        cy="55"
-        rx="22"
-        ry="4.5"
+        cx="72"
+        cy="92"
+        rx="36"
+        ry="5.5"
         className="fill-tertiary/10 dark:fill-tertiary/18"
       />
-      {/* Outer compass ring */}
+      {/* Outer calibrated brass meridian ring */}
       <circle
-        cx="40"
-        cy="31"
-        r="21"
+        cx="72"
+        cy="48"
+        r="36"
+        stroke="currentColor"
+        strokeOpacity="0.24"
+        strokeWidth="1.25"
+        strokeDasharray="2.5 3"
+      />
+      {/* Inner globe disc */}
+      <circle
+        cx="72"
+        cy="48"
+        r="30"
         className="fill-surface stroke-current"
-        strokeWidth="1.5"
+        strokeWidth="1.55"
       />
-      {/* Inner latitude/longitude arcs */}
+      {/* Ocean wash & latitude/longitude graticules */}
+      <circle
+        cx="72"
+        cy="48"
+        r="26"
+        className="fill-atlas/8 dark:fill-atlas/16"
+      />
       <ellipse
-        cx="40"
-        cy="31"
-        rx="10"
-        ry="21"
+        cx="72"
+        cy="48"
+        rx="14"
+        ry="30"
         stroke="currentColor"
-        strokeOpacity="0.22"
-        strokeWidth="1.2"
+        strokeOpacity="0.2"
+        strokeWidth="1.15"
       />
       <path
-        d="M19 31H61"
+        d="M42 48H102M46 35H98M46 61H98"
         stroke="currentColor"
-        strokeOpacity="0.22"
-        strokeWidth="1.2"
+        strokeOpacity="0.18"
+        strokeWidth="1.1"
       />
-      {/* Compass needle diamond in dual-tone terracotta */}
+      {/* Literary voyage arc between two story pins */}
       <path
-        d="M40 14L44.5 31L40 48L35.5 31L40 14Z"
-        className="fill-tertiary/18 dark:fill-tertiary/28 stroke-tertiary"
-        strokeWidth="1.5"
+        d="M55 42C64 29 80 29 90 40"
+        className="stroke-tertiary/75"
+        strokeWidth="1.35"
+        strokeDasharray="2.5 2"
+        strokeLinecap="round"
+      />
+      <circle
+        cx="55"
+        cy="42"
+        r="2.6"
+        className="fill-surface stroke-atlas"
+        strokeWidth="1.4"
+      />
+      <circle
+        cx="90"
+        cy="40"
+        r="2.8"
+        className="fill-tertiary stroke-surface"
+        strokeWidth="1.3"
+      />
+      {/* Central dual-tone compass needle diamond */}
+      <path
+        d="M72 23L77.5 48L72 73L66.5 48L72 23Z"
+        className="fill-tertiary/20 dark:fill-tertiary/30 stroke-tertiary"
+        strokeWidth="1.55"
         strokeLinejoin="round"
       />
       <circle
-        cx="40"
-        cy="31"
-        r="2.5"
+        cx="72"
+        cy="48"
+        r="3.2"
         className="fill-surface stroke-tertiary"
-        strokeWidth="1.5"
+        strokeWidth="1.6"
       />
     </svg>
   );

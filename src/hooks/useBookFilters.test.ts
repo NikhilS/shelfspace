@@ -226,5 +226,45 @@ describe('useBookFilters', () => {
         'Unusual Custom Tome',
       );
     });
+
+    it('filters by reading status (including unread) and does not auto-open filter modal on selectGenreAndGoToCollection', () => {
+      const booksWithStatus: Book[] = [
+        {...taxonomyBooks[0], readingStatus: 'finished'},
+        {...taxonomyBooks[1], readingStatus: 'unset'},
+        {...taxonomyBooks[2], readingStatus: 'want_to_read'},
+      ];
+
+      const {result} = renderHook(() => useBookFilters(booksWithStatus), {
+        wrapper: BrowserRouter,
+      });
+
+      expect(result.current.statusCounts).toEqual({
+        all: 3,
+        unread: 1,
+        want_to_read: 1,
+        reading: 0,
+        finished: 1,
+        abandoned: 0,
+      });
+
+      act(() => {
+        result.current.setFilterStatus('unread');
+      });
+      expect(result.current.sortedBooks).toHaveLength(1);
+      expect(result.current.sortedBooks[0].title).toBe('Neuromancer');
+
+      act(() => {
+        result.current.clearFilters();
+      });
+      expect(result.current.filterStatus).toBe('');
+      expect(result.current.sortedBooks).toHaveLength(3);
+
+      act(() => {
+        result.current.selectGenreAndGoToCollection('Science Fiction');
+      });
+      expect(result.current.currentTab).toBe('collection');
+      expect(result.current.filterGenre).toBe('Science Fiction');
+      expect(result.current.isFiltersOpen).toBe(false);
+    });
   });
 });

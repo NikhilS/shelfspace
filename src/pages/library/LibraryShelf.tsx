@@ -217,7 +217,7 @@ export function LibraryShelf({
 
   if (viewMode === 'table') {
     return (
-      <div className="bg-surface-container-lowest rounded-xl border border-surface-variant overflow-hidden shadow-elevation-1">
+      <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/60 overflow-hidden shadow-elevation-1">
         <div className="w-full min-h-[500px]">
           <DataTable<Book>
             data={books}
@@ -230,9 +230,9 @@ export function LibraryShelf({
             initialTopMostItemIndex={returnTargetIndex}
             tableClassName="table-fixed w-full"
             rowClassName={() =>
-              'group hover:bg-surface-container-low/50 transition-colors cursor-pointer border-b border-surface-variant/60'
+              'group hover:bg-surface-container-low/50 transition-colors cursor-pointer border-b border-outline-variant/45'
             }
-            headerRowClassName="bg-surface-container-low border-b border-surface-variant shadow-sm h-12 sm:h-14"
+            headerRowClassName="bg-surface-container-low border-b border-outline-variant/60 shadow-2xs h-12 sm:h-14"
             emptyPlaceholder={
               <div className="px-6 py-8 text-center text-on-surface-variant italic font-body-md text-sm">
                 {emptyMessage}

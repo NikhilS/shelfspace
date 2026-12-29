@@ -34,6 +34,7 @@ export interface ReadingOnboardingStudioProps {
     defaultShelf: 'want_to_read' | 'reading' | 'finished' | 'abandoned',
   ) => void;
   onCreateLibrary?: () => void;
+  onOpenTour?: () => void;
   onStatusChange?: (
     libraryId: string,
     bookId: string,
@@ -47,6 +48,7 @@ export function ReadingOnboardingStudio({
   primaryLibraryId,
   onTrackBook,
   onCreateLibrary,
+  onOpenTour,
   onStatusChange,
 }: ReadingOnboardingStudioProps) {
   const navigate = useNavigate();
@@ -103,10 +105,10 @@ export function ReadingOnboardingStudio({
                 0 Books Tracked
               </Badge>
             </div>
-            <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-on-surface">
+            <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-on-surface text-balance">
               Welcome to Your Reading Room
             </h2>
-            <p className="font-sans text-xs sm:text-sm text-on-surface-variant max-w-2xl leading-relaxed">
+            <p className="font-sans text-xs sm:text-sm text-on-surface-variant max-w-2xl leading-relaxed text-pretty">
               Your Reading Room tracks every book you read, want to read, or
               already love—whether it sits on your home shelves or was borrowed
               from a friend. Choose any starting path below to unlock tailored
@@ -114,6 +116,20 @@ export function ReadingOnboardingStudio({
             </p>
           </div>
         </div>
+
+        {onOpenTour && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="onboarding-replay-tour-btn"
+            onClick={onOpenTour}
+            className="min-h-[38px] px-3.5 rounded-lg font-sans text-xs font-semibold gap-1.5 self-start md:self-center shrink-0"
+          >
+            <Compass className="w-3.5 h-3.5 text-tertiary" />
+            <span>Take a Quick Tour</span>
+          </Button>
+        )}
       </div>
 
       {/* 3 Quick-Start Action Paths */}
@@ -410,46 +426,46 @@ export function ReadingOnboardingStudio({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-          <div className="p-3.5 rounded-lg bg-surface-container-low/80 border border-outline-variant/40 flex items-start gap-3">
-            <span className="font-mono tabular-nums text-xs font-semibold text-primary px-2 py-0.5 rounded bg-primary/10 border border-primary/20 shrink-0">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-0 md:divide-x md:divide-outline-variant/50">
+          <div className="md:pr-5 flex items-start gap-3">
+            <span className="font-mono tabular-nums text-xs font-semibold text-tertiary px-2 py-0.5 rounded bg-tertiary/10 border border-tertiary/25 shrink-0">
               1 Book
             </span>
             <div className="min-w-0">
               <h4 className="font-display text-xs sm:text-sm font-semibold text-on-surface">
                 Suggested Reads, Timeline &amp; World Map
               </h4>
-              <p className="font-sans text-[11px] text-on-surface-variant leading-snug mt-0.5">
+              <p className="font-sans text-[11px] text-on-surface-variant leading-snug mt-0.5 text-pretty">
                 Unlocks personalized book suggestions plus historical eras and
                 real-world story settings.
               </p>
             </div>
           </div>
 
-          <div className="p-3.5 rounded-lg bg-surface-container-low/80 border border-outline-variant/40 flex items-start gap-3">
-            <span className="font-mono tabular-nums text-xs font-semibold text-primary px-2 py-0.5 rounded bg-primary/10 border border-primary/20 shrink-0">
+          <div className="md:px-5 flex items-start gap-3">
+            <span className="font-mono tabular-nums text-xs font-semibold text-tertiary px-2 py-0.5 rounded bg-tertiary/10 border border-tertiary/25 shrink-0">
               1 Read
             </span>
             <div className="min-w-0">
               <h4 className="font-display text-xs sm:text-sm font-semibold text-on-surface">
                 3D Read Stack &amp; Genre Breakdown
               </h4>
-              <p className="font-sans text-[11px] text-on-surface-variant leading-snug mt-0.5">
+              <p className="font-sans text-[11px] text-on-surface-variant leading-snug mt-0.5 text-pretty">
                 Builds your interactive bedside stack of finished books and
                 charts your favorite genres.
               </p>
             </div>
           </div>
 
-          <div className="p-3.5 rounded-lg bg-surface-container-low/80 border border-outline-variant/40 flex items-start gap-3">
-            <span className="font-mono tabular-nums text-xs font-semibold text-primary px-2 py-0.5 rounded bg-primary/10 border border-primary/20 shrink-0">
+          <div className="md:pl-5 flex items-start gap-3">
+            <span className="font-mono tabular-nums text-xs font-semibold text-tertiary px-2 py-0.5 rounded bg-tertiary/10 border border-tertiary/25 shrink-0">
               {CONSTELLATION_MIN_BOOKS}+ Books
             </span>
             <div className="min-w-0">
               <h4 className="font-display text-xs sm:text-sm font-semibold text-on-surface">
-                3D Thematic Constellations
+                Thematic Constellations
               </h4>
-              <p className="font-sans text-[11px] text-on-surface-variant leading-snug mt-0.5">
+              <p className="font-sans text-[11px] text-on-surface-variant leading-snug mt-0.5 text-pretty">
                 Maps connected thematic clusters and literary neighborhoods
                 across your reading life.
               </p>
@@ -618,9 +634,7 @@ export function ReadingOnboardingBanner({
               className="h-7 px-2.5 rounded-md font-sans text-xs font-semibold text-primary hover:text-primary/80 gap-1"
             >
               <Layers className="w-3 h-3" />
-              <span className="tabular-nums">
-                Swipe {unreadLibraryCount} Unread
-              </span>
+              <span>Have You Read It?</span>
             </Button>
           )}
 
@@ -629,7 +643,7 @@ export function ReadingOnboardingBanner({
             onClick={handleDismiss}
             aria-label="Dismiss setup guide"
             title="Dismiss setup guide"
-            className="w-7 h-7 rounded-md flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>

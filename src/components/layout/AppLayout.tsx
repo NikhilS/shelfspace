@@ -47,6 +47,11 @@ function loadCommandPaletteDialog() {
 }
 
 const LazyCommandPaletteDialog = lazy(loadCommandPaletteDialog);
+const LazyWelcomeOnboardingDialog = lazy(() =>
+  import('../../pages/reading-room/WelcomeOnboardingDialog').then(m => ({
+    default: m.WelcomeOnboardingDialog,
+  })),
+);
 
 function resolveSubRouteLabel(pathname: string): string | null {
   if (pathname.includes('/book/')) {
@@ -94,6 +99,7 @@ export function AppLayout({children}: AppLayoutProps) {
 
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isTourOpen, setIsTourOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isSwitcherOpen, setIsSwitcherOpen] = useState(false);
   const switcherContainerRef = useRef<HTMLDivElement>(null);
@@ -509,6 +515,33 @@ export function AppLayout({children}: AppLayoutProps) {
             onOpenExport={() => {
               setIsProfileOpen(false);
               setIsExportOpen(true);
+            }}
+            onOpenTour={() => {
+              setIsProfileOpen(false);
+              setIsTourOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Quick Tour Welcome Showcase (accessible anytime from Profile dialog) */}
+      {isTourOpen && (
+        <Suspense fallback={null}>
+          <LazyWelcomeOnboardingDialog
+            isOpen={isTourOpen}
+            readerName={
+              user?.displayName?.split(' ')[0] ||
+              user?.email?.split('@')[0] ||
+              'Reader'
+            }
+            onDismiss={() => setIsTourOpen(false)}
+            onCreateLibrary={() => {
+              setIsTourOpen(false);
+              void navigate('/?action=create-library');
+            }}
+            onTrackBook={() => {
+              setIsTourOpen(false);
+              void navigate('/?action=track-book');
             }}
           />
         </Suspense>

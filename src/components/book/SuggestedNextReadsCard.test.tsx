@@ -31,14 +31,25 @@ const sampleRecommendations: BookRecommendationItem[] = [
 ];
 
 describe('SuggestedNextReadsCard', () => {
-  it('renders recommendation slide, stepper, and category filter tabs', () => {
+  it('renders recommendation slide, non-wrapping stepper, pinned refresh button, and balanced category filter tabs', () => {
     const onFilterChange = vi.fn();
     const onRefresh = vi.fn();
+    const twelveRecommendations: BookRecommendationItem[] = Array.from(
+      {length: 12},
+      (_, index) => ({
+        ...sampleRecommendations[index % 2],
+        id: `rec-dozen-${index + 1}`,
+        title:
+          index === 0
+            ? 'The Dispossessed'
+            : `Curated Volume ${String(index + 1)}`,
+      }),
+    );
 
     render(
       <MemoryRouter>
         <SuggestedNextReadsCard
-          recommendations={sampleRecommendations}
+          recommendations={twelveRecommendations}
           activeFilter="all"
           onFilterChange={onFilterChange}
           onRefresh={onRefresh}
@@ -48,10 +59,30 @@ describe('SuggestedNextReadsCard', () => {
 
     expect(screen.getByTestId('suggested-next-reads-card')).toBeInTheDocument();
     expect(screen.getByText('Suggested Next Reads')).toBeInTheDocument();
-    expect(screen.getByTestId('suggestions-step-indicator')).toHaveTextContent(
-      '1 / 2',
-    );
+
+    const stepIndicator = screen.getByTestId('suggestions-step-indicator');
+    expect(stepIndicator).toHaveTextContent('1 / 12');
+    expect(stepIndicator.className).toContain('whitespace-nowrap');
+
     expect(screen.getAllByText('The Dispossessed').length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText('In Your Library · Science Fiction').length,
+    ).toBeGreaterThan(0);
+
+    fireEvent.click(
+      screen.getByRole('button', {name: 'Refresh book suggestions'}),
+    );
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+
+    expect(
+      screen.getByRole('tab', {name: 'All Suggestions'}),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('tab', {name: 'New Discoveries'}),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('tab', {name: 'Series & Authors'}),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', {name: 'On Your Shelves'}));
     expect(onFilterChange).toHaveBeenCalledWith('from_shelves');

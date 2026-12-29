@@ -20,7 +20,6 @@ import {
   TimelinePresetControls,
 } from '../pages/timeline/TimelineControls';
 import {SuggestedNextReadsCard} from '../components/book/SuggestedNextReadsCard';
-import {ReadingListsDialog} from '../pages/reading-room/ReadingListsDialog';
 import {DevelopersView} from '../pages/DevelopersView';
 import {ReadStackCanvasCard} from '../pages/reading-room/ReadStackCanvasCard';
 import {ConstellationChart} from '../pages/constellation/ConstellationChart';
@@ -284,11 +283,11 @@ describe('Static WAI-ARIA audit across all tablist widgets, SegmentedControl, an
       ).toBe(true);
     }
 
-    // 1 custom pill-strip tablist (SuggestedNextReadsCard) + 17 SegmentedControl tablists = 18 total
-    expect(rawTablists).toBe(1);
-    expect(segmentedTablists).toBe(17);
-    expect(rawTablists + segmentedTablists).toBe(18);
-    expect(filesWithTablists).toHaveLength(16);
+    // 16 SegmentedControl tablists across 15 files = 16 total
+    expect(rawTablists).toBe(0);
+    expect(segmentedTablists).toBe(16);
+    expect(rawTablists + segmentedTablists).toBe(16);
+    expect(filesWithTablists).toHaveLength(15);
   });
 
   it('ensures LibraryCollection does not render a duplicate nested <main> landmark', () => {
@@ -393,7 +392,7 @@ describe('Live component WAI-ARIA tablist keyboard & tabpanel contracts', () => 
     assertTablistWiring(tablist);
   });
 
-  it('wires both SuggestedNextReadsCard tablists (filter bar + recommendation pill strip)', () => {
+  it('wires SuggestedNextReadsCard filter bar tablist', () => {
     const recommendations: BookRecommendationItem[] = [
       {
         id: 'rec-1',
@@ -442,43 +441,6 @@ describe('Live component WAI-ARIA tablist keyboard & tabpanel contracts', () => 
     fireEvent.keyDown(filterTabs[0], {key: 'ArrowRight'});
     expect(filterTabs[1]).toHaveAttribute('aria-selected', 'true');
     assertTablistWiring(filterTablist);
-
-    const recTablist = screen.getByRole('tablist', {
-      name: 'Select book recommendation',
-    });
-    const recTabs = assertTablistWiring(recTablist);
-    recTabs[0].focus();
-    fireEvent.keyDown(recTabs[0], {key: 'ArrowRight'});
-    expect(recTabs[1]).toHaveAttribute('aria-selected', 'true');
-    assertTablistWiring(recTablist);
-  });
-
-  it('wires ReadingListsDialog shelf tabs with roving keys and tabpanel', () => {
-    render(
-      <MemoryRouter>
-        <ReadingListsDialog
-          isOpen={true}
-          onClose={vi.fn()}
-          allItems={[]}
-          counts={{
-            all: 0,
-            reading: 0,
-            want_to_read: 0,
-            finished: 0,
-            abandoned: 0,
-          }}
-          onStatusChange={vi.fn().mockResolvedValue(undefined)}
-          onOpenTrackBook={vi.fn()}
-        />
-      </MemoryRouter>,
-    );
-
-    const tablist = screen.getByRole('tablist', {name: 'Reading list shelves'});
-    const tabs = assertTablistWiring(tablist);
-    tabs[0].focus();
-    fireEvent.keyDown(tabs[0], {key: 'End'});
-    expect(tabs[tabs.length - 1]).toHaveAttribute('aria-selected', 'true');
-    assertTablistWiring(tablist);
   });
 
   it('wires ApiGettingStartedView skip-link, main landmark, and both public API tablists', () => {

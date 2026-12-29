@@ -31,6 +31,31 @@ vi.mock('../firebase', () => ({
   OperationType: {},
 }));
 
+const mockBookListUseQuery = vi.fn(() => ({
+  data: {
+    books: [
+      {
+        id: 'book1',
+        title: 'Dune',
+        primaryGenre: 'Science Fiction',
+        subgenres: ['Space Opera'],
+        author: 'Frank Herbert',
+        addedAt: '2023-01-01',
+      },
+      {
+        id: 'book2',
+        title: 'Foundation',
+        primaryGenre: 'Science Fiction',
+        subgenres: ['Hard Sci-Fi'],
+        author: 'Isaac Asimov',
+        addedAt: '2023-01-01',
+      },
+    ],
+  },
+  isLoading: false,
+  isFetching: false,
+}));
+
 vi.mock('../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
@@ -89,30 +114,7 @@ vi.mock('../lib/trpc', () => ({
         }),
       },
       list: {
-        useQuery: () => ({
-          data: {
-            books: [
-              {
-                id: 'book1',
-                title: 'Dune',
-                primaryGenre: 'Science Fiction',
-                subgenres: ['Space Opera'],
-                author: 'Frank Herbert',
-                addedAt: '2023-01-01',
-              },
-              {
-                id: 'book2',
-                title: 'Foundation',
-                primaryGenre: 'Science Fiction',
-                subgenres: ['Hard Sci-Fi'],
-                author: 'Isaac Asimov',
-                addedAt: '2023-01-01',
-              },
-            ],
-          },
-          isLoading: false,
-          isFetching: false,
-        }),
+        useQuery: () => mockBookListUseQuery(),
       },
     },
   },
@@ -141,9 +143,39 @@ vi.mock('../lib/trpc', () => ({
 describe('LibraryView', () => {
   beforeEach(() => {
     useCoverTransitionStore.getState().resetCoverTransitions();
+    mockBookListUseQuery.mockReset();
+    mockBookListUseQuery.mockReturnValue({
+      data: {
+        books: [
+          {
+            id: 'book1',
+            title: 'Dune',
+            primaryGenre: 'Science Fiction',
+            subgenres: ['Space Opera'],
+            author: 'Frank Herbert',
+            addedAt: '2023-01-01',
+          },
+          {
+            id: 'book2',
+            title: 'Foundation',
+            primaryGenre: 'Science Fiction',
+            subgenres: ['Hard Sci-Fi'],
+            author: 'Isaac Asimov',
+            addedAt: '2023-01-01',
+          },
+        ],
+      },
+      isLoading: false,
+      isFetching: false,
+    });
   });
 
   it('renders loading state initially', () => {
+    mockBookListUseQuery.mockReturnValue({
+      data: undefined as never,
+      isLoading: true,
+      isFetching: true,
+    });
     const testQueryClient = createTestQueryClient();
     const {container} = render(
       <QueryClientProvider client={testQueryClient}>
@@ -154,10 +186,11 @@ describe('LibraryView', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
+    expect(screen.getByTestId('library-overview-skeleton')).toBeInTheDocument();
     expect(container.querySelector('.animate-pulse')).toBeInTheDocument();
   });
 
-  it('renders top categories after loading data', async () => {
+  it('renders shelf spotlight, books by genre, and most-collected authors after loading data', async () => {
     const testQueryClient = createTestQueryClient();
     render(
       <QueryClientProvider client={testQueryClient}>
@@ -170,8 +203,12 @@ describe('LibraryView', () => {
     );
 
     // Wait for the library to finish loading
-    const topCatCard = await screen.findByText(/Top Categories/i);
-    expect(topCatCard).toBeInTheDocument();
+    const genreCard = await screen.findByText(/Books by Genre/i);
+    expect(genreCard).toBeInTheDocument();
+    expect(screen.getByText(/Most-Collected Authors/i)).toBeInTheDocument();
+    expect(
+      screen.getByTestId('shelf-unread-spotlight-card'),
+    ).toBeInTheDocument();
     expect(screen.getByTestId('hero-art-header')).toBeInTheDocument();
   });
 

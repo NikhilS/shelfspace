@@ -82,10 +82,20 @@ export function SwipeBookFace({
 
   return (
     <div className="flex flex-col h-full select-none">
-      <div className="relative flex-1 min-h-[230px] sm:min-h-[265px] bg-surface-container-low border-b border-outline-variant/50 flex items-center justify-center p-5 sm:p-6 overflow-hidden">
+      <div className="relative flex-1 min-h-[230px] sm:min-h-[265px] bg-gradient-to-b from-surface-container-low/85 via-surface-container-lowest to-surface-container-low border-b border-outline-variant/50 flex items-center justify-center p-5 sm:p-6 overflow-hidden">
+        {/* Subtle GPU Cover-Color Ambient Aura */}
+        {coverSrc && (
+          <img
+            src={coverSrc}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none select-none absolute w-48 sm:w-56 aspect-[2/3] object-cover blur-2xl opacity-28 dark:opacity-24 scale-115 rounded-3xl"
+          />
+        )}
+        {/* Delicate Archival Bookplate Inset Frame */}
         <div
-          className="pointer-events-none absolute inset-0 opacity-50 bg-gradient-to-b from-surface-container-lowest/80 via-transparent to-surface-container/60"
           aria-hidden="true"
+          className="pointer-events-none absolute inset-3 rounded-xl border border-outline-variant/30"
         />
 
         <ArchivalCoverImage
@@ -95,8 +105,9 @@ export function SwipeBookFace({
           publishedYear={yearLabel}
           variant="card"
           draggable={false}
+          showSpineHighlight={true}
           loading={isTopCard ? 'eager' : 'lazy'}
-          className="relative z-10 w-36 sm:w-44 aspect-[2/3] rounded-lg overflow-hidden book-cover-shadow border border-outline-variant/50 bg-surface"
+          className="relative z-10 w-36 sm:w-44 aspect-[2/3] rounded-lg overflow-hidden book-cover-shadow border border-outline-variant/60 bg-surface"
           imgClassName="pointer-events-none select-none"
         />
       </div>
@@ -436,10 +447,12 @@ export function ReadSwipeEmptyState({
   return (
     <div
       data-testid="swipe-empty-state"
-      className="max-w-md w-full mx-auto text-center rounded-2xl border border-outline-variant/50 bg-surface-container-lowest p-8 sm:p-10 shadow-elevation-1"
+      className="max-w-md w-full mx-auto text-center bento-card p-8 sm:p-10"
     >
       <div className="flex justify-center mb-4">
-        <TidyShelfCheckIllustration className="w-24 h-20" />
+        <div className="w-32 h-24 rounded-2xl bg-surface-container-low/75 border border-outline-variant/45 flex items-center justify-center">
+          <TidyShelfCheckIllustration className="w-28 h-20" />
+        </div>
       </div>
 
       {allUnreadCount > 0 ? (

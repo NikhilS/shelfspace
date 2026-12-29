@@ -62,7 +62,7 @@ export function TimelineInspectorRail({
     return (
       <aside
         aria-label={`Selected epoch: ${selectedCluster.label}`}
-        className="bg-surface-container-low rounded-3xl p-5 sm:p-6 border border-outline-variant/60 lg:max-h-[calc(100dvh-12rem)] flex flex-col min-w-0 max-w-full overflow-x-hidden shadow-xs"
+        className="bento-card p-5 sm:p-6 lg:max-h-[calc(100dvh-12rem)] flex flex-col min-w-0 max-w-full overflow-x-hidden"
       >
         <div className="flex items-start justify-between gap-4 pb-3.5 mb-3.5 border-b border-outline-variant/50">
           <div className="min-w-0">
@@ -248,7 +248,7 @@ export function TimelineInspectorRail({
   return (
     <aside
       aria-label="Chronicle overview"
-      className="bg-surface-container-low rounded-3xl p-5 sm:p-6 border border-outline-variant/60 lg:max-h-[calc(100dvh-12rem)] flex flex-col gap-5 shadow-xs overflow-y-auto"
+      className="bento-card p-5 sm:p-6 lg:max-h-[calc(100dvh-12rem)] flex flex-col gap-5 overflow-y-auto"
     >
       {/* Living Chapter Spotlight synced with Vertical Scroll */}
       {focalEraNode ? (
@@ -288,7 +288,7 @@ export function TimelineInspectorRail({
               <span className="truncate">
                 {focalEraNode.bankArt.regionLabel}
               </span>
-              <span className="truncate text-on-surface-variant/80">
+              <span className="truncate text-on-surface-variant">
                 {focalEraNode.biomeLabel}
               </span>
             </div>
@@ -498,7 +498,7 @@ export function TimelineNonHistoricalAnnex({
   }
 
   return (
-    <div className="mt-10 bg-surface-container-low rounded-3xl p-6 border border-outline-variant/50">
+    <div className="mt-10 bento-card bg-surface-container-low p-5 sm:p-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <button
           type="button"

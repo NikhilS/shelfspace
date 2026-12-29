@@ -4,6 +4,7 @@ import {Flame, Globe2, Grid, Sparkles} from 'lucide-react';
 import {Badge} from '../components/ui/badge';
 import {Button} from '../components/ui/button';
 import {CompactBookRow} from '../components/ui/compact-book-row';
+import {ConstellationSkyIllustration} from '../components/ui/empty-state-illustrations';
 import {SegmentedControl} from '../components/ui/segmented-control';
 import {
   Select,
@@ -539,10 +540,19 @@ export function WorldMapView() {
                 </div>
 
                 {nonEarthBooks.length === 0 ? (
-                  <div className="py-12 text-center">
-                    <p className="text-sm text-on-surface-variant">
-                      No fictional or non-Earth books match your current
-                      filters.
+                  <div className="py-12 px-4 flex flex-col items-center justify-center text-center">
+                    <div className="w-32 h-24 rounded-2xl bg-surface-container-low/75 border border-outline-variant/45 flex items-center justify-center mb-4">
+                      <ConstellationSkyIllustration className="w-28 h-20" />
+                    </div>
+                    <h3 className="font-display text-base sm:text-lg font-bold tracking-tight text-on-surface">
+                      {activeFilterCount > 0
+                        ? 'No Fictional Worlds Match Your Filters'
+                        : 'No Non-Earth Worlds Charted Yet'}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-on-surface-variant max-w-sm mt-1.5 leading-relaxed">
+                      {activeFilterCount > 0
+                        ? 'No fictional or non-Earth books match your current filters.'
+                        : 'Fantasy realms, distant planets, and speculative worlds outside Earth appear here once mapped.'}
                     </p>
                     {activeFilterCount > 0 && (
                       <Button
