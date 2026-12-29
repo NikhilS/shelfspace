@@ -1,3 +1,4 @@
+import type {QueryClient} from '@tanstack/react-query';
 import {computeReadingStateKey} from '../../schemas/readingState';
 import {
   mergeBookPreservingHeavyDetails,
@@ -11,8 +12,14 @@ import type {
   ReadingShelfSummary,
   UnreadLibraryBookItem,
 } from '../../types';
+import {queryClient as defaultQueryClient} from '../queryClient';
 import {
+  doesBookMatchListFilters,
   normalizeReadingStatus,
+  patchAllBookListQueriesForLibrary,
+  patchAllLibraryListQueries,
+  patchAllReadingStateListQueries,
+  patchAllUnreadBookListQueries,
   recalculateShelfCounts,
 } from './snapshotHelpers';
 import type {ReadingStatusCacheUtils} from './types';
@@ -116,7 +123,7 @@ export function shouldReconcileLibraryHero(
   }
   const cachedLib =
     useEntityCacheStore.getState().librariesById[targetLibId] ??
-    (utils?.library?.get?.getData?.({libraryId: targetLibId}) as
+    (utils?.libraries?.get?.getData?.({libraryId: targetLibId}) as
       Library | undefined);
 
   if (delta.libraryHeroUpdatedAt) {
@@ -150,6 +157,7 @@ export function shouldReconcileLibraryHero(
 export function commitLibraryMetadataDelta(
   utils: ReadingStatusCacheUtils | null | undefined,
   library: Library,
+  targetQueryClient: QueryClient = defaultQueryClient,
 ): void {
   if (!library?.id) {
     return;
@@ -157,7 +165,7 @@ export function commitLibraryMetadataDelta(
   const libraryId = library.id;
   useEntityCacheStore.getState().upsertLibrary(library);
 
-  utils?.library?.get?.setData?.({libraryId}, (old: unknown) => {
+  utils?.libraries?.get?.setData?.({libraryId}, (old: unknown) => {
     if (!old || typeof old !== 'object') {
       return library;
     }
@@ -167,49 +175,46 @@ export function commitLibraryMetadataDelta(
     };
   });
 
-  const patchLibraryList = (old: unknown): unknown => {
-    if (!old) {
+  patchAllLibraryListQueries(
+    utils,
+    old => {
+      if (!old) {
+        return old;
+      }
+      const mergeLib = (entry: Library): Library =>
+        entry.id === libraryId
+          ? {
+              ...entry,
+              name: library.name ?? entry.name,
+              bookCount: library.bookCount ?? entry.bookCount,
+              heroConfig:
+                library.heroConfig !== undefined
+                  ? library.heroConfig
+                  : entry.heroConfig,
+              pendingStagedCount:
+                library.pendingStagedCount !== undefined
+                  ? library.pendingStagedCount
+                  : entry.pendingStagedCount,
+            }
+          : entry;
+
+      if (Array.isArray(old)) {
+        return (old as Library[]).map(mergeLib);
+      }
+      if (
+        typeof old === 'object' &&
+        Array.isArray((old as {libraries?: unknown}).libraries)
+      ) {
+        const container = old as {libraries: Library[]; [k: string]: unknown};
+        return {
+          ...container,
+          libraries: container.libraries.map(mergeLib),
+        };
+      }
       return old;
-    }
-    const mergeLib = (entry: Library): Library =>
-      entry.id === libraryId
-        ? {
-            ...entry,
-            name: library.name ?? entry.name,
-            bookCount: library.bookCount ?? entry.bookCount,
-            heroConfig:
-              library.heroConfig !== undefined
-                ? library.heroConfig
-                : entry.heroConfig,
-            pendingStagedCount:
-              library.pendingStagedCount !== undefined
-                ? library.pendingStagedCount
-                : entry.pendingStagedCount,
-          }
-        : entry;
-
-    if (Array.isArray(old)) {
-      return (old as Library[]).map(mergeLib);
-    }
-    if (
-      typeof old === 'object' &&
-      Array.isArray((old as {libraries?: unknown}).libraries)
-    ) {
-      const container = old as {libraries: Library[]; [k: string]: unknown};
-      return {
-        ...container,
-        libraries: container.libraries.map(mergeLib),
-      };
-    }
-    return old;
-  };
-
-  const listInputs: Array<
-    {scopes?: Array<'owned' | 'shared' | 'all'>} | undefined
-  > = [undefined, {scopes: ['owned', 'shared']}, {scopes: ['all']}];
-  for (const listInput of listInputs) {
-    utils?.library?.list?.setData?.(listInput, patchLibraryList);
-  }
+    },
+    targetQueryClient,
+  );
 }
 
 const activeHeroReconciliations = new Map<string, Promise<Library | null>>();
@@ -399,9 +404,11 @@ export function applySyncChangesDeltaDetailed(
     }
   }
 
-  // 2. Patch `book.list` in-place (preserving >1,000 drained books and heavy fields)
-  if (utils?.book?.list?.setData) {
-    utils.book.list.setData({libraryId: targetLibId}, (old: unknown) => {
+  // 2. Patch all `book.list` permutations in-place (preserving >1,000 drained books, heavy fields, and filtered sub-queries)
+  patchAllBookListQueriesForLibrary(
+    utils,
+    targetLibId,
+    (old: unknown, input: Record<string, unknown> | undefined) => {
       if (!old || typeof old !== 'object') {
         return old;
       }
@@ -413,6 +420,11 @@ export function applySyncChangesDeltaDetailed(
       if (!Array.isArray(container.books)) {
         return old;
       }
+      const filters = input?.filter;
+      const isCanonicalUnfilteredList =
+        filters === undefined &&
+        input?.pageToken === undefined &&
+        input?.pageSize === undefined;
 
       const existingIdsInList = new Set<string>(
         container.books
@@ -422,12 +434,13 @@ export function applySyncChangesDeltaDetailed(
       const seen = new Set<string>();
       const nextBooks: Book[] = [];
 
-      // Prepend newly created books so fresh additions surface at the top
+      // Prepend newly created books matching any active query filters
       for (const incoming of normalizedUpserted) {
         if (
           !existingIdsInList.has(incoming.id) &&
           !allRemovedSet.has(incoming.id) &&
-          !seen.has(incoming.id)
+          !seen.has(incoming.id) &&
+          doesBookMatchListFilters(incoming, filters)
         ) {
           seen.add(incoming.id);
           nextBooks.push(incoming);
@@ -450,29 +463,30 @@ export function applySyncChangesDeltaDetailed(
         const mergedBase = incoming
           ? mergeBookPreservingHeavyDetails(existing, incoming)
           : existing;
-        nextBooks.push(
-          hasReadingStates
-            ? applyReadingOverlayToBook(targetLibId, mergedBase, statesMap)
-            : mergedBase,
-        );
+        const overlaid = hasReadingStates
+          ? applyReadingOverlayToBook(targetLibId, mergedBase, statesMap)
+          : mergedBase;
+        if (doesBookMatchListFilters(overlaid, filters)) {
+          nextBooks.push(overlaid);
+        }
       }
 
       return {
         ...container,
         books: nextBooks,
-        ...(typeof delta.totalCount === 'number'
+        ...(isCanonicalUnfilteredList && typeof delta.totalCount === 'number'
           ? {totalCount: delta.totalCount}
           : container.totalCount !== undefined
             ? {totalCount: nextBooks.length}
             : {}),
       };
-    });
-  }
+    },
+  );
 
-  // 3. Patch warm `book.get` entries while preserving heavy `/bookDetails` fields
-  if (utils?.book?.get?.setData) {
+  // 3. Patch warm `books.get` entries while preserving heavy `/bookDetails` fields
+  if (utils?.books?.get?.setData) {
     for (const incoming of normalizedUpserted) {
-      utils.book.get.setData(
+      utils.books.get.setData(
         {libraryId: targetLibId, bookId: incoming.id},
         (old: unknown) => {
           if (!old || typeof old !== 'object') {
@@ -486,19 +500,16 @@ export function applySyncChangesDeltaDetailed(
       );
     }
     for (const removedId of allRemovedIds) {
-      utils.book.get.setData(
+      utils.books.get.setData(
         {libraryId: targetLibId, bookId: removedId},
         undefined,
       );
     }
   }
 
-  // 4. Patch `readingTracker.getShelf({shelf: 'all'})`
-  if (
-    utils?.readingTracker?.getShelf?.setData &&
-    (normalizedUpserted.length > 0 || allRemovedIds.length > 0)
-  ) {
-    utils.readingTracker.getShelf.setData({shelf: 'all'}, (old: unknown) => {
+  // 4. Patch `readingStates.list`
+  if (normalizedUpserted.length > 0 || allRemovedIds.length > 0) {
+    patchAllReadingStateListQueries(utils, (old: unknown) => {
       if (!old || typeof old !== 'object') {
         return old;
       }
@@ -555,80 +566,86 @@ export function applySyncChangesDeltaDetailed(
     });
   }
 
-  // 5. Patch `readingTracker.getUnreadLibraryBooks`
-  if (
-    utils?.readingTracker?.getUnreadLibraryBooks?.setData &&
-    (normalizedUpserted.length > 0 || allRemovedIds.length > 0)
-  ) {
-    utils.readingTracker.getUnreadLibraryBooks.setData(
-      undefined,
-      (old: unknown) => {
-        if (!old) {
-          return old;
-        }
-        const updateUnreadList = (
-          list: UnreadLibraryBookItem[],
-        ): {changed: boolean; next: UnreadLibraryBookItem[]} => {
-          let changed = false;
-          const next = list
-            .filter(item => {
-              if (
-                item.libraryId === targetLibId &&
-                allRemovedSet.has(item.id)
-              ) {
-                changed = true;
-                return false;
-              }
-              return true;
-            })
-            .map(item => {
-              if (item.libraryId !== targetLibId) {
-                return item;
-              }
-              const incoming = upsertedById.get(item.id);
-              if (!incoming) {
-                return item;
-              }
-              changed = true;
-              return {
-                ...item,
-                title: incoming.title ?? item.title,
-                author: incoming.author ?? item.author,
-                coverUrl: incoming.coverUrl ?? item.coverUrl,
-                coverUrlRaw: incoming.coverUrlRaw ?? item.coverUrlRaw,
-                isbn: incoming.isbn ?? item.isbn,
-                publishedDate: incoming.publishedDate ?? item.publishedDate,
-                primaryGenre: incoming.primaryGenre ?? item.primaryGenre,
-                subgenres: incoming.subgenres ?? item.subgenres,
-                series: incoming.series ?? item.series,
-                synopsis: incoming.synopsis ?? item.synopsis,
-              };
-            });
-          return {changed, next};
-        };
-
-        if (Array.isArray(old)) {
-          const typedList = old as UnreadLibraryBookItem[];
-          const {changed, next} = updateUnreadList(typedList);
-          return changed ? next : typedList;
-        }
-        if (
-          typeof old === 'object' &&
-          Array.isArray((old as {books?: unknown}).books)
-        ) {
-          const container = old as {
-            books: UnreadLibraryBookItem[];
-            [k: string]: unknown;
-          };
-          const {changed, next} = updateUnreadList(container.books);
-          return changed ? {...container, books: next} : old;
-        }
+  // 5. Patch cross-library unread `books.list({libraryId: '-'})`
+  if (normalizedUpserted.length > 0 || allRemovedIds.length > 0) {
+    patchAllUnreadBookListQueries(utils, (old: unknown) => {
+      if (!old) {
         return old;
-      },
-    );
+      }
+      const updateUnreadList = (
+        list: UnreadLibraryBookItem[],
+      ): {changed: boolean; next: UnreadLibraryBookItem[]} => {
+        let changed = false;
+        const next = list
+          .filter(item => {
+            if (item.libraryId === targetLibId && allRemovedSet.has(item.id)) {
+              changed = true;
+              return false;
+            }
+            return true;
+          })
+          .map(item => {
+            if (item.libraryId !== targetLibId) {
+              return item;
+            }
+            const incoming = upsertedById.get(item.id);
+            if (!incoming) {
+              return item;
+            }
+            changed = true;
+            return {
+              ...item,
+              title: incoming.title ?? item.title,
+              author: incoming.author ?? item.author,
+              coverUrl: incoming.coverUrl ?? item.coverUrl,
+              coverUrlRaw: incoming.coverUrlRaw ?? item.coverUrlRaw,
+              isbn: incoming.isbn ?? item.isbn,
+              publishedDate: incoming.publishedDate ?? item.publishedDate,
+              primaryGenre: incoming.primaryGenre ?? item.primaryGenre,
+              subgenres: incoming.subgenres ?? item.subgenres,
+              series: incoming.series ?? item.series,
+              synopsis: incoming.synopsis ?? item.synopsis,
+            };
+          });
+        return {changed, next};
+      };
+
+      if (Array.isArray(old)) {
+        const typedList = old as UnreadLibraryBookItem[];
+        const {changed, next} = updateUnreadList(typedList);
+        return changed ? next : typedList;
+      }
+      if (
+        typeof old === 'object' &&
+        Array.isArray((old as {books?: unknown}).books)
+      ) {
+        const container = old as {
+          books: UnreadLibraryBookItem[];
+          totalCount?: number;
+          [k: string]: unknown;
+        };
+        const {changed, next} = updateUnreadList(container.books);
+        return changed
+          ? {
+              ...container,
+              books: next,
+              ...(typeof container.totalCount === 'number'
+                ? {
+                    totalCount: Math.max(
+                      0,
+                      container.totalCount -
+                        (container.books.length - next.length),
+                    ),
+                  }
+                : {}),
+            }
+          : old;
+      }
+      return old;
+    });
   }
 
-  // 6. Keep `library.get` and `useEntityCacheStore` bookCount aligned
+  // 6. Keep `libraries.get` and `useEntityCacheStore` bookCount aligned
   if (
     typeof delta.totalCount === 'number' &&
     !targetLibId.startsWith('virtual_')
@@ -641,16 +658,19 @@ export function applySyncChangesDeltaDetailed(
         bookCount: delta.totalCount,
       });
     }
-    if (utils?.library?.get?.setData) {
-      utils.library.get.setData({libraryId: targetLibId}, (oldLib: unknown) => {
-        if (!oldLib || typeof oldLib !== 'object') {
-          return oldLib;
-        }
-        return {
-          ...(oldLib as Record<string, unknown>),
-          bookCount: delta.totalCount,
-        };
-      });
+    if (utils?.libraries?.get?.setData) {
+      utils.libraries.get.setData(
+        {libraryId: targetLibId},
+        (oldLib: unknown) => {
+          if (!oldLib || typeof oldLib !== 'object') {
+            return oldLib;
+          }
+          return {
+            ...(oldLib as Record<string, unknown>),
+            bookCount: delta.totalCount,
+          };
+        },
+      );
     }
   }
 

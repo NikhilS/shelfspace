@@ -11,8 +11,8 @@ import {trpcVanilla} from '../lib/trpc';
 
 vi.mock('../lib/trpc', () => ({
   trpcVanilla: {
-    catalog: {
-      debugTelemetry: {
+    diagnostics: {
+      getTelemetry: {
         query: vi.fn(),
       },
     },
@@ -36,7 +36,7 @@ describe('DiagnosticsRuntime & DiagnosticsPillPopover integration suite', () => 
       isReactQueryDevtoolsEnabled: false,
     });
 
-    vi.mocked(trpcVanilla.catalog.debugTelemetry.query).mockResolvedValue({
+    vi.mocked(trpcVanilla.diagnostics.getTelemetry.query).mockResolvedValue({
       serverTimeMs: Date.now(),
       entries: [],
       recentProcedures: [],
@@ -88,13 +88,15 @@ describe('DiagnosticsRuntime & DiagnosticsPillPopover integration suite', () => 
     expect(isDiagnosticsSinkActive()).toBe(true);
     expect(window.__bookish).toBeDefined();
     // Closed pill does NOT query server diagnostics
-    expect(trpcVanilla.catalog.debugTelemetry.query).not.toHaveBeenCalled();
+    expect(trpcVanilla.diagnostics.getTelemetry.query).not.toHaveBeenCalled();
 
     // Open popover
     fireEvent.click(screen.getByRole('button', {name: /Books: 0/i}));
 
     await waitFor(() => {
-      expect(trpcVanilla.catalog.debugTelemetry.query).toHaveBeenCalledTimes(1);
+      expect(trpcVanilla.diagnostics.getTelemetry.query).toHaveBeenCalledTimes(
+        1,
+      );
     });
 
     expect(await screen.findByText('1/8')).toBeInTheDocument();

@@ -1,4 +1,5 @@
 import {
+  doesGrantedScopesSatisfy,
   oauthRevokeRequestBodySchema,
   oauthTokenRequestBodySchema,
   parseOauthScopeString,
@@ -84,7 +85,7 @@ function resolveRequestedScopes(
     });
   }
   for (const scope of requested) {
-    if (!allowedScopes.includes(scope)) {
+    if (!doesGrantedScopesSatisfy(allowedScopes, scope)) {
       throw new OauthProtocolError({
         error: 'invalid_scope',
         errorDescription: `Requested scope '${scope}' is not granted for this client.`,
@@ -763,7 +764,7 @@ export async function verifyBearerAccessToken(params: {
     });
   }
 
-  if (!tokenDoc.scopes.includes(params.requiredScope)) {
+  if (!doesGrantedScopesSatisfy(tokenDoc.scopes, params.requiredScope)) {
     throw new OauthProtocolError({
       error: 'insufficient_scope',
       errorDescription: `Missing required OAuth scope '${params.requiredScope}'.`,

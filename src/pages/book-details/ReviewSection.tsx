@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {PenLine} from 'lucide-react';
 import {toast} from 'sonner';
+import {ReviewListSkeleton} from './BookDetailsInlineSkeletons';
 import {Button} from '../../components/ui/button';
 import {StarRating} from '../../components/ui/star-rating';
 import {Textarea} from '../../components/ui/textarea';
@@ -14,6 +15,7 @@ export interface ReviewSectionProps {
   libraryId: string;
   book: Book;
   reviews: Review[];
+  isLoading?: boolean;
   addReview: (rating: number, text: string) => Promise<void>;
   composerTriggerCount?: number;
 }
@@ -53,6 +55,7 @@ export function ReviewSection({
   libraryId,
   book,
   reviews,
+  isLoading = false,
   addReview,
   composerTriggerCount = 0,
 }: ReviewSectionProps) {
@@ -233,7 +236,9 @@ export function ReviewSection({
         </div>
       )}
 
-      {reviews.length === 0 ? (
+      {isLoading && reviews.length === 0 ? (
+        <ReviewListSkeleton />
+      ) : reviews.length === 0 ? (
         <p className="text-on-surface-variant italic text-sm font-sans">
           No notes or reviews yet. Share your thoughts when you&apos;re ready.
         </p>

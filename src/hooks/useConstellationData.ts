@@ -172,21 +172,18 @@ export function useConstellationData(libraryId: string | undefined) {
     () => (libraryId ? {libraryId} : {}),
     [libraryId],
   );
-  const topologyQuery = trpc.book.getConstellationTopology.useQuery(
-    topologyQueryInput,
-    {
-      enabled: Boolean(libraryId || isReadingMode),
-      staleTime: 1000 * 60 * 10,
-      retry: false,
-    },
-  );
+  const topologyQuery = trpc.constellations.get.useQuery(topologyQueryInput, {
+    enabled: Boolean(libraryId || isReadingMode),
+    staleTime: 1000 * 60 * 10,
+    retry: false,
+  });
   const cachedTopology = topologyQuery.data;
   const isTopologyLoading = Boolean(
     (libraryId || isReadingMode) && topologyQuery.isLoading,
   );
 
   const generateClusterThemesMutation =
-    trpc.gemini.generateClusterThemes.useMutation();
+    trpc.constellations.generateThemes.useMutation();
   const generateClusterThemesRef = useRef(generateClusterThemesMutation);
   generateClusterThemesRef.current = generateClusterThemesMutation;
 
@@ -419,7 +416,7 @@ export function useConstellationData(libraryId: string | undefined) {
         setProgress('Fetching book details...');
 
         const detailsMap = new Map<string, Record<string, unknown>>();
-        const chunkSize = 250;
+        const chunkSize = 100;
         const chunks: Array<{targetLibId: string; items: typeof currentBooks}> =
           [];
 
@@ -454,7 +451,7 @@ export function useConstellationData(libraryId: string | undefined) {
 
         await Promise.all(
           chunks.map(async ({targetLibId, items: chunk}) => {
-            const res = await trpcVanilla.book.getBookDetailsChunk.mutate({
+            const res = await trpcVanilla.books.batchGetDetails.query({
               libraryId: targetLibId,
               bookIds: chunk.map(b => b.id),
               fields: detailFields,
@@ -701,7 +698,7 @@ export function useConstellationData(libraryId: string | undefined) {
           if (isExplicitRecluster && canRunAiEnrichment) {
             setProgress('Naming your reading clusters…');
             try {
-              const aiThemes =
+              const {themes: aiThemes} =
                 await generateClusterThemesRef.current.mutateAsync({
                   clusters: clusterArray,
                 });
@@ -740,10 +737,7 @@ export function useConstellationData(libraryId: string | undefined) {
           isExplicitRecluster &&
           ((Boolean(libraryId) && canEdit && !isReadingMode) || isReadingMode);
 
-        if (
-          canPersistTopology &&
-          trpcVanilla.book?.saveConstellationTopology?.mutate
-        ) {
+        if (canPersistTopology && trpcVanilla.constellations?.save?.mutate) {
           try {
             const validPoints = newPlotData
               .filter(
@@ -782,21 +776,20 @@ export function useConstellationData(libraryId: string | undefined) {
               },
             );
 
-            const savedTopology =
-              await trpcVanilla.book.saveConstellationTopology.mutate({
-                ...(libraryId && !isReadingMode ? {libraryId} : {}),
-                ...(isReadingMode ? {includeWantToRead} : {}),
-                layoutVersion: CONSTELLATION_LAYOUT_VERSION,
-                bookCount: currentBooks.length,
-                embeddedBookIdsHash: computeConstellationBookIdsHash(
-                  embeddedBooks.map(b => b.id),
-                ),
-                clusters: clusterMetaList,
-                points: validPoints,
-                bridges: newBridges.slice(0, 100),
-                syncBookDetails: Boolean(libraryId && !isReadingMode),
-              });
-            utilsRef.current.book?.getConstellationTopology?.setData?.(
+            const savedTopology = await trpcVanilla.constellations.save.mutate({
+              ...(libraryId && !isReadingMode ? {libraryId} : {}),
+              ...(isReadingMode ? {includeWantToRead} : {}),
+              layoutVersion: CONSTELLATION_LAYOUT_VERSION,
+              bookCount: currentBooks.length,
+              embeddedBookIdsHash: computeConstellationBookIdsHash(
+                embeddedBooks.map(b => b.id),
+              ),
+              clusters: clusterMetaList,
+              points: validPoints,
+              bridges: newBridges.slice(0, 100),
+              syncBookDetails: Boolean(libraryId && !isReadingMode),
+            });
+            utilsRef.current.constellations?.get?.setData?.(
               topologyQueryInput,
               savedTopology,
             );

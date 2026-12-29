@@ -28,7 +28,6 @@ import {
   getRouteBoundaryKey,
 } from './components/layout/ScrollToTop';
 import {RequireLibraryPermission} from './components/layout/RequireLibraryPermission';
-import {BookLoader} from './components/ui/loader';
 import {
   SuspenseFallbackRouter,
   useTrackNavigationWarmth,
@@ -160,13 +159,68 @@ const LAZY_VISUALIZER_VIEWS = new Map<
   ]),
 );
 
-function LoadingScreen() {
+function ArchivalBootScreen() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background">
-      <BookLoader size="lg" />
+    <div
+      data-testid="archival-boot-screen"
+      className="min-h-screen flex flex-col bg-background text-on-background"
+    >
+      <header
+        aria-hidden="true"
+        className="w-full border-b border-outline-variant/60 bg-background/92 pt-[env(safe-area-inset-top,0px)]"
+      >
+        <div className="flex justify-between items-center h-[52px] sm:h-16 px-4 sm:px-6 lg:px-8 w-full max-w-[1280px] mx-auto">
+          <span className="font-brand italic text-2xl sm:text-[28px] font-bold tracking-tight text-primary leading-none select-none">
+            book(ish)
+          </span>
+          <div className="flex items-center gap-2.5">
+            <span className="w-9 h-9 rounded-[10px] bg-surface-container border border-outline-variant/60" />
+            <span className="w-[34px] h-[34px] rounded-full bg-surface-container border border-outline-variant/60" />
+          </div>
+        </div>
+      </header>
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex-1 flex flex-col items-center justify-center px-6 py-8 text-center"
+      >
+        <svg
+          className="w-[50px] h-10 mx-auto mb-3.5 text-on-surface"
+          viewBox="0 0 64 48"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M8 10C16 8 25 10 32 15C39 10 48 8 56 10V38C48 36 39 38 32 43C25 38 16 36 8 38V10Z"
+            stroke="currentColor"
+            strokeOpacity=".28"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M32 15V43"
+            stroke="currentColor"
+            className="text-secondary"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <path
+            d="M14 17H26M14 23H25M38 17H50M38 23H49"
+            stroke="currentColor"
+            strokeOpacity=".22"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+          />
+        </svg>
+        <p className="metadata-eyebrow tracking-[0.1em]">
+          Opening your reading room…
+        </p>
+      </div>
     </div>
   );
 }
+
+const LoadingScreen = ArchivalBootScreen;
 
 function NavigationWarmthCommit() {
   useTrackNavigationWarmth();
@@ -189,7 +243,7 @@ function PageWrapper({children}: {children?: React.ReactNode}) {
   );
 }
 
-function PrivateRoute({children}: {children?: React.ReactNode}) {
+function PrivateRouteShell() {
   const {user, isAuthReady, isOptimisticShell = false} = useAuthStore();
   const [isCacheRestored, setIsCacheRestored] = React.useState(() =>
     isQueryCacheRestored(),
@@ -207,15 +261,28 @@ function PrivateRoute({children}: {children?: React.ReactNode}) {
   const isOffline =
     typeof navigator !== 'undefined' && navigator.onLine === false;
 
-  if (!isAuthReady || ((isOffline || isOptimisticShell) && !isCacheRestored)) {
-    return <LoadingScreen />;
+  if (!isAuthReady) {
+    return <ArchivalBootScreen />;
   }
 
   if (!user) {
     return <Navigate to="/login" />;
   }
 
-  return <>{children || <Outlet />}</>;
+  const awaitingPriorityShards =
+    (isOffline || isOptimisticShell) && !isCacheRestored;
+
+  return (
+    <AppLayout>
+      {awaitingPriorityShards ? (
+        <div className="w-full flex-1">
+          <SuspenseFallbackRouter />
+        </div>
+      ) : (
+        <PageWrapper />
+      )}
+    </AppLayout>
+  );
 }
 
 function LegacyShelfCareRedirect() {
@@ -265,15 +332,7 @@ function AnimatedRoutes() {
           }
         />
 
-        <Route
-          element={
-            <PrivateRoute>
-              <AppLayout>
-                <PageWrapper />
-              </AppLayout>
-            </PrivateRoute>
-          }
-        >
+        <Route element={<PrivateRouteShell />}>
           <Route path="/" element={<ReadingRoomView />} />
           <Route path="/admin" element={<AdminView />} />
 

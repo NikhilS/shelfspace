@@ -97,7 +97,7 @@ export function preloadRouteChunk(key: PreloadableRouteKey): void {
 }
 
 export function preloadRouteByPathname(pathname: string): void {
-  if (pathname === '/') {
+  if (pathname === '/' || pathname === '/reading') {
     preloadRouteChunk('readingRoom');
     return;
   }

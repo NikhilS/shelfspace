@@ -6,9 +6,9 @@
 
   function reportClientLog(level, message, stack, meta) {
     try {
-      const fn = window.__BOOKISH_NATIVE_FETCH__ || window.fetch;
+      const fn = window.fetch;
       if (typeof fn === 'function') {
-        fn('/api/client-log', {
+        fn('/api/internal/clientLogs', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
@@ -51,8 +51,8 @@
     const tasks = [];
     try {
       if ('serviceWorker' in navigator) {
-        function unregisterAll() {
-          return navigator.serviceWorker
+        tasks.push(
+          navigator.serviceWorker
             .getRegistrations()
             .then(regs => {
               return Promise.all(
@@ -61,29 +61,8 @@
                 }),
               );
             })
-            .catch(() => {});
-        }
-        if (
-          navigator.serviceWorker.controller &&
-          window.location &&
-          window.location.hostname.indexOf('ais-dev-') === 0
-        ) {
-          tasks.push(
-            navigator.serviceWorker
-              .register('/sw.js', {scope: '/'})
-              .then(reg => {
-                return reg.update().then(() => {
-                  return new Promise(resolve => {
-                    setTimeout(resolve, 350);
-                  });
-                });
-              })
-              .catch(() => {})
-              .then(unregisterAll),
-          );
-        } else {
-          tasks.push(unregisterAll());
-        }
+            .catch(() => {}),
+        );
       }
       if ('caches' in window) {
         tasks.push(
@@ -108,14 +87,6 @@
         setTimeout(resolve, 1500);
       }),
     ]);
-  }
-
-  try {
-    if (window.location && window.location.hostname.indexOf('ais-dev-') === 0) {
-      clearServiceWorkersAndCaches();
-    }
-  } catch {
-    // Ignore hostname inspection errors
   }
 
   function readLastRecoveryTimestamp() {
@@ -412,8 +383,7 @@
       if (
         !resourceUrl ||
         resourceUrl.indexOf('fonts.googleapis.com') !== -1 ||
-        resourceUrl.indexOf('fonts.gstatic.com') !== -1 ||
-        resourceUrl.indexOf('_aistudio-iframe') !== -1
+        resourceUrl.indexOf('fonts.gstatic.com') !== -1
       ) {
         return;
       }

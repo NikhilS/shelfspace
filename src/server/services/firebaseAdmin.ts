@@ -165,14 +165,14 @@ export function formatFirestoreAdminError(err: unknown): string {
   ) {
     const resolvedConfig = getResolvedFirebaseConfig();
     const projectId = resolvedConfig.projectId || 'your-firebase-project';
-    const sandboxSa =
-      process.env.AUTHORIZED_SERVICE_ACCOUNT_EMAIL ||
-      'ais-sandbox@ais-us-east1-90b1e9b198774347a.iam.gserviceaccount.com';
+    const serviceAccountHint = process.env.AUTHORIZED_SERVICE_ACCOUNT_EMAIL
+      ? `to '${process.env.AUTHORIZED_SERVICE_ACCOUNT_EMAIL}'`
+      : 'to the runtime service account';
     return (
       `Firestore Admin SDK permission denied on project '${projectId}'. ` +
-      'To enable firebase-admin in AI Studio Dev Mode, either grant "Cloud Datastore User" (roles/datastore.user) ' +
-      `to '${sandboxSa}' in GCP IAM (https://console.cloud.google.com/iam-admin/iam?project=${projectId}), ` +
-      'or set FIREBASE_SERVICE_ACCOUNT_KEY in the AI Studio Secrets panel.'
+      'Grant "Cloud Datastore User" (roles/datastore.user) ' +
+      `${serviceAccountHint} in GCP IAM (https://console.cloud.google.com/iam-admin/iam?project=${projectId}), ` +
+      'or configure FIREBASE_SERVICE_ACCOUNT_KEY in the server environment.'
     );
   }
   return errMsg;

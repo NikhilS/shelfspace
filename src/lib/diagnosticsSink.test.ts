@@ -24,7 +24,7 @@ describe('diagnosticsSink zero-overhead bus & Server-Timing parser', () => {
 
     emitDiagnosticsEvent({
       type: 'cache:access',
-      queryKey: '["book","list"]',
+      queryKey: '["books","list"]',
       result: 'hit',
       durationMs: 0,
     });
@@ -37,7 +37,7 @@ describe('diagnosticsSink zero-overhead bus & Server-Timing parser', () => {
 
     emitDiagnosticsEvent({
       type: 'trpc:span',
-      path: 'book.list',
+      path: 'books.list',
       opType: 'query',
       lane: 'fast',
       startTimeMs: 10,
@@ -51,7 +51,7 @@ describe('diagnosticsSink zero-overhead bus & Server-Timing parser', () => {
 
     emitDiagnosticsEvent({
       type: 'cache:access',
-      queryKey: '["book","get"]',
+      queryKey: '["books","get"]',
       result: 'miss',
       durationMs: 12,
     });
@@ -114,7 +114,7 @@ describe('diagnosticsSink zero-overhead bus & Server-Timing parser', () => {
 
   it('parses W3C Server-Timing headers including quoted descriptions', () => {
     const header =
-      'auth;dur=2.4;desc="jwt+allowlist", fs_read;dur=11.8;desc="4 docs (StoredBookDoc:4)", total;dur=16.2;desc="book.list"';
+      'auth;dur=2.4;desc="jwt+allowlist", fs_read;dur=11.8;desc="4 docs (StoredBookDoc:4)", total;dur=16.2;desc="books.list"';
     const metrics = parseServerTimingHeader(header);
 
     expect(metrics).toEqual([
@@ -124,7 +124,7 @@ describe('diagnosticsSink zero-overhead bus & Server-Timing parser', () => {
         durationMs: 11.8,
         description: '4 docs (StoredBookDoc:4)',
       },
-      {name: 'total', durationMs: 16.2, description: 'book.list'},
+      {name: 'total', durationMs: 16.2, description: 'books.list'},
     ]);
     expect(parseServerTimingHeader('')).toEqual([]);
     expect(parseServerTimingHeader(null)).toEqual([]);

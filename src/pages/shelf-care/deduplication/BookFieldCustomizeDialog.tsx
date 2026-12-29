@@ -170,10 +170,10 @@ export function BookFieldCustomizeDialog({
       try {
         if (
           libraryId &&
-          trpcVanilla.book?.getBookDetailsChunk?.mutate &&
+          trpcVanilla.books?.batchGetDetails?.query &&
           candidates.length > 0
         ) {
-          const res = await trpcVanilla.book.getBookDetailsChunk.mutate({
+          const res = await trpcVanilla.books.batchGetDetails.query({
             libraryId,
             bookIds: candidates.map(c => c.id),
           });

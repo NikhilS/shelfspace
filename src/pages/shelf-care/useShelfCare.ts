@@ -2,13 +2,15 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {toast} from 'sonner';
 import {useLibraryData} from '../../hooks/useLibraryData';
-import {computeAuthorCanonicalKey} from '../../lib/authorNormalization';
 import {
   streamBatchDuplicateResolution,
   streamLibraryDuplicates,
 } from '../../lib/deduplicationSseClient';
 import {
+  commitAuthorMergeDelta,
   commitBookDeleteDelta,
+  commitBookUpsertDelta,
+  commitPlaceholderCoversClearedDelta,
   removeBookFromReadingCaches,
 } from '../../lib/reading-status-cache';
 import {trpc, trpcVanilla} from '../../lib/trpc';
@@ -40,18 +42,17 @@ export function useShelfCare(libraryId: string | undefined) {
   } = useLibraryData(libraryId, user?.uid, navigate);
   const booksLoading = Boolean(rawBooksLoading || booksPaginating);
 
-  const deleteBookMutation = trpc.book.delete.useMutation({
+  const batchDeleteMutation = trpc.books.batchDelete.useMutation({
     onSuccess: () => {
       if (libraryId) {
-        void utilsRef.current.book.list.invalidate({libraryId});
-        void utilsRef.current.library.get?.invalidate({libraryId});
-        void utilsRef.current.library.list?.invalidate();
+        void utilsRef.current.libraries.get?.invalidate({libraryId});
+        void utilsRef.current.libraries.list?.invalidate();
       }
     },
   });
 
   const cachedInitialReport = libraryId
-    ? utils.library?.getDuplicates?.getData?.({libraryId})
+    ? utils.duplicateClusters?.getReport?.getData?.({libraryId})
     : undefined;
 
   const [clusters, setClusters] = useState<DedupeCluster[]>(
@@ -80,7 +81,7 @@ export function useShelfCare(libraryId: string | undefined) {
       setPendingAiCount(0);
       setScanProgress(null);
       setIsCheckingDuplicates(false);
-      utilsRef.current.library?.getDuplicates?.setData?.(
+      utilsRef.current.duplicateClusters?.getReport?.setData?.(
         {libraryId: targetLibId},
         report,
       );
@@ -188,7 +189,7 @@ export function useShelfCare(libraryId: string | undefined) {
       return;
     }
 
-    const warm = utilsRef.current.library?.getDuplicates?.getData?.({
+    const warm = utilsRef.current.duplicateClusters?.getReport?.getData?.({
       libraryId,
     });
     if (warm) {
@@ -231,51 +232,16 @@ export function useShelfCare(libraryId: string | undefined) {
     let cancelled = false;
     setIsAuditingCovers(true);
 
-    void trpcVanilla.enrichment.auditPlaceholderCovers
+    void trpcVanilla.enrichmentJobs.auditCovers
       .mutate({libraryId})
       .then(result => {
         if (cancelled || !result || result.clearedCount <= 0) {
           return;
         }
-        const clearedSet = new Set(result.clearedBookIds);
-        const currentEntityBooks = useEntityCacheStore.getState().booksByKey;
-        useEntityCacheStore.getState().upsertBooksDelta(
+        commitPlaceholderCoversClearedDelta(utilsRef.current, {
           libraryId,
-          result.clearedBookIds.map(clearedId => {
-            const existing =
-              currentEntityBooks[makeEntityBookKey(libraryId, clearedId)];
-            const nextStatus = {...(existing?.enrichmentStatus || {})};
-            delete nextStatus.coverImage;
-            return {
-              id: clearedId,
-              coverUrl: undefined,
-              coverUrlRaw: undefined,
-              enrichmentStatus: nextStatus,
-            };
-          }),
-        );
-        utilsRef.current.book.list.setData({libraryId}, old => {
-          if (!old || !Array.isArray(old.books)) {
-            return old;
-          }
-          return {
-            ...old,
-            books: old.books.map(b => {
-              if (!clearedSet.has(b.id)) {
-                return b;
-              }
-              const nextStatus = {...(b.enrichmentStatus || {})};
-              delete nextStatus.coverImage;
-              return {
-                ...b,
-                coverUrl: undefined,
-                coverUrlRaw: undefined,
-                enrichmentStatus: nextStatus,
-              };
-            }),
-          };
+          clearedBookIds: result.clearedBookIds,
         });
-        void utilsRef.current.book.list.invalidate({libraryId});
         toast.info(
           result.clearedCount === 1
             ? 'Cleared 1 placeholder cover so a real cover can be found.'
@@ -305,68 +271,11 @@ export function useShelfCare(libraryId: string | undefined) {
         propagatedAuthorBio?: string;
       },
     ) => {
-      if (params.updatedBookIds.length === 0) {
-        return;
-      }
-      const updatedSet = new Set(params.updatedBookIds);
-      const nextAuthorKey = computeAuthorCanonicalKey(params.canonicalAuthor);
-      const currentEntityBooks = useEntityCacheStore.getState().booksByKey;
-
-      useEntityCacheStore.getState().upsertBooksDelta(
-        targetLibId,
-        params.updatedBookIds.map(bookId => {
-          const existing =
-            currentEntityBooks[makeEntityBookKey(targetLibId, bookId)];
-          return {
-            id: bookId,
-            author: params.canonicalAuthor,
-            ...(nextAuthorKey ? {authorKey: nextAuthorKey} : {}),
-            ...(params.propagatedAuthorBio
-              ? {
-                  authorBio: params.propagatedAuthorBio,
-                  bookDetailsMetadata: {
-                    ...(existing?.bookDetailsMetadata || {}),
-                    hasAuthorBio: true,
-                  },
-                  enrichmentStatus: {
-                    ...(existing?.enrichmentStatus || {}),
-                    authorBio: 'completed' as const,
-                  },
-                }
-              : {}),
-          };
-        }),
-      );
-
-      utilsRef.current.book.list.setData({libraryId: targetLibId}, old => {
-        if (!old || !Array.isArray(old.books)) {
-          return old;
-        }
-        return {
-          ...old,
-          books: old.books.map(b => {
-            if (!updatedSet.has(b.id)) {
-              return b;
-            }
-            return {
-              ...b,
-              author: params.canonicalAuthor,
-              ...(nextAuthorKey ? {authorKey: nextAuthorKey} : {}),
-              ...(params.propagatedAuthorBio
-                ? {
-                    bookDetailsMetadata: {
-                      ...(b.bookDetailsMetadata || {}),
-                      hasAuthorBio: true,
-                    },
-                    enrichmentStatus: {
-                      ...(b.enrichmentStatus || {}),
-                      authorBio: 'completed' as const,
-                    },
-                  }
-                : {}),
-            };
-          }),
-        };
+      commitAuthorMergeDelta(utilsRef.current, {
+        libraryId: targetLibId,
+        canonicalAuthor: params.canonicalAuthor,
+        updatedBookIds: params.updatedBookIds,
+        propagatedAuthorBio: params.propagatedAuthorBio,
       });
     },
     [],
@@ -383,25 +292,41 @@ export function useShelfCare(libraryId: string | undefined) {
       },
     ) => {
       for (const dupId of params.deletedBookIds) {
-        removeBookFromReadingCaches(utilsRef.current, {
+        commitBookDeleteDelta(utilsRef.current, {
           libraryId: targetLibId,
           bookId: dupId,
+          bookCountDelta: -1,
         });
       }
-      if (params.deletedBookIds.length > 0) {
-        useEntityCacheStore
-          .getState()
-          .adjustLibraryBookCount(targetLibId, -params.deletedBookIds.length);
-      }
-      useEntityCacheStore.getState().upsertBooksDelta(targetLibId, [
-        {
-          id: params.survivorBookId,
+      const existingSurvivor =
+        useEntityCacheStore.getState().booksByKey[
+          makeEntityBookKey(targetLibId, params.survivorBookId)
+        ] ?? books?.find(b => b.id === params.survivorBookId);
+      const nextTitle =
+        typeof params.coalescedCoreFields.title === 'string' &&
+        params.coalescedCoreFields.title.trim().length > 0
+          ? params.coalescedCoreFields.title
+          : (existingSurvivor?.title ?? 'Untitled Book');
+      const nextAuthor =
+        typeof params.coalescedCoreFields.author === 'string' &&
+        params.coalescedCoreFields.author.trim().length > 0
+          ? params.coalescedCoreFields.author
+          : (existingSurvivor?.author ?? 'Unknown Author');
+
+      commitBookUpsertDelta(utilsRef.current, {
+        libraryId: targetLibId,
+        book: {
+          ...(existingSurvivor || {}),
           ...params.coalescedCoreFields,
           ...params.coalescedHeavyFields,
+          id: params.survivorBookId,
+          title: nextTitle,
+          author: nextAuthor,
         },
-      ]);
+        bookCountDelta: 0,
+      });
     },
-    [],
+    [books],
   );
 
   const handleRescan = useCallback(() => {
@@ -422,37 +347,45 @@ export function useShelfCare(libraryId: string | undefined) {
     }
     setResolvingClusterIds(prev => new Set(prev).add(params.clusterId));
     try {
-      const res = await trpcVanilla.library.resolveDuplicate.mutate({
+      const res = await trpcVanilla.duplicateClusters.resolve.mutate({
         libraryId,
-        kind: 'author',
-        clusterId: params.clusterId,
-        canonicalAuthor: params.canonicalAuthor,
-        variantAuthors: params.variantAuthors,
-        bookIds: params.bookIds,
+        items: [
+          {
+            kind: 'author',
+            clusterId: params.clusterId,
+            canonicalAuthor: params.canonicalAuthor,
+            variantAuthors: params.variantAuthors,
+            bookIds: params.bookIds,
+          },
+        ],
       });
 
-      if (res.kind === 'author') {
+      if (res.failedClusters.length > 0) {
+        throw new Error(res.failedClusters[0].error);
+      }
+
+      const authorRes = res.authorResolutions[0];
+      if (authorRes) {
         applyAuthorResolutionToClientCaches(libraryId, {
-          canonicalAuthor: res.canonicalAuthor,
-          updatedBookIds: res.updatedBookIds,
-          propagatedAuthorBio: res.propagatedAuthorBio,
+          canonicalAuthor: authorRes.canonicalAuthor,
+          updatedBookIds: authorRes.updatedBookIds,
+          propagatedAuthorBio: authorRes.propagatedAuthorBio,
         });
         const bioNote =
-          res.propagatedAuthorBioCount > 0
-            ? ` and shared author bio to ${res.propagatedAuthorBioCount} ${
-                res.propagatedAuthorBioCount === 1 ? 'book' : 'books'
+          authorRes.propagatedAuthorBioCount > 0
+            ? ` and shared author bio to ${authorRes.propagatedAuthorBioCount} ${
+                authorRes.propagatedAuthorBioCount === 1 ? 'book' : 'books'
               }`
             : '';
         toast.success(
-          `Standardized to "${res.canonicalAuthor}" across ${res.updatedBookIds.length} ${
-            res.updatedBookIds.length === 1 ? 'book' : 'books'
+          `Standardized to "${authorRes.canonicalAuthor}" across ${authorRes.updatedBookIds.length} ${
+            authorRes.updatedBookIds.length === 1 ? 'book' : 'books'
           }${bioNote}`,
         );
       }
 
       commitReportSnapshot(libraryId, res.report);
-      void utilsRef.current.book.list.invalidate({libraryId});
-      void utilsRef.current.library.get?.invalidate({libraryId});
+      void utilsRef.current.libraries.get?.invalidate({libraryId});
     } catch (error) {
       toast.error('Failed to standardize author name');
       console.error('Failed to standardize author name:', error);
@@ -477,30 +410,41 @@ export function useShelfCare(libraryId: string | undefined) {
     }
     setResolvingClusterIds(prev => new Set(prev).add(params.clusterId));
     try {
-      const res = await trpcVanilla.library.resolveDuplicate.mutate({
+      const res = await trpcVanilla.duplicateClusters.resolve.mutate({
         libraryId,
-        kind: 'book',
-        clusterId: params.clusterId,
-        survivorBookId: params.survivorBookId,
-        duplicateBookIds: params.duplicateBookIds,
-        ...(params.mergedFields ? {mergedFields: params.mergedFields} : {}),
+        items: [
+          {
+            kind: 'book',
+            clusterId: params.clusterId,
+            survivorBookId: params.survivorBookId,
+            duplicateBookIds: params.duplicateBookIds,
+            ...(params.mergedFields ? {mergedFields: params.mergedFields} : {}),
+          },
+        ],
       });
 
-      if (res.kind === 'book') {
+      if (res.failedClusters.length > 0) {
+        throw new Error(res.failedClusters[0].error);
+      }
+
+      const bookRes = res.bookResolutions[0];
+      if (bookRes) {
         applyBookResolutionToClientCaches(libraryId, {
-          survivorBookId: res.survivorBookId,
-          deletedBookIds: res.deletedBookIds,
-          coalescedCoreFields: res.coalescedCoreFields,
-          coalescedHeavyFields: res.coalescedHeavyFields,
+          survivorBookId: bookRes.survivorBookId,
+          deletedBookIds: bookRes.deletedBookIds,
+          coalescedCoreFields: bookRes.coalescedCoreFields,
+          coalescedHeavyFields: bookRes.coalescedHeavyFields,
         });
       }
 
       commitReportSnapshot(libraryId, res.report);
-      await utilsRef.current.book.list.invalidate({libraryId});
-      void utilsRef.current.library.get?.invalidate({libraryId});
-      void utilsRef.current.library.list?.invalidate();
-      void utilsRef.current.readingTracker?.getShelf?.invalidate?.();
-      void utilsRef.current.readingTracker?.getUnreadLibraryBooks?.invalidate?.();
+      void utilsRef.current.libraries.get?.invalidate({libraryId});
+      void utilsRef.current.libraries.list?.invalidate();
+      void utilsRef.current.readingStates?.list?.invalidate?.();
+      void utilsRef.current.books?.list?.invalidate?.({
+        libraryId: '-',
+        filter: {status: 'unread'},
+      });
       toast.success('Combined duplicate copies into one book');
     } catch (error) {
       toast.error('Failed to merge duplicate books');
@@ -575,9 +519,15 @@ export function useShelfCare(libraryId: string | undefined) {
       }
 
       commitReportSnapshot(libraryId, outcome.report);
-      await utilsRef.current.book.list.invalidate({libraryId});
-      void utilsRef.current.library.get?.invalidate({libraryId});
-      void utilsRef.current.library.list?.invalidate();
+      void utilsRef.current.libraries.get?.invalidate({libraryId});
+      void utilsRef.current.libraries.list?.invalidate();
+      if (outcome.bookResolutions.length > 0) {
+        void utilsRef.current.readingStates?.list?.invalidate?.();
+        void utilsRef.current.books?.list?.invalidate?.({
+          libraryId: '-',
+          filter: {status: 'unread'},
+        });
+      }
       toast.success(
         `Resolved ${outcome.resolvedCount} duplicate ${
           outcome.resolvedCount === 1 ? 'cluster' : 'clusters'
@@ -601,14 +551,14 @@ export function useShelfCare(libraryId: string | undefined) {
     try {
       const res =
         cluster.kind === 'author'
-          ? await trpcVanilla.library.dismissDuplicate.mutate({
+          ? await trpcVanilla.duplicateClusters.dismiss.mutate({
               libraryId,
               kind: 'author',
               authorVariants: cluster.candidates
                 .filter(c => !c.isSynthesized)
                 .map(c => c.rawName),
             })
-          : await trpcVanilla.library.dismissDuplicate.mutate({
+          : await trpcVanilla.duplicateClusters.dismiss.mutate({
               libraryId,
               kind: 'book',
               bookIds: cluster.candidates.map(c => c.id),
@@ -624,7 +574,7 @@ export function useShelfCare(libraryId: string | undefined) {
           action: {
             label: 'Undo',
             onClick: () => {
-              void trpcVanilla.library.undoDismissDuplicate
+              void trpcVanilla.duplicateClusters.undismiss
                 .mutate({
                   libraryId,
                   allowedId: res.allowedId,
@@ -658,7 +608,7 @@ export function useShelfCare(libraryId: string | undefined) {
       bookId: id,
     });
     try {
-      await deleteBookMutation.mutateAsync({libraryId, bookId: id});
+      await batchDeleteMutation.mutateAsync({libraryId, bookIds: [id]});
       commitBookDeleteDelta(utilsRef.current, {
         libraryId,
         bookId: id,

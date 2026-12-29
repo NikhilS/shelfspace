@@ -26,35 +26,35 @@ vi.mock('sonner', () => ({
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      oauth: {
-        listClients: {
+      oauthClients: {
+        list: {
           invalidate: mockInvalidate,
         },
       },
     }),
-    oauth: {
-      listClients: {
+    oauthClients: {
+      list: {
         useQuery: () => mockListClientsQuery(),
       },
-      createClient: {
+      create: {
         useMutation: () => ({
           mutateAsync: mockCreateMutateAsync,
           isPending: false,
         }),
       },
-      rotateClientSecret: {
+      rotateSecret: {
         useMutation: () => ({
           mutateAsync: mockRotateMutateAsync,
           isPending: false,
         }),
       },
-      revokeClientTokens: {
+      revokeTokens: {
         useMutation: () => ({
           mutateAsync: mockRevokeMutateAsync,
           isPending: false,
         }),
       },
-      deleteClient: {
+      delete: {
         useMutation: () => ({
           mutateAsync: mockDeleteMutateAsync,
           isPending: false,

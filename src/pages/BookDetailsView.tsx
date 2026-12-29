@@ -10,13 +10,16 @@ import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {Button} from '../components/ui/button';
 import {MagnifyingBookmarkIllustration} from '../components/ui/empty-state-illustrations';
 import {useLibraryPermissions} from '../hooks/useLibraryPermissions';
+import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {prepareReturnWithCoverTransition} from '../lib/bookCoverTransition';
+import {shouldSkipBackgroundPreload} from '../lib/routePreload';
 import {trpc} from '../lib/trpc';
 import {cn, toTitleCase} from '../lib/utils';
 import {useAuth} from '../stores/authStore';
 import {useCoverTransitionStore} from '../stores/coverTransitionStore';
 import {
   selectBookWithOverlay,
+  selectLibraryBooks,
   useEntityCacheStore,
 } from '../stores/entityCacheStore';
 import type {Book} from '../types';
@@ -76,7 +79,8 @@ export function BookDetailsView() {
   const utils = trpc.useUtils();
   const utilsRef = useRef(utils);
   utilsRef.current = utils;
-  const {user} = useAuth();
+  const {user, isOptimisticShell = false} = useAuth();
+  const isOnline = useOnlineStatus();
   const isDesktopMonograph = useIsDesktopMonograph();
 
   const backUrl =
@@ -85,22 +89,107 @@ export function BookDetailsView() {
 
   const {canEdit} = useLibraryPermissions(libraryId, user?.uid);
 
+  const entityBookIds = useEntityCacheStore(state =>
+    libraryId ? state.bookIdsByLibrary[libraryId] : undefined,
+  );
+
   const cachedData = libraryId
-    ? utils.book.list.getData({libraryId})
+    ? utils.books.list.getData({libraryId})
     : undefined;
 
   const cachedBooks = useMemo<Book[] | undefined>(() => {
     if (Array.isArray(cachedData)) {
       return cachedData as Book[];
     }
-    return (cachedData as {books?: Book[]} | undefined)?.books;
-  }, [cachedData]);
+    const fromQuery = (cachedData as {books?: Book[]} | undefined)?.books;
+    if (fromQuery && fromQuery.length > 0) {
+      return fromQuery;
+    }
+    if (libraryId && entityBookIds && entityBookIds.length > 0) {
+      return selectLibraryBooks(useEntityCacheStore.getState(), libraryId);
+    }
+    return undefined;
+  }, [cachedData, entityBookIds, libraryId]);
 
   const stateBookList = Array.isArray(locationState?.bookList)
     ? locationState.bookList.filter(
         (id): id is string => typeof id === 'string',
       )
     : undefined;
+
+  // On mobile folio (<768px), if opened cold without a neighbor list, defer warming
+  // book.list to idle time AFTER the active book has settled so LCP never contends with 1,000 books.
+  useEffect(() => {
+    if (
+      isDesktopMonograph ||
+      !isOnline ||
+      !libraryId ||
+      libraryId.startsWith('virtual_') ||
+      !user?.uid ||
+      isOptimisticShell ||
+      shouldSkipBackgroundPreload()
+    ) {
+      return undefined;
+    }
+    if (
+      (stateBookList && stateBookList.length > 1) ||
+      (cachedBooks && cachedBooks.length > 0)
+    ) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    let idleHandle: number | null = null;
+    const timer = window.setTimeout(() => {
+      if (cancelled || shouldSkipBackgroundPreload()) {
+        return;
+      }
+      const runWarm = () => {
+        if (cancelled || !utilsRef.current.books?.list?.prefetch) {
+          return;
+        }
+        void utilsRef.current.books.list
+          .prefetch({libraryId}, {staleTime: 1000 * 60 * 5})
+          .then(() => {
+            if (cancelled) {
+              return;
+            }
+            const warmed = utilsRef.current.books?.list?.getData?.({libraryId});
+            const warmedBooks = Array.isArray(warmed)
+              ? (warmed as Book[])
+              : (warmed as {books?: Book[]} | undefined)?.books;
+            if (warmedBooks && warmedBooks.length > 0) {
+              useEntityCacheStore
+                .getState()
+                .hydrateLibraryBooks(libraryId, warmedBooks, {replace: false});
+            }
+          })
+          .catch(() => {});
+      };
+
+      if ('requestIdleCallback' in window) {
+        idleHandle = window.requestIdleCallback(runWarm, {timeout: 2500});
+      } else {
+        runWarm();
+      }
+    }, 900);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (idleHandle !== null && 'cancelIdleCallback' in window) {
+        window.cancelIdleCallback(idleHandle);
+      }
+    };
+  }, [
+    cachedBooks,
+    isDesktopMonograph,
+    isOnline,
+    isOptimisticShell,
+    libraryId,
+    stateBookList,
+    user?.uid,
+  ]);
 
   const bookList: string[] = useMemo(() => {
     if (stateBookList && stateBookList.length > 0) {
@@ -141,7 +230,7 @@ export function BookDetailsView() {
       if (!libraryId || !targetBookId) {
         return undefined;
       }
-      const fromDetail = utilsRef.current.book?.get?.getData?.({
+      const fromDetail = utilsRef.current.books?.get?.getData?.({
         libraryId,
         bookId: targetBookId,
       }) as Book | undefined;

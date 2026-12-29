@@ -302,7 +302,7 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
 
     // 4. Open a live SSE stream
     const streamRes = await fetch(
-      `${running.baseUrl}/api/enrichment/stream?libraryId=lib-drain`,
+      `${running.baseUrl}/api/internal/libraries/lib-drain/enrichmentJobs:stream`,
       {headers: {Authorization: 'Bearer ok-token'}},
     );
     expect(streamRes.status).toBe(200);
@@ -537,13 +537,13 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
       continuationCount: 0,
     });
     expect(dispatched[0]?.config.targetUrl).toBe(
-      'https://bookish.example.org/api/internal/enrichment/worker',
+      'https://bookish.example.org/api/internal/enrichmentJobs:runWorker',
     );
     expect(processedBatches).toBe(0);
 
     // 2. Worker endpoint enforces OIDC 401 / 403
     const noAuth = await fetch(
-      `${running.baseUrl}/api/internal/enrichment/worker`,
+      `${running.baseUrl}/api/internal/enrichmentJobs:runWorker`,
       {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -553,7 +553,7 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
     expect(noAuth.status).toBe(401);
 
     const wrongSa = await fetch(
-      `${running.baseUrl}/api/internal/enrichment/worker`,
+      `${running.baseUrl}/api/internal/enrichmentJobs:runWorker`,
       {
         method: 'POST',
         headers: {
@@ -567,7 +567,7 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
 
     // 3. First worker task hits soft time budget after book 1 and chains a continuation task!
     const firstExec = await fetch(
-      `${running.baseUrl}/api/internal/enrichment/worker`,
+      `${running.baseUrl}/api/internal/enrichmentJobs:runWorker`,
       {
         method: 'POST',
         headers: {
@@ -598,7 +598,7 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
 
     // 4. Second (continuation) worker task finishes remaining book 2 cleanly!
     const secondExec = await fetch(
-      `${running.baseUrl}/api/internal/enrichment/worker`,
+      `${running.baseUrl}/api/internal/enrichmentJobs:runWorker`,
       {
         method: 'POST',
         headers: {
@@ -621,7 +621,7 @@ describe('Phase 1 Cloud Run Lifecycle, Public Config Injection, Logging & Mode A
     // 5. While draining (SIGTERM), worker endpoint immediately rejects with 503 so Cloud Tasks retries!
     await lifecycle.beginDrain({reason: 'sigterm'});
     const drainingRes = await fetch(
-      `${running.baseUrl}/api/internal/enrichment/worker`,
+      `${running.baseUrl}/api/internal/enrichmentJobs:runWorker`,
       {
         method: 'POST',
         headers: {

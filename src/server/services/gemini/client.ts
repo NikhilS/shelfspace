@@ -60,18 +60,11 @@ export function getGeminiClient(): GoogleGenAI {
 
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     throw new Error(
-      'AI features require a valid GEMINI_API_KEY. Please set this in the Settings > Secrets menu.',
+      'AI features require a valid GEMINI_API_KEY environment variable.',
     );
   }
 
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+  return new GoogleGenAI({apiKey});
 }
 
 export function getGeminiDecisionClient(): GoogleGenAI {
@@ -79,7 +72,7 @@ export function getGeminiDecisionClient(): GoogleGenAI {
 
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     throw new Error(
-      'AI features require a valid GEMINI_API_KEY. Please set this in the Settings > Secrets menu.',
+      'AI features require a valid GEMINI_API_KEY environment variable.',
     );
   }
 
@@ -87,9 +80,6 @@ export function getGeminiDecisionClient(): GoogleGenAI {
     apiKey,
     httpOptions: {
       apiVersion: 'v1beta',
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
     },
   });
 }

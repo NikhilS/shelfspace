@@ -64,8 +64,6 @@ export function useBookInsights(
   const utilsRef = useRef(utils);
   utilsRef.current = utils;
   const insightAbortRef = useRef<AbortController | null>(null);
-  const generateBookInsightsMutation =
-    trpc.gemini.generateBookInsights.useMutation();
 
   useEffect(() => {
     return () => {
@@ -79,7 +77,7 @@ export function useBookInsights(
       if (!libraryId) {
         return;
       }
-      const querySingleBook = trpcVanilla.book?.get?.query;
+      const querySingleBook = trpcVanilla.books?.get?.query;
       if (typeof querySingleBook === 'function') {
         try {
           const freshBook = await querySingleBook({libraryId, bookId});
@@ -96,8 +94,8 @@ export function useBookInsights(
         }
       }
       await Promise.allSettled([
-        utilsRef.current.book.get.invalidate({libraryId, bookId}),
-        utilsRef.current.book.list.invalidate({libraryId}),
+        utilsRef.current.books.get.invalidate({libraryId, bookId}),
+        utilsRef.current.books.list.invalidate({libraryId}),
       ]);
     },
     [libraryId],
@@ -285,7 +283,7 @@ export function useBookInsights(
         if (!authHeaders?.Authorization) {
           return null;
         }
-        const res = await fetch('/api/ai/book-insights/stream', {
+        const res = await fetch('/api/internal/books:streamInsights', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -404,13 +402,9 @@ export function useBookInsights(
           return;
         }
 
-        const finalContent =
-          streamedContent ??
-          (await generateBookInsightsMutation.mutateAsync({
-            title: book.title,
-            author: book.author,
-            type,
-          }));
+        if (!streamedContent) {
+          throw new Error('Failed to stream book insights');
+        }
 
         if (abortController.signal.aborted) {
           return;
@@ -420,7 +414,7 @@ export function useBookInsights(
           ...prev,
           [targetBookId]: {
             activeInsight: type,
-            insightContent: finalContent,
+            insightContent: streamedContent,
             isGenerating: false,
           },
         }));
@@ -439,7 +433,7 @@ export function useBookInsights(
         }));
       }
     },
-    [book, generateBookInsightsMutation],
+    [book],
   );
 
   const clearInsight = useCallback(() => {

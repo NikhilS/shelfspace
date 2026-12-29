@@ -1,7 +1,13 @@
 import {z} from 'zod';
-import {router, protectedProcedure, adminProcedure} from '../trpc';
-import {serverTelemetryBuffer} from '../../services/telemetry/serverTelemetryBuffer';
+import type {
+  BookDetails,
+  UnifiedExternalSearchMatch,
+  UnifiedLibrarySearchMatch,
+} from '../../../types';
 import type * as catalogModule from '../../services/catalog';
+import type * as geminiServiceModule from '../../services/gemini';
+import {searchUnifiedCatalog} from '../../services/reading-tracker';
+import {aiProtectedProcedure, protectedProcedure, router} from '../trpc';
 
 type CatalogModule = typeof catalogModule;
 let catalogModulePromise: Promise<CatalogModule> | null = null;
@@ -13,94 +19,128 @@ function loadCatalogModule(): Promise<CatalogModule> {
   return catalogModulePromise;
 }
 
+type GeminiServiceModule = typeof geminiServiceModule;
+let geminiServicePromise: Promise<GeminiServiceModule> | null = null;
+
+function loadGeminiService(): Promise<GeminiServiceModule> {
+  if (!geminiServicePromise) {
+    geminiServicePromise = import('../../services/gemini');
+  }
+  return geminiServicePromise;
+}
+
+const ALLOWED_VISION_MIME_TYPES = z.enum([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+]);
+
+export const catalogSearchInputSchema = z
+  .object({
+    query: z.string().trim().max(500).optional(),
+    isbn: z.string().trim().max(64).optional(),
+    title: z.string().trim().max(500).optional(),
+    author: z.string().trim().max(500).optional(),
+    includeLibraries: z.boolean().optional().default(false),
+    pageSize: z.number().int().min(1).max(30).optional(),
+    priority: z.enum(['INTERACTIVE', 'BATCH']).optional(),
+    verifyCovers: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    data =>
+      Boolean(data.query && data.query.length > 0) ||
+      Boolean(data.isbn && data.isbn.length > 0) ||
+      Boolean(data.title && data.title.length > 0),
+    {
+      message: 'At least one of query, isbn, or title is required',
+    },
+  );
+
+export interface CatalogSearchResponse {
+  books: Array<BookDetails & Partial<UnifiedExternalSearchMatch>>;
+  libraryMatches?: UnifiedLibrarySearchMatch[];
+}
+
 export const catalogRouter = router({
-  /**
-   * Priority-preempted ISBN lookup across all 8 federated catalog providers.
-   */
-  searchByIsbn: protectedProcedure
-    .input(
-      z.object({
-        isbn: z.string().trim().min(1).max(64),
-        priority: z.enum(['INTERACTIVE', 'BATCH']).optional(),
-      }),
-    )
-    .mutation(async ({input}) => {
-      const {catalogOrchestrator} = await loadCatalogModule();
-      return catalogOrchestrator.searchByIsbn(input.isbn, {
-        priority: input.priority ?? 'INTERACTIVE',
-        verifyCovers: true,
-      });
-    }),
+  search: protectedProcedure
+    .input(catalogSearchInputSchema)
+    .query(async ({ctx, input}): Promise<CatalogSearchResponse> => {
+      if (input.includeLibraries) {
+        const unifiedQuery = (
+          input.query ||
+          input.isbn ||
+          [input.title, input.author].filter(Boolean).join(' ')
+        ).trim();
+        const unified = await searchUnifiedCatalog(
+          ctx.user.uid,
+          ctx.user.email,
+          unifiedQuery,
+        );
+        return {
+          books: unified.externalMatches,
+          libraryMatches: unified.libraryMatches,
+        };
+      }
 
-  /**
-   * Priority-preempted Title & Author lookup across all 8 federated catalog providers.
-   */
-  searchByTitleAndAuthor: protectedProcedure
-    .input(
-      z.object({
-        title: z.string().trim().min(1).max(500),
-        author: z.string().trim().max(500).optional().default(''),
-        isbn: z.string().trim().max(64).optional(),
-        priority: z.enum(['INTERACTIVE', 'BATCH']).optional(),
-      }),
-    )
-    .mutation(async ({input}) => {
       const {catalogOrchestrator} = await loadCatalogModule();
+      const priority = input.priority ?? 'INTERACTIVE';
+
+      if (input.isbn && !input.title && !input.query) {
+        const match = await catalogOrchestrator.searchByIsbn(input.isbn, {
+          priority,
+          verifyCovers: input.verifyCovers ?? true,
+        });
+        return {
+          books: match ? [match] : [],
+        };
+      }
+
+      if (input.title) {
+        const result = await catalogOrchestrator.searchByQuery(
+          {
+            title: input.title,
+            author: input.author || undefined,
+            isbn: input.isbn,
+            limit: input.pageSize ?? 10,
+          },
+          {
+            priority,
+            verifyCovers: input.verifyCovers ?? true,
+          },
+        );
+        return {books: result.books};
+      }
+
       const result = await catalogOrchestrator.searchByQuery(
         {
-          title: input.title,
-          author: input.author || undefined,
-          isbn: input.isbn,
-          limit: 10,
+          rawQuery: input.query || '',
+          limit: input.pageSize ?? 15,
         },
         {
-          priority: input.priority ?? 'INTERACTIVE',
-          verifyCovers: true,
+          priority,
+          verifyCovers: input.verifyCovers ?? false,
         },
       );
-      return result.books[0] ?? null;
+      return {books: result.books};
     }),
 
-  /**
-   * Priority-preempted general query search across all 8 federated catalog providers.
-   */
-  searchByTitle: protectedProcedure
+  listCoverCandidates: protectedProcedure
     .input(
-      z.object({
-        query: z.string().trim().min(1).max(500),
-        limit: z.number().min(1).max(30).optional(),
-      }),
+      z
+        .object({
+          isbn: z.string().trim().max(64).optional(),
+          title: z.string().trim().max(500).optional(),
+          author: z.string().trim().max(500).optional(),
+        })
+        .strict(),
     )
-    .mutation(async ({input}) => {
+    .query(async ({input}) => {
       const {catalogOrchestrator} = await loadCatalogModule();
-      const result = await catalogOrchestrator.searchByQuery(
-        {
-          rawQuery: input.query,
-          limit: input.limit ?? 15,
-        },
-        {
-          priority: 'INTERACTIVE',
-          verifyCovers: false,
-        },
-      );
-      return result.books;
-    }),
-
-  /**
-   * Federated cover candidate resolver for the interactive Cover Gallery Picker
-   * in Book Cover Studio (EditBookForm & ManualEntryTab).
-   */
-  fetchCoverCandidates: protectedProcedure
-    .input(
-      z.object({
-        isbn: z.string().trim().max(64).optional(),
-        title: z.string().trim().max(500).optional(),
-        author: z.string().trim().max(500).optional(),
-      }),
-    )
-    .mutation(async ({input}) => {
-      const {catalogOrchestrator} = await loadCatalogModule();
-      return catalogOrchestrator.fetchCoverCandidates(
+      return await catalogOrchestrator.fetchCoverCandidates(
         {
           isbn: input.isbn,
           title: input.title,
@@ -113,27 +153,44 @@ export const catalogRouter = router({
       );
     }),
 
-  /**
-   * Live capacity and quota status across all catalog providers (Admin-only).
-   */
-  providerCapacities: adminProcedure.query(async () => {
-    const {catalogOrchestrator} = await loadCatalogModule();
-    return catalogOrchestrator.inspectAllCapacities('INTERACTIVE');
-  }),
-
-  /**
-   * Server-side outbound API call telemetry and quota scheduler snapshot
-   * for the in-app Debug Console HUD (Admin-only).
-   */
-  debugTelemetry: adminProcedure
+  parseShelfImage: aiProtectedProcedure
     .input(
       z
         .object({
-          sinceMs: z.number().optional(),
+          base64Image: z
+            .string()
+            .min(1)
+            .max(15 * 1024 * 1024, 'Image payload exceeds 15MB limit'),
+          mimeType: ALLOWED_VISION_MIME_TYPES,
         })
-        .optional(),
+        .strict(),
     )
-    .query(({input}) => {
-      return serverTelemetryBuffer.getSnapshot(input?.sinceMs);
+    .mutation(async ({input}) => {
+      const {extractBooksFromImage} = await loadGeminiService();
+      const books = await extractBooksFromImage(
+        input.base64Image,
+        input.mimeType,
+      );
+      return {books};
+    }),
+
+  parseCsv: protectedProcedure
+    .input(
+      z
+        .object({
+          csvText: z
+            .string()
+            .min(1)
+            .max(500_000, 'CSV payload exceeds 500KB limit'),
+        })
+        .strict(),
+    )
+    .mutation(async ({ctx, input}) => {
+      const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
+      const {extractBooksFromCsv} = await loadGeminiService();
+      const books = await extractBooksFromCsv(input.csvText, {
+        allowAiFallback,
+      });
+      return {books};
     }),
 });

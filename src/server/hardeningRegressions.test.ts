@@ -108,18 +108,18 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
     await expect(
       appRouter
         .createCaller(makeCtx('u-viewer', 'viewer@example.com'))
-        .library.getCollaborators({libraryId: 'lib-pii'}),
+        .collaborators.list({libraryId: 'lib-pii'}),
     ).rejects.toMatchObject({code: 'FORBIDDEN'});
 
     await expect(
       appRouter
         .createCaller(makeCtx('u-editor', 'editor@example.com'))
-        .library.getCollaborators({libraryId: 'lib-pii'}),
+        .collaborators.list({libraryId: 'lib-pii'}),
     ).rejects.toMatchObject({code: 'FORBIDDEN'});
 
     const ownerRes = await appRouter
       .createCaller(makeCtx('u-owner', 'owner@example.com'))
-      .library.getCollaborators({libraryId: 'lib-pii'});
+      .collaborators.list({libraryId: 'lib-pii'});
     expect(ownerRes.collaborators.map(c => c.email)).toContain(
       'secret@example.com',
     );
@@ -349,7 +349,8 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
       {libraryId: 'lib-1', jobId: 'job-1', continuationCount: 0},
       {
         queuePath: 'projects/p/locations/us-central1/queues/bookish',
-        targetUrl: 'https://bookish.run.app/api/internal/enrichment/worker',
+        targetUrl:
+          'https://bookish.run.app/api/internal/enrichmentJobs:runWorker',
         serviceAccountEmail: 'invoker@p.iam.gserviceaccount.com',
         audience: 'https://bookish.run.app',
         maxRunMs: 1_200_000,
@@ -431,7 +432,8 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
       dispatchEnrichmentTask: async payload => {
         dispatched.push({libraryId: payload.libraryId, jobId: payload.jobId});
         return {
-          targetUrl: 'https://bookish.run.app/api/internal/enrichment/worker',
+          targetUrl:
+            'https://bookish.run.app/api/internal/enrichmentJobs:runWorker',
           payload,
         };
       },
@@ -651,7 +653,7 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
     try {
       // 1. already_leased -> 503 retryable
       const workerRes = await fetch(
-        `${baseUrl}/api/internal/enrichment/worker`,
+        `${baseUrl}/api/internal/enrichmentJobs:runWorker`,
         {
           method: 'POST',
           headers: {

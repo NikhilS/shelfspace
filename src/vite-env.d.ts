@@ -54,7 +54,6 @@ interface Window {
     stack?: string,
     meta?: unknown,
   ) => void;
-  __BOOKISH_NATIVE_FETCH__?: typeof fetch;
   __bookish?: BookishDebugToolkit;
   ImageCapture?: ImageCaptureConstructorLike;
 }

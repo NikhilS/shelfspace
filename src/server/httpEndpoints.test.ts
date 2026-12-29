@@ -93,11 +93,15 @@ describe('Express HTTP & SSE API endpoints', () => {
     expect(notFoundRes.headers.get('content-type')).toContain(
       'application/json',
     );
-    const body = (await notFoundRes.json()) as {error?: string};
-    expect(body.error).toContain('Not Found');
+    const body = (await notFoundRes.json()) as {
+      error?: {code?: number; status?: string; message?: string};
+    };
+    expect(body.error?.code).toBe(404);
+    expect(body.error?.status).toBe('NOT_FOUND');
+    expect(body.error?.message).toContain('Not Found');
   });
 
-  it('sanitizes /api/client-log entries, records diagnostic boot logs, filters Vite WebSocket noise, and enforces rate limiting', async () => {
+  it('sanitizes /api/internal/clientLogs entries, records diagnostic boot logs, filters Vite WebSocket noise, and enforces rate limiting', async () => {
     const errSpy = vi.spyOn(serverLogger, 'error').mockImplementation(() => {});
     const app = createApiApp({
       isProd: false,
@@ -106,7 +110,7 @@ describe('Express HTTP & SSE API endpoints', () => {
     running = await startTestServer(app);
 
     // 1. HMR WebSocket noise is ignored cleanly
-    const noiseRes = await fetch(`${running.baseUrl}/api/client-log`, {
+    const noiseRes = await fetch(`${running.baseUrl}/api/internal/clientLogs`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
@@ -120,7 +124,7 @@ describe('Express HTTP & SSE API endpoints', () => {
     expect(getRecentDiagnosticBootLogs()).toHaveLength(0);
 
     // 2. Normal client error is sanitized (newlines stripped), logged, and buffered
-    const validRes = await fetch(`${running.baseUrl}/api/client-log`, {
+    const validRes = await fetch(`${running.baseUrl}/api/internal/clientLogs`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
@@ -145,17 +149,20 @@ describe('Express HTTP & SSE API endpoints', () => {
     expect(recentLogs[0]?.message).toBe('Render crash forged line');
 
     // 3. Exceeding per-minute cap returns 429
-    const throttledRes = await fetch(`${running.baseUrl}/api/client-log`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({message: 'Third request'}),
-    });
+    const throttledRes = await fetch(
+      `${running.baseUrl}/api/internal/clientLogs`,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({message: 'Third request'}),
+      },
+    );
     expect(throttledRes.status).toBe(429);
 
     errSpy.mockRestore();
   });
 
-  it('enforces Bearer-only auth, library access, SSE framing, concurrency limits, and disconnect cleanup on /api/enrichment/stream', async () => {
+  it('enforces Bearer-only auth, library access, SSE framing, concurrency limits, and disconnect cleanup on /api/internal/libraries/:libraryId/enrichmentJobs:stream', async () => {
     const listeners = new Set<
       (evt: {type: string; payload: unknown}) => void
     >();
@@ -225,33 +232,33 @@ describe('Express HTTP & SSE API endpoints', () => {
 
     // 1. Rejects query-string token auth
     const queryTokenRes = await fetch(
-      `${running.baseUrl}/api/enrichment/stream?libraryId=lib_1&token=secret`,
+      `${running.baseUrl}/api/internal/libraries/lib_1/enrichmentJobs:stream?token=secret`,
     );
     expect(queryTokenRes.status).toBe(400);
 
     // 2. Rejects invalid libraryId
     const badIdRes = await fetch(
-      `${running.baseUrl}/api/enrichment/stream?libraryId=../evil`,
+      `${running.baseUrl}/api/internal/libraries/bad%24id/enrichmentJobs:stream`,
       {headers: {Authorization: 'Bearer valid-token'}},
     );
     expect(badIdRes.status).toBe(400);
 
     // 3. Rejects missing/invalid Bearer token with 401
     const unauthRes = await fetch(
-      `${running.baseUrl}/api/enrichment/stream?libraryId=lib_1`,
+      `${running.baseUrl}/api/internal/libraries/lib_1/enrichmentJobs:stream`,
     );
     expect(unauthRes.status).toBe(401);
 
     // 4. Rejects non-allowlisted user with 403
     const notAllowedRes = await fetch(
-      `${running.baseUrl}/api/enrichment/stream?libraryId=lib_1`,
+      `${running.baseUrl}/api/internal/libraries/lib_1/enrichmentJobs:stream`,
       {headers: {Authorization: 'Bearer blocked-token'}},
     );
     expect(notAllowedRes.status).toBe(403);
 
     // 5. Rejects unauthorized library with 403
     const wrongLibRes = await fetch(
-      `${running.baseUrl}/api/enrichment/stream?libraryId=lib_other`,
+      `${running.baseUrl}/api/internal/libraries/lib_other/enrichmentJobs:stream`,
       {headers: {Authorization: 'Bearer valid-token'}},
     );
     expect(wrongLibRes.status).toBe(403);
@@ -259,7 +266,7 @@ describe('Express HTTP & SSE API endpoints', () => {
     // 6. Streams initial snapshot + live events and enforces concurrency limit (1 slot)
     const ac = new AbortController();
     const streamRes = await fetch(
-      `${running.baseUrl}/api/enrichment/stream?libraryId=lib_1`,
+      `${running.baseUrl}/api/internal/libraries/lib_1/enrichmentJobs:stream`,
       {
         headers: {Authorization: 'Bearer valid-token'},
         signal: ac.signal,
@@ -282,7 +289,7 @@ describe('Express HTTP & SSE API endpoints', () => {
 
     // Second concurrent stream for same user must be rejected with 429
     const overflowRes = await fetch(
-      `${running.baseUrl}/api/enrichment/stream?libraryId=lib_1`,
+      `${running.baseUrl}/api/internal/libraries/lib_1/enrichmentJobs:stream`,
       {headers: {Authorization: 'Bearer valid-token'}},
     );
     expect(overflowRes.status).toBe(429);
@@ -306,7 +313,7 @@ describe('Express HTTP & SSE API endpoints', () => {
     // User can open a new stream immediately after disconnect cleanup
     const ac2 = new AbortController();
     const reconnectRes = await fetch(
-      `${running.baseUrl}/api/enrichment/stream?libraryId=lib_1`,
+      `${running.baseUrl}/api/internal/libraries/lib_1/enrichmentJobs:stream`,
       {
         headers: {Authorization: 'Bearer valid-token'},
         signal: ac2.signal,
@@ -346,7 +353,7 @@ describe('Express HTTP & SSE API endpoints', () => {
     const requestRawHeaders = (headers: Record<string, string>) =>
       new Promise<http.IncomingHttpHeaders>((resolve, reject) => {
         const req = http.request(
-          `${running!.baseUrl}/trpc/library.list,readingTracker.getShelf?batch=1`,
+          `${running!.baseUrl}/trpc/libraries.list,readingStates.list?batch=1`,
           {method: 'GET', headers},
           res => {
             res.resume();
@@ -418,7 +425,7 @@ describe('Express HTTP & SSE API endpoints', () => {
     });
     running = await startTestServer(app);
 
-    const first = await fetch(`${running.baseUrl}/api/client-log`, {
+    const first = await fetch(`${running.baseUrl}/api/internal/clientLogs`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -429,7 +436,7 @@ describe('Express HTTP & SSE API endpoints', () => {
     expect(first.status).toBe(200);
 
     // Changing X-Forwarded-For must NOT bypass rate limiter when trustProxy is false
-    const second = await fetch(`${running.baseUrl}/api/client-log`, {
+    const second = await fetch(`${running.baseUrl}/api/internal/clientLogs`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -442,7 +449,7 @@ describe('Express HTTP & SSE API endpoints', () => {
     // Unauthenticated >2MB payload on image upload path must be rejected with 413
     const oversizedPayload = JSON.stringify({data: 'x'.repeat(2_200_000)});
     const unauthBig = await fetch(
-      `${running.baseUrl}/trpc/gemini.extractBooksFromImage`,
+      `${running.baseUrl}/trpc/catalog.parseShelfImage`,
       {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -501,7 +508,7 @@ describe('Express HTTP & SSE API endpoints', () => {
     }
   });
 
-  it('enforces auth & AI plan gating on POST /api/ai/book-insights/stream and emits unbuffered SSE chunk/done frames', async () => {
+  it('enforces auth & AI plan gating on POST /api/internal/books:streamInsights and emits unbuffered SSE chunk/done frames', async () => {
     const streamFn = vi.fn(
       async (
         _title: string,
@@ -551,7 +558,7 @@ describe('Express HTTP & SSE API endpoints', () => {
 
     // 1. Unauthenticated -> 401
     const unauth = await fetch(
-      `${running.baseUrl}/api/ai/book-insights/stream`,
+      `${running.baseUrl}/api/internal/books:streamInsights`,
       {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -566,7 +573,7 @@ describe('Express HTTP & SSE API endpoints', () => {
 
     // 2. Missing AI plan -> 403
     const noPlan = await fetch(
-      `${running.baseUrl}/api/ai/book-insights/stream`,
+      `${running.baseUrl}/api/internal/books:streamInsights`,
       {
         method: 'POST',
         headers: {
@@ -584,7 +591,7 @@ describe('Express HTTP & SSE API endpoints', () => {
 
     // 3. Invalid payload -> 400
     const badBody = await fetch(
-      `${running.baseUrl}/api/ai/book-insights/stream`,
+      `${running.baseUrl}/api/internal/books:streamInsights`,
       {
         method: 'POST',
         headers: {
@@ -598,7 +605,7 @@ describe('Express HTTP & SSE API endpoints', () => {
 
     // 4. Authorized AI-plan user -> 200 SSE stream with uncompressed chunks + done
     const streamRes = await fetch(
-      `${running.baseUrl}/api/ai/book-insights/stream`,
+      `${running.baseUrl}/api/internal/books:streamInsights`,
       {
         method: 'POST',
         headers: {
@@ -774,13 +781,13 @@ describe('Express HTTP & SSE API endpoints', () => {
 
     // 1. Unauthenticated GET -> 401
     const unauthScan = await fetch(
-      `${running.baseUrl}/api/libraries/lib_1/duplicates/stream`,
+      `${running.baseUrl}/api/internal/libraries/lib_1/duplicateClusters:stream`,
     );
     expect(unauthScan.status).toBe(401);
 
-    // 2. Viewer CAN read GET /duplicates/stream -> 200 SSE
+    // 2. Viewer CAN read GET /duplicateClusters:stream -> 200 SSE
     const scanRes = await fetch(
-      `${running.baseUrl}/api/libraries/lib_1/duplicates/stream?forceRefresh=true`,
+      `${running.baseUrl}/api/internal/libraries/lib_1/duplicateClusters:stream?forceRefresh=true`,
       {
         headers: {
           Accept: 'text/event-stream',
@@ -802,9 +809,9 @@ describe('Express HTTP & SSE API endpoints', () => {
       }),
     );
 
-    // 3. Viewer CANNOT mutate POST /duplicates/resolve-stream -> 403
+    // 3. Viewer CANNOT mutate POST /duplicateClusters:batchResolveStream -> 403
     const viewerResolve = await fetch(
-      `${running.baseUrl}/api/libraries/lib_1/duplicates/resolve-stream`,
+      `${running.baseUrl}/api/internal/libraries/lib_1/duplicateClusters:batchResolveStream`,
       {
         method: 'POST',
         headers: {
@@ -825,9 +832,9 @@ describe('Express HTTP & SSE API endpoints', () => {
     );
     expect(viewerResolve.status).toBe(403);
 
-    // 4. Editor CAN mutate POST /duplicates/resolve-stream -> 200 SSE progress + complete
+    // 4. Editor CAN mutate POST /duplicateClusters:batchResolveStream -> 200 SSE progress + complete
     const editorResolve = await fetch(
-      `${running.baseUrl}/api/libraries/lib_1/duplicates/resolve-stream`,
+      `${running.baseUrl}/api/internal/libraries/lib_1/duplicateClusters:batchResolveStream`,
       {
         method: 'POST',
         headers: {

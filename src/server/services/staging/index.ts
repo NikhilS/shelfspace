@@ -12,6 +12,7 @@ import {
 } from './stagingEnricher';
 import {
   approveStagedBooks,
+  batchUpdateStagedBooks,
   clearResolvedStagedBooks,
   listStagedBooks,
   rejectStagedBooks,
@@ -19,6 +20,7 @@ import {
   stageBooks,
   updateStagedBook,
   type ApproveStagedBooksResult,
+  type BatchUpdateStagedBooksResult,
   type ClearResolvedStagedBooksResult,
   type ListStagedBooksResult,
   type RejectStagedBooksResult,
@@ -29,6 +31,7 @@ import {
 
 export {
   approveStagedBooks,
+  batchUpdateStagedBooks,
   buildDuplicateComparisonCandidateFromLiveBook,
   buildDuplicateComparisonCandidateFromStagedBook,
   clearResolvedStagedBooks,
@@ -42,6 +45,7 @@ export {
   stagedBookDocConverter,
   updateStagedBook,
   type ApproveStagedBooksResult,
+  type BatchUpdateStagedBooksResult,
   type ClearResolvedStagedBooksResult,
   type DuplicateComparisonCandidate,
   type EnrichedStagedDraftFields,

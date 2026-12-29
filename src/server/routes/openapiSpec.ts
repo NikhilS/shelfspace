@@ -1,17 +1,18 @@
 import type express from 'express';
 import {z} from 'zod';
+import {aipErrorEnvelopeSchema} from '../../schemas/aip';
 import {
   OAUTH_SCOPE_REGISTRY,
   OAUTH_SCOPES,
+  publicBatchCreateStagedBooksRequestSchema,
+  publicBatchCreateStagedBooksResponseSchema,
+  publicCreateStagedBookRequestSchema,
   publicListLibrariesResponseSchema,
+  publicListStagedBooksResponseSchema,
   publicStageableLibrarySummarySchema,
-  publicStageBooksRequestSchema,
-  publicStageBooksResponseSchema,
+  publicStagedBookResourceSchema,
 } from '../../schemas/oauth';
-import {
-  stageBookInputItemSchema,
-  storedStagedBookDocSchema,
-} from '../../schemas/staging';
+import {stageBookInputItemSchema} from '../../schemas/staging';
 
 export interface OauthAuthorizationServerMetadata {
   issuer: string;
@@ -39,9 +40,6 @@ const PLACEHOLDER_APP_URL_MARKERS = new Set([
   'http://my_app_url',
 ]);
 
-/**
- * Validates `APP_URL` as a canonical HTTP(S) origin, rejecting placeholder strings such as `MY_APP_URL`.
- */
 export function parseValidatedAppUrl(
   rawValue: string | undefined,
 ): string | null {
@@ -63,11 +61,6 @@ export function parseValidatedAppUrl(
   }
 }
 
-/**
- * Resolves the canonical public base URL of this book(ish) instance, preferring validated `APP_URL`
- * first to prevent Host-header cache poisoning, and falling back to Express 5 `req.host` / `req.protocol`
- * (which strictly honor `app.set('trust proxy', ...)`) only when `APP_URL` is unset.
- */
 export function resolvePublicBaseUrlWithSource(
   req: express.Request,
 ): ResolvedPublicBaseUrl {
@@ -76,7 +69,6 @@ export function resolvePublicBaseUrlWithSource(
     return {baseUrl: configuredOrigin, fromConfiguredAppUrl: true};
   }
 
-  // Express 5 `req.host` (unlike `req.get('host')`) respects `trust proxy` and includes port.
   const expressHost = typeof req.host === 'string' ? req.host.trim() : '';
   const safeHost = expressHost.replace(/[^A-Za-z0-9.:[\]-]/g, '');
 
@@ -97,16 +89,10 @@ export function resolvePublicBaseUrlWithSource(
   };
 }
 
-/**
- * Convenience wrapper returning only the canonical base URL string.
- */
 export function resolvePublicBaseUrl(req: express.Request): string {
   return resolvePublicBaseUrlWithSource(req).baseUrl;
 }
 
-/**
- * Builds RFC 8414 OAuth 2.0 Authorization Server Metadata (`/.well-known/oauth-authorization-server`).
- */
 export function buildOauthAuthorizationServerMetadata(
   baseUrl: string,
 ): OauthAuthorizationServerMetadata {
@@ -144,11 +130,6 @@ function stripJsonSchemaDialect(
   return copy;
 }
 
-/**
- * Generates the live OpenAPI 3.1.0 specification directly from the shared Zod v4
- * staging & OAuth schemas so external workflows and code generators stay 100% synchronized
- * with the internal tRPC staging pipeline.
- */
 export function buildPublicStagingOpenApiSpec(
   baseUrl: string,
 ): Record<string, unknown> {
@@ -169,15 +150,27 @@ export function buildPublicStagingOpenApiSpec(
     anyOf: [{required: ['isbn']}, {required: ['title']}],
   };
 
-  const rawRequestSchema = stripJsonSchemaDialect(
-    z.toJSONSchema(publicStageBooksRequestSchema, {
+  const rawCreateRequestSchema = stripJsonSchemaDialect(
+    z.toJSONSchema(publicCreateStagedBookRequestSchema, {
       target: 'draft-2020-12',
       unrepresentable: 'any',
       io: 'input',
     }),
   );
-  const requestProperties = {
-    ...((rawRequestSchema.properties as Record<string, unknown>) || {}),
+  const createRequestProperties = {
+    ...((rawCreateRequestSchema.properties as Record<string, unknown>) || {}),
+    book: {$ref: '#/components/schemas/StageBookDraftItem'},
+  };
+
+  const rawBatchRequestSchema = stripJsonSchemaDialect(
+    z.toJSONSchema(publicBatchCreateStagedBooksRequestSchema, {
+      target: 'draft-2020-12',
+      unrepresentable: 'any',
+      io: 'input',
+    }),
+  );
+  const batchRequestProperties = {
+    ...((rawBatchRequestSchema.properties as Record<string, unknown>) || {}),
     books: {
       type: 'array',
       minItems: 1,
@@ -188,21 +181,38 @@ export function buildPublicStagingOpenApiSpec(
   };
 
   const stagedBookSchema = stripJsonSchemaDialect(
-    z.toJSONSchema(storedStagedBookDocSchema, {
+    z.toJSONSchema(publicStagedBookResourceSchema, {
       target: 'draft-2020-12',
       unrepresentable: 'any',
     }),
   );
 
-  const rawResponseSchema = stripJsonSchemaDialect(
-    z.toJSONSchema(publicStageBooksResponseSchema, {
+  const rawBatchResponseSchema = stripJsonSchemaDialect(
+    z.toJSONSchema(publicBatchCreateStagedBooksResponseSchema, {
       target: 'draft-2020-12',
       unrepresentable: 'any',
     }),
   );
-  const responseProperties = {
-    ...((rawResponseSchema.properties as Record<string, unknown>) || {}),
-    staged: {
+  const batchResponseProperties = {
+    ...((rawBatchResponseSchema.properties as Record<string, unknown>) || {}),
+    stagedBooks: {
+      type: 'array',
+      items: {$ref: '#/components/schemas/StagedBook'},
+    },
+  };
+
+  const rawListStagedBooksResponseSchema = stripJsonSchemaDialect(
+    z.toJSONSchema(publicListStagedBooksResponseSchema, {
+      target: 'draft-2020-12',
+      unrepresentable: 'any',
+    }),
+  );
+  const listStagedBooksProperties = {
+    ...((rawListStagedBooksResponseSchema.properties as Record<
+      string,
+      unknown
+    >) || {}),
+    stagedBooks: {
       type: 'array',
       items: {$ref: '#/components/schemas/StagedBook'},
     },
@@ -234,17 +244,73 @@ export function buildPublicStagingOpenApiSpec(
     },
   };
 
+  const aipErrorSchema = stripJsonSchemaDialect(
+    z.toJSONSchema(aipErrorEnvelopeSchema, {
+      target: 'draft-2020-12',
+      unrepresentable: 'any',
+    }),
+  );
+
   const scopeMap: Record<string, string> = {
+    'staging:read': OAUTH_SCOPE_REGISTRY['staging:read'].description,
     'staging:write': OAUTH_SCOPE_REGISTRY['staging:write'].description,
+  };
+
+  const libraryIdPathParam = {
+    name: 'libraryId',
+    in: 'path',
+    required: true,
+    description: 'Target non-virtual book(ish) library identifier.',
+    schema: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 128,
+    },
+  };
+
+  const standardErrorResponses = {
+    '401': {
+      description:
+        'Missing, expired, or revoked OAuth 2.0 Bearer access token.',
+      headers: {
+        'WWW-Authenticate': {
+          schema: {type: 'string'},
+          description: 'RFC 6750 Bearer challenge header.',
+        },
+      },
+      content: {
+        'application/json': {
+          schema: {$ref: '#/components/schemas/AipErrorEnvelope'},
+        },
+      },
+    },
+    '403': {
+      description:
+        'Insufficient OAuth scope or library Owner/Editor permission.',
+      content: {
+        'application/json': {
+          schema: {$ref: '#/components/schemas/AipErrorEnvelope'},
+        },
+      },
+    },
+    '429': {
+      description:
+        'Per-client sliding-window rate limit exceeded (`Retry-After` header included).',
+      content: {
+        'application/json': {
+          schema: {$ref: '#/components/schemas/AipErrorEnvelope'},
+        },
+      },
+    },
   };
 
   return {
     openapi: '3.1.0',
     info: {
-      title: 'book(ish) Public Staging API',
-      version: '1.1.0',
+      title: 'book(ish) Public Staging API (Google AIP v2.0)',
+      version: '2.0.0',
       description:
-        'OAuth 2.0–authenticated public API for discovering editable destination libraries (`GET /api/v1/libraries`) and submitting draft books into a library Staging Queue for human review (`POST /api/v1/libraries/{libraryId}/staged-books`).',
+        'Google AIP–compliant OAuth 2.0 REST API for discovering editable destination libraries (`GET /api/v1/libraries`, `GET /api/v1/libraries/{libraryId}`), inspecting staged drafts (`GET /api/v1/libraries/{libraryId}/stagedBooks`), and staging draft books for human review (`POST /api/v1/libraries/{libraryId}/stagedBooks` and `POST /api/v1/libraries/{libraryId}/stagedBooks:batchCreate`).',
     },
     externalDocs: {
       description:
@@ -284,44 +350,48 @@ export function buildPublicStagingOpenApiSpec(
           properties: listLibrariesProperties,
         },
         StageBookDraftItem: stageBookDraftItemSchema,
-        StageBooksRequest: {
-          ...rawRequestSchema,
-          properties: requestProperties,
+        CreateStagedBookRequest: {
+          ...rawCreateRequestSchema,
+          properties: createRequestProperties,
+        },
+        BatchCreateStagedBooksRequest: {
+          ...rawBatchRequestSchema,
+          properties: batchRequestProperties,
         },
         StagedBook: stagedBookSchema,
-        StageBooksResponse: {
-          ...rawResponseSchema,
-          properties: responseProperties,
+        ListStagedBooksResponse: {
+          ...rawListStagedBooksResponseSchema,
+          properties: listStagedBooksProperties,
         },
-        ApiErrorResponse: {
-          type: 'object',
-          required: ['error'],
-          properties: {
-            error: {type: 'string'},
-            error_description: {type: 'string'},
-            issues: {
-              type: 'array',
-              items: {
-                type: 'object',
-                required: ['path', 'message'],
-                properties: {
-                  path: {type: 'string'},
-                  message: {type: 'string'},
-                },
-              },
-            },
-          },
+        BatchCreateStagedBooksResponse: {
+          ...rawBatchResponseSchema,
+          properties: batchResponseProperties,
         },
+        AipErrorEnvelope: aipErrorSchema,
       },
     },
     paths: {
       '/api/v1/libraries': {
         get: {
-          operationId: 'listStageableLibraries',
-          summary: 'List editable destination libraries',
+          operationId: 'listLibraries',
+          summary: 'List editable destination libraries (AIP-132)',
           description:
-            'Returns slim summaries (`id`, `name`, `role`, `pendingStagedCount`) of all non-virtual libraries where the OAuth 2.0 token owner is an `owner` or `editor`. Use this endpoint to resolve a target `{libraryId}` by human name or to populate a library selector.',
-          security: [{bookishOauth2: ['staging:write']}],
+            'Returns paginated AIP-122 summaries (`name`, `id`, `displayName`, `role`, `pendingStagedCount`) of all non-virtual libraries where the OAuth 2.0 token owner is an `owner` or `editor`.',
+          security: [{bookishOauth2: ['staging:read']}],
+          parameters: [
+            {
+              name: 'pageSize',
+              in: 'query',
+              required: false,
+              schema: {type: 'integer', minimum: 1, maximum: 100, default: 50},
+            },
+            {
+              name: 'pageToken',
+              in: 'query',
+              required: false,
+              schema: {type: 'string'},
+            },
+          ],
           responses: {
             '200': {
               description:
@@ -334,114 +404,24 @@ export function buildPublicStagingOpenApiSpec(
                 },
               },
             },
-            '401': {
-              description:
-                'Missing, expired, or revoked OAuth 2.0 Bearer access token.',
-              headers: {
-                'WWW-Authenticate': {
-                  schema: {type: 'string'},
-                  description: 'RFC 6750 Bearer challenge header.',
-                },
-              },
-              content: {
-                'application/json': {
-                  schema: {$ref: '#/components/schemas/ApiErrorResponse'},
-                },
-              },
-            },
-            '403': {
-              description:
-                'Insufficient OAuth scope (`staging:write` required) or administrator status revoked.',
-              content: {
-                'application/json': {
-                  schema: {$ref: '#/components/schemas/ApiErrorResponse'},
-                },
-              },
-            },
-            '429': {
-              description:
-                'Per-client sliding-window rate limit exceeded (`Retry-After` header included).',
-              content: {
-                'application/json': {
-                  schema: {$ref: '#/components/schemas/ApiErrorResponse'},
-                },
-              },
-            },
+            ...standardErrorResponses,
           },
         },
       },
-      '/api/v1/libraries/{libraryId}/staged-books': {
-        post: {
-          operationId: 'stageLibraryBooks',
-          summary: 'Stage draft books into a library for review',
-          description:
-            'Submits 1–50 draft books into the target library Staging Queue (`source: "api"`). Requires an OAuth 2.0 Bearer access token with `staging:write` scope and Owner or Editor access to `{libraryId}`.',
-          security: [{bookishOauth2: ['staging:write']}],
-          parameters: [
-            {
-              name: 'libraryId',
-              in: 'path',
-              required: true,
-              description: 'Target non-virtual book(ish) library identifier.',
-              schema: {
-                type: 'string',
-                minLength: 1,
-                maxLength: 128,
-              },
-            },
-          ],
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: {
-                  $ref: '#/components/schemas/StageBooksRequest',
-                },
-              },
-            },
-          },
+      '/api/v1/libraries/{libraryId}': {
+        get: {
+          operationId: 'getLibrary',
+          summary: 'Get an editable destination library summary (AIP-131)',
+          security: [{bookishOauth2: ['staging:read']}],
+          parameters: [libraryIdPathParam],
           responses: {
-            '201': {
-              description:
-                'Draft books staged (or deduplicated idempotently via `sourceExternalId`).',
+            '200': {
+              description: 'Stageable library summary.',
               content: {
                 'application/json': {
                   schema: {
-                    $ref: '#/components/schemas/StageBooksResponse',
+                    $ref: '#/components/schemas/StageableLibrarySummary',
                   },
-                },
-              },
-            },
-            '400': {
-              description:
-                'Validation error (malformed payload, unknown field, or virtual library target).',
-              content: {
-                'application/json': {
-                  schema: {$ref: '#/components/schemas/ApiErrorResponse'},
-                },
-              },
-            },
-            '401': {
-              description:
-                'Missing, expired, or revoked OAuth 2.0 Bearer access token.',
-              headers: {
-                'WWW-Authenticate': {
-                  schema: {type: 'string'},
-                  description: 'RFC 6750 Bearer challenge header.',
-                },
-              },
-              content: {
-                'application/json': {
-                  schema: {$ref: '#/components/schemas/ApiErrorResponse'},
-                },
-              },
-            },
-            '403': {
-              description:
-                'Insufficient OAuth scope (`staging:write` required) or caller is not an Owner/Editor of `{libraryId}`.',
-              content: {
-                'application/json': {
-                  schema: {$ref: '#/components/schemas/ApiErrorResponse'},
                 },
               },
             },
@@ -449,19 +429,134 @@ export function buildPublicStagingOpenApiSpec(
               description: 'Target library not found.',
               content: {
                 'application/json': {
-                  schema: {$ref: '#/components/schemas/ApiErrorResponse'},
+                  schema: {$ref: '#/components/schemas/AipErrorEnvelope'},
                 },
               },
             },
-            '429': {
-              description:
-                'Per-client sliding-window rate limit exceeded (`Retry-After` header included).',
+            ...standardErrorResponses,
+          },
+        },
+      },
+      '/api/v1/libraries/{libraryId}/stagedBooks': {
+        get: {
+          operationId: 'listStagedBooks',
+          summary: 'List staged book drafts in a library (AIP-132)',
+          security: [{bookishOauth2: ['staging:read']}],
+          parameters: [
+            libraryIdPathParam,
+            {
+              name: 'status',
+              in: 'query',
+              required: false,
+              schema: {
+                type: 'string',
+                enum: ['all', 'pending', 'approved', 'rejected'],
+                default: 'all',
+              },
+            },
+            {
+              name: 'pageSize',
+              in: 'query',
+              required: false,
+              schema: {type: 'integer', minimum: 1, maximum: 200, default: 50},
+            },
+            {
+              name: 'pageToken',
+              in: 'query',
+              required: false,
+              schema: {type: 'string'},
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Paginated staged book drafts.',
               content: {
                 'application/json': {
-                  schema: {$ref: '#/components/schemas/ApiErrorResponse'},
+                  schema: {
+                    $ref: '#/components/schemas/ListStagedBooksResponse',
+                  },
                 },
               },
             },
+            ...standardErrorResponses,
+          },
+        },
+        post: {
+          operationId: 'createStagedBook',
+          summary: 'Stage a single draft book into a library (AIP-133)',
+          security: [{bookishOauth2: ['staging:write']}],
+          parameters: [libraryIdPathParam],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/CreateStagedBookRequest',
+                },
+              },
+            },
+          },
+          responses: {
+            '201': {
+              description:
+                'Staged book draft resource created (or deduplicated).',
+              content: {
+                'application/json': {
+                  schema: {$ref: '#/components/schemas/StagedBook'},
+                },
+              },
+            },
+            '400': {
+              description: 'Invalid request payload.',
+              content: {
+                'application/json': {
+                  schema: {$ref: '#/components/schemas/AipErrorEnvelope'},
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      '/api/v1/libraries/{libraryId}/stagedBooks:batchCreate': {
+        post: {
+          operationId: 'batchCreateStagedBooks',
+          summary: 'Batch stage 1–50 draft books into a library (AIP-233)',
+          description:
+            'Submits 1–50 draft books into the target library Staging Queue (`source: "api"`). Requires an OAuth 2.0 Bearer access token with `staging:write` scope and Owner or Editor access to `{libraryId}`.',
+          security: [{bookishOauth2: ['staging:write']}],
+          parameters: [libraryIdPathParam],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/BatchCreateStagedBooksRequest',
+                },
+              },
+            },
+          },
+          responses: {
+            '201': {
+              description:
+                'Batch staged book drafts created (or deduplicated).',
+              content: {
+                'application/json': {
+                  schema: {
+                    $ref: '#/components/schemas/BatchCreateStagedBooksResponse',
+                  },
+                },
+              },
+            },
+            '400': {
+              description: 'Invalid request payload.',
+              content: {
+                'application/json': {
+                  schema: {$ref: '#/components/schemas/AipErrorEnvelope'},
+                },
+              },
+            },
+            ...standardErrorResponses,
           },
         },
       },

@@ -4,8 +4,6 @@ import type {Book} from '../../types';
 
 const mockUseAppPermissions = vi.fn<() => unknown>();
 const mockGetAuthHeaders = vi.fn<() => Promise<Record<string, string>>>();
-const mockGenerateInsightsMutateAsync =
-  vi.fn<(...args: unknown[]) => unknown>();
 const mockEnrichmentTriggerMutate = vi.fn<(...args: unknown[]) => unknown>();
 const mockBookGetQuery = vi.fn<(...args: unknown[]) => unknown>();
 const mockBookGetInvalidate = vi
@@ -40,30 +38,22 @@ vi.mock('../../lib/trpc', () => ({
   getAuthHeaders: () => mockGetAuthHeaders(),
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         get: {invalidate: mockBookGetInvalidate},
         list: {invalidate: mockBookListInvalidate},
       },
     }),
-    gemini: {
-      generateBookInsights: {
-        useMutation: () => ({
-          mutateAsync: (...args: unknown[]) =>
-            mockGenerateInsightsMutateAsync(...args),
-        }),
-      },
-    },
   },
   trpcVanilla: {
-    enrichment: {
-      trigger: {
+    enrichmentJobs: {
+      create: {
         mutate: (...args: unknown[]) => mockEnrichmentTriggerMutate(...args),
       },
-      getJobStatus: {
+      get: {
         query: vi.fn().mockResolvedValue(null),
       },
     },
-    book: {
+    books: {
       get: {
         query: (...args: unknown[]) => mockBookGetQuery(...args),
       },
@@ -97,10 +87,10 @@ describe('useBookInsights', () => {
     enrichmentLiveStore.resetForTesting();
     mockGetAuthHeaders.mockResolvedValue({});
     mockUseAppPermissions.mockReturnValue({hasAiPlan: true});
-    mockGenerateInsightsMutateAsync.mockResolvedValue(
-      'Previously on Arrakis...',
-    );
-    mockEnrichmentTriggerMutate.mockResolvedValue({processedCount: 1});
+    mockEnrichmentTriggerMutate.mockResolvedValue({
+      mode: 'completed',
+      result: {processedCount: 1},
+    });
     mockBookGetQuery.mockResolvedValue({
       ...baseBook,
       synopsis: 'Updated synopsis from server.',
@@ -112,18 +102,9 @@ describe('useBookInsights', () => {
     globalThis.fetch = originalFetch;
   });
 
-  it('generates catchup insight and resets activeInsight on error', async () => {
+  it('resets activeInsight and shows toast error when auth headers or SSE stream are unavailable', async () => {
     const {result} = renderHook(() => useBookInsights('lib-1', baseBook, true));
 
-    await act(async () => {
-      await result.current.handleGenerateInsight('catchup');
-    });
-
-    expect(result.current.activeInsight).toBe('catchup');
-    expect(result.current.insightContent).toBe('Previously on Arrakis...');
-    expect(result.current.isGeneratingInsight).toBe(false);
-
-    mockGenerateInsightsMutateAsync.mockRejectedValueOnce(new Error('AI fail'));
     await act(async () => {
       await result.current.handleGenerateInsight('similar');
     });
@@ -152,6 +133,7 @@ describe('useBookInsights', () => {
       libraryId: 'lib-1',
       enrichmentTypes: ['synopsis'],
       bookIds: ['book-1'],
+      wait: true,
     });
     expect(mockCommitBookUpsertDelta).toHaveBeenCalledWith(
       expect.anything(),
@@ -188,6 +170,7 @@ describe('useBookInsights', () => {
       libraryId: 'lib-1',
       enrichmentTypes: ['synopsis', 'authorBio'],
       bookIds: ['book-1'],
+      wait: true,
     });
   });
 
@@ -221,14 +204,14 @@ describe('useBookInsights', () => {
     rerender({book: bookA});
     expect(result.current.isEnrichingSynopsis).toBe(true);
 
-    resolveEnrich!({processedCount: 1});
+    resolveEnrich!({mode: 'completed', result: {processedCount: 1}});
     await act(async () => {
       await pendingPromise;
     });
     expect(result.current.isEnrichingSynopsis).toBe(false);
   });
 
-  it('streams progressive SSE chunks from /api/ai/book-insights/stream without invoking the tRPC fallback', async () => {
+  it('streams progressive SSE chunks from /api/internal/books:streamInsights', async () => {
     mockGetAuthHeaders.mockResolvedValue({Authorization: 'Bearer test-jwt'});
     const encoder = new TextEncoder();
     const sseStream = new ReadableStream<Uint8Array>({
@@ -259,21 +242,21 @@ describe('useBookInsights', () => {
       await result.current.handleGenerateInsight('catchup');
     });
 
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      '/api/internal/books:streamInsights',
+      expect.objectContaining({method: 'POST'}),
+    );
     expect(result.current.activeInsight).toBe('catchup');
     expect(result.current.insightContent).toBe(
       'The House holds infinite statues and tides.',
     );
     expect(result.current.isGeneratingInsight).toBe(false);
-    expect(mockGenerateInsightsMutateAsync).not.toHaveBeenCalled();
   });
 
-  it('falls back cleanly to trpc.gemini.generateBookInsights when SSE endpoint returns non-OK', async () => {
+  it('resets activeInsight and shows error toast when /api/internal/books:streamInsights returns non-OK', async () => {
     mockGetAuthHeaders.mockResolvedValue({Authorization: 'Bearer test-jwt'});
     globalThis.fetch = vi.fn(
       async () => new Response('Unavailable', {status: 503}),
-    );
-    mockGenerateInsightsMutateAsync.mockResolvedValueOnce(
-      'Fallback literary recommendations.',
     );
 
     const {result} = renderHook(() => useBookInsights('lib-1', baseBook, true));
@@ -281,14 +264,11 @@ describe('useBookInsights', () => {
       await result.current.handleGenerateInsight('similar');
     });
 
-    expect(mockGenerateInsightsMutateAsync).toHaveBeenCalledWith({
-      title: 'Dune',
-      author: 'Frank Herbert',
-      type: 'similar',
-    });
-    expect(result.current.insightContent).toBe(
-      'Fallback literary recommendations.',
-    );
+    expect(result.current.activeInsight).toBeNull();
+    expect(result.current.insightContent).toBeNull();
     expect(result.current.isGeneratingInsight).toBe(false);
+    expect(mockToastError).toHaveBeenCalledWith(
+      'Failed to generate insights. Please try again.',
+    );
   });
 });

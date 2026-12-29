@@ -10,19 +10,19 @@ const mockBookListGetData = vi.fn<(...args: unknown[]) => unknown>();
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         list: {
           getData: (...args: unknown[]) => mockBookListGetData(...args),
         },
       },
     }),
-    book: {
+    books: {
       list: {
         useQuery: (...args: unknown[]) => mockBookListUseQuery(...args),
       },
     },
-    readingTracker: {
-      getShelf: {
+    readingStates: {
+      list: {
         useQuery: (...args: unknown[]) => mockGetShelfUseQuery(...args),
       },
     },
@@ -135,7 +135,7 @@ describe('useExistingBooks', () => {
       readingStatus: 'reading',
     });
     expect(mockGetShelfUseQuery).toHaveBeenCalledWith(
-      {shelf: 'all'},
+      {status: 'all'},
       expect.objectContaining({enabled: false}),
     );
   });

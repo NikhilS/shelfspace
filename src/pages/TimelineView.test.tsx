@@ -16,25 +16,20 @@ vi.mock('../stores/authStore', () => ({
 vi.mock('../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
-      library: {
+      libraries: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
-      readingTracker: {
-        getShelf: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
-        getUnreadLibraryBooks: {
-          invalidate: vi.fn(),
-          setData: vi.fn(),
-          getData: vi.fn(),
-        },
+      readingStates: {
+        list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
     }),
-    auth: {
-      getPermissions: {
+    users: {
+      getMe: {
         useQuery: () => ({
           data: {isAppAllowed: true, isAdmin: false, hasAiPlan: true},
           isLoading: false,
@@ -42,17 +37,19 @@ vi.mock('../lib/trpc', () => ({
         }),
       },
     },
-    readingTracker: {
-      getShelf: {
+    books: {
+      list: {
         useQuery: () => ({
-          data: undefined,
+          data: {books: [], totalCount: 0},
           isLoading: false,
           refetch: vi.fn(),
         }),
       },
-      getUnreadLibraryBooks: {
+    },
+    readingStates: {
+      list: {
         useQuery: () => ({
-          data: [],
+          data: undefined,
           isLoading: false,
           refetch: vi.fn(),
         }),
@@ -60,42 +57,39 @@ vi.mock('../lib/trpc', () => ({
     },
   },
   trpcVanilla: {
-    book: {
-      updateStatus: {mutate: vi.fn()},
-      syncChanges: {
+    readingStates: {
+      upsert: {mutate: vi.fn()},
+    },
+    books: {
+      sync: {
         query: vi.fn().mockResolvedValue({
           upsertedBooks: [],
           deletedBookIds: [],
           readingStates: {},
           syncCursorMs: Date.now(),
-          hasMore: false,
         }),
       },
     },
-    enrichment: {
-      trigger: {
+    enrichmentJobs: {
+      create: {
         mutate: vi.fn().mockResolvedValue({
-          results: [],
-          processedCount: 1,
-          failedCount: 0,
+          mode: 'running',
+          job: {
+            jobId: 'job-tl-1',
+            libraryId: 'lib-1',
+            status: 'running',
+            enrichmentTypes: ['temporal'],
+            totalBooks: 1,
+            completedBooks: 0,
+            failedBooks: 0,
+            overwrite: false,
+            startedAt: Date.now(),
+            updatedAt: Date.now(),
+          },
         }),
       },
-      startJob: {
-        mutate: vi.fn().mockResolvedValue({
-          jobId: 'job-tl-1',
-          libraryId: 'lib-1',
-          status: 'running',
-          enrichmentTypes: ['temporal'],
-          totalBooks: 1,
-          completedBooks: 0,
-          failedBooks: 0,
-          overwrite: false,
-          startedAt: Date.now(),
-          updatedAt: Date.now(),
-        }),
-      },
-      getJobStatus: {query: vi.fn().mockResolvedValue(null)},
-      cancelJob: {mutate: vi.fn()},
+      get: {query: vi.fn().mockResolvedValue(null)},
+      cancel: {mutate: vi.fn()},
     },
   },
 }));
@@ -161,7 +155,7 @@ describe('TimelineView', () => {
     );
 
     await waitFor(() => {
-      expect(trpcVanilla.enrichment.getJobStatus.query).toHaveBeenCalled();
+      expect(trpcVanilla.enrichmentJobs.get.query).toHaveBeenCalled();
     });
 
     expect(screen.getByText('Back to Library')).toBeInTheDocument();
@@ -223,7 +217,7 @@ describe('TimelineView', () => {
     );
 
     await waitFor(() => {
-      expect(trpcVanilla.enrichment.getJobStatus.query).toHaveBeenCalled();
+      expect(trpcVanilla.enrichmentJobs.get.query).toHaveBeenCalled();
     });
 
     const exploreBtn = screen.getByRole('button', {
@@ -270,7 +264,7 @@ describe('TimelineView', () => {
       );
 
       await waitFor(() => {
-        expect(trpcVanilla.enrichment.getJobStatus.query).toHaveBeenCalled();
+        expect(trpcVanilla.enrichmentJobs.get.query).toHaveBeenCalled();
       });
 
       fireEvent.click(
@@ -336,11 +330,10 @@ describe('TimelineView', () => {
     );
 
     await waitFor(() => {
-      expect(trpcVanilla.enrichment.getJobStatus.query).toHaveBeenCalled();
+      expect(trpcVanilla.enrichmentJobs.get.query).toHaveBeenCalled();
     });
 
-    expect(trpcVanilla.enrichment.startJob.mutate).not.toHaveBeenCalled();
-    expect(trpcVanilla.enrichment.trigger.mutate).not.toHaveBeenCalled();
+    expect(trpcVanilla.enrichmentJobs.create.mutate).not.toHaveBeenCalled();
     expect(
       screen.getByTestId('bulk-enrichment-cta-banner'),
     ).toBeInTheDocument();
@@ -353,7 +346,7 @@ describe('TimelineView', () => {
       await Promise.resolve();
     });
     await waitFor(() => {
-      expect(trpcVanilla.enrichment.startJob.mutate).toHaveBeenCalledWith(
+      expect(trpcVanilla.enrichmentJobs.create.mutate).toHaveBeenCalledWith(
         expect.objectContaining({
           libraryId: 'lib-1',
           enrichmentTypes: ['temporal'],

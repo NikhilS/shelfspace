@@ -202,9 +202,17 @@ describe('SuspenseFallbackRouter', () => {
       expect(screen.getByText('Literary World Map')).toBeInTheDocument();
     });
 
-    it('renders DashboardMainSkeleton on root route', () => {
+    it('renders unified ReadingRoomSkeleton (DashboardMainSkeleton) on root route with progressive Bento and Library sections', () => {
       renderWithRouterAndQuery('/', queryClient);
       expect(screen.getByTestId('dashboard-main-skeleton')).toBeInTheDocument();
+      expect(screen.getByText('Personal Reading Room')).toBeInTheDocument();
+      expect(screen.getByTestId('reading-bento-skeleton')).toBeInTheDocument();
+      expect(
+        screen.getByTestId('suggested-next-reads-skeleton'),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByTestId('library-cards-grid-skeleton'),
+      ).toBeInTheDocument();
     });
 
     it('treats library navigation as warm when library is hydrated in useEntityCacheStore even with empty QueryClient', () => {

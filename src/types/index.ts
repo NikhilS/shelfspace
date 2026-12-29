@@ -63,8 +63,13 @@ import type {
   OauthClientSummary,
   OauthGrantType,
   OauthScope,
-  PublicStageBooksRequest,
-  PublicStageBooksResponse,
+  PublicBatchCreateStagedBooksRequest,
+  PublicBatchCreateStagedBooksResponse,
+  PublicCreateStagedBookRequest,
+  PublicListLibrariesResponse,
+  PublicListStagedBooksResponse,
+  PublicStageableLibrarySummary,
+  PublicStagedBookResource,
 } from '../schemas/oauth';
 import {
   computeReadingStateKey,
@@ -160,8 +165,13 @@ export type {
   OauthClientSummary,
   OauthGrantType,
   OauthScope,
-  PublicStageBooksRequest,
-  PublicStageBooksResponse,
+  PublicBatchCreateStagedBooksRequest,
+  PublicBatchCreateStagedBooksResponse,
+  PublicCreateStagedBookRequest,
+  PublicListLibrariesResponse,
+  PublicListStagedBooksResponse,
+  PublicStageableLibrarySummary,
+  PublicStagedBookResource,
 };
 
 /** Firestore-compatible timestamp shape accepted across client and Admin SDK boundaries. */

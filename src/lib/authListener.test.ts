@@ -29,6 +29,7 @@ vi.mock('../firebase', () => ({
 }));
 
 vi.mock('./queryClient', () => ({
+  registerClientCacheResetHandler: vi.fn(() => vi.fn()),
   resetClientQueryCaches: vi.fn().mockResolvedValue(undefined),
   setActivePersistenceUid: vi.fn(),
 }));

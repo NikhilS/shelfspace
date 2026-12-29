@@ -8,7 +8,6 @@ import {
   useState,
 } from 'react';
 import {m} from 'motion/react';
-import {useQuery} from '@tanstack/react-query';
 import {useAuth} from '../stores/authStore';
 import {useAppStore} from '../stores/appStore';
 import {Navigate, useNavigate, useSearchParams} from 'react-router-dom';
@@ -28,7 +27,10 @@ import {
   type ShelfFilterTab,
 } from './reading-room/useReadingShelf';
 import {LibraryCard} from './reading-room/LibraryCard';
-import {LibrarySkeleton} from './reading-room/LibrarySkeleton';
+import {
+  LibraryCardsGridSkeleton,
+  ReadingBentoSkeleton,
+} from '../components/book/LibrarySkeletons';
 import {LibraryFilterControls} from './reading-room/LibraryFilterControls';
 import {PendingLibraryInvitesBanner} from './reading-room/PendingLibraryInvitesBanner';
 import {ReadingBento} from '../components/book/ReadingBento';
@@ -112,7 +114,7 @@ export function ReadingRoomView() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const utils = trpc.useUtils();
-  const {isAdmin} = useAppPermissions();
+  const {isAdmin, onboardingCompletedAt} = useAppPermissions();
   const isOnline = useOnlineStatus();
   const isReturningFromLibrary = useCoverTransitionStore(
     state => state.activeLibraryTransition?.phase === 'to-home',
@@ -121,6 +123,7 @@ export function ReadingRoomView() {
   const shouldAnimateReturn = isReturningFromLibrary && !reducedMotion;
   const {
     libraries,
+    pendingInvites,
     isLoading,
     error,
     refetch,
@@ -134,6 +137,7 @@ export function ReadingRoomView() {
     unreadLibraryBooks,
     counts: shelfCounts,
     isLoading: isLoadingShelf,
+    isLoadingUnread,
     updateItemStatus,
   } = useReadingShelf();
 
@@ -157,23 +161,6 @@ export function ReadingRoomView() {
     setHasCompletedOnboardingLocal(readLocalOnboardingCompleted(user?.uid));
   }, [user?.uid]);
 
-  const canQueryOnboardingProfile = Boolean(
-    user?.uid &&
-    isOnline &&
-    !hasCompletedOnboardingLocal &&
-    typeof trpcVanilla?.user?.getProfile?.query === 'function',
-  );
-
-  const onboardingProfileQuery = useQuery({
-    queryKey: ['userOnboardingProfile', user?.uid ?? 'anon'],
-    enabled: canQueryOnboardingProfile,
-    staleTime: Infinity,
-    retry: false,
-    queryFn: async () => {
-      return await trpcVanilla.user.getProfile.query();
-    },
-  });
-
   const markOnboardingComplete = useCallback(() => {
     if (!user?.uid) {
       return;
@@ -182,11 +169,16 @@ export function ReadingRoomView() {
     setHasCompletedOnboardingLocal(true);
     if (
       isOnline &&
-      typeof trpcVanilla?.user?.completeOnboarding?.mutate === 'function'
+      typeof trpcVanilla?.users?.updateMe?.mutate === 'function'
     ) {
-      void trpcVanilla.user.completeOnboarding.mutate().catch(() => {
-        // Local storage mirror already prevents repeat auto-open
-      });
+      void trpcVanilla.users.updateMe
+        .mutate({
+          completeOnboarding: true,
+          updateMask: ['completeOnboarding'],
+        })
+        .catch(() => {
+          // Local storage mirror already prevents repeat auto-open
+        });
     }
   }, [isOnline, user?.uid]);
 
@@ -224,14 +216,18 @@ export function ReadingRoomView() {
         setHasCompletedOnboardingLocal(true);
       }
       if (
-        onboardingProfileQuery.data &&
-        !onboardingProfileQuery.data.onboardingCompletedAt &&
+        onboardingCompletedAt === null &&
         autoSyncedExistingUidRef.current !== user.uid &&
         isOnline &&
-        typeof trpcVanilla?.user?.completeOnboarding?.mutate === 'function'
+        typeof trpcVanilla?.users?.updateMe?.mutate === 'function'
       ) {
         autoSyncedExistingUidRef.current = user.uid;
-        void trpcVanilla.user.completeOnboarding.mutate().catch(() => {});
+        void trpcVanilla.users.updateMe
+          .mutate({
+            completeOnboarding: true,
+            updateMask: ['completeOnboarding'],
+          })
+          .catch(() => {});
       }
       return;
     }
@@ -240,15 +236,14 @@ export function ReadingRoomView() {
       return;
     }
 
-    if (onboardingProfileQuery.data?.onboardingCompletedAt) {
+    if (onboardingCompletedAt) {
       writeLocalOnboardingCompleted(user.uid);
       setHasCompletedOnboardingLocal(true);
       return;
     }
 
     if (
-      onboardingProfileQuery.isSuccess &&
-      onboardingProfileQuery.data?.onboardingCompletedAt === null &&
+      onboardingCompletedAt === null &&
       autoOpenedTourUidRef.current !== user.uid
     ) {
       autoOpenedTourUidRef.current = user.uid;
@@ -261,8 +256,7 @@ export function ReadingRoomView() {
     allItems.length,
     libraryList.length,
     hasCompletedOnboardingLocal,
-    onboardingProfileQuery.data,
-    onboardingProfileQuery.isSuccess,
+    onboardingCompletedAt,
     isOnline,
   ]);
 
@@ -368,10 +362,13 @@ export function ReadingRoomView() {
   const handlePullSync = useCallback(async () => {
     await Promise.all([
       Promise.resolve(refetch?.()),
-      Promise.resolve(utils?.library?.list?.invalidate?.()),
-      Promise.resolve(utils?.readingTracker?.getShelf?.invalidate?.()),
+      Promise.resolve(utils?.libraries?.list?.invalidate?.()),
+      Promise.resolve(utils?.readingStates?.list?.invalidate?.()),
       Promise.resolve(
-        utils?.readingTracker?.getUnreadLibraryBooks?.invalidate?.(),
+        utils?.books?.list?.invalidate?.({
+          libraryId: '-',
+          filter: {status: 'unread'},
+        }),
       ),
     ]);
   }, [refetch, utils]);
@@ -487,7 +484,14 @@ export function ReadingRoomView() {
     >
       <PullToSyncContainer disabled={!isOnline} onSync={handlePullSync}>
         <div className="layout-page-content space-y-12">
-          <PendingLibraryInvitesBanner enabled={isOnline} />
+          <PendingLibraryInvitesBanner
+            enabled={isOnline}
+            invites={
+              scopes.includes('shared') || scopes.includes('all')
+                ? pendingInvites
+                : undefined
+            }
+          />
 
           {/* Tier 1: Personal Literary Salon Masthead + Curated Bento / All Books */}
           <section aria-labelledby="reading-room-heading" className="space-y-6">
@@ -649,12 +653,7 @@ export function ReadingRoomView() {
               )}
             >
               {isLoadingShelf ? (
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6">
-                  <div className="md:col-span-7 h-72 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-                  <div className="md:col-span-5 h-72 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-                  <div className="md:col-span-5 h-56 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-                  <div className="md:col-span-7 h-56 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-                </div>
+                <ReadingBentoSkeleton />
               ) : filters.currentTab === 'collection' ? (
                 /* Shared All Books Tab (LibraryCollection + LibraryShelf with Reading Status & Ownership filters) */
                 <div className="pt-1">
@@ -729,6 +728,7 @@ export function ReadingRoomView() {
                   onCreateLibrary={() => setIsCreating(true)}
                   onOpenTour={() => setIsTourOpen(true)}
                   isLoading={isLoadingShelf}
+                  isLoadingUnread={isLoadingUnread}
                   onStatusChange={updateItemStatus}
                   onTrackBook={openTrackBookDialog}
                   onOpenShelf={openAllBooksOnShelf}
@@ -785,7 +785,7 @@ export function ReadingRoomView() {
 
               <ErrorBoundary name="Dashboard Libraries">
                 {isLoading ? (
-                  <LibrarySkeleton />
+                  <LibraryCardsGridSkeleton />
                 ) : error ? (
                   <div
                     role="alert"

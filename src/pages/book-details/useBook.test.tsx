@@ -29,20 +29,17 @@ vi.mock('../../lib/storage', () => ({
 }));
 
 const mockUtils = {
-  book: {
+  books: {
     get: {getData: vi.fn(), setData: vi.fn(), cancel: vi.fn()},
     list: {getData: vi.fn(), setData: vi.fn(), cancel: vi.fn()},
-    listReviews: {getData: vi.fn(), setData: vi.fn(), cancel: vi.fn()},
   },
-  readingTracker: {
-    getShelf: {getData: vi.fn(), setData: vi.fn(), cancel: vi.fn()},
-    getUnreadLibraryBooks: {
-      getData: vi.fn(),
-      setData: vi.fn(),
-      cancel: vi.fn(),
-    },
+  reviews: {
+    list: {getData: vi.fn(), setData: vi.fn(), cancel: vi.fn()},
   },
-  library: {
+  readingStates: {
+    list: {getData: vi.fn(), setData: vi.fn(), cancel: vi.fn()},
+  },
+  libraries: {
     get: {getData: vi.fn(), setData: vi.fn(), cancel: vi.fn()},
     list: {getData: vi.fn(), setData: vi.fn(), cancel: vi.fn()},
   },
@@ -51,22 +48,28 @@ const mockUtils = {
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => mockUtils,
-    library: {
+    libraries: {
       get: {useQuery: (...args: unknown[]) => mockLibraryGetUseQuery(...args)},
     },
-    book: {
+    books: {
       get: {useQuery: (...args: unknown[]) => mockBookGetUseQuery(...args)},
-      listReviews: {
+    },
+    reviews: {
+      list: {
         useQuery: (...args: unknown[]) => mockListReviewsUseQuery(...args),
       },
     },
   },
   trpcVanilla: {
-    book: {
-      updateStatus: {
+    readingStates: {
+      upsert: {
         mutate: (...args: unknown[]) => mockUpdateStatusMutate(...args),
       },
-      addReview: {mutate: (...args: unknown[]) => mockAddReviewMutate(...args)},
+    },
+    reviews: {
+      upsert: {mutate: (...args: unknown[]) => mockAddReviewMutate(...args)},
+    },
+    books: {
       update: {mutate: (...args: unknown[]) => mockUpdateBookMutate(...args)},
     },
   },

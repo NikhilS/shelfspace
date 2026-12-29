@@ -5,17 +5,9 @@ import {trpcVanilla} from '../../lib/trpc';
 
 vi.mock('../../lib/trpc', () => ({
   trpcVanilla: {
-    readingTracker: {
-      searchUnified: {
-        query: vi.fn(),
-      },
-    },
     catalog: {
-      searchByIsbn: {
-        mutate: vi.fn(),
-      },
-      searchByTitle: {
-        mutate: vi.fn(),
+      search: {
+        query: vi.fn(),
       },
     },
   },
@@ -31,12 +23,10 @@ describe('BookSearch', () => {
   });
 
   it('handles empty unified search responses and forwards draft query to onOpenManualEntry', async () => {
-    vi.mocked(trpcVanilla.readingTracker.searchUnified.query).mockResolvedValue(
-      {
-        libraryMatches: null as unknown as [],
-        externalMatches: null as unknown as [],
-      },
-    );
+    vi.mocked(trpcVanilla.catalog.search.query).mockResolvedValue({
+      libraryMatches: null as unknown as [],
+      books: null as unknown as [],
+    });
 
     const onOpenManualEntry = vi.fn();
 
@@ -74,22 +64,24 @@ describe('BookSearch', () => {
   });
 
   it('renders instant 0ms local shelf matches and badges catalog duplicates in library mode', async () => {
-    vi.mocked(trpcVanilla.catalog.searchByTitle.mutate).mockResolvedValue([
-      {
-        title: 'Piranesi',
-        author: 'Susanna Clarke',
-        isbn: '9781635575637',
-        coverUrl: 'https://broken.example.com/piranesi.jpg',
-        publishedDate: '2020',
-      },
-      {
-        title: 'Jonathan Strange & Mr Norrell',
-        author: 'Susanna Clarke',
-        isbn: '9781582344164',
-        coverUrl: '',
-        publishedDate: '2004',
-      },
-    ]);
+    vi.mocked(trpcVanilla.catalog.search.query).mockResolvedValue({
+      books: [
+        {
+          title: 'Piranesi',
+          author: 'Susanna Clarke',
+          isbn: '9781635575637',
+          coverUrl: 'https://broken.example.com/piranesi.jpg',
+          publishedDate: '2020',
+        },
+        {
+          title: 'Jonathan Strange & Mr Norrell',
+          author: 'Susanna Clarke',
+          isbn: '9781582344164',
+          coverUrl: '',
+          publishedDate: '2004',
+        },
+      ],
+    });
 
     const onAdd = vi.fn().mockResolvedValue(undefined);
 
@@ -154,14 +146,18 @@ describe('BookSearch', () => {
     });
   });
 
-  it('auto-triggers 350ms debounced catalog search and routes 13-digit ISBNs to catalog.searchByIsbn', async () => {
+  it('auto-triggers 350ms debounced catalog search and routes 13-digit ISBNs to catalog.search', async () => {
     vi.useFakeTimers();
-    vi.mocked(trpcVanilla.catalog.searchByIsbn.mutate).mockResolvedValue({
-      title: 'The Odyssey',
-      author: 'Homer',
-      isbn: '9780140449136',
-      coverUrl: '',
-      publishedDate: '1996',
+    vi.mocked(trpcVanilla.catalog.search.query).mockResolvedValue({
+      books: [
+        {
+          title: 'The Odyssey',
+          author: 'Homer',
+          isbn: '9780140449136',
+          coverUrl: '',
+          publishedDate: '1996',
+        },
+      ],
     });
 
     render(
@@ -188,13 +184,13 @@ describe('BookSearch', () => {
     expect(imeEnter.defaultPrevented).toBe(true);
 
     fireEvent.change(input, {target: {value: '978-0-14-044913-6'}});
-    expect(trpcVanilla.catalog.searchByIsbn.mutate).not.toHaveBeenCalled();
+    expect(trpcVanilla.catalog.search.query).not.toHaveBeenCalled();
 
     await act(async () => {
       vi.advanceTimersByTime(360);
     });
 
-    expect(trpcVanilla.catalog.searchByIsbn.mutate).toHaveBeenCalledWith({
+    expect(trpcVanilla.catalog.search.query).toHaveBeenCalledWith({
       isbn: '9780140449136',
       priority: 'INTERACTIVE',
     });

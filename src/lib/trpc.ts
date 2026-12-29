@@ -22,19 +22,27 @@ import {
   parseServerTimingHeader,
 } from './diagnosticsSink';
 
-const SLOW_LANE_PREFIXES = ['gemini.', 'catalog.', 'enrichment.'];
+const SLOW_LANE_PREFIXES = ['catalog.', 'enrichmentJobs.'];
 const SLOW_LANE_PROCEDURES = new Set<string>([
-  'readingTracker.getRecommendations',
-  'readingTracker.searchUnified',
-  'staging.stageBooks',
-  'staging.approve',
-  'book.getBookDetailsChunk',
-  'book.batchUpsert',
-  'book.saveConstellationTopology',
-  'book.saveClusterCoordinates',
-  'library.renderHero',
-  'library.resetMetadata',
+  'recommendations.list',
+  'stagedBooks.batchCreate',
+  'stagedBooks.batchApprove',
+  'books.batchCreate',
+  'books.batchDelete',
+  'constellations.save',
+  'constellations.generateThemes',
+  'libraries.renderHero',
+  'libraries.resetMetadata',
+  'duplicateClusters.getReport',
+  'duplicateClusters.resolve',
 ]);
+
+/**
+ * Large read queries with many IDs (`books.batchGetDetails`, up to 100 bookIds)
+ * routed via `httpLink` with `methodOverride: 'POST'` so they preserve semantic
+ * `.query()` status while avoiding URL length limits and receiving Brotli/gzip compression.
+ */
+const BATCH_GET_POST_PROCEDURES = new Set<string>(['books.batchGetDetails']);
 
 /**
  * Large catalog & topology reads that MUST stay on gzip/Brotli-compressed JSON
@@ -42,27 +50,32 @@ const SLOW_LANE_PROCEDURES = new Set<string>([
  * bypasses Express `compression()`), while remaining isolated from Fast Metadata batches.
  */
 const BULK_COMPRESSED_PROCEDURES = new Set<string>([
-  'book.list',
-  'book.syncChanges',
-  'book.getConstellationTopology',
-  'readingTracker.getShelf',
-  'readingTracker.getUnreadLibraryBooks',
+  'books.list',
+  'books.sync',
+  'constellations.get',
+  'readingStates.list',
 ]);
 
 const PROTECTED_TRPC_NAMESPACES = new Set<string>([
-  'auth',
-  'user',
-  'library',
-  'book',
-  'enrichment',
-  'readingTracker',
-  'staging',
-  'oauth',
-  'gemini',
+  'users',
+  'allowlist',
+  'waitlist',
+  'oauthClients',
+  'libraries',
+  'collaborators',
+  'books',
+  'reviews',
+  'stagedBooks',
+  'duplicateClusters',
+  'enrichmentJobs',
+  'readingStates',
+  'recommendations',
+  'constellations',
   'catalog',
+  'diagnostics',
 ]);
 
-export const PUBLIC_TRPC_PROCEDURES = new Set<string>(['auth.publicStatus']);
+export const PUBLIC_TRPC_PROCEDURES = new Set<string>([]);
 
 const PUBLIC_REQUEST_HEADER = 'x-bookish-public';
 
@@ -117,6 +130,13 @@ export function isBulkCompressedProcedure(path: string): boolean {
 }
 
 /**
+ * Identifies batch-get read queries routed through `httpLink` with `methodOverride: 'POST'`.
+ */
+export function isBatchGetPostProcedure(path: string): boolean {
+  return BATCH_GET_POST_PROCEDURES.has(path);
+}
+
+/**
  * Zero-overhead cross-cutting tRPC link. Short-circuits immediately when Debug Mode
  * is inactive (`activeSink === null`), and emits procedure spans when active.
  */
@@ -125,7 +145,10 @@ export function createDiagnosticsTrpcLink(
 ): TRPCLink<AppRouter> {
   return () => {
     return ({op, next}) => {
-      if (!isDiagnosticsSinkActive() || op.path === 'catalog.debugTelemetry') {
+      if (
+        !isDiagnosticsSinkActive() ||
+        op.path === 'diagnostics.getTelemetry'
+      ) {
         return next(op);
       }
 
@@ -134,7 +157,8 @@ export function createDiagnosticsTrpcLink(
         forcedLane ??
         (isSlowLaneProcedure(op.path)
           ? 'slow'
-          : isBulkCompressedProcedure(op.path)
+          : isBulkCompressedProcedure(op.path) ||
+              isBatchGetPostProcedure(op.path)
             ? 'bulk'
             : 'fast');
       const opType: 'query' | 'mutation' | 'subscription' =
@@ -388,13 +412,13 @@ function parseTrpcProcedureInfo(urlStr: string): {
       procedures: list.join(', ') || decoded,
       procedureList: list,
       isInternalDebugPoll:
-        list.length === 1 && list[0] === 'catalog.debugTelemetry',
+        list.length === 1 && list[0] === 'diagnostics.getTelemetry',
     };
   } catch {
     return {
       procedures: urlStr,
       procedureList: [],
-      isInternalDebugPoll: urlStr.includes('catalog.debugTelemetry'),
+      isInternalDebugPoll: urlStr.includes('diagnostics.getTelemetry'),
     };
   }
 }
@@ -423,11 +447,7 @@ export function createCustomFetch(
     url: URL | RequestInfo,
     options?: RequestInit,
   ): Promise<Response> {
-    const nativeFn =
-      typeof window !== 'undefined'
-        ? window.__BOOKISH_NATIVE_FETCH__
-        : undefined;
-    const fetchFn = config?.fetchFn || nativeFn || fetch;
+    const fetchFn = config?.fetchFn || fetch;
     const start = Date.now();
     const startPerfMs = performance.now();
     const urlStr =
@@ -617,25 +637,34 @@ export function createTrpcClientLinks(
         fetch: fetchImpl,
       }),
       false: splitLink({
-        condition: op => isBulkCompressedProcedure(op.path),
+        condition: op => isBatchGetPostProcedure(op.path),
         true: httpLink({
           url,
           headers,
           fetch: fetchImpl,
+          methodOverride: 'POST',
         }),
         false: splitLink({
-          condition: op => isSlowLaneProcedure(op.path),
-          true: httpBatchStreamLink({
+          condition: op => isBulkCompressedProcedure(op.path),
+          true: httpLink({
             url,
             headers,
             fetch: fetchImpl,
-            maxURLLength: maxUrlLength,
           }),
-          false: httpBatchLink({
-            url,
-            headers,
-            fetch: fetchImpl,
-            maxURLLength: maxUrlLength,
+          false: splitLink({
+            condition: op => isSlowLaneProcedure(op.path),
+            true: httpBatchStreamLink({
+              url,
+              headers,
+              fetch: fetchImpl,
+              maxURLLength: maxUrlLength,
+            }),
+            false: httpBatchLink({
+              url,
+              headers,
+              fetch: fetchImpl,
+              maxURLLength: maxUrlLength,
+            }),
           }),
         }),
       }),

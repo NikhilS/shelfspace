@@ -1,43 +1,47 @@
-import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {catalogRouter} from './catalog';
+import {beforeEach, describe, expect, it, vi} from 'vitest';
+import type {SecurityContext} from '../../auth';
 import {catalogOrchestrator} from '../../services/catalog';
-import {serverTelemetryBuffer} from '../../services/telemetry/serverTelemetryBuffer';
-import type {SecurityContext} from '../../auth/types';
+import {
+  extractBooksFromCsv,
+  extractBooksFromImage,
+} from '../../services/gemini';
+import {searchUnifiedCatalog} from '../../services/reading-tracker';
+import {catalogRouter} from './catalog';
 
 vi.mock('../../services/catalog', () => ({
   catalogOrchestrator: {
     searchByIsbn: vi.fn(),
     searchByQuery: vi.fn(),
     fetchCoverCandidates: vi.fn(),
-    inspectAllCapacities: vi.fn(),
   },
 }));
 
-const userCtx: SecurityContext = {
-  req: {} as SecurityContext['req'],
-  res: {} as SecurityContext['res'],
-  user: {uid: 'user-1', email: 'reader@example.com'},
-  isAdmin: false,
-  isAppAllowed: true,
-};
+vi.mock('../../services/reading-tracker', () => ({
+  searchUnifiedCatalog: vi.fn(),
+}));
 
-const adminCtx: SecurityContext = {
-  req: {} as SecurityContext['req'],
-  res: {} as SecurityContext['res'],
-  user: {uid: 'admin-1', email: 'admin@example.com'},
-  isAdmin: true,
-  isAppAllowed: true,
-};
+vi.mock('../../services/gemini', () => ({
+  extractBooksFromImage: vi.fn(),
+  extractBooksFromCsv: vi.fn(),
+}));
 
-describe('metadataRouter tRPC procedures', () => {
+describe('catalogRouter (unified AIP query search + import parsers)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('delegates searchByIsbn, searchByTitleAndAuthor, searchByTitle, and fetchCoverCandidates', async () => {
-    const caller = catalogRouter.createCaller(userCtx);
+  const makeCaller = (hasAiPlan: boolean) =>
+    catalogRouter.createCaller({
+      user: {uid: 'user-1', email: 'reader@example.com'},
+      isAdmin: false,
+      isAppAllowed: true,
+      hasAiPlan,
+    } as SecurityContext);
 
-    vi.mocked(catalogOrchestrator.searchByIsbn).mockResolvedValue({
+  it('unifies ISBN, title/author, general query, and cross-library search under catalog.search query', async () => {
+    const caller = makeCaller(true);
+
+    vi.mocked(catalogOrchestrator.searchByIsbn).mockResolvedValueOnce({
       title: 'Dune',
       author: 'Frank Herbert',
       isbn: '9780441172719',
@@ -45,9 +49,9 @@ describe('metadataRouter tRPC procedures', () => {
       publishedDate: '1965',
       sources: ['open-library'],
     });
-    expect(await caller.searchByIsbn({isbn: '9780441172719'})).toMatchObject({
-      title: 'Dune',
-    });
+    expect((await caller.search({isbn: '9780441172719'})).books[0]?.title).toBe(
+      'Dune',
+    );
 
     vi.mocked(catalogOrchestrator.searchByQuery).mockResolvedValue({
       books: [
@@ -63,29 +67,30 @@ describe('metadataRouter tRPC procedures', () => {
       skippedProviders: [],
       respondedProviders: ['google-books'],
     });
-
     expect(
-      await caller.searchByTitleAndAuthor({
-        title: 'Dune',
-        author: 'Frank Herbert',
-      }),
-    ).toMatchObject({title: 'Dune'});
+      (await caller.search({title: 'Dune', author: 'Frank Herbert'})).books,
+    ).toHaveLength(1);
+    expect(
+      (await caller.search({query: 'Dune', pageSize: 5})).books,
+    ).toHaveLength(1);
 
-    expect(await caller.searchByTitle({query: 'Dune', limit: 5})).toHaveLength(
-      1,
-    );
-    expect(catalogOrchestrator.searchByQuery).toHaveBeenLastCalledWith(
-      {
-        rawQuery: 'Dune',
-        limit: 5,
-      },
-      {
-        priority: 'INTERACTIVE',
-        verifyCovers: false,
-      },
-    );
+    vi.mocked(searchUnifiedCatalog).mockResolvedValueOnce({
+      libraryMatches: [
+        {
+          libraryId: 'lib-1',
+          libraryName: 'Home',
+          book: {id: 'b-1', title: 'Dune', author: 'Frank Herbert'},
+        },
+      ],
+      externalMatches: [],
+    } as never);
+    const unified = await caller.search({
+      query: 'Dune',
+      includeLibraries: true,
+    });
+    expect(unified.libraryMatches).toHaveLength(1);
 
-    vi.mocked(catalogOrchestrator.fetchCoverCandidates).mockResolvedValue({
+    vi.mocked(catalogOrchestrator.fetchCoverCandidates).mockResolvedValueOnce({
       candidates: [
         {
           url: 'https://covers.openlibrary.org/b/id/1-L.jpg',
@@ -96,66 +101,45 @@ describe('metadataRouter tRPC procedures', () => {
       respondedProviders: ['Open Library'],
     });
     expect(
-      (await caller.fetchCoverCandidates({title: 'Dune'})).candidates,
+      (await caller.listCoverCandidates({title: 'Dune'})).candidates,
     ).toHaveLength(1);
   });
 
-  it('enforces admin-only access on providerCapacities and debugTelemetry', async () => {
-    const nonAdminCaller = catalogRouter.createCaller(userCtx);
-    await expect(nonAdminCaller.providerCapacities()).rejects.toMatchObject({
-      code: 'FORBIDDEN',
-    });
-    await expect(nonAdminCaller.debugTelemetry()).rejects.toMatchObject({
-      code: 'FORBIDDEN',
-    });
+  it('gates parseShelfImage by AI Plan and passes allowAiFallback to parseCsv', async () => {
+    const basicCaller = makeCaller(false);
+    await expect(
+      basicCaller.parseShelfImage({
+        base64Image: 'AAAA',
+        mimeType: 'image/jpeg',
+      }),
+    ).rejects.toMatchObject({code: 'FORBIDDEN'});
 
-    const adminCaller = catalogRouter.createCaller(adminCtx);
-    vi.mocked(catalogOrchestrator.inspectAllCapacities).mockReturnValue([]);
-    vi.spyOn(serverTelemetryBuffer, 'getSnapshot').mockReturnValue({
-      serverTimeMs: 12345,
-      entries: [],
-      recentProcedures: [],
-      providers: [],
-      governor: {
-        providers: [],
-        activeTotal: 0,
-        activeInteractive: 0,
-        activeBatch: 0,
-        maxGlobalConcurrent: 24,
-        reservedInteractiveSlots: 4,
-      },
-      poolTelemetry: {
-        FAST_DECISION: {
-          activeInteractive: 0,
-          activeBatch: 0,
-          maxConcurrent: 8,
-          reservedInteractiveSlots: 2,
-        },
-        EXTERNAL_CATALOG: {
-          activeInteractive: 0,
-          activeBatch: 0,
-          maxConcurrent: 24,
-          reservedInteractiveSlots: 4,
-        },
-        GENERATIVE_AI: {
-          activeInteractive: 0,
-          activeBatch: 0,
-          maxConcurrent: 12,
-          reservedInteractiveSlots: 3,
-        },
-      },
-      activeJobLeases: [],
-      totals: {
-        totalCalls: 0,
-        totalErrors: 0,
-        totalRateLimits: 0,
-        totalGeminiTokens: 0,
-      },
-    });
-
-    expect(await adminCaller.providerCapacities()).toEqual([]);
+    vi.mocked(extractBooksFromCsv).mockResolvedValueOnce([
+      {title: 'Dune', author: 'Frank Herbert'},
+    ]);
     expect(
-      (await adminCaller.debugTelemetry({sinceMs: 100})).serverTimeMs,
-    ).toBe(12345);
+      (
+        await basicCaller.parseCsv({
+          csvText: 'Title,Author\nDune,Frank Herbert',
+        })
+      ).books,
+    ).toHaveLength(1);
+    expect(extractBooksFromCsv).toHaveBeenCalledWith(
+      'Title,Author\nDune,Frank Herbert',
+      {allowAiFallback: false},
+    );
+
+    const aiCaller = makeCaller(true);
+    vi.mocked(extractBooksFromImage).mockResolvedValueOnce([
+      {title: 'Piranesi', author: 'Susanna Clarke'},
+    ]);
+    expect(
+      (
+        await aiCaller.parseShelfImage({
+          base64Image: 'AAAA',
+          mimeType: 'image/jpeg',
+        })
+      ).books,
+    ).toHaveLength(1);
   });
 });

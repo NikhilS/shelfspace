@@ -1,11 +1,19 @@
+import type {QueryClient} from '@tanstack/react-query';
 import {useEntityCacheStore} from '../../stores/entityCacheStore';
 import type {ReadingShelfSummary} from '../../types';
+import {extractProcedureAndInput} from '../idbQueryShardPersister';
+import {queryClient as defaultQueryClient} from '../queryClient';
 import {triggerHaptics} from '../utils';
 import {commitReadingStatusDeltaInternal} from './deltaCommitters';
 import {
   cancelSlotIfWarm,
+  DEFAULT_READING_STATES_LIST_INPUT,
+  doesBookMatchListFilters,
   normalizeReadingStatus,
+  patchAllBookListQueriesForLibrary,
+  patchAllReadingStateListQueries,
   patchBookInListCache,
+  UNREAD_CROSS_LIBRARY_LIST_INPUT,
 } from './snapshotHelpers';
 import type {
   OptimisticBookEditParams,
@@ -13,20 +21,10 @@ import type {
   ReadingStatusCacheUtils,
 } from './types';
 
-/**
- * Optimistically synchronizes a reading status change across the normalized
- * `useEntityCacheStore` and coupled TanStack Query projections:
- * - `book.get({ libraryId, bookId })`
- * - `book.list({ libraryId })`
- * - `readingTracker.getShelf({ shelf: 'all' })`
- * - `readingTracker.getUnreadLibraryBooks(undefined)`
- *
- * Returns a version-guarded rollback closure that restores pre-mutation state
- * unless superseded by a newer mutation on the same entity.
- */
 export function applyOptimisticReadingStatusPatch(
   utils: ReadingStatusCacheUtils | undefined,
   params: OptimisticReadingStatusParams,
+  targetQueryClient: QueryClient = defaultQueryClient,
 ): () => void {
   if (!utils || !params.libraryId || !params.bookId) {
     return () => {};
@@ -47,17 +45,45 @@ export function applyOptimisticReadingStatusPatch(
   } = params;
   const normalizedStatus = normalizeReadingStatus(params.status);
 
-  const prevBookGet = utils.book?.get?.getData?.({libraryId, bookId});
-  const prevBookList = utils.book?.list?.getData?.({libraryId});
-  const prevListReviews = utils.book?.listReviews?.getData?.({
+  const prevBookGet = utils.books?.get?.getData?.({libraryId, bookId});
+  const prevBookList = utils.books?.list?.getData?.({libraryId});
+  const prevListReviews = utils.reviews?.list?.getData?.({
     libraryId,
     bookId,
   });
-  const prevShelfAll = utils.readingTracker?.getShelf?.getData?.({
-    shelf: 'all',
-  });
-  const prevUnread =
-    utils.readingTracker?.getUnreadLibraryBooks?.getData?.(undefined);
+  const prevShelfAll = utils.readingStates?.list?.getData?.(
+    DEFAULT_READING_STATES_LIST_INPUT,
+  );
+  const prevUnread = utils.books?.list?.getData?.(
+    UNREAD_CROSS_LIBRARY_LIST_INPUT,
+  );
+  const prevClientBookLists = targetQueryClient
+    .getQueryCache()
+    .findAll({
+      predicate: q => {
+        const {procedure, input} = extractProcedureAndInput(q.queryKey);
+        return (
+          procedure === 'books.list' &&
+          (input?.libraryId === libraryId || input?.libraryId === '-')
+        );
+      },
+    })
+    .map(q => ({queryKey: q.queryKey, data: q.state.data}));
+  const prevClientReadingStates = targetQueryClient
+    .getQueryCache()
+    .findAll({
+      predicate: q =>
+        extractProcedureAndInput(q.queryKey).procedure === 'readingStates.list',
+    })
+    .map(q => ({queryKey: q.queryKey, data: q.state.data}));
+  const prevClientRecommendations = targetQueryClient
+    .getQueryCache()
+    .findAll({
+      predicate: q =>
+        extractProcedureAndInput(q.queryKey).procedure ===
+        'recommendations.list',
+    })
+    .map(q => ({queryKey: q.queryKey, data: q.state.data}));
 
   const entityPatch = commitReadingStatusDeltaInternal(
     utils,
@@ -73,7 +99,7 @@ export function applyOptimisticReadingStatusPatch(
       ...(readMarker !== undefined ? {readMarker} : {}),
       bookHint,
     },
-    {isOptimistic: true},
+    {isOptimistic: true, targetQueryClient},
   );
 
   return () => {
@@ -87,29 +113,51 @@ export function applyOptimisticReadingStatusPatch(
       }
     }
     if (prevBookGet !== undefined) {
-      utils.book?.get?.setData?.({libraryId, bookId}, prevBookGet);
+      utils.books?.get?.setData?.({libraryId, bookId}, prevBookGet);
     }
-    if (prevBookList !== undefined) {
-      utils.book?.list?.setData?.({libraryId}, prevBookList);
+    if (prevClientBookLists.length > 0) {
+      for (const snap of prevClientBookLists) {
+        if (snap.data !== undefined) {
+          targetQueryClient.setQueryData(snap.queryKey, snap.data);
+        }
+      }
+    } else {
+      if (prevBookList !== undefined) {
+        utils.books?.list?.setData?.({libraryId}, prevBookList);
+      }
+      if (prevUnread !== undefined) {
+        utils.books?.list?.setData?.(
+          UNREAD_CROSS_LIBRARY_LIST_INPUT,
+          prevUnread,
+        );
+      }
     }
     if (prevListReviews !== undefined) {
-      utils.book?.listReviews?.setData?.({libraryId, bookId}, prevListReviews);
+      utils.reviews?.list?.setData?.({libraryId, bookId}, prevListReviews);
     }
-    if (prevShelfAll !== undefined) {
-      utils.readingTracker?.getShelf?.setData?.({shelf: 'all'}, prevShelfAll);
-    }
-    if (prevUnread !== undefined) {
-      utils.readingTracker?.getUnreadLibraryBooks?.setData?.(
-        undefined,
-        prevUnread,
+    if (prevClientReadingStates.length > 0) {
+      for (const snap of prevClientReadingStates) {
+        if (snap.data !== undefined) {
+          targetQueryClient.setQueryData(snap.queryKey, snap.data);
+        }
+      }
+    } else if (prevShelfAll !== undefined) {
+      utils.readingStates?.list?.setData?.(
+        DEFAULT_READING_STATES_LIST_INPUT,
+        prevShelfAll,
       );
+    }
+    for (const snap of prevClientRecommendations) {
+      if (snap.data !== undefined) {
+        targetQueryClient.setQueryData(snap.queryKey, snap.data);
+      }
     }
   };
 }
 
 /**
  * Optimistically synchronizes a single-book edit across `useEntityCacheStore`,
- * `book.get`, `book.list`, `readingTracker.getShelf`, and `readingTracker.getUnreadLibraryBooks`.
+ * `books.get`, `books.list`, and `readingStates.list`.
  *
  * Returns a version-guarded rollback closure that will NOT clobber newer
  * authoritative mutations committed while the optimistic edit was in flight.
@@ -117,6 +165,7 @@ export function applyOptimisticReadingStatusPatch(
 export function applyOptimisticBookEditPatch(
   utils: ReadingStatusCacheUtils | undefined,
   params: OptimisticBookEditParams,
+  targetQueryClient: QueryClient = defaultQueryClient,
 ): () => void {
   if (!utils || !params.libraryId || !params.bookId) {
     return () => {};
@@ -124,13 +173,33 @@ export function applyOptimisticBookEditPatch(
 
   const {libraryId, bookId, patch, bookHint} = params;
 
-  const prevBookGet = utils.book?.get?.getData?.({libraryId, bookId});
-  const prevBookList = utils.book?.list?.getData?.({libraryId});
-  const prevShelfAll = utils.readingTracker?.getShelf?.getData?.({
-    shelf: 'all',
-  });
-  const prevUnread =
-    utils.readingTracker?.getUnreadLibraryBooks?.getData?.(undefined);
+  const prevBookGet = utils.books?.get?.getData?.({libraryId, bookId});
+  const prevBookList = utils.books?.list?.getData?.({libraryId});
+  const prevShelfAll = utils.readingStates?.list?.getData?.(
+    DEFAULT_READING_STATES_LIST_INPUT,
+  );
+  const prevUnread = utils.books?.list?.getData?.(
+    UNREAD_CROSS_LIBRARY_LIST_INPUT,
+  );
+  const prevClientBookLists = targetQueryClient
+    .getQueryCache()
+    .findAll({
+      predicate: q => {
+        const {procedure, input} = extractProcedureAndInput(q.queryKey);
+        return (
+          procedure === 'books.list' &&
+          (input?.libraryId === libraryId || input?.libraryId === '-')
+        );
+      },
+    })
+    .map(q => ({queryKey: q.queryKey, data: q.state.data}));
+  const prevClientReadingStates = targetQueryClient
+    .getQueryCache()
+    .findAll({
+      predicate: q =>
+        extractProcedureAndInput(q.queryKey).procedure === 'readingStates.list',
+    })
+    .map(q => ({queryKey: q.queryKey, data: q.state.data}));
 
   const entityPatch = useEntityCacheStore
     .getState()
@@ -145,12 +214,12 @@ export function applyOptimisticBookEditPatch(
         status: patch.readingStatus,
         bookHint: {...bookHint, ...patch},
       },
-      {isOptimistic: true, skipEntityPatch: true},
+      {isOptimistic: true, skipEntityPatch: true, targetQueryClient},
     );
   }
 
-  cancelSlotIfWarm(utils.book?.get, {libraryId, bookId});
-  utils.book?.get?.setData?.({libraryId, bookId}, (old: unknown) => {
+  cancelSlotIfWarm(utils.books?.get, {libraryId, bookId});
+  utils.books?.get?.setData?.({libraryId, bookId}, (old: unknown) => {
     if (!old || typeof old !== 'object') {
       return old;
     }
@@ -160,72 +229,83 @@ export function applyOptimisticBookEditPatch(
     };
   });
 
-  cancelSlotIfWarm(utils.book?.list, {libraryId});
-  utils.book?.list?.setData?.({libraryId}, (old: unknown) =>
-    patchBookInListCache(old, bookId, existing => ({
-      ...existing,
-      ...patch,
-      synopsis:
-        patch.synopsis !== undefined
-          ? (patch.synopsis ?? undefined)
-          : existing.synopsis,
-      authorBio:
-        patch.authorBio !== undefined
-          ? (patch.authorBio ?? undefined)
-          : existing.authorBio,
-      embedding:
-        patch.embedding !== undefined
-          ? (patch.embedding ?? undefined)
-          : existing.embedding,
-      clusterCoordinates:
-        patch.clusterCoordinates !== undefined
-          ? (patch.clusterCoordinates ?? undefined)
-          : existing.clusterCoordinates,
-    })),
+  patchAllBookListQueriesForLibrary(
+    utils,
+    libraryId,
+    (old: unknown, input: Record<string, unknown> | undefined) =>
+      patchBookInListCache(old, bookId, existing => {
+        const updated = {
+          ...existing,
+          ...patch,
+          synopsis:
+            patch.synopsis !== undefined
+              ? (patch.synopsis ?? undefined)
+              : existing.synopsis,
+          authorBio:
+            patch.authorBio !== undefined
+              ? (patch.authorBio ?? undefined)
+              : existing.authorBio,
+          embedding:
+            patch.embedding !== undefined
+              ? (patch.embedding ?? undefined)
+              : existing.embedding,
+          clusterCoordinates:
+            patch.clusterCoordinates !== undefined
+              ? (patch.clusterCoordinates ?? undefined)
+              : existing.clusterCoordinates,
+        };
+        return doesBookMatchListFilters(updated, input?.filter)
+          ? updated
+          : null;
+      }),
+    targetQueryClient,
   );
 
-  cancelSlotIfWarm(utils.readingTracker?.getShelf, {shelf: 'all'});
-  utils.readingTracker?.getShelf?.setData?.({shelf: 'all'}, (old: unknown) => {
-    if (!old || typeof old !== 'object') {
-      return old;
-    }
-    const summary = old as ReadingShelfSummary;
-    if (!Array.isArray(summary.items)) {
-      return old;
-    }
-    const idx = summary.items.findIndex(
-      item => item.id === bookId && item.libraryId === libraryId,
-    );
-    if (idx === -1) {
-      return old;
-    }
-    return {
-      ...summary,
-      items: summary.items.map((item, i) =>
-        i === idx
-          ? {
-              ...item,
-              ...(patch.title !== undefined ? {title: patch.title} : {}),
-              ...(patch.author !== undefined ? {author: patch.author} : {}),
-              ...(patch.coverUrl !== undefined
-                ? {coverUrl: patch.coverUrl}
-                : {}),
-              ...(patch.isbn !== undefined ? {isbn: patch.isbn} : {}),
-              ...(patch.primaryGenre !== undefined
-                ? {primaryGenre: patch.primaryGenre}
-                : {}),
-              ...(patch.subgenres !== undefined
-                ? {subgenres: patch.subgenres}
-                : {}),
-              ...(patch.series !== undefined ? {series: patch.series} : {}),
-              ...(patch.synopsis !== undefined
-                ? {synopsis: patch.synopsis}
-                : {}),
-            }
-          : item,
-      ),
-    };
-  });
+  patchAllReadingStateListQueries(
+    utils,
+    (old: unknown) => {
+      if (!old || typeof old !== 'object') {
+        return old;
+      }
+      const summary = old as ReadingShelfSummary;
+      if (!Array.isArray(summary.items)) {
+        return old;
+      }
+      const idx = summary.items.findIndex(
+        item => item.id === bookId && item.libraryId === libraryId,
+      );
+      if (idx === -1) {
+        return old;
+      }
+      return {
+        ...summary,
+        items: summary.items.map((item, i) =>
+          i === idx
+            ? {
+                ...item,
+                ...(patch.title !== undefined ? {title: patch.title} : {}),
+                ...(patch.author !== undefined ? {author: patch.author} : {}),
+                ...(patch.coverUrl !== undefined
+                  ? {coverUrl: patch.coverUrl}
+                  : {}),
+                ...(patch.isbn !== undefined ? {isbn: patch.isbn} : {}),
+                ...(patch.primaryGenre !== undefined
+                  ? {primaryGenre: patch.primaryGenre}
+                  : {}),
+                ...(patch.subgenres !== undefined
+                  ? {subgenres: patch.subgenres}
+                  : {}),
+                ...(patch.series !== undefined ? {series: patch.series} : {}),
+                ...(patch.synopsis !== undefined
+                  ? {synopsis: patch.synopsis}
+                  : {}),
+              }
+            : item,
+        ),
+      };
+    },
+    targetQueryClient,
+  );
 
   return () => {
     const didRollback = useEntityCacheStore
@@ -235,18 +315,35 @@ export function applyOptimisticBookEditPatch(
       return;
     }
     if (prevBookGet !== undefined) {
-      utils.book?.get?.setData?.({libraryId, bookId}, prevBookGet);
+      utils.books?.get?.setData?.({libraryId, bookId}, prevBookGet);
     }
-    if (prevBookList !== undefined) {
-      utils.book?.list?.setData?.({libraryId}, prevBookList);
+    if (prevClientBookLists.length > 0) {
+      for (const snap of prevClientBookLists) {
+        if (snap.data !== undefined) {
+          targetQueryClient.setQueryData(snap.queryKey, snap.data);
+        }
+      }
+    } else {
+      if (prevBookList !== undefined) {
+        utils.books?.list?.setData?.({libraryId}, prevBookList);
+      }
+      if (prevUnread !== undefined) {
+        utils.books?.list?.setData?.(
+          UNREAD_CROSS_LIBRARY_LIST_INPUT,
+          prevUnread,
+        );
+      }
     }
-    if (prevShelfAll !== undefined) {
-      utils.readingTracker?.getShelf?.setData?.({shelf: 'all'}, prevShelfAll);
-    }
-    if (prevUnread !== undefined) {
-      utils.readingTracker?.getUnreadLibraryBooks?.setData?.(
-        undefined,
-        prevUnread,
+    if (prevClientReadingStates.length > 0) {
+      for (const snap of prevClientReadingStates) {
+        if (snap.data !== undefined) {
+          targetQueryClient.setQueryData(snap.queryKey, snap.data);
+        }
+      }
+    } else if (prevShelfAll !== undefined) {
+      utils.readingStates?.list?.setData?.(
+        DEFAULT_READING_STATES_LIST_INPUT,
+        prevShelfAll,
       );
     }
   };

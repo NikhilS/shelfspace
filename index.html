@@ -1,93 +1,33 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#faf7f2" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="book(ish)" />
-    <meta name="description" content="Catalog your physical bookshelves, track your reading life, extract books from photos, and explore your reading across maps and timelines." />
-    <meta property="og:title" content="book(ish) — Shelves & Reading Life" />
-    <meta property="og:description" content="Catalog your physical bookshelves, track your reading life, extract books from photos, and explore your reading across maps and timelines." />
-    <link rel="icon" type="image/png" href="/icon-192.png" />
-    <link rel="apple-touch-icon" href="/icon.png" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="preconnect" href="https://books.google.com" crossorigin />
-    <link rel="preconnect" href="https://covers.openlibrary.org" crossorigin />
-    <link rel="preconnect" href="https://firebasestorage.googleapis.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
-    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,700&text=book(ish)&display=swap" rel="stylesheet" />
-    <title>book(ish) — Shelves &amp; Reading Life</title>
-    <style>
-      :root{--boot-bg:#faf7f2;--boot-fg:#1c1917;--boot-card:#fff;--boot-border:#e4ddd0;--boot-muted:#686259}
-      @media(prefers-color-scheme:dark){:root:not(.light){--boot-bg:#12100e;--boot-fg:#f5f2eb;--boot-card:#1a1714;--boot-border:#332d27;--boot-muted:#a8a29e}}
-      :root.dark{--boot-bg:#12100e;--boot-fg:#f5f2eb;--boot-card:#1a1714;--boot-border:#332d27;--boot-muted:#a8a29e}
-      body{margin:0;background:var(--boot-bg);color:var(--boot-fg);font-family:'Manrope',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
-      .boot-shell{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;text-align:center}
-      .boot-card{max-width:440px;width:100%;background:var(--boot-card);border:1px solid var(--boot-border);border-radius:12px;padding:32px 24px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-      .boot-title{font-family:'Playfair Display',Georgia,serif;font-style:italic;font-size:26px;font-weight:700;color:var(--boot-fg);margin:0 0 8px}
-      .boot-subtitle{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--boot-muted);font-weight:600}
-      @keyframes bp{0%,100%{opacity:1}50%{opacity:.45}}
-      @media(prefers-reduced-motion:no-preference){.boot-subtitle{animation:bp 1.8s ease-in-out infinite}}
-      .boot-error-box,.boot-actions{display:none;margin-top:16px}
-      .boot-actions{gap:8px;justify-content:center}
-      .boot-btn{background:var(--boot-fg);color:var(--boot-bg);border:0;border-radius:8px;padding:10px 16px;font-size:12px;font-weight:600;cursor:pointer}
-    </style>
-    <script nonce="__CSP_NONCE__">
-      (function(){
-        window.__BOOKISH_BOOT_START__=Date.now();window.__BOOKISH_BOOTED__=false;window.__BOOKISH_EARLY_ERRORS__=[];
-        try{
-          var r=localStorage.getItem('app-ui-state'),p=r?JSON.parse(r):null,t=(p&&p.state&&p.state.theme)||'system';
-          var d=t==='dark'||(t!=='light'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);
-          var el=document.documentElement;el.classList.remove('light','dark');el.classList.add(d?'dark':'light');el.style.colorScheme=d?'dark':'light';
-          var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',d?'#12100e':'#faf7f2');
-        }catch(e){}
-        try{
-          if(typeof window.fetch==='function'){
-            var nf=window.fetch.bind(window);window.__BOOKISH_NATIVE_FETCH__=nf;
-            var h=(window.location&&window.location.hostname)||'';
-            if(window.self!==window.top&&(h.indexOf('ais-dev-')===0||h.indexOf('ais-pre-')===0||h.indexOf('.aistudio.')!==-1||h.indexOf('.usercontent.goog')!==-1)){
-              var od=Object.defineProperty;
-              Object.defineProperty=function(o,k,desc){
-                if(o===window&&k==='fetch'&&desc&&typeof desc.get==='function'){
-                  var g=desc.get;
-                  return od.call(Object,o,k,{configurable:true,enumerable:true,get:function(){return function(res,opts){var u=typeof res==='string'?res:(res&&res.url)||'';return u.indexOf('generativelanguage.googleapis.com')===-1?nf(res,opts):g.call(window)(res,opts);};}});
-                }
-                return od.call(Object,o,k,desc);
-              };
-            }
-          }
-        }catch(e){}
-        window.addEventListener('error',function(ev){
-          var t=ev&&ev.target;if(!t||t===window)return;
-          var tag=String(t.tagName||'').toUpperCase();if(tag!=='SCRIPT'&&tag!=='LINK')return;
-          var u=String(t.src||t.href||'');if(u&&u.indexOf('fonts.g')===-1&&window.__BOOKISH_EARLY_ERRORS__.length<8)window.__BOOKISH_EARLY_ERRORS__.push(u);
-        },true);
-        window.addEventListener('unhandledrejection',function(ev){
-          var r=ev&&ev.reason,m=((r&&(r.message||String(r)))||'').toLowerCase(),s=(r&&r.stack?String(r.stack):'').toLowerCase();
-          if(m.indexOf('websocket closed without opened')!==-1||m.indexOf('failed to connect to websocket')!==-1||s.indexOf('@vite/client')!==-1){if(ev&&typeof ev.preventDefault==='function')ev.preventDefault();}
-        });
-      })();
-    </script>
-  </head>
-  <body>
-    <div id="root">
-      <div class="boot-shell">
-        <div class="boot-card">
-          <h1 class="boot-title">book(ish)</h1>
-          <div id="boot-subtitle" class="boot-subtitle">Opening your shelves…</div>
-          <pre id="boot-error-box" class="boot-error-box"></pre>
-          <div id="boot-actions" class="boot-actions">
-            <button id="boot-reset-btn" type="button" class="boot-btn">Clear Cache &amp; Reload</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <script defer nonce="__CSP_NONCE__" src="/boot-recovery.js"></script>
-    <script type="module" nonce="__CSP_NONCE__" src="/src/main.tsx"></script>
-  </body>
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+<meta name="theme-color" content="#faf7f2" />
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="default"/>
+<meta name="apple-mobile-web-app-title" content="book(ish)"/>
+<meta name="description" content="Catalog your physical bookshelves, track your reading life, extract books from photos, and explore maps and timelines."/>
+<meta property="og:title" content="book(ish) — Shelves &amp; Reading Life"/>
+<meta property="og:description" content="Catalog your physical bookshelves, track your reading life, extract books from photos, and explore maps and timelines."/>
+<link rel="icon" type="image/png" href="/icon-192.png"/>
+<link rel="apple-touch-icon" href="/icon.png" />
+<link rel="manifest" href="/manifest.webmanifest"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link rel="preconnect" href="https://books.google.com" crossorigin/>
+<link rel="preconnect" href="https://covers.openlibrary.org" crossorigin/>
+<link rel="preconnect" href="https://firebasestorage.googleapis.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,700&text=book(ish)&display=swap" rel="stylesheet"/>
+<title>book(ish) — Shelves &amp; Reading Life</title>
+<style>:root{--b:#faf7f2;--f:#1c1917;--p:#f2ece1;--d:#e4ddd0;--m:#686259;--a:#9e422c}@media(prefers-color-scheme:dark){:root:not(.light){--b:#12100e;--f:#f5f2eb;--p:#221e1a;--d:#332d27;--m:#a8a29e;--a:#d97757}}:root.dark{--b:#12100e;--f:#f5f2eb;--p:#221e1a;--d:#332d27;--m:#a8a29e;--a:#d97757}body{margin:0;background:var(--b);color:var(--f);font-family:Manrope,system-ui,sans-serif}.bs{min-height:100vh;display:flex;flex-direction:column}.boot-header{border-bottom:1px solid var(--d);padding-top:env(safe-area-inset-top,0px)}.boot-header>div{max-width:1280px;margin:0 auto;height:52px;padding:0 16px;display:flex;align-items:center;justify-content:space-between}.bs b{font:italic 700 24px/1 'Playfair Display',Georgia,serif;letter-spacing:-.02em}@media(min-width:640px){.boot-header>div{height:64px;padding:0 24px}.bs b{font-size:28px}}@media(min-width:1024px){.boot-header>div{padding:0 32px}}.bs nav{display:flex;align-items:center;gap:10px}.bs i{background:var(--p);border:1px solid var(--d);box-sizing:border-box;width:36px;height:36px;border-radius:10px}.bs i+i{width:34px;height:34px;border-radius:99px}.bs main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 24px;text-align:center}.bs svg{width:50px;height:40px;margin:0 auto 14px}#boot-subtitle{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--m);font-weight:600}@keyframes bp{50%{opacity:.48}}@media(prefers-reduced-motion:no-preference){#boot-subtitle{animation:bp 1.9s ease-in-out infinite}}#boot-error-box,#boot-actions{display:none;margin-top:16px;max-width:440px;width:100%}#boot-actions{gap:8px;justify-content:center}#boot-reset-btn{background:var(--f);color:var(--b);border:0;border-radius:8px;padding:10px 16px;font-size:12px;font-weight:600;cursor:pointer}</style>
+<script nonce="__CSP_NONCE__">(function(){var w=window;w.__BOOKISH_BOOT_START__=Date.now();w.__BOOKISH_BOOTED__=false;w.__BOOKISH_EARLY_ERRORS__=[];try{var r=localStorage.getItem('app-ui-state'),p=r?JSON.parse(r):null,t=(p&&p.state&&p.state.theme)||'system',d=t==='dark'||(t!=='light'&&w.matchMedia&&w.matchMedia('(prefers-color-scheme: dark)').matches),el=document.documentElement;el.classList.remove('light','dark');el.classList.add(d?'dark':'light');el.style.colorScheme=d?'dark':'light';var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',d?'#12100e':'#faf7f2');}catch(e){}window.addEventListener('error',function(ev){var t=ev&&ev.target;if(!t||t===w)return;var tag=String(t.tagName||'').toUpperCase();if(tag!=='SCRIPT'&&tag!=='LINK')return;var u=String(t.src||t.href||'');if(u&&u.indexOf('fonts.g')<0&&w.__BOOKISH_EARLY_ERRORS__.length<8)w.__BOOKISH_EARLY_ERRORS__.push(u);},true);w.addEventListener('unhandledrejection',function(ev){var r=ev&&ev.reason,m=((r&&(r.message||String(r)))||'').toLowerCase(),s=(r&&r.stack?String(r.stack):'').toLowerCase();if(/websocket closed without opened|failed to connect to websocket/.test(m)||s.indexOf('@vite/client')>-1){if(ev&&ev.preventDefault)ev.preventDefault();}});})();</script>
+</head>
+<body>
+<div id="root"><div class="bs"><header class="boot-header" aria-hidden="true"><div><b>book(ish)</b><nav><i></i><i></i></nav></div></header><main><svg viewBox="0 0 64 48" fill="none" aria-hidden="true"><path d="M8 10C16 8 25 10 32 15C39 10 48 8 56 10V38C48 36 39 38 32 43C25 38 16 36 8 38Z" stroke="currentColor" stroke-opacity=".28" stroke-width="1.6"/><path d="M32 15V43" stroke="var(--a)" stroke-width="1.8"/><path d="M14 17H26M14 23H25M38 17H50M38 23H49" stroke="currentColor" stroke-opacity=".22" stroke-width="1.4"/></svg><div id="boot-subtitle">Opening your reading room…</div><pre id="boot-error-box"></pre><div id="boot-actions"><button id="boot-reset-btn" type="button">Clear Cache &amp; Reload</button></div></main></div></div>
+<script defer nonce="__CSP_NONCE__" src="/boot-recovery.js"></script>
+<script type="module" nonce="__CSP_NONCE__" src="/src/main.tsx"></script>
+</body>
 </html>

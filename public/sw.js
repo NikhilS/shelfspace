@@ -234,7 +234,6 @@ function isBypassedExternalService(url) {
     host.includes('securetoken.googleapis.com') ||
     host.includes('firestore.googleapis.com') ||
     host.includes('generativelanguage.googleapis.com') ||
-    host.includes('aistudio.google.com') ||
     host.includes('maps.googleapis.com') ||
     host.includes('maps.gstatic.com') ||
     host.includes('khms0.googleapis.com') ||
@@ -398,7 +397,7 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Never intercept API, tRPC, plain-Markdown agent docs, SW scripts, AI Studio auth-bridge paths, Vite dev/?import endpoints, or cache-busted reloads
+  // Never intercept API, tRPC, plain-Markdown agent docs, SW scripts, Vite dev/?import endpoints, or cache-busted reloads
   const requestedFormat = (url.searchParams.get('format') || '').toLowerCase();
   if (
     url.pathname === '/sw.js' ||
@@ -412,13 +411,9 @@ self.addEventListener('fetch', event => {
     url.pathname.startsWith('/node_modules/') ||
     url.pathname.startsWith('/@') ||
     url.pathname.startsWith('/__vite') ||
-    url.pathname.startsWith('/__aistudio') ||
-    url.pathname.startsWith('/__cookie_check') ||
-    url.pathname.startsWith('/_aistudio-iframe') ||
     requestedFormat === 'md' ||
     requestedFormat === 'markdown' ||
     url.searchParams.has('import') ||
-    url.searchParams.has('__aistudio_auth_token') ||
     url.searchParams.has('_cb')
   ) {
     return;
@@ -434,7 +429,7 @@ self.addEventListener('fetch', event => {
       (async () => {
         try {
           const networkResponse = await fetch(request);
-          // Preserve auth redirects (e.g. Cloud Run / AI Studio cookie handshake) untouched
+          // Preserve auth/server redirects untouched
           if (
             networkResponse.type === 'opaqueredirect' ||
             (networkResponse.status >= 300 && networkResponse.status < 400)

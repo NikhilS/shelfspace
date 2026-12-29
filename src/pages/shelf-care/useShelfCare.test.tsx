@@ -51,33 +51,38 @@ vi.mock('../../hooks/useLibraryData', () => ({
   useLibraryData: (...args: unknown[]) => mockUseLibraryData(...args),
 }));
 
-vi.mock('../../lib/reading-status-cache', () => ({
-  removeBookFromReadingCaches: (...args: unknown[]) =>
-    mockRemoveBookFromReadingCaches(...args),
-  commitBookDeleteDelta: (...args: unknown[]) =>
-    mockCommitBookDeleteDelta(...args),
-}));
+vi.mock('../../lib/reading-status-cache', async () => {
+  const actual = await vi.importActual('../../lib/reading-status-cache');
+  return {
+    ...(actual as Record<string, unknown>),
+    removeBookFromReadingCaches: (...args: unknown[]) =>
+      mockRemoveBookFromReadingCaches(...args),
+    commitBookDeleteDelta: (...args: unknown[]) =>
+      mockCommitBookDeleteDelta(...args),
+  };
+});
 
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {list: {invalidate: mockInvalidate, setData: mockSetData}},
-      library: {
-        getDuplicates: {
+      books: {list: {invalidate: mockInvalidate, setData: mockSetData}},
+      duplicateClusters: {
+        getReport: {
           invalidate: mockInvalidate,
           setData: mockSetData,
           getData: mockGetData,
         },
+      },
+      libraries: {
         get: {invalidate: mockInvalidate},
         list: {invalidate: mockInvalidate},
       },
-      readingTracker: {
-        getShelf: {invalidate: mockInvalidate},
-        getUnreadLibraryBooks: {invalidate: mockInvalidate},
+      readingStates: {
+        list: {invalidate: mockInvalidate},
       },
     }),
-    book: {
-      delete: {
+    books: {
+      batchDelete: {
         useMutation: () => ({
           mutateAsync: (...args: unknown[]) => mockDeleteMutateAsync(...args),
         }),
@@ -85,22 +90,22 @@ vi.mock('../../lib/trpc', () => ({
     },
   },
   trpcVanilla: {
-    library: {
-      getDuplicates: {
+    duplicateClusters: {
+      getReport: {
         query: (...args: unknown[]) => mockGetDuplicatesQuery(...args),
       },
-      resolveDuplicate: {
+      resolve: {
         mutate: (...args: unknown[]) => mockResolveDuplicateMutate(...args),
       },
-      dismissDuplicate: {
+      dismiss: {
         mutate: (...args: unknown[]) => mockDismissDuplicateMutate(...args),
       },
-      undoDismissDuplicate: {
+      undismiss: {
         mutate: (...args: unknown[]) => mockUndoDismissMutate(...args),
       },
     },
-    enrichment: {
-      auditPlaceholderCovers: {
+    enrichmentJobs: {
+      auditCovers: {
         mutate: (...args: unknown[]) => mockAuditCoversMutate(...args),
       },
     },
@@ -262,12 +267,19 @@ describe('useShelfCare', () => {
 
   it('standardizes author variants and updates EntityCacheStore with canonical author & propagated bio', async () => {
     mockResolveDuplicateMutate.mockResolvedValueOnce({
-      success: true,
-      kind: 'author',
-      canonicalAuthor: 'P. G. Wodehouse',
-      updatedBookIds: ['w-2'],
-      propagatedAuthorBioCount: 1,
-      propagatedAuthorBio: 'English humorist.',
+      resolvedCount: 1,
+      failedClusters: [],
+      totalBooksUpdated: 1,
+      totalBiosPropagated: 1,
+      authorResolutions: [
+        {
+          canonicalAuthor: 'P. G. Wodehouse',
+          updatedBookIds: ['w-2'],
+          propagatedAuthorBioCount: 1,
+          propagatedAuthorBio: 'English humorist.',
+        },
+      ],
+      bookResolutions: [],
       report: makeSampleReport([initialReport.clusters[1]]),
     });
 
@@ -299,13 +311,20 @@ describe('useShelfCare', () => {
 
   it('merges duplicate book clusters and patches survivor fields in EntityCacheStore', async () => {
     mockResolveDuplicateMutate.mockResolvedValueOnce({
-      success: true,
-      kind: 'book',
-      survivorBookId: 'b-1',
-      deletedCount: 1,
-      deletedBookIds: ['b-2'],
-      coalescedCoreFields: {title: 'Dune (Definitive)', pageCount: 412},
-      coalescedHeavyFields: {synopsis: 'Arrakis desert epic'},
+      resolvedCount: 1,
+      failedClusters: [],
+      totalBooksUpdated: 1,
+      totalBiosPropagated: 0,
+      authorResolutions: [],
+      bookResolutions: [
+        {
+          survivorBookId: 'b-1',
+          deletedCount: 1,
+          deletedBookIds: ['b-2'],
+          coalescedCoreFields: {title: 'Dune (Definitive)', pageCount: 412},
+          coalescedHeavyFields: {synopsis: 'Arrakis desert epic'},
+        },
+      ],
       report: makeSampleReport([initialReport.clusters[0]]),
     });
 
@@ -324,10 +343,19 @@ describe('useShelfCare', () => {
       });
     });
 
-    expect(mockRemoveBookFromReadingCaches).toHaveBeenCalledWith(
+    expect(mockCommitBookDeleteDelta).toHaveBeenCalledWith(
       expect.anything(),
-      {libraryId: 'lib-1', bookId: 'b-2'},
+      expect.objectContaining({
+        libraryId: 'lib-1',
+        bookId: 'b-2',
+        bookCountDelta: -1,
+      }),
     );
+    expect(
+      useEntityCacheStore.getState().booksByKey[
+        makeEntityBookKey('lib-1', 'b-1')
+      ]?.title,
+    ).toBe('Dune (Definitive)');
     expect(mockToastSuccess).toHaveBeenCalledWith(
       'Combined duplicate copies into one book',
     );

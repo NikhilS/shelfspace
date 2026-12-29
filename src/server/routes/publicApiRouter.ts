@@ -1,10 +1,25 @@
 import express from 'express';
 import {TRPCError} from '@trpc/server';
 import {buildPublicApiMarkdownGuide} from '../../lib/publicApiGuide';
+import {
+  buildAipErrorEnvelope,
+  decodeOffsetPageToken,
+  encodeOffsetPageToken,
+  mapTrpcCodeToAipStatus,
+  mapTrpcCodeToHttpStatus,
+} from '../../schemas/aip';
 import {safeIdSchema} from '../../schemas/common';
 import {
+  publicBatchCreateStagedBooksRequestSchema,
+  publicBatchCreateStagedBooksResponseSchema,
+  publicCreateStagedBookRequestSchema,
+  publicListLibrariesQuerySchema,
   publicListLibrariesResponseSchema,
-  publicStageBooksRequestSchema,
+  publicListStagedBooksQuerySchema,
+  publicListStagedBooksResponseSchema,
+  publicStageableLibrarySummarySchema,
+  toPublicStagedBookResource,
+  type OauthScope,
   type PublicStageableLibrarySummary,
 } from '../../schemas/oauth';
 import {createOauthSecurityContext} from '../auth';
@@ -55,8 +70,8 @@ export interface PublicApiRouterOptions {
   rateLimitStore?: RateLimitStore;
 }
 
-function sendMappedTrpcError(res: express.Response, err: TRPCError): void {
-  const status = mapTrpcErrorToHttpStatus(err.code);
+function sendMappedOauthTrpcError(res: express.Response, err: TRPCError): void {
+  const status = mapTrpcCodeToHttpStatus(err.code);
   if (err.code === 'SERVICE_UNAVAILABLE') {
     res.status(503).json({
       error: 'temporarily_unavailable',
@@ -71,41 +86,61 @@ function sendMappedTrpcError(res: express.Response, err: TRPCError): void {
   });
 }
 
+function sendV1AipTrpcError(
+  res: express.Response,
+  err: TRPCError,
+  fallback500Message: string,
+): void {
+  const code = mapTrpcCodeToHttpStatus(err.code);
+  res.status(code).json(
+    buildAipErrorEnvelope({
+      code,
+      status: mapTrpcCodeToAipStatus(err.code),
+      message: code >= 500 ? fallback500Message : err.message,
+    }),
+  );
+}
+
 function setNoStoreHeaders(res: express.Response): void {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Pragma', 'no-cache');
 }
 
-const TRPC_HTTP_STATUS_BY_CODE: Partial<Record<TRPCError['code'], number>> = {
-  BAD_REQUEST: 400,
-  PARSE_ERROR: 400,
-  UNAUTHORIZED: 401,
-  FORBIDDEN: 403,
-  NOT_FOUND: 404,
-  CONFLICT: 409,
-  PAYLOAD_TOO_LARGE: 413,
-  UNPROCESSABLE_CONTENT: 422,
-  TOO_MANY_REQUESTS: 429,
-  SERVICE_UNAVAILABLE: 503,
-};
-
-function mapTrpcErrorToHttpStatus(code: TRPCError['code']): number {
-  return TRPC_HTTP_STATUS_BY_CODE[code] ?? 500;
+function validateV1LibraryIdParam(
+  rawLibraryId: unknown,
+  res: express.Response,
+): string | null {
+  const parsedLibraryId = safeIdSchema.safeParse(rawLibraryId);
+  if (!parsedLibraryId.success) {
+    res.status(400).json(
+      buildAipErrorEnvelope({
+        code: 400,
+        status: 'INVALID_ARGUMENT',
+        message: 'Invalid libraryId path parameter.',
+        fieldViolations: [
+          {
+            field: 'libraryId',
+            description: 'Invalid libraryId path parameter.',
+          },
+        ],
+      }),
+    );
+    return null;
+  }
+  if (parsedLibraryId.data.startsWith('virtual_')) {
+    res.status(403).json(
+      buildAipErrorEnvelope({
+        code: 403,
+        status: 'PERMISSION_DENIED',
+        message:
+          'Virtual reading shelves cannot be targeted by public staging APIs.',
+      }),
+    );
+    return null;
+  }
+  return parsedLibraryId.data;
 }
 
-/**
- * Builds the standards-compliant OAuth 2.0 + Public Staging REST v1 Express router.
- *
- * Exposes ONLY:
- * - `GET  /.well-known/oauth-authorization-server` (RFC 8414 discovery)
- * - `GET  /llms.txt` & `GET /api/v1/guide.md`      (Plain-Markdown API guide for coding agents)
- * - `GET  /developers`                             (Markdown content negotiation for agents; SPA fallthrough for browsers)
- * - `POST /api/oauth/token`                        (RFC 6749 + RFC 7636 token endpoint)
- * - `POST /api/oauth/revoke`                       (RFC 7009 revocation endpoint)
- * - `GET  /api/v1/openapi.json`                    (OpenAPI 3.1.0 specification)
- * - `GET  /api/v1/libraries`                       (List editable destination libraries)
- * - `POST /api/v1/libraries/:libraryId/staged-books` (Stage draft books into a library)
- */
 export function createPublicApiRouter(
   options: PublicApiRouterOptions = {},
 ): express.Router {
@@ -164,6 +199,7 @@ export function createPublicApiRouter(
     res.status(200).json(buildPublicStagingOpenApiSpec(baseUrl));
   });
 
+  // RFC 6749 + RFC 7636 OAuth 2.0 Token Endpoint (strictly RFC 6749 JSON error format)
   router.post('/api/oauth/token', oauthEndpointIpLimiter, (req, res, next) => {
     void (async () => {
       setNoStoreHeaders(res);
@@ -182,7 +218,7 @@ export function createPublicApiRouter(
           return;
         }
         if (err instanceof TRPCError) {
-          sendMappedTrpcError(res, err);
+          sendMappedOauthTrpcError(res, err);
           return;
         }
         throw err;
@@ -190,6 +226,7 @@ export function createPublicApiRouter(
     })().catch(next);
   });
 
+  // RFC 7009 OAuth 2.0 Revocation Endpoint (strictly RFC 6749/7009 JSON error format)
   router.post('/api/oauth/revoke', oauthEndpointIpLimiter, (req, res, next) => {
     void (async () => {
       setNoStoreHeaders(res);
@@ -208,7 +245,7 @@ export function createPublicApiRouter(
           return;
         }
         if (err instanceof TRPCError) {
-          sendMappedTrpcError(res, err);
+          sendMappedOauthTrpcError(res, err);
           return;
         }
         throw err;
@@ -219,6 +256,7 @@ export function createPublicApiRouter(
   async function authenticateAndRateLimitV1Request(
     req: express.Request,
     res: express.Response,
+    requiredScope: OauthScope,
   ) {
     setNoStoreHeaders(res);
     const authStartMs = performance.now();
@@ -226,18 +264,28 @@ export function createPublicApiRouter(
     try {
       verifiedOauth = await OauthService.verifyBearerAccessToken({
         authorizationHeader: req.headers.authorization,
-        requiredScope: 'staging:write',
+        requiredScope,
       });
     } catch (err) {
       if (err instanceof OauthProtocolError) {
         if (err.wwwAuthenticate) {
           res.setHeader('WWW-Authenticate', err.wwwAuthenticate);
         }
-        res.status(err.statusCode).json(err.toJsonBody());
+        res.status(err.statusCode).json(
+          buildAipErrorEnvelope({
+            code: err.statusCode,
+            message: err.errorDescription || err.error,
+            reason: err.error,
+          }),
+        );
         return null;
       }
       if (err instanceof TRPCError) {
-        sendMappedTrpcError(res, err);
+        sendV1AipTrpcError(
+          res,
+          err,
+          'Authentication service temporarily unavailable.',
+        );
         return null;
       }
       throw err;
@@ -249,22 +297,49 @@ export function createPublicApiRouter(
       res,
     );
     if (!clientQuota.allowed) {
-      res.status(429).json({
-        error: 'rate_limit_exceeded',
-        error_description:
-          'OAuth client rate limit exceeded. Wait for Retry-After seconds before retrying.',
-        retryAfterSeconds: clientQuota.retryAfterSeconds ?? 1,
-      });
+      res.status(429).json(
+        buildAipErrorEnvelope({
+          code: 429,
+          status: 'RESOURCE_EXHAUSTED',
+          message:
+            'OAuth client rate limit exceeded. Wait for Retry-After seconds before retrying.',
+          retryDelaySeconds: clientQuota.retryAfterSeconds ?? 1,
+          reason: 'RATE_LIMIT_EXCEEDED',
+        }),
+      );
       return null;
     }
 
     return {verifiedOauth, authDurationMs};
   }
 
+  // 1. AIP-132: GET /api/v1/libraries
   router.get('/api/v1/libraries', (req, res, next) => {
     void (async () => {
-      const auth = await authenticateAndRateLimitV1Request(req, res);
+      const auth = await authenticateAndRateLimitV1Request(
+        req,
+        res,
+        'staging:read',
+      );
       if (!auth) {
+        return;
+      }
+
+      const parsedQuery = publicListLibrariesQuerySchema.safeParse(req.query);
+      if (!parsedQuery.success) {
+        res.status(400).json(
+          buildAipErrorEnvelope({
+            code: 400,
+            status: 'INVALID_ARGUMENT',
+            message:
+              parsedQuery.error.issues[0]?.message ||
+              'Invalid query parameters.',
+            fieldViolations: parsedQuery.error.issues.map(issue => ({
+              field: issue.path.map(String).join('.') || '$query',
+              description: issue.message,
+            })),
+          }),
+        );
         return;
       }
 
@@ -280,17 +355,18 @@ export function createPublicApiRouter(
       try {
         const listed = await appRouter
           .createCaller(oauthCtx)
-          .library.list({scopes: ['owned', 'shared']});
+          .libraries.list({scopes: ['owned', 'shared']});
 
-        const summaries: PublicStageableLibrarySummary[] = listed.libraries
+        const allSummaries: PublicStageableLibrarySummary[] = listed.libraries
           .filter(
             (lib): lib is typeof lib & {callerRole: 'owner' | 'editor'} =>
               !lib.id.startsWith('virtual_') &&
               (lib.callerRole === 'owner' || lib.callerRole === 'editor'),
           )
           .map(lib => ({
+            name: `libraries/${lib.id}`,
             id: lib.id,
-            name: lib.name,
+            displayName: lib.name,
             role: lib.callerRole,
             pendingStagedCount: Math.max(0, lib.pendingStagedCount ?? 0),
           }))
@@ -298,24 +374,48 @@ export function createPublicApiRouter(
             if (a.role !== b.role) {
               return a.role === 'owner' ? -1 : 1;
             }
-            const byName = a.name.localeCompare(b.name);
+            const byName = a.displayName.localeCompare(b.displayName);
             return byName !== 0 ? byName : a.id.localeCompare(b.id);
           });
 
+        const startOffset = parsedQuery.data.pageToken
+          ? (decodeOffsetPageToken(parsedQuery.data.pageToken) ?? -1)
+          : 0;
+        if (startOffset < 0) {
+          res.status(400).json(
+            buildAipErrorEnvelope({
+              code: 400,
+              status: 'INVALID_ARGUMENT',
+              message: 'Invalid pageToken query parameter.',
+              fieldViolations: [
+                {field: 'pageToken', description: 'Malformed pageToken.'},
+              ],
+            }),
+          );
+          return;
+        }
+        const pageItems = allSummaries.slice(
+          startOffset,
+          startOffset + parsedQuery.data.pageSize,
+        );
+        const nextOffset = startOffset + pageItems.length;
+        const nextPageToken =
+          nextOffset < allSummaries.length
+            ? encodeOffsetPageToken(nextOffset)
+            : undefined;
+
         const validatedPayload = publicListLibrariesResponseSchema.parse({
-          libraries: summaries,
+          libraries: pageItems,
+          ...(nextPageToken ? {nextPageToken} : {}),
         });
         res.status(200).json(validatedPayload);
       } catch (err) {
         if (err instanceof TRPCError) {
-          const status = mapTrpcErrorToHttpStatus(err.code);
-          res.status(status).json({
-            error: err.code.toLowerCase(),
-            error_description:
-              status >= 500
-                ? 'Internal server error while listing libraries.'
-                : err.message,
-          });
+          sendV1AipTrpcError(
+            res,
+            err,
+            'Internal server error while listing libraries.',
+          );
           return;
         }
         throw err;
@@ -323,51 +423,184 @@ export function createPublicApiRouter(
     })().catch(next);
   });
 
-  router.post('/api/v1/libraries/:libraryId/staged-books', (req, res, next) => {
+  // 2. AIP-131: GET /api/v1/libraries/:libraryId
+  router.get('/api/v1/libraries/:libraryId', (req, res, next) => {
     void (async () => {
-      const auth = await authenticateAndRateLimitV1Request(req, res);
+      const auth = await authenticateAndRateLimitV1Request(
+        req,
+        res,
+        'staging:read',
+      );
       if (!auth) {
         return;
       }
 
-      // 3. Validate URL path `:libraryId` and request JSON body against shared Zod schemas
-      const parsedLibraryId = safeIdSchema.safeParse(req.params.libraryId);
-      if (!parsedLibraryId.success) {
-        res.status(400).json({
-          error: 'invalid_request',
-          error_description: 'Invalid libraryId path parameter.',
-        });
-        return;
-      }
-      if (parsedLibraryId.data.startsWith('virtual_')) {
-        res.status(403).json({
-          error: 'forbidden',
-          error_description:
-            'Virtual reading shelves cannot be targeted by public staging APIs.',
-        });
+      const libraryId = validateV1LibraryIdParam(req.params.libraryId, res);
+      if (!libraryId) {
         return;
       }
 
-      const parsedBody = publicStageBooksRequestSchema.safeParse(
+      const {appRouter} = await import('../trpc/routers');
+      const oauthCtx = createOauthSecurityContext({
+        req,
+        res,
+        user: auth.verifiedOauth.user,
+        hasAiPlan: auth.verifiedOauth.hasAiPlan,
+        authDurationMs: auth.authDurationMs,
+      });
+
+      try {
+        const lib = await appRouter
+          .createCaller(oauthCtx)
+          .libraries.get({libraryId});
+        if (lib.callerRole !== 'owner' && lib.callerRole !== 'editor') {
+          res.status(403).json(
+            buildAipErrorEnvelope({
+              code: 403,
+              status: 'PERMISSION_DENIED',
+              message:
+                'Owner or Editor access is required to inspect this library via the Public Staging API.',
+            }),
+          );
+          return;
+        }
+
+        const summary = publicStageableLibrarySummarySchema.parse({
+          name: `libraries/${lib.id}`,
+          id: lib.id,
+          displayName: lib.name,
+          role: lib.callerRole,
+          pendingStagedCount: Math.max(0, lib.pendingStagedCount ?? 0),
+        });
+        res.status(200).json(summary);
+      } catch (err) {
+        if (err instanceof TRPCError) {
+          sendV1AipTrpcError(
+            res,
+            err,
+            'Internal server error while fetching library.',
+          );
+          return;
+        }
+        throw err;
+      }
+    })().catch(next);
+  });
+
+  // 3. AIP-132: GET /api/v1/libraries/:libraryId/stagedBooks
+  router.get('/api/v1/libraries/:libraryId/stagedBooks', (req, res, next) => {
+    void (async () => {
+      const auth = await authenticateAndRateLimitV1Request(
+        req,
+        res,
+        'staging:read',
+      );
+      if (!auth) {
+        return;
+      }
+
+      const libraryId = validateV1LibraryIdParam(req.params.libraryId, res);
+      if (!libraryId) {
+        return;
+      }
+
+      const parsedQuery = publicListStagedBooksQuerySchema.safeParse(req.query);
+      if (!parsedQuery.success) {
+        res.status(400).json(
+          buildAipErrorEnvelope({
+            code: 400,
+            status: 'INVALID_ARGUMENT',
+            message:
+              parsedQuery.error.issues[0]?.message ||
+              'Invalid query parameters.',
+            fieldViolations: parsedQuery.error.issues.map(issue => ({
+              field: issue.path.map(String).join('.') || '$query',
+              description: issue.message,
+            })),
+          }),
+        );
+        return;
+      }
+
+      const {appRouter} = await import('../trpc/routers');
+      const oauthCtx = createOauthSecurityContext({
+        req,
+        res,
+        user: auth.verifiedOauth.user,
+        hasAiPlan: auth.verifiedOauth.hasAiPlan,
+        authDurationMs: auth.authDurationMs,
+      });
+
+      try {
+        const result = await appRouter.createCaller(oauthCtx).stagedBooks.list({
+          libraryId,
+          status: parsedQuery.data.status,
+          pageSize: parsedQuery.data.pageSize,
+          ...(parsedQuery.data.pageToken
+            ? {pageToken: parsedQuery.data.pageToken}
+            : {}),
+        });
+
+        const payload = publicListStagedBooksResponseSchema.parse({
+          stagedBooks: result.stagedBooks.map(doc =>
+            toPublicStagedBookResource(libraryId, doc),
+          ),
+          ...(result.nextPageToken
+            ? {nextPageToken: result.nextPageToken}
+            : {}),
+        });
+        res.status(200).json(payload);
+      } catch (err) {
+        if (err instanceof TRPCError) {
+          sendV1AipTrpcError(
+            res,
+            err,
+            'Internal server error while listing staged books.',
+          );
+          return;
+        }
+        throw err;
+      }
+    })().catch(next);
+  });
+
+  // 4. AIP-133: POST /api/v1/libraries/:libraryId/stagedBooks (single draft resource creation)
+  router.post('/api/v1/libraries/:libraryId/stagedBooks', (req, res, next) => {
+    void (async () => {
+      const auth = await authenticateAndRateLimitV1Request(
+        req,
+        res,
+        'staging:write',
+      );
+      if (!auth) {
+        return;
+      }
+
+      const libraryId = validateV1LibraryIdParam(req.params.libraryId, res);
+      if (!libraryId) {
+        return;
+      }
+
+      const parsedBody = publicCreateStagedBookRequestSchema.safeParse(
         req.body ?? {},
       );
       if (!parsedBody.success) {
-        res.status(400).json({
-          error: 'invalid_request',
-          error_description:
-            parsedBody.error.issues[0]?.message ||
-            'Invalid staging request payload.',
-          issues: parsedBody.error.issues.map(issue => ({
-            path: issue.path.join('.'),
-            message: issue.message,
-          })),
-        });
+        res.status(400).json(
+          buildAipErrorEnvelope({
+            code: 400,
+            status: 'INVALID_ARGUMENT',
+            message:
+              parsedBody.error.issues[0]?.message ||
+              'Invalid single staged book request payload.',
+            fieldViolations: parsedBody.error.issues.map(issue => ({
+              field: issue.path.map(String).join('.') || '$body',
+              description: issue.message,
+            })),
+          }),
+        );
         return;
       }
 
-      // 4. Delegate directly through the shared tRPC AppRouter caller so RBAC
-      // (`libraryProcedure('editor')`), Server-Timing diagnostics, enrichment,
-      // duplicate matching, and `sourceExternalId` idempotency stay 100% shared with UI!
       const {appRouter} = await import('../trpc/routers');
       const oauthCtx = createOauthSecurityContext({
         req,
@@ -380,33 +613,127 @@ export function createPublicApiRouter(
       try {
         const result = await appRouter
           .createCaller(oauthCtx)
-          .staging.stageBooks({
-            libraryId: parsedLibraryId.data,
-            books: parsedBody.data.books,
+          .stagedBooks.batchCreate({
+            libraryId,
+            books: [parsedBody.data.book],
             ...(parsedBody.data.sourceLabel
               ? {sourceLabel: parsedBody.data.sourceLabel}
+              : {}),
+            ...(parsedBody.data.requestId
+              ? {requestId: parsedBody.data.requestId}
               : {}),
             autoEnrich: parsedBody.data.autoEnrich,
             source: 'api',
           });
 
-        res.status(201).json(result);
+        const firstDoc = result.stagedBooks[0];
+        if (!firstDoc) {
+          throw new TRPCError({
+            code: 'INTERNAL_SERVER_ERROR',
+            message: 'Staged book creation returned no resource.',
+          });
+        }
+        res.status(201).json(toPublicStagedBookResource(libraryId, firstDoc));
       } catch (err) {
         if (err instanceof TRPCError) {
-          const status = mapTrpcErrorToHttpStatus(err.code);
-          res.status(status).json({
-            error: err.code.toLowerCase(),
-            error_description:
-              status >= 500
-                ? 'Internal server error while staging books.'
-                : err.message,
-          });
+          sendV1AipTrpcError(
+            res,
+            err,
+            'Internal server error while staging book.',
+          );
           return;
         }
         throw err;
       }
     })().catch(next);
   });
+
+  // 5. AIP-233: POST /api/v1/libraries/:libraryId/stagedBooks:batchCreate (1..50 draft books)
+  router.post(
+    '/api/v1/libraries/:libraryId/stagedBooks\\:batchCreate',
+    (req, res, next) => {
+      void (async () => {
+        const auth = await authenticateAndRateLimitV1Request(
+          req,
+          res,
+          'staging:write',
+        );
+        if (!auth) {
+          return;
+        }
+
+        const libraryId = validateV1LibraryIdParam(req.params.libraryId, res);
+        if (!libraryId) {
+          return;
+        }
+
+        const parsedBody = publicBatchCreateStagedBooksRequestSchema.safeParse(
+          req.body ?? {},
+        );
+        if (!parsedBody.success) {
+          res.status(400).json(
+            buildAipErrorEnvelope({
+              code: 400,
+              status: 'INVALID_ARGUMENT',
+              message:
+                parsedBody.error.issues[0]?.message ||
+                'Invalid batch staging request payload.',
+              fieldViolations: parsedBody.error.issues.map(issue => ({
+                field: issue.path.map(String).join('.') || '$body',
+                description: issue.message,
+              })),
+            }),
+          );
+          return;
+        }
+
+        const {appRouter} = await import('../trpc/routers');
+        const oauthCtx = createOauthSecurityContext({
+          req,
+          res,
+          user: auth.verifiedOauth.user,
+          hasAiPlan: auth.verifiedOauth.hasAiPlan,
+          authDurationMs: auth.authDurationMs,
+        });
+
+        try {
+          const result = await appRouter
+            .createCaller(oauthCtx)
+            .stagedBooks.batchCreate({
+              libraryId,
+              books: parsedBody.data.books,
+              ...(parsedBody.data.sourceLabel
+                ? {sourceLabel: parsedBody.data.sourceLabel}
+                : {}),
+              ...(parsedBody.data.requestId
+                ? {requestId: parsedBody.data.requestId}
+                : {}),
+              autoEnrich: parsedBody.data.autoEnrich,
+              source: 'api',
+            });
+
+          const payload = publicBatchCreateStagedBooksResponseSchema.parse({
+            stagedBooks: result.stagedBooks.map(doc =>
+              toPublicStagedBookResource(libraryId, doc),
+            ),
+            deduplicatedCount: result.deduplicatedCount,
+            pendingStagedCount: result.pendingStagedCount,
+          });
+          res.status(201).json(payload);
+        } catch (err) {
+          if (err instanceof TRPCError) {
+            sendV1AipTrpcError(
+              res,
+              err,
+              'Internal server error while staging books.',
+            );
+            return;
+          }
+          throw err;
+        }
+      })().catch(next);
+    },
+  );
 
   return router;
 }

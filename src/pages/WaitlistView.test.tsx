@@ -22,15 +22,15 @@ let mockIsLoading = false;
 
 vi.mock('../lib/trpc', () => ({
   trpc: {
-    auth: {
-      getWaitlistStatus: {
+    waitlist: {
+      getMyStatus: {
         useQuery: () => ({
           data: mockWaitlistQueryData,
           isLoading: mockIsLoading,
           refetch: mockRefetchWaitlist,
         }),
       },
-      joinWaitlist: {
+      create: {
         useMutation: (opts?: {
           onSuccess?: () => void;
           onError?: (err: {message: string}) => void;

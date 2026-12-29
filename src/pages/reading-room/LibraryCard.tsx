@@ -11,8 +11,8 @@ import {
 import {type Library} from '../../types';
 import {toTitleCase} from '../../lib/utils';
 import {useAuth} from '../../stores/authStore';
-import {useQueryClient} from '@tanstack/react-query';
 import {trpc} from '../../lib/trpc';
+import {seedLibraryDetailCache} from './useLibraries';
 import {Badge} from '../../components/ui/badge';
 import {
   preloadRouteChunk,
@@ -31,47 +31,15 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
   const {user} = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const queryClient = useQueryClient();
   const utils = trpc.useUtils();
   const utilsRef = useRef(utils);
   utilsRef.current = utils;
 
   const seedLibraryCache = useCallback(() => {
-    const currentUtils = utilsRef.current;
-    if (lib.id && currentUtils?.library?.get?.setData) {
-      const normalizedRole =
-        lib.callerRole === 'admin' ? 'owner' : lib.callerRole;
-      const isOwner =
-        normalizedRole === 'owner' ||
-        lib.ownershipType === 'owned' ||
-        (Boolean(user?.uid) && lib.ownerId === user?.uid);
-      const canEdit = isOwner || normalizedRole === 'editor';
-
-      currentUtils.library.get.setData(
-        {libraryId: lib.id},
-        {
-          ...lib,
-          isOwner,
-          canEdit,
-        },
-      );
+    if (lib.id) {
+      seedLibraryDetailCache(utilsRef.current, lib, user?.uid);
     }
-    if (lib.id && user) {
-      const email = user.email?.toLowerCase();
-      const rawRole =
-        lib.callerRole ||
-        (lib.ownerId === user.uid
-          ? 'owner'
-          : (email && lib.access?.[email]) ||
-            (email && lib.access?.[user.email || '']) ||
-            'viewer');
-      const role = rawRole === 'admin' ? 'owner' : rawRole;
-      queryClient.setQueryData(
-        ['libraryPermissions', lib.id, user.uid, email],
-        role,
-      );
-    }
-  }, [lib, user, queryClient]);
+  }, [lib, user?.uid]);
 
   const hoverPrefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -101,9 +69,9 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
       const currentUtils = utilsRef.current;
       if (
         !shouldSkipBackgroundPreload() &&
-        currentUtils?.book?.list?.prefetch
+        currentUtils?.books?.list?.prefetch
       ) {
-        void currentUtils.book.list.prefetch(
+        void currentUtils.books.list.prefetch(
           {libraryId: lib.id},
           {staleTime: 1000 * 60 * 5},
         );
@@ -127,8 +95,8 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
       const isOnline =
         typeof navigator === 'undefined' || navigator.onLine !== false;
       const currentUtils = utilsRef.current;
-      if (isOnline && currentUtils?.book?.list?.prefetch) {
-        void currentUtils.book.list.prefetch(
+      if (isOnline && currentUtils?.books?.list?.prefetch) {
+        void currentUtils.books.list.prefetch(
           {libraryId: lib.id},
           {staleTime: 1000 * 60 * 5},
         );

@@ -186,8 +186,9 @@ export function BookSearch({
       setLastSearchedQuery(cleanQuery);
       try {
         if (mode === 'reading') {
-          const res = await trpcVanilla.readingTracker.searchUnified.query({
+          const res = await trpcVanilla.catalog.search.query({
             query: cleanQuery,
+            includeLibraries: true,
           });
           if (abortController.signal.aborted) {
             return;
@@ -195,29 +196,28 @@ export function BookSearch({
           setLibraryMatches(
             Array.isArray(res?.libraryMatches) ? res.libraryMatches : [],
           );
-          setSearchResults(
-            Array.isArray(res?.externalMatches) ? res.externalMatches : [],
-          );
+          setSearchResults(Array.isArray(res?.books) ? res.books : []);
         } else {
           const isIsbn = /^\d{9}[\dXx]$|^\d{13}$/.test(
             cleanQuery.replace(/[- ]/g, ''),
           );
           let books: BookDetails[] = [];
           if (isIsbn) {
-            const book = await trpcVanilla.catalog.searchByIsbn.mutate({
+            const isbnRes = await trpcVanilla.catalog.search.query({
               isbn: cleanQuery.replace(/[- ]/g, '').toUpperCase(),
               priority: 'INTERACTIVE',
             });
-            if (book && book.title) {
-              books = [book];
+            const match = isbnRes?.books?.[0];
+            if (match && match.title) {
+              books = [match];
             }
           }
           if (books.length === 0) {
-            const byTitle = await trpcVanilla.catalog.searchByTitle.mutate({
+            const byTitleRes = await trpcVanilla.catalog.search.query({
               query: cleanQuery,
-              limit: 15,
+              pageSize: 15,
             });
-            books = Array.isArray(byTitle) ? byTitle : [];
+            books = Array.isArray(byTitleRes?.books) ? byTitleRes.books : [];
           }
           if (abortController.signal.aborted) {
             return;

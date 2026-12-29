@@ -194,30 +194,42 @@ export interface EnrichmentLiveStoreTransport {
 
 const defaultTransport: EnrichmentLiveStoreTransport = {
   fetchJobStatus: async libraryId => {
-    const queryFn = trpcVanilla.enrichment?.getJobStatus?.query;
+    const queryFn = trpcVanilla.enrichmentJobs?.get?.query;
     if (typeof queryFn !== 'function') {
       return null;
     }
     return await queryFn({libraryId});
   },
   startJobRpc: async input => {
-    const mutateFn = trpcVanilla.enrichment.startJob.mutate;
-    return await mutateFn(input);
+    const res = await trpcVanilla.enrichmentJobs.create.mutate({
+      ...input,
+      wait: false,
+    });
+    if (res.mode !== 'running') {
+      throw new Error('Expected running enrichment job snapshot');
+    }
+    return res.job;
   },
   triggerRpc: async input => {
-    const mutateFn = trpcVanilla.enrichment.trigger.mutate;
-    return await mutateFn(input);
+    const res = await trpcVanilla.enrichmentJobs.create.mutate({
+      ...input,
+      wait: true,
+    });
+    if (res.mode !== 'completed') {
+      throw new Error('Expected completed synchronous enrichment result');
+    }
+    return res.result;
   },
   cancelJobRpc: async input => {
-    const mutateFn = trpcVanilla.enrichment.cancelJob.mutate;
+    const mutateFn = trpcVanilla.enrichmentJobs.cancel.mutate;
     return await mutateFn(input);
   },
   openSseStream: openEnrichmentSseStream,
   drainDeltas: drainSyncChangesPages,
   refreshBookDetails: async (libraryId, bookId, utils) => {
     const fullUtils = utils as ReturnType<typeof trpc.useUtils> | null;
-    if (fullUtils?.book?.get?.invalidate) {
-      await fullUtils.book.get.invalidate({libraryId, bookId});
+    if (fullUtils?.books?.get?.invalidate) {
+      await fullUtils.books.get.invalidate({libraryId, bookId});
     }
   },
 };
@@ -404,7 +416,14 @@ export class EnrichmentLiveStore {
     return idle;
   }
 
-  retainLibrary(libraryId: string, utils?: EnrichmentCacheUtils): () => void {
+  retainLibrary(
+    libraryId: string,
+    utils?: EnrichmentCacheUtils,
+    options?: {
+      readonly knownActiveJobId?: string | null;
+      readonly skipIdleBootstrap?: boolean;
+    },
+  ): () => void {
     if (!libraryId) {
       return () => {};
     }
@@ -418,7 +437,14 @@ export class EnrichmentLiveStore {
     }
     entry.refCount++;
 
-    if (!entry.initialCheckDone) {
+    const knownIdle =
+      Boolean(options?.skipIdleBootstrap) ||
+      (options !== undefined &&
+        'knownActiveJobId' in options &&
+        options.knownActiveJobId === null &&
+        !entry.state.isRunning);
+
+    if (!entry.initialCheckDone && !knownIdle) {
       entry.initialCheckDone = true;
       void this.bootstrapLibraryStatus(entry);
     } else if (entry.state.isRunning && !entry.sseRunning) {

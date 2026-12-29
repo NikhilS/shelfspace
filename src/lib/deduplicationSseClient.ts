@@ -66,9 +66,9 @@ function recordDedupeSseEvent(libraryId: string, eventType: string): void {
 }
 
 /**
- * Connects to `GET /api/libraries/:libraryId/duplicates/stream` to receive live
+ * Connects to `GET /api/internal/libraries/:libraryId/duplicateClusters:stream` to receive live
  * progressive stage updates, `< 120ms` deterministic clusters, and Gemini AI
- * calibration ticks. Automatically falls back to `trpcVanilla.library.getDuplicates.query`
+ * calibration ticks. Automatically falls back to `trpcVanilla.duplicateClusters.getReport.query`
  * when streaming `fetch` is unavailable (e.g. unit test mocks).
  */
 export async function streamLibraryDuplicates(params: {
@@ -86,7 +86,7 @@ export async function streamLibraryDuplicates(params: {
     if (signal?.aborted) {
       return;
     }
-    const report = await trpcVanilla.library.getDuplicates.query({
+    const report = await trpcVanilla.duplicateClusters.getReport.query({
       libraryId,
       ...(forceRefresh ? {forceRefresh: true} : {}),
     });
@@ -118,7 +118,7 @@ export async function streamLibraryDuplicates(params: {
   try {
     const query = forceRefresh ? '?forceRefresh=true' : '';
     const response = await fetchFn(
-      `/api/libraries/${encodeURIComponent(libraryId)}/duplicates/stream${query}`,
+      `/api/internal/libraries/${encodeURIComponent(libraryId)}/duplicateClusters:stream${query}`,
       {
         method: 'GET',
         headers: {
@@ -214,8 +214,8 @@ export async function streamLibraryDuplicates(params: {
 
 /**
  * Streams per-cluster batch resolution progress over
- * `POST /api/libraries/:libraryId/duplicates/resolve-stream`, falling back cleanly
- * to `trpcVanilla.library.batchResolveDuplicates.mutate`.
+ * `POST /api/internal/libraries/:libraryId/duplicateClusters:batchResolveStream`, falling back cleanly
+ * to `trpcVanilla.duplicateClusters.resolve.mutate`.
  */
 export async function streamBatchDuplicateResolution(params: {
   libraryId: string;
@@ -230,7 +230,7 @@ export async function streamBatchDuplicateResolution(params: {
 
   const runTrpcFallback =
     async (): Promise<BatchResolveStreamCompletePayload> => {
-      return await trpcVanilla.library.batchResolveDuplicates.mutate({
+      return await trpcVanilla.duplicateClusters.resolve.mutate({
         libraryId,
         items,
       });
@@ -241,7 +241,7 @@ export async function streamBatchDuplicateResolution(params: {
   }
 
   const response = await fetchFn(
-    `/api/libraries/${encodeURIComponent(libraryId)}/duplicates/resolve-stream`,
+    `/api/internal/libraries/${encodeURIComponent(libraryId)}/duplicateClusters:batchResolveStream`,
     {
       method: 'POST',
       headers: {

@@ -9,5 +9,5 @@ export async function deleteBookAtomic(
   libraryId: string,
   bookId: string,
 ): Promise<void> {
-  await trpcVanilla.book.delete.mutate({libraryId, bookId});
+  await trpcVanilla.books.batchDelete.mutate({libraryId, bookIds: [bookId]});
 }

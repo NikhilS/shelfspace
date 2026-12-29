@@ -12,6 +12,8 @@ import {
   updateBook,
   updateBookStatus,
   recordReadSwipeReview,
+  batchUpdateReadingStates,
+  type BatchUpdatedReadingStateEntry,
   deleteBook,
   batchUpsert,
 } from './bookWriteService';
@@ -72,6 +74,8 @@ export {
   updateBook,
   updateBookStatus,
   recordReadSwipeReview,
+  batchUpdateReadingStates,
+  type BatchUpdatedReadingStateEntry,
   deleteBook,
   batchUpsert,
   assertSafeDocId,

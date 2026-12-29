@@ -11,12 +11,12 @@ import {
   signInViaEmulator,
 } from './emulatorHelpers';
 
-test.describe('Enrichment banner SSE -> syncChanges & Staging + OAuth S256 PKCE', () => {
+test.describe('Enrichment banner SSE -> books.sync & AIP v1 Staging + OAuth S256 PKCE', () => {
   test.beforeEach(async () => {
     await resetEmulators();
   });
 
-  test('enforces zero mount-time enrichment writes, then runs banner click -> SSE -> syncChanges live UI update', async ({
+  test('enforces zero mount-time enrichment writes, then runs banner click -> SSE -> books.sync live UI update', async ({
     page,
   }) => {
     await seedEmulatorUser({
@@ -51,18 +51,18 @@ test.describe('Enrichment banner SSE -> syncChanges & Staging + OAuth S256 PKCE'
 
     let startJobCalled = false;
     let sseStreamRequested = false;
-    let syncChangesRequested = false;
+    let syncRequested = false;
 
     page.on('request', req => {
       const url = req.url();
-      if (url.includes('enrichment.startJob')) {
+      if (url.includes('enrichmentJobs.create')) {
         startJobCalled = true;
       }
-      if (url.includes('/api/enrichment/stream')) {
+      if (url.includes('/enrichmentJobs:stream')) {
         sseStreamRequested = true;
       }
-      if (url.includes('book.syncChanges')) {
-        syncChangesRequested = true;
+      if (url.includes('books.sync')) {
+        syncRequested = true;
       }
     });
 
@@ -100,7 +100,7 @@ test.describe('Enrichment banner SSE -> syncChanges & Staging + OAuth S256 PKCE'
 
     expect(startJobCalled).toBe(true);
     expect(sseStreamRequested).toBe(true);
-    expect(syncChangesRequested).toBe(true);
+    expect(syncRequested).toBe(true);
     expect(await countLibraryJobs('lib-timeline-sse')).toBeGreaterThanOrEqual(
       1,
     );
@@ -151,7 +151,7 @@ test.describe('Enrichment banner SSE -> syncChanges & Staging + OAuth S256 PKCE'
       '/oauth/authorize?response_type=code' +
       `&client_id=${encodeURIComponent(clientId)}` +
       `&redirect_uri=${encodeURIComponent(redirectUri)}` +
-      `&scope=${encodeURIComponent('staging:write')}` +
+      `&scope=${encodeURIComponent('staging:read staging:write')}` +
       `&state=${encodeURIComponent(state)}` +
       `&code_challenge=${encodeURIComponent(codeChallenge)}` +
       '&code_challenge_method=S256';
@@ -199,19 +199,25 @@ test.describe('Enrichment banner SSE -> syncChanges & Staging + OAuth S256 PKCE'
     });
     expect(libsRes.status()).toBe(200);
     const libsBody = (await libsRes.json()) as {
-      libraries: Array<{id: string; name: string; role: string}>;
+      libraries: Array<{
+        name: string;
+        id: string;
+        displayName: string;
+        role: string;
+      }>;
     };
     expect(libsBody.libraries).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
+          name: 'libraries/lib-staging-e2e',
           id: 'lib-staging-e2e',
-          name: 'Sterling Place',
+          displayName: 'Sterling Place',
           role: 'owner',
         }),
       ]),
     );
 
-    // 4. Stage a book via POST /api/v1/libraries/:libraryId/staged-books & verify sourceExternalId idempotency
+    // 4. Stage a book via POST /api/v1/libraries/:libraryId/stagedBooks:batchCreate & verify sourceExternalId idempotency
     const stagePayload = {
       sourceLabel: 'Bookshop.org Order #E2E-101',
       autoEnrich: false,
@@ -226,7 +232,7 @@ test.describe('Enrichment banner SSE -> syncChanges & Staging + OAuth S256 PKCE'
     };
 
     const firstStageRes = await request.post(
-      `${origin}/api/v1/libraries/lib-staging-e2e/staged-books`,
+      `${origin}/api/v1/libraries/lib-staging-e2e/stagedBooks:batchCreate`,
       {
         headers: {Authorization: `Bearer ${tokenBody.access_token}`},
         data: stagePayload,
@@ -234,15 +240,18 @@ test.describe('Enrichment banner SSE -> syncChanges & Staging + OAuth S256 PKCE'
     );
     expect(firstStageRes.status()).toBe(201);
     const firstStageBody = (await firstStageRes.json()) as {
-      staged: Array<{id: string; title: string}>;
+      stagedBooks: Array<{name: string; id: string; title: string}>;
       deduplicatedCount: number;
       pendingStagedCount: number;
     };
-    expect(firstStageBody.staged).toHaveLength(1);
+    expect(firstStageBody.stagedBooks).toHaveLength(1);
+    expect(firstStageBody.stagedBooks[0]?.name).toMatch(
+      /^libraries\/lib-staging-e2e\/stagedBooks\//,
+    );
     expect(firstStageBody.pendingStagedCount).toBe(1);
 
     const replayStageRes = await request.post(
-      `${origin}/api/v1/libraries/lib-staging-e2e/staged-books`,
+      `${origin}/api/v1/libraries/lib-staging-e2e/stagedBooks:batchCreate`,
       {
         headers: {Authorization: `Bearer ${tokenBody.access_token}`},
         data: stagePayload,
@@ -250,7 +259,7 @@ test.describe('Enrichment banner SSE -> syncChanges & Staging + OAuth S256 PKCE'
     );
     expect(replayStageRes.status()).toBe(201);
     const replayStageBody = (await replayStageRes.json()) as {
-      staged: Array<{id: string}>;
+      stagedBooks: Array<{id: string}>;
       deduplicatedCount: number;
       pendingStagedCount: number;
     };

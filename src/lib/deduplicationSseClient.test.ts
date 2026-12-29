@@ -20,11 +20,11 @@ vi.mock('../firebase', () => ({
 
 vi.mock('./trpc', () => ({
   trpcVanilla: {
-    library: {
-      getDuplicates: {
+    duplicateClusters: {
+      getReport: {
         query: mockGetDuplicatesQuery,
       },
-      batchResolveDuplicates: {
+      resolve: {
         mutate: mockBatchResolveMutate,
       },
     },
@@ -103,7 +103,7 @@ describe('deduplicationSseClient', () => {
     });
 
     expect(capturedUrl).toBe(
-      '/api/libraries/lib-1/duplicates/stream?forceRefresh=true',
+      '/api/internal/libraries/lib-1/duplicateClusters:stream?forceRefresh=true',
     );
     expect(capturedInit?.method).toBe('GET');
     expect(capturedInit?.headers).toEqual({
@@ -119,7 +119,7 @@ describe('deduplicationSseClient', () => {
     expect(mockGetDuplicatesQuery).not.toHaveBeenCalled();
   });
 
-  it('falls back to trpcVanilla.library.getDuplicates.query on non-SSE responses and exits quietly on AbortSignal', async () => {
+  it('falls back to trpcVanilla.duplicateClusters.getReport.query on non-SSE responses and exits quietly on AbortSignal', async () => {
     const sampleReport = buildValidStoredDeduplicationReportFixture({
       libraryId: 'lib-fallback',
     });

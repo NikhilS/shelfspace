@@ -33,9 +33,9 @@ vi.mock('../../hooks/useAppPermissions', () => ({
 }));
 
 const mockInvalidateBookList = vi.fn();
+const mockSetBookListData = vi.fn();
 const mockInvalidateLibraryGet = vi.fn();
-const mockInvalidateGetShelf = vi.fn();
-const mockInvalidateUnreadBooks = vi.fn();
+const mockSetShelfData = vi.fn();
 
 const mockResetMetadata = vi
   .fn<
@@ -58,16 +58,20 @@ const mockResetMetadata = vi
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {list: {invalidate: mockInvalidateBookList}},
-      library: {get: {invalidate: mockInvalidateLibraryGet}},
-      readingTracker: {
-        getShelf: {invalidate: mockInvalidateGetShelf},
-        getUnreadLibraryBooks: {invalidate: mockInvalidateUnreadBooks},
+      books: {
+        list: {
+          invalidate: mockInvalidateBookList,
+          setData: mockSetBookListData,
+        },
+      },
+      libraries: {get: {invalidate: mockInvalidateLibraryGet}},
+      readingStates: {
+        list: {setData: mockSetShelfData},
       },
     }),
   },
   trpcVanilla: {
-    library: {
+    libraries: {
       resetMetadata: {
         mutate: vi.fn((input: {libraryId: string; metadataType: string}) =>
           mockResetMetadata(input),
@@ -153,8 +157,9 @@ describe('ResetMetadataSection', () => {
       });
       expect(toast.success).toHaveBeenCalledWith('Reset Genres across 1 book.');
     });
-    expect(mockInvalidateGetShelf).toHaveBeenCalledTimes(1);
-    expect(mockInvalidateUnreadBooks).toHaveBeenCalledTimes(1);
+    expect(mockSetBookListData).toHaveBeenCalledTimes(2);
+    expect(mockSetShelfData).toHaveBeenCalledTimes(1);
+    expect(mockInvalidateBookList).not.toHaveBeenCalled();
 
     const cachedBooks = selectLibraryBooks(
       useEntityCacheStore.getState(),

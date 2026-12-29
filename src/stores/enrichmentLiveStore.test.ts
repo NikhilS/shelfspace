@@ -359,4 +359,33 @@ describe('Suite 6b — Client EnrichmentLiveStore SSE Multiplexing, Reconnect & 
     release();
     store.resetForTesting();
   });
+
+  it('skips bootstrap fetchJobStatus when knownActiveJobId is explicitly null and probes immediately when non-null', async () => {
+    const transport: EnrichmentLiveStoreTransport = {
+      fetchJobStatus: vi.fn().mockResolvedValue(null),
+      startJobRpc: vi.fn(),
+      triggerRpc: vi.fn(),
+      cancelJobRpc: vi.fn(),
+      openSseStream: vi.fn(),
+      drainDeltas: vi
+        .fn()
+        .mockResolvedValue({highestCursorMs: 0, syncedCount: 0}),
+    };
+
+    const store = new EnrichmentLiveStore(transport);
+    const releaseIdle = store.retainLibrary('lib-idle', null, {
+      knownActiveJobId: null,
+    });
+    await Promise.resolve();
+    expect(transport.fetchJobStatus).not.toHaveBeenCalled();
+    releaseIdle();
+
+    const releaseActive = store.retainLibrary('lib-running', null, {
+      knownActiveJobId: 'job-running-1',
+    });
+    await Promise.resolve();
+    expect(transport.fetchJobStatus).toHaveBeenCalledWith('lib-running');
+    releaseActive();
+    store.resetForTesting();
+  });
 });

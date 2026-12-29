@@ -27,28 +27,24 @@ vi.mock('../../hooks/useAppPermissions', () => ({
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      auth: {
-        listWaitlist: {invalidate: mockInvalidate},
-        listAllowlist: {invalidate: mockInvalidate},
+      waitlist: {
+        list: {invalidate: mockInvalidate},
       },
-      library: {
-        getCollaborators: {invalidate: mockInvalidate},
+      allowlist: {
+        list: {invalidate: mockInvalidate},
       },
-    }),
-    useContext: () => ({
-      auth: {
-        listWaitlist: {invalidate: mockInvalidate},
-        listAllowlist: {invalidate: mockInvalidate},
+      users: {
+        getMe: {invalidate: mockInvalidate},
       },
-      library: {
-        getCollaborators: {invalidate: mockInvalidate},
+      collaborators: {
+        list: {invalidate: mockInvalidate},
       },
     }),
-    auth: {
-      listAllowlist: {
+    allowlist: {
+      list: {
         useQuery: () => ({
           data: {
-            users: [
+            entries: [
               {email: 'admin@bookish.internal', role: 'admin'},
               {email: 'reader@example.com', role: 'user'},
             ],
@@ -56,7 +52,30 @@ vi.mock('../../lib/trpc', () => ({
           isLoading: false,
         }),
       },
-      listWaitlist: {
+      upsert: {
+        useMutation: (opts?: {onSuccess?: () => void}) => ({
+          mutateAsync: async (vars: {
+            email: string;
+            role?: string;
+            hasAiPlan?: boolean;
+            updateMask?: string[];
+          }) => {
+            mockAddAllowlistMutateAsync(vars);
+            opts?.onSuccess?.();
+            return {success: true};
+          },
+          isPending: false,
+        }),
+      },
+      delete: {
+        useMutation: () => ({
+          mutateAsync: vi.fn(),
+          isPending: false,
+        }),
+      },
+    },
+    waitlist: {
+      list: {
         useQuery: () => ({
           data: {
             entries: [
@@ -75,7 +94,7 @@ vi.mock('../../lib/trpc', () => ({
           refetch: vi.fn(),
         }),
       },
-      reviewWaitlistEntry: {
+      review: {
         useMutation: (opts?: {
           onSuccess?: (
             res: unknown,
@@ -91,32 +110,6 @@ vi.mock('../../lib/trpc', () => ({
             opts?.onSuccess?.({success: true}, vars);
             return {success: true};
           },
-          isPending: false,
-        }),
-      },
-      addAllowlistUser: {
-        useMutation: (opts?: {onSuccess?: () => void}) => ({
-          mutateAsync: async (vars: {
-            email: string;
-            role?: string;
-            hasAiPlan?: boolean;
-          }) => {
-            mockAddAllowlistMutateAsync(vars);
-            opts?.onSuccess?.();
-            return {success: true};
-          },
-          isPending: false,
-        }),
-      },
-      removeAllowlistUser: {
-        useMutation: () => ({
-          mutateAsync: vi.fn(),
-          isPending: false,
-        }),
-      },
-      updateAllowlistAiPlan: {
-        useMutation: () => ({
-          mutateAsync: vi.fn(),
           isPending: false,
         }),
       },

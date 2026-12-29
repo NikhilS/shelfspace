@@ -4,12 +4,11 @@ import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {ReadSwipeView} from './ReadSwipeView';
 import type {Book} from '../types';
 
-const mockUpdateStatusMutate = vi.fn().mockResolvedValue({success: true});
-const mockRecordReviewMutate = vi.fn().mockResolvedValue({
+const mockUpsertReadingStateMutate = vi.fn().mockResolvedValue({
   success: true,
   reviewedAt: '2026-10-24T12:00:00.000Z',
 });
-const mockGetDetailsChunkMutate = vi.fn().mockResolvedValue({details: {}});
+const mockBatchGetDetailsQuery = vi.fn().mockResolvedValue({details: {}});
 const mockSetListData = vi.fn();
 const mockSetGetData = vi.fn();
 const mockInvalidateShelf = vi.fn();
@@ -32,28 +31,26 @@ vi.mock('../hooks/useLibraryData', () => ({
 vi.mock('../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         list: {setData: mockSetListData},
-        get: {setData: mockSetGetData},
+        get: {setData: mockSetGetData, getData: vi.fn()},
       },
-      readingTracker: {
-        getShelf: {invalidate: mockInvalidateShelf},
+      readingStates: {
+        list: {invalidate: mockInvalidateShelf},
       },
     }),
   },
   trpcVanilla: {
-    book: {
-      updateStatus: {
+    readingStates: {
+      upsert: {
         mutate: (...args: unknown[]): unknown =>
-          mockUpdateStatusMutate(...args),
+          mockUpsertReadingStateMutate(...args),
       },
-      recordReadSwipeReview: {
-        mutate: (...args: unknown[]): unknown =>
-          mockRecordReviewMutate(...args),
-      },
-      getBookDetailsChunk: {
-        mutate: (...args: unknown[]): unknown =>
-          mockGetDetailsChunkMutate(...args),
+    },
+    books: {
+      batchGetDetails: {
+        query: (...args: unknown[]): unknown =>
+          mockBatchGetDetailsQuery(...args),
       },
     },
   },
@@ -150,15 +147,15 @@ describe('ReadSwipeView', () => {
     fireEvent.keyDown(window, {key: 'ArrowRight'});
 
     await waitFor(() => {
-      expect(mockUpdateStatusMutate).toHaveBeenCalledTimes(1);
+      expect(mockUpsertReadingStateMutate).toHaveBeenCalledTimes(1);
     });
 
-    expect(mockUpdateStatusMutate).toHaveBeenCalledWith(
+    expect(mockUpsertReadingStateMutate).toHaveBeenCalledWith(
       expect.objectContaining({
         libraryId: 'lib-1',
         status: 'finished',
         readMarker: 'bulk',
-        recordReadStatusReview: true,
+        recordSwipeReview: true,
       }),
     );
 
@@ -183,12 +180,12 @@ describe('ReadSwipeView', () => {
     fireEvent.click(screen.getByTestId('undo-swipe-button'));
 
     await waitFor(() => {
-      expect(mockUpdateStatusMutate).toHaveBeenCalledTimes(2);
+      expect(mockUpsertReadingStateMutate).toHaveBeenCalledTimes(2);
     });
-    expect(mockUpdateStatusMutate).toHaveBeenLastCalledWith(
+    expect(mockUpsertReadingStateMutate).toHaveBeenLastCalledWith(
       expect.objectContaining({
         libraryId: 'lib-1',
-        reviewedAtOverride: null,
+        swipeReviewedAt: null,
       }),
     );
     await waitFor(() => {
@@ -211,15 +208,18 @@ describe('ReadSwipeView', () => {
 
     fireEvent.keyDown(window, {key: 'ArrowLeft'});
 
-    expect(mockUpdateStatusMutate).not.toHaveBeenCalled();
     await waitFor(() => {
-      expect(mockRecordReviewMutate).toHaveBeenCalledTimes(1);
+      expect(mockUpsertReadingStateMutate).toHaveBeenCalledTimes(1);
     });
-    expect(mockRecordReviewMutate).toHaveBeenCalledWith(
+    expect(mockUpsertReadingStateMutate).toHaveBeenCalledWith(
       expect.objectContaining({
         libraryId: 'lib-1',
       }),
     );
+    expect(
+      (mockUpsertReadingStateMutate.mock.calls[0]?.[0] as {status?: unknown})
+        ?.status,
+    ).toBeUndefined();
     expect(screen.getByTestId('skip-confirmation-banner')).toHaveTextContent(
       /Set .* aside for later/i,
     );
@@ -237,12 +237,12 @@ describe('ReadSwipeView', () => {
     fireEvent.click(screen.getByTestId('undo-swipe-button'));
 
     await waitFor(() => {
-      expect(mockRecordReviewMutate).toHaveBeenCalledTimes(2);
+      expect(mockUpsertReadingStateMutate).toHaveBeenCalledTimes(2);
     });
-    expect(mockRecordReviewMutate).toHaveBeenLastCalledWith(
+    expect(mockUpsertReadingStateMutate).toHaveBeenLastCalledWith(
       expect.objectContaining({
         libraryId: 'lib-1',
-        reviewedAt: null,
+        swipeReviewedAt: null,
       }),
     );
     expect(screen.getByTestId('swipe-session-stats')).toHaveTextContent(
@@ -312,11 +312,11 @@ describe('ReadSwipeView', () => {
     fireEvent.click(screen.getByTestId('swipe-action-want-to-read'));
 
     await waitFor(() => {
-      expect(mockUpdateStatusMutate).toHaveBeenCalledWith(
+      expect(mockUpsertReadingStateMutate).toHaveBeenCalledWith(
         expect.objectContaining({
           libraryId: 'lib-1',
           status: 'want_to_read',
-          recordReadStatusReview: true,
+          recordSwipeReview: true,
         }),
       );
     });
@@ -327,23 +327,23 @@ describe('ReadSwipeView', () => {
     // Undo Want to Read
     fireEvent.click(screen.getByTestId('undo-swipe-button'));
     await waitFor(() => {
-      expect(mockUpdateStatusMutate).toHaveBeenCalledTimes(2);
+      expect(mockUpsertReadingStateMutate).toHaveBeenCalledTimes(2);
     });
 
     // Click Not Yet button
     fireEvent.click(screen.getByTestId('swipe-action-skip'));
     await waitFor(() => {
-      expect(mockRecordReviewMutate).toHaveBeenCalledTimes(1);
+      expect(mockUpsertReadingStateMutate).toHaveBeenCalledTimes(3);
     });
 
     // Click I've Read It button on the next book
     fireEvent.click(screen.getByTestId('swipe-action-read'));
     await waitFor(() => {
-      expect(mockUpdateStatusMutate).toHaveBeenLastCalledWith(
+      expect(mockUpsertReadingStateMutate).toHaveBeenLastCalledWith(
         expect.objectContaining({
           libraryId: 'lib-1',
           status: 'finished',
-          recordReadStatusReview: true,
+          recordSwipeReview: true,
         }),
       );
     });

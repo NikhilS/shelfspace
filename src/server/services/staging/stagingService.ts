@@ -1,9 +1,16 @@
 import {TRPCError} from '@trpc/server';
+import {
+  applyUpdateMask,
+  decodeOffsetPageToken,
+  encodeOffsetPageToken,
+} from '../../../schemas/aip';
 import {validateIncomingApiData} from '../../../schemas/common';
 import {
+  batchUpdateStagedBooksInputSchema,
   listStagedBooksInputSchema,
   stageBooksInputSchema,
   updateStagedBookInputSchema,
+  type BatchUpdateStagedBooksInput,
   type ListStagedBooksInput,
   type StageBooksInput,
   type StoredStagedBookDoc,
@@ -28,6 +35,7 @@ import {
   loadStagedDocsByExternalIds,
   loadTargetedLiveBookCandidates,
   type ApproveStagedBooksResult,
+  type BatchUpdateStagedBooksResult,
   type ClearResolvedStagedBooksResult,
   type ListStagedBooksResult,
   type RejectStagedBooksResult,
@@ -370,7 +378,7 @@ export async function listStagedBooks(
       libRef.get(),
       loadLibraryDuplicatePool(db, libraryId, undefined, {
         statusFilter: input.status,
-        resolvedLimit: input.limit,
+        resolvedLimit: 500,
       }),
     ]);
 
@@ -436,10 +444,28 @@ export async function listStagedBooks(
         ? refreshedDocs
         : refreshedDocs.filter(d => d.status === input.status);
 
+    const decodedOffset = input.pageToken
+      ? decodeOffsetPageToken(input.pageToken)
+      : 0;
+    if (decodedOffset === null) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'Invalid pageToken',
+      });
+    }
+    const startOffset = decodedOffset;
+    const pageItems = filtered.slice(startOffset, startOffset + input.pageSize);
+    const nextOffset = startOffset + pageItems.length;
+    const nextPageToken =
+      nextOffset < filtered.length
+        ? encodeOffsetPageToken(nextOffset)
+        : undefined;
+
     return {
-      items: filtered.slice(0, input.limit),
+      items: pageItems,
       counts,
       pendingStagedCount: counts.pending,
+      ...(nextPageToken ? {nextPageToken} : {}),
     };
   } catch (err: unknown) {
     if (err instanceof TRPCError) {
@@ -576,12 +602,128 @@ export async function updateStagedBook(
   }
 }
 
+/**
+ * AIP-234 unified batch update for staged book drafts (`stagedBooks.batchUpdate`):
+ * supports status transitions (`'rejected'` / `'pending'`) and masked field edits in one RPC.
+ */
+export async function batchUpdateStagedBooks(
+  userId: string,
+  rawInput: BatchUpdateStagedBooksInput,
+): Promise<BatchUpdateStagedBooksResult> {
+  const input = validateIncomingApiData(
+    batchUpdateStagedBooksInputSchema,
+    rawInput,
+    {
+      entity: 'BatchUpdateStagedBooksInput',
+      operation: 'update',
+    },
+  );
+  const libraryId = assertNonVirtualLibrary(input.libraryId);
+
+  const rejectIds: string[] = [];
+  const restoreIds: string[] = [];
+  const fieldEditItems: Array<{
+    stagedBookId: string;
+    updates: NonNullable<(typeof input.items)[number]['updates']>;
+  }> = [];
+
+  for (const item of input.items) {
+    if (item.updates) {
+      const masked = applyUpdateMask(item.updates, item.updateMask);
+      if (item.status === 'pending') {
+        restoreIds.push(item.stagedBookId);
+      }
+      fieldEditItems.push({
+        stagedBookId: item.stagedBookId,
+        updates: masked,
+      });
+      if (item.status === 'rejected') {
+        rejectIds.push(item.stagedBookId);
+      }
+    } else if (item.status === 'rejected') {
+      rejectIds.push(item.stagedBookId);
+    } else if (item.status === 'pending') {
+      restoreIds.push(item.stagedBookId);
+    }
+  }
+
+  let latestPendingCount: number | undefined;
+  if (restoreIds.length > 0) {
+    const res = await restoreStagedBooks({
+      libraryId,
+      stagedBookIds: Array.from(new Set(restoreIds)),
+    });
+    latestPendingCount = res.pendingStagedCount;
+  }
+
+  const editedById = new Map<string, StoredStagedBookDoc>();
+  for (const edit of fieldEditItems) {
+    const res = await updateStagedBook({
+      libraryId,
+      stagedBookId: edit.stagedBookId,
+      updates: edit.updates,
+    });
+    editedById.set(edit.stagedBookId, res.stagedBook);
+  }
+
+  if (rejectIds.length > 0) {
+    const res = await rejectStagedBooks(userId, {
+      libraryId,
+      stagedBookIds: Array.from(new Set(rejectIds)),
+    });
+    latestPendingCount = res.pendingStagedCount;
+    editedById.clear();
+  }
+
+  const db = getAdminDb();
+  const stagedCol = db
+    .collection('libraries')
+    .doc(libraryId)
+    .collection('stagedBooks');
+  const uniqueTargetIds = Array.from(
+    new Set(
+      input.items.map(i => assertSafeDocId(i.stagedBookId, 'stagedBookId')),
+    ),
+  );
+  const missingIds = uniqueTargetIds.filter(id => !editedById.has(id));
+  if (missingIds.length > 0) {
+    const snaps = await db.getAll(...missingIds.map(id => stagedCol.doc(id)));
+    for (const snap of snaps) {
+      if (snap?.exists) {
+        editedById.set(
+          snap.id,
+          stagedBookDocConverter.fromFirestore(
+            snap.id,
+            snap.data() || {},
+            `/libraries/${libraryId}/stagedBooks/${snap.id}`,
+          ),
+        );
+      }
+    }
+  }
+
+  const pendingStagedCount =
+    latestPendingCount !== undefined
+      ? latestPendingCount
+      : await countPendingStagedBooks(db, libraryId);
+
+  const stagedBooks = uniqueTargetIds
+    .map(id => editedById.get(id))
+    .filter((doc): doc is StoredStagedBookDoc => Boolean(doc));
+
+  return {
+    stagedBooks,
+    pendingStagedCount,
+  };
+}
+
 export {
   approveStagedBooks,
   clearResolvedStagedBooks,
   rejectStagedBooks,
   restoreStagedBooks,
   type ApproveStagedBooksResult,
+  type BatchUpdateStagedBooksResult,
   type ClearResolvedStagedBooksResult,
   type ListStagedBooksResult,
   type RejectStagedBooksResult,

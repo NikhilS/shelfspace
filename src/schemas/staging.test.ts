@@ -1,12 +1,12 @@
 import {describe, expect, it} from 'vitest';
 import {
-  approveStagedBooksInputSchema,
+  batchApproveStagedBooksInputSchema,
+  batchCreateStagedBooksInputSchema,
+  batchUpdateStagedBooksInputSchema,
   listStagedBooksInputSchema,
-  rejectStagedBooksInputSchema,
+  purgeStagedBooksInputSchema,
   stageBookInputItemSchema,
-  stageBooksInputSchema,
   storedStagedBookDocSchema,
-  updateStagedBookInputSchema,
 } from './staging';
 
 describe('staging Zod schemas', () => {
@@ -89,8 +89,8 @@ describe('staging Zod schemas', () => {
     ).toBe(false);
   });
 
-  it('enforces batch size limits and defaults across staging RPC inputs', () => {
-    const parsedStage = stageBooksInputSchema.parse({
+  it('enforces batch size limits and defaults across AIP staging RPC inputs', () => {
+    const parsedStage = batchCreateStagedBooksInputSchema.parse({
       libraryId: 'lib-1',
       books: [
         {title: 'The Left Hand of Darkness', author: 'Ursula K. Le Guin'},
@@ -100,7 +100,7 @@ describe('staging Zod schemas', () => {
     expect(parsedStage.autoEnrich).toBe(true);
 
     expect(
-      stageBooksInputSchema.safeParse({
+      batchCreateStagedBooksInputSchema.safeParse({
         libraryId: 'lib-1',
         books: [],
       }).success,
@@ -108,28 +108,43 @@ describe('staging Zod schemas', () => {
 
     const parsedList = listStagedBooksInputSchema.parse({libraryId: 'lib-1'});
     expect(parsedList.status).toBe('all');
-    expect(parsedList.limit).toBe(250);
+    expect(parsedList.pageSize).toBe(250);
 
     expect(
-      updateStagedBookInputSchema.safeParse({
+      batchUpdateStagedBooksInputSchema.safeParse({
         libraryId: 'lib-1',
-        stagedBookId: 'staged-1',
-        updates: {title: 'Updated Title', pageCount: 312},
+        items: [
+          {
+            stagedBookId: 'staged-1',
+            updates: {title: 'Updated Title', pageCount: 312},
+            updateMask: ['title', 'pageCount'],
+          },
+          {
+            stagedBookId: 'staged-2',
+            status: 'rejected',
+          },
+        ],
       }).success,
     ).toBe(true);
 
     expect(
-      approveStagedBooksInputSchema.safeParse({
+      batchUpdateStagedBooksInputSchema.safeParse({
+        libraryId: 'lib-1',
+        items: [{stagedBookId: 'staged-empty'}],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      batchApproveStagedBooksInputSchema.safeParse({
         libraryId: 'lib-1',
         stagedBookIds: ['staged-1', 'staged-2'],
       }).success,
     ).toBe(true);
 
     expect(
-      rejectStagedBooksInputSchema.safeParse({
+      purgeStagedBooksInputSchema.safeParse({
         libraryId: 'lib-1',
-        stagedBookIds: [],
       }).success,
-    ).toBe(false);
+    ).toBe(true);
   });
 });

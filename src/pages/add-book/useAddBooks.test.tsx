@@ -52,7 +52,7 @@ vi.mock('../../lib/reading-status-cache', () => ({
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      staging: {
+      stagedBooks: {
         list: {
           invalidate: vi.fn(),
         },
@@ -60,18 +60,18 @@ vi.mock('../../lib/trpc', () => ({
     }),
   },
   trpcVanilla: {
-    book: {
-      batchUpsert: {
+    books: {
+      batchCreate: {
         mutate: (...args: unknown[]) => mockBatchUpsertMutate(...args),
       },
     },
-    staging: {
-      stageBooks: {
+    stagedBooks: {
+      batchCreate: {
         mutate: (...args: unknown[]) => mockStageBooksMutate(...args),
       },
     },
-    readingTracker: {
-      trackBook: {
+    readingStates: {
+      upsert: {
         mutate: (...args: unknown[]) => mockTrackBookMutate(...args),
       },
     },
@@ -89,11 +89,8 @@ describe('useAddBooks', () => {
       'https://storage.example.com/covers/uploaded.jpg',
     );
     mockBatchUpsertMutate.mockResolvedValue({
-      success: true,
-      count: 1,
-      added: 1,
-      updated: 0,
-      deleted: 0,
+      books: [],
+      addedCount: 1,
     });
   });
 
@@ -148,22 +145,17 @@ describe('useAddBooks', () => {
     const payload = mockBatchUpsertMutate.mock.calls[0]?.[0] as {
       libraryId: string;
       enrichOnCreate: boolean;
-      operations: Array<{
-        type: string;
-        data: Record<string, unknown>;
-      }>;
+      books: Array<Record<string, unknown>>;
     };
     expect(payload.libraryId).toBe('lib-1');
     expect(payload.enrichOnCreate).toBe(true);
-    expect(payload.operations).toHaveLength(2);
-    expect(payload.operations[0]?.type).toBe('create');
-    expect(payload.operations[0]?.data).toMatchObject({
+    expect(payload.books).toHaveLength(2);
+    expect(payload.books[0]).toMatchObject({
       title: 'Dune',
       coverUrl: 'https://storage.example.com/covers/uploaded.jpg',
       ownershipStatus: 'owned',
     });
-    expect(payload.operations[1]?.type).toBe('create');
-    expect(payload.operations[1]?.data).toMatchObject({
+    expect(payload.books[1]).toMatchObject({
       title: 'Piranesi',
       coverUrl: 'https://cdn.example.com/piranesi.jpg',
       ownershipStatus: 'owned',
@@ -192,11 +184,11 @@ describe('useAddBooks', () => {
     expect(mockBatchUpsertMutate).toHaveBeenCalledTimes(1);
     const payload = mockBatchUpsertMutate.mock.calls[0]?.[0] as {
       libraryId: string;
-      operations: Array<{data: Record<string, unknown>}>;
+      books: Array<Record<string, unknown>>;
     };
     expect(payload.libraryId).toBe('virtual_user-1');
-    expect(payload.operations).toHaveLength(1);
-    expect(payload.operations[0]?.data).toMatchObject({
+    expect(payload.books).toHaveLength(1);
+    expect(payload.books[0]).toMatchObject({
       ownershipStatus: 'unowned',
       readingStatus: 'want_to_read',
     });
@@ -229,7 +221,7 @@ describe('useAddBooks', () => {
 
   it('routes destination="staging" additions to staging.stageBooks with uploaded covers, note, and pending count sync', async () => {
     mockStageBooksMutate.mockResolvedValueOnce({
-      staged: [{id: 'st-1', title: 'Invisible Cities'}],
+      stagedBooks: [{id: 'st-1', title: 'Invisible Cities'}],
       deduplicatedCount: 0,
       pendingStagedCount: 4,
     });
@@ -309,7 +301,6 @@ describe('useAddBooks', () => {
 
     expect(mockApplyOptimisticPatch).toHaveBeenCalledTimes(1);
     expect(mockTrackBookMutate).toHaveBeenCalledWith({
-      source: 'library',
       libraryId: 'lib-home',
       bookId: 'book-42',
       status: 'reading',
@@ -350,9 +341,9 @@ describe('useAddBooks', () => {
     });
 
     const payload = mockBatchUpsertMutate.mock.calls[0]?.[0] as {
-      operations: Array<{data: Record<string, unknown>}>;
+      books: Array<Record<string, unknown>>;
     };
-    expect(payload.operations[0]?.data).toMatchObject({
+    expect(payload.books[0]).toMatchObject({
       readingStatus: 'finished',
       readMarker: 'bulk',
     });

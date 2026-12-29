@@ -7,6 +7,7 @@ import type {
 } from '../schemas/enrichmentJob';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
 import type {Book, EnrichmentKind} from '../types';
+import {encodeBooksSyncToken} from './aipTokens';
 import {emitDiagnosticsEvent, isDiagnosticsSinkActive} from './diagnosticsSink';
 import {
   applySyncChangesDeltaDetailed,
@@ -217,9 +218,9 @@ export function applyBookPatchesToCaches(
   }
 
   const fullUtils = utils as ReturnType<typeof trpc.useUtils> | null;
-  if (fullUtils?.book?.list?.setData) {
+  if (fullUtils?.books?.list?.setData) {
     const patchesById = new Map(validPatches.map(r => [r.id, r]));
-    fullUtils.book.list.setData({libraryId: targetLibId}, old => {
+    fullUtils.books.list.setData({libraryId: targetLibId}, old => {
       if (!old || !Array.isArray(old.books)) {
         return old;
       }
@@ -234,9 +235,9 @@ export function applyBookPatchesToCaches(
       };
     });
 
-    if (fullUtils.book.get?.setData) {
+    if (fullUtils.books.get?.setData) {
       for (const patch of validPatches) {
-        fullUtils.book.get.setData(
+        fullUtils.books.get.setData(
           {libraryId: targetLibId, bookId: patch.id},
           old =>
             old
@@ -283,19 +284,18 @@ export async function drainSyncChangesPages(params: {
   } = params;
 
   const fullUtils = utils as ReturnType<typeof trpc.useUtils> | null;
-  const syncQuery = trpcVanilla.book?.syncChanges?.query;
+  const syncQuery = trpcVanilla.books?.sync?.query;
   if (typeof syncQuery !== 'function') {
     if (fallbackInvalidateOnFailure) {
-      await fullUtils?.book?.list?.invalidate?.({libraryId: targetLibId});
+      await fullUtils?.books?.list?.invalidate?.({libraryId: targetLibId});
     }
     return {ok: false, highestCursorMs: lastDeltaSyncMs, reconciledHero: false};
   }
 
-  let cursorMs = Math.max(0, lastDeltaSyncMs - Math.max(0, cursorOverlapMs));
-  let exactCursor = false;
-  let cursorDocId: string | undefined;
-  let cursorUpdatedAtSeconds: number | undefined;
-  let cursorUpdatedAtNanos: number | undefined;
+  const initialSyncToken = encodeBooksSyncToken({
+    sinceMs: Math.max(0, lastDeltaSyncMs - Math.max(0, cursorOverlapMs)),
+  });
+  let activePageToken: string | undefined;
   let highestCursorMs = lastDeltaSyncMs;
   let shouldReconcileHero = false;
 
@@ -306,14 +306,10 @@ export async function drainSyncChangesPages(params: {
       }
       const delta = await syncQuery({
         libraryId: targetLibId,
-        sinceUpdatedAtMs: cursorMs,
+        ...(activePageToken
+          ? {pageToken: activePageToken}
+          : {syncToken: initialSyncToken}),
         ...(knownCount !== undefined && page === 0 ? {knownCount} : {}),
-        ...(exactCursor ? {exactCursor: true} : {}),
-        ...(cursorDocId ? {cursorDocId} : {}),
-        ...(cursorUpdatedAtSeconds !== undefined
-          ? {cursorUpdatedAtSeconds}
-          : {}),
-        ...(cursorUpdatedAtNanos !== undefined ? {cursorUpdatedAtNanos} : {}),
       });
       if (!delta || !isStillActiveLibrary()) {
         return {ok: false, highestCursorMs, reconciledHero: false};
@@ -324,32 +320,22 @@ export async function drainSyncChangesPages(params: {
         shouldReconcileHero = true;
       }
 
-      const returnedCursor =
-        typeof delta.nextCursorMs === 'number' && delta.nextCursorMs > 0
-          ? delta.nextCursorMs
-          : typeof delta.syncCursorMs === 'number' && delta.syncCursorMs > 0
-            ? delta.syncCursorMs
-            : 0;
-      if (returnedCursor > highestCursorMs) {
-        highestCursorMs = returnedCursor;
+      if (
+        typeof delta.syncCursorMs === 'number' &&
+        delta.syncCursorMs > highestCursorMs
+      ) {
+        highestCursorMs = delta.syncCursorMs;
       }
 
-      if (
-        delta.hasMore === true &&
-        (delta.nextCursorDocId || returnedCursor > 0)
-      ) {
-        cursorMs = returnedCursor > 0 ? returnedCursor : cursorMs;
-        exactCursor = true;
-        cursorDocId = delta.nextCursorDocId;
-        cursorUpdatedAtSeconds = delta.nextCursorSeconds;
-        cursorUpdatedAtNanos = delta.nextCursorNanos;
+      if (delta.nextPageToken) {
+        activePageToken = delta.nextPageToken;
         continue;
       }
       break;
     }
 
     let reconciledHero = false;
-    const libraryGetQuery = trpcVanilla.library?.get?.query;
+    const libraryGetQuery = trpcVanilla.libraries?.get?.query;
     if (
       shouldReconcileHero &&
       isStillActiveLibrary() &&
@@ -366,7 +352,7 @@ export async function drainSyncChangesPages(params: {
     return {ok: true, highestCursorMs, reconciledHero};
   } catch {
     if (fallbackInvalidateOnFailure) {
-      void fullUtils?.book?.list?.invalidate?.({libraryId: targetLibId});
+      void fullUtils?.books?.list?.invalidate?.({libraryId: targetLibId});
     }
     return {ok: false, highestCursorMs: lastDeltaSyncMs, reconciledHero: false};
   }
@@ -409,7 +395,7 @@ export async function openEnrichmentSseStream(params: {
     return {reachedTerminal: false, shouldRetry: false};
   }
 
-  const url = `/api/enrichment/stream?libraryId=${encodeURIComponent(libraryId)}`;
+  const url = `/api/internal/libraries/${encodeURIComponent(libraryId)}/enrichmentJobs:stream`;
   const response = await fetchFn(url, {
     method: 'GET',
     headers: {

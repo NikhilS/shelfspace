@@ -1,6 +1,14 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {renderHook} from '@testing-library/react';
-import {useAppPermissions} from './useAppPermissions';
+import {
+  readAuthShellSnapshot,
+  writeAuthShellPermissions,
+  writeAuthShellSnapshot,
+} from '../lib/authTokenCache';
+import {
+  clearCachedAppPermissions,
+  useAppPermissions,
+} from './useAppPermissions';
 
 const mockUseAuth = vi.fn<() => unknown>();
 const mockGetPermissionsUseQuery = vi.fn<(...args: unknown[]) => unknown>();
@@ -11,8 +19,8 @@ vi.mock('../stores/authStore', () => ({
 
 vi.mock('../lib/trpc', () => ({
   trpc: {
-    auth: {
-      getPermissions: {
+    users: {
+      getMe: {
         useQuery: (...args: unknown[]) => mockGetPermissionsUseQuery(...args),
       },
     },
@@ -23,6 +31,7 @@ describe('useAppPermissions auth gating, localStorage caching, and server-author
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
+    clearCachedAppPermissions();
     mockGetPermissionsUseQuery.mockReturnValue({
       data: undefined,
       isLoading: false,
@@ -30,10 +39,24 @@ describe('useAppPermissions auth gating, localStorage caching, and server-author
     });
   });
 
-  it('pauses permissions query during optimistic shell and hydrates from cached localStorage', () => {
+  it('pauses permissions query during optimistic shell, hydrates from AuthShellSnapshot, and purges legacy standalone keys', () => {
     window.localStorage.setItem(
       'bookish_app_permissions_reader@example.com',
-      JSON.stringify({isAppAllowed: true, isAdmin: false, hasAiPlan: true}),
+      JSON.stringify({isAppAllowed: true, isAdmin: false, hasAiPlan: false}),
+    );
+    writeAuthShellSnapshot({
+      uid: 'u1',
+      email: 'reader@example.com',
+      emailVerified: true,
+    });
+    writeAuthShellPermissions(
+      {uid: 'u1', email: 'reader@example.com'},
+      {
+        isAppAllowed: true,
+        isAdmin: false,
+        hasAiPlan: true,
+        updatedAtMs: 1_700_000_000_000,
+      },
     );
     mockUseAuth.mockReturnValue({
       user: {uid: 'u1', email: 'Reader@Example.com'},
@@ -51,6 +74,10 @@ describe('useAppPermissions auth gating, localStorage caching, and server-author
     expect(result.current.hasAiPlan).toBe(true);
     expect(result.current.isAdmin).toBe(false);
     expect(result.current.isLoadingPermissions).toBe(false);
+    // Legacy standalone localStorage key is purged automatically on mount
+    expect(
+      window.localStorage.getItem('bookish_app_permissions_reader@example.com'),
+    ).toBeNull();
   });
 
   it('reports isLoadingPermissions while in optimistic shell without cached permissions', () => {
@@ -121,34 +148,33 @@ describe('useAppPermissions auth gating, localStorage caching, and server-author
     expect(result.current.isAdmin).toBe(true);
     // Admins automatically receive AI plan privileges
     expect(result.current.hasAiPlan).toBe(true);
-    const stored = JSON.parse(
-      window.localStorage.getItem(
-        'bookish_app_permissions_editor@example.com',
-      ) || '{}',
-    ) as {
-      isAppAllowed?: boolean;
-      isAdmin?: boolean;
-      hasAiPlan?: boolean;
-      updatedAtMs?: number;
-    };
+    const stored = readAuthShellSnapshot()?.permissions;
     expect(stored).toMatchObject({
       isAppAllowed: true,
       isAdmin: true,
       hasAiPlan: true,
     });
-    expect(typeof stored.updatedAtMs).toBe('number');
+    expect(typeof stored?.updatedAtMs).toBe('number');
+
+    clearCachedAppPermissions();
+    expect(readAuthShellSnapshot()?.permissions).toBeUndefined();
   });
 
-  it('does not overwrite stale localStorage updatedAtMs from initialData before a fresh server fetch completes', () => {
+  it('does not overwrite stale AuthShellSnapshot updatedAtMs from initialData before a fresh server fetch completes', () => {
     const staleTimestamp = 1_700_000_000_000;
-    window.localStorage.setItem(
-      'bookish_app_permissions_stale@example.com',
-      JSON.stringify({
+    writeAuthShellSnapshot({
+      uid: 'u3',
+      email: 'stale@example.com',
+      emailVerified: true,
+    });
+    writeAuthShellPermissions(
+      {uid: 'u3', email: 'stale@example.com'},
+      {
         isAppAllowed: true,
         isAdmin: false,
         hasAiPlan: false,
         updatedAtMs: staleTimestamp,
-      }),
+      },
     );
     mockUseAuth.mockReturnValue({
       user: {uid: 'u3', email: 'stale@example.com'},
@@ -171,12 +197,9 @@ describe('useAppPermissions auth gating, localStorage caching, and server-author
 
     renderHook(() => useAppPermissions());
 
-    const stored = JSON.parse(
-      window.localStorage.getItem(
-        'bookish_app_permissions_stale@example.com',
-      ) || '{}',
-    ) as {updatedAtMs?: number};
-    expect(stored.updatedAtMs).toBe(staleTimestamp);
+    expect(readAuthShellSnapshot()?.permissions?.updatedAtMs).toBe(
+      staleTimestamp,
+    );
   });
 
   it('surfaces isPermissionsError when cold-cache allowlist query fails transiently (503)', () => {
@@ -196,5 +219,54 @@ describe('useAppPermissions auth gating, localStorage caching, and server-author
     const {result} = renderHook(() => useAppPermissions());
     expect(result.current.isPermissionsError).toBe(true);
     expect(result.current.isAppAllowed).toBe(false);
+  });
+
+  it('preserves authoritative onboardingCompletedAt: null across later route mounts after users.getMe resolves', () => {
+    mockUseAuth.mockReturnValue({
+      user: {uid: 'new-reader-1', email: 'new@example.com'},
+      isAuthReady: true,
+      isOptimisticShell: false,
+    });
+    mockGetPermissionsUseQuery.mockReturnValue({
+      data: {
+        isAppAllowed: true,
+        isAdmin: false,
+        hasAiPlan: false,
+        displayName: 'New Reader',
+        onboardingCompletedAt: null,
+        user: {uid: 'new-reader-1', email: 'new@example.com'},
+      },
+      dataUpdatedAt: 1_750_000_000_000,
+      isFetchedAfterMount: true,
+      isError: false,
+      isLoading: false,
+      refetch: vi.fn(),
+    });
+
+    const first = renderHook(() => useAppPermissions());
+    expect(first.result.current.hasServerProfile).toBe(true);
+    expect(first.result.current.onboardingCompletedAt).toBeNull();
+
+    // Later lazy route mount hits fresh TanStack Query cache (isFetchedAfterMount: false)
+    // while localStorage AuthShellSnapshot now matches dataUpdatedAt.
+    mockGetPermissionsUseQuery.mockReturnValue({
+      data: {
+        isAppAllowed: true,
+        isAdmin: false,
+        hasAiPlan: false,
+        displayName: 'New Reader',
+        onboardingCompletedAt: null,
+        user: {uid: 'new-reader-1', email: 'new@example.com'},
+      },
+      dataUpdatedAt: 1_750_000_000_000,
+      isFetchedAfterMount: false,
+      isError: false,
+      isLoading: false,
+      refetch: vi.fn(),
+    });
+
+    const second = renderHook(() => useAppPermissions());
+    expect(second.result.current.hasServerProfile).toBe(true);
+    expect(second.result.current.onboardingCompletedAt).toBeNull();
   });
 });

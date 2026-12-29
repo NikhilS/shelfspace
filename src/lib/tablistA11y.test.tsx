@@ -65,15 +65,19 @@ vi.mock('../hooks/useOnlineStatus', () => ({
 
 vi.mock('../lib/trpc', () => ({
   trpc: {
-    auth: {
-      getWaitlistStatus: {
+    waitlist: {
+      getMyStatus: {
         useQuery: () => ({data: null, isLoading: false, refetch: vi.fn()}),
       },
-      joinWaitlist: {
-        useMutation: () => ({mutateAsync: vi.fn(), isPending: false}),
+      create: {
+        useMutation: () => ({
+          mutateAsync: vi.fn(),
+          mutate: vi.fn(),
+          isPending: false,
+        }),
       },
     },
-    oauth: {
+    oauthClients: {
       getAuthorizeContext: {
         useQuery: () => ({data: undefined, error: null, isLoading: false}),
       },

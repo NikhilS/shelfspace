@@ -1,15 +1,23 @@
-import {getAuth} from 'firebase-admin/auth';
+import crypto from 'node:crypto';
+import {getAuth, type DecodedIdToken} from 'firebase-admin/auth';
 import {serverLogger} from '../logging/logger';
 import {getAdminApp} from '../services/firebaseAdmin';
 import type {AuthUser} from './types';
 
 export const REVOCATION_CACHE_TTL_MS = 60_000;
+export const VERIFIED_CLAIMS_CACHE_TTL_MS = 15_000;
 const MAX_REVOCATION_CACHE_ENTRIES = 2_000;
+const MAX_VERIFIED_CLAIMS_CACHE_ENTRIES = 1_000;
 
 interface CachedRevocationRecord {
   disabled: boolean;
   validSinceUtcMs: number;
   displayName?: string;
+  expiresAtMs: number;
+}
+
+interface CachedDecodedTokenRecord {
+  decoded: DecodedIdToken;
   expiresAtMs: number;
 }
 
@@ -104,6 +112,87 @@ function isTransientAuthOutageError(err: unknown): boolean {
 }
 
 const revocationCache = new Map<string, CachedRevocationRecord>();
+const inFlightRevocationByUid = new Map<
+  string,
+  Promise<CachedRevocationRecord | null>
+>();
+const decodedClaimsCache = new Map<string, CachedDecodedTokenRecord>();
+const inFlightDecodedByDigest = new Map<string, Promise<DecodedIdToken>>();
+let tokenClaimsCacheEnabledForTests: boolean | null = null;
+
+function isTokenClaimsCacheActive(): boolean {
+  if (tokenClaimsCacheEnabledForTests !== null) {
+    return tokenClaimsCacheEnabledForTests;
+  }
+  const isTestRuntime =
+    process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+  return !isTestRuntime;
+}
+
+export function setTokenClaimsCacheEnabledForTests(
+  enabled: boolean | null,
+): void {
+  tokenClaimsCacheEnabledForTests = enabled;
+  if (!enabled) {
+    decodedClaimsCache.clear();
+  }
+}
+
+function hashJwtToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function getCachedDecodedToken(
+  tokenDigest: string,
+  nowMs: number,
+): DecodedIdToken | null {
+  if (!isTokenClaimsCacheActive()) {
+    return null;
+  }
+  const existing = decodedClaimsCache.get(tokenDigest);
+  if (!existing) {
+    return null;
+  }
+  const jwtExpMs =
+    typeof existing.decoded.exp === 'number' &&
+    Number.isFinite(existing.decoded.exp)
+      ? existing.decoded.exp * 1000
+      : existing.expiresAtMs;
+  if (existing.expiresAtMs <= nowMs || jwtExpMs <= nowMs) {
+    decodedClaimsCache.delete(tokenDigest);
+    return null;
+  }
+  decodedClaimsCache.delete(tokenDigest);
+  decodedClaimsCache.set(tokenDigest, existing);
+  return existing.decoded;
+}
+
+function setCachedDecodedToken(
+  tokenDigest: string,
+  decoded: DecodedIdToken,
+  nowMs: number,
+): void {
+  if (!isTokenClaimsCacheActive()) {
+    return;
+  }
+  const jwtExpMs =
+    typeof decoded.exp === 'number' && Number.isFinite(decoded.exp)
+      ? decoded.exp * 1000
+      : nowMs + VERIFIED_CLAIMS_CACHE_TTL_MS;
+  const expiresAtMs = Math.min(jwtExpMs, nowMs + VERIFIED_CLAIMS_CACHE_TTL_MS);
+  if (expiresAtMs <= nowMs) {
+    return;
+  }
+  if (decodedClaimsCache.has(tokenDigest)) {
+    decodedClaimsCache.delete(tokenDigest);
+  } else if (decodedClaimsCache.size >= MAX_VERIFIED_CLAIMS_CACHE_ENTRIES) {
+    const oldestKey = decodedClaimsCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      decodedClaimsCache.delete(oldestKey);
+    }
+  }
+  decodedClaimsCache.set(tokenDigest, {decoded, expiresAtMs});
+}
 
 function getCachedRevocationStatus(
   uid: string,
@@ -140,6 +229,9 @@ function setCachedRevocationStatus(
 
 export function clearTokenRevocationCacheForTesting(): void {
   revocationCache.clear();
+  inFlightRevocationByUid.clear();
+  decodedClaimsCache.clear();
+  inFlightDecodedByDigest.clear();
 }
 
 export function getTokenRevocationCacheSizeForTesting(): number {
@@ -179,27 +271,47 @@ export async function verifyIdToken(token: string): Promise<AuthUser | null> {
   }
 
   const auth = getAuth(getAdminApp());
-  let decoded: Awaited<ReturnType<typeof auth.verifyIdToken>>;
-  try {
-    decoded = await auth.verifyIdToken(token, false);
-  } catch (err) {
-    if (isTransientAuthOutageError(err)) {
-      serverLogger.error(
-        {
-          phase: 'verifyIdToken',
-          errorCode: extractErrorCode(err) || undefined,
-          errorMessage: err instanceof Error ? err.message : String(err),
-        },
-        '[TokenVerifier] Firebase Auth verification unavailable',
-      );
-      throw new AuthServiceUnavailableError(
-        err instanceof Error
-          ? `Firebase Auth verification temporarily unavailable: ${err.message}`
-          : 'Firebase Auth verification temporarily unavailable',
-      );
+  const nowStartMs = Date.now();
+  const tokenDigest = hashJwtToken(token);
+  let decoded = getCachedDecodedToken(tokenDigest, nowStartMs);
+
+  if (!decoded) {
+    try {
+      let inFlightVerify = inFlightDecodedByDigest.get(tokenDigest);
+      if (!inFlightVerify) {
+        inFlightVerify = auth
+          .verifyIdToken(token, false)
+          .then(verified => {
+            setCachedDecodedToken(tokenDigest, verified, Date.now());
+            return verified;
+          })
+          .finally(() => {
+            if (inFlightDecodedByDigest.get(tokenDigest) === inFlightVerify) {
+              inFlightDecodedByDigest.delete(tokenDigest);
+            }
+          });
+        inFlightDecodedByDigest.set(tokenDigest, inFlightVerify);
+      }
+      decoded = await inFlightVerify;
+    } catch (err) {
+      if (isTransientAuthOutageError(err)) {
+        serverLogger.error(
+          {
+            phase: 'verifyIdToken',
+            errorCode: extractErrorCode(err) || undefined,
+            errorMessage: err instanceof Error ? err.message : String(err),
+          },
+          '[TokenVerifier] Firebase Auth verification unavailable',
+        );
+        throw new AuthServiceUnavailableError(
+          err instanceof Error
+            ? `Firebase Auth verification temporarily unavailable: ${err.message}`
+            : 'Firebase Auth verification temporarily unavailable',
+        );
+      }
+      serverLogger.error({err}, 'Error verifying JWT token in TRPC context');
+      return null;
     }
-    serverLogger.error({err}, 'Error verifying JWT token in TRPC context');
-    return null;
   }
 
   if (
@@ -218,49 +330,68 @@ export async function verifyIdToken(token: string): Promise<AuthUser | null> {
     let revocationRecord = getCachedRevocationStatus(decoded.uid, nowMs);
 
     if (!revocationRecord) {
-      try {
-        const userRecord = await auth.getUser(decoded.uid);
-        const parsedValidAfterMs = userRecord.tokensValidAfterTime
-          ? Date.parse(userRecord.tokensValidAfterTime)
-          : 0;
-        const recordDisplayName =
-          typeof userRecord.displayName === 'string' &&
-          userRecord.displayName.trim().length > 0
-            ? userRecord.displayName.trim()
-            : undefined;
-        revocationRecord = {
-          disabled: Boolean(userRecord.disabled),
-          validSinceUtcMs: Number.isFinite(parsedValidAfterMs)
-            ? parsedValidAfterMs
-            : 0,
-          ...(recordDisplayName ? {displayName: recordDisplayName} : {}),
-          expiresAtMs: nowMs + REVOCATION_CACHE_TTL_MS,
-        };
-        setCachedRevocationStatus(decoded.uid, revocationRecord);
-      } catch (err) {
-        const code = extractErrorCode(err);
-        if (code === 'auth/user-not-found') {
-          return null;
-        }
-        serverLogger.error(
-          {
-            phase: 'getUser',
-            uid: decoded.uid,
-            errorCode: code || undefined,
-            errorMessage: err instanceof Error ? err.message : String(err),
-          },
-          '[TokenVerifier] Firebase Auth user lookup unavailable',
-        );
-        if (isTransientAuthOutageError(err)) {
-          throw new AuthServiceUnavailableError(
-            err instanceof Error
-              ? `Firebase Auth user lookup temporarily unavailable: ${err.message}`
-              : 'Firebase Auth user lookup temporarily unavailable',
-          );
-        }
-        throw new AuthServiceUnavailableError(
-          'Firebase Auth user status check temporarily unavailable',
-        );
+      let inFlightRevocation = inFlightRevocationByUid.get(decoded.uid);
+      if (!inFlightRevocation) {
+        const targetUid = decoded.uid;
+        inFlightRevocation =
+          (async (): Promise<CachedRevocationRecord | null> => {
+            try {
+              const userRecord = await auth.getUser(targetUid);
+              const parsedValidAfterMs = userRecord.tokensValidAfterTime
+                ? Date.parse(userRecord.tokensValidAfterTime)
+                : 0;
+              const recordDisplayName =
+                typeof userRecord.displayName === 'string' &&
+                userRecord.displayName.trim().length > 0
+                  ? userRecord.displayName.trim()
+                  : undefined;
+              const fetchedRecord: CachedRevocationRecord = {
+                disabled: Boolean(userRecord.disabled),
+                validSinceUtcMs: Number.isFinite(parsedValidAfterMs)
+                  ? parsedValidAfterMs
+                  : 0,
+                ...(recordDisplayName ? {displayName: recordDisplayName} : {}),
+                expiresAtMs: Date.now() + REVOCATION_CACHE_TTL_MS,
+              };
+              setCachedRevocationStatus(targetUid, fetchedRecord);
+              return fetchedRecord;
+            } catch (err) {
+              const code = extractErrorCode(err);
+              if (code === 'auth/user-not-found') {
+                return null;
+              }
+              serverLogger.error(
+                {
+                  phase: 'getUser',
+                  uid: targetUid,
+                  errorCode: code || undefined,
+                  errorMessage:
+                    err instanceof Error ? err.message : String(err),
+                },
+                '[TokenVerifier] Firebase Auth user lookup unavailable',
+              );
+              if (isTransientAuthOutageError(err)) {
+                throw new AuthServiceUnavailableError(
+                  err instanceof Error
+                    ? `Firebase Auth user lookup temporarily unavailable: ${err.message}`
+                    : 'Firebase Auth user lookup temporarily unavailable',
+                );
+              }
+              throw new AuthServiceUnavailableError(
+                'Firebase Auth user status check temporarily unavailable',
+              );
+            }
+          })().finally(() => {
+            if (inFlightRevocationByUid.get(targetUid) === inFlightRevocation) {
+              inFlightRevocationByUid.delete(targetUid);
+            }
+          });
+        inFlightRevocationByUid.set(targetUid, inFlightRevocation);
+      }
+
+      revocationRecord = await inFlightRevocation;
+      if (!revocationRecord) {
+        return null;
       }
     }
 

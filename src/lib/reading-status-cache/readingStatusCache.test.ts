@@ -1,18 +1,26 @@
+import {QueryClient} from '@tanstack/react-query';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {
   applyOptimisticBookEditPatch,
   applyOptimisticReadingStatusPatch,
   buildBookSnapshotHint,
+  commitAuthorMergeDelta,
   commitBookDeleteDelta,
   commitBookReviewDelta,
   commitBookUpsertDelta,
+  commitLibraryCreatedDelta,
+  commitLibraryMetadataResetDelta,
+  commitLibraryRenamedDelta,
   commitReadingStatusDelta,
+  commitRecommendationDismissal,
   invalidateReadingStatusQueries,
   normalizeReadingStatus,
   recalculateShelfCounts,
   removeBookFromReadingCaches,
   type ReadingStatusCacheUtils,
 } from './index';
+import {purgeLibraryFromClientCaches} from '../libraryCacheEviction';
+import {queryClient as defaultQueryClient} from '../queryClient';
 import {
   selectBookWithOverlay,
   useEntityCacheStore,
@@ -79,7 +87,7 @@ function createMockCacheUtils(initialState?: {
   };
 
   const utils: ReadingStatusCacheUtils = {
-    book: {
+    books: {
       get: {
         getData: () => store.bookGet,
         setData: (_input, updater) => {
@@ -93,18 +101,47 @@ function createMockCacheUtils(initialState?: {
         invalidate: invalidations.bookGet,
       },
       list: {
-        getData: () => store.bookList,
-        setData: (_input, updater) => {
+        getData: input =>
+          input?.libraryId === '-' ? store.unread : store.bookList,
+        setData: (input, updater) => {
+          if (input?.libraryId === '-') {
+            const nextVal =
+              typeof updater === 'function'
+                ? (updater as (old: unknown) => unknown)(store.unread)
+                : updater;
+            store.unread = Array.isArray(nextVal)
+              ? (nextVal as UnreadLibraryBookItem[])
+              : Array.isArray((nextVal as {books?: unknown} | undefined)?.books)
+                ? (nextVal as {books: UnreadLibraryBookItem[]}).books
+                : (nextVal as UnreadLibraryBookItem[] | undefined);
+            return;
+          }
           store.bookList =
             typeof updater === 'function'
               ? ((updater as (old: unknown) => unknown)(store.bookList) as
                   {books: Book[]; totalCount?: number} | undefined)
               : (updater as {books: Book[]; totalCount?: number} | undefined);
         },
-        cancel: cancels.bookList,
-        invalidate: invalidations.bookList,
+        cancel: (input): Promise<void> => {
+          if (input?.libraryId === '-') {
+            cancels.unread(input);
+          } else {
+            cancels.bookList(input);
+          }
+          return Promise.resolve();
+        },
+        invalidate: (input): Promise<void> => {
+          if (input?.libraryId === '-') {
+            invalidations.unread(input);
+          } else {
+            invalidations.bookList(input);
+          }
+          return Promise.resolve();
+        },
       },
-      listReviews: {
+    },
+    reviews: {
+      list: {
         getData: () => store.reviews,
         setData: (_input, updater) => {
           store.reviews =
@@ -116,8 +153,8 @@ function createMockCacheUtils(initialState?: {
         cancel: cancels.reviews,
       },
     },
-    readingTracker: {
-      getShelf: {
+    readingStates: {
+      list: {
         getData: () => store.shelfAll,
         setData: (_input, updater) => {
           store.shelfAll =
@@ -129,20 +166,8 @@ function createMockCacheUtils(initialState?: {
         cancel: cancels.shelf,
         invalidate: invalidations.shelf,
       },
-      getUnreadLibraryBooks: {
-        getData: () => store.unread,
-        setData: (_input, updater) => {
-          store.unread =
-            typeof updater === 'function'
-              ? ((updater as (old: unknown) => unknown)(store.unread) as
-                  UnreadLibraryBookItem[] | undefined)
-              : (updater as UnreadLibraryBookItem[] | undefined);
-        },
-        cancel: cancels.unread,
-        invalidate: invalidations.unread,
-      },
     },
-    library: {
+    libraries: {
       get: {
         getData: () => store.libraryGet,
         setData: (_input, updater) => {
@@ -169,6 +194,7 @@ function createMockCacheUtils(initialState?: {
 
 describe('readingStatusCache', () => {
   beforeEach(() => {
+    defaultQueryClient.clear();
     useEntityCacheStore.getState().clearAllEntities();
   });
 
@@ -680,8 +706,11 @@ describe('readingStatusCache', () => {
       bookHint: readingItem,
     });
 
-    expect(cancels.shelf).toHaveBeenCalledWith({shelf: 'all'});
-    expect(cancels.unread).toHaveBeenCalledWith(undefined);
+    expect(cancels.shelf).toHaveBeenCalledWith({status: 'all'});
+    expect(cancels.unread).toHaveBeenCalledWith({
+      libraryId: '-',
+      filter: {status: 'unread'},
+    });
     expect(cancels.bookGet).toHaveBeenCalledWith({
       libraryId: 'lib-1',
       bookId: 'book-home',
@@ -735,5 +764,392 @@ describe('readingStatusCache', () => {
       libraryId: 'lib-1',
       bookId: 'book-cold',
     });
+  });
+
+  it('reconciles readingTracker.getRecommendations and filtered author book.list queries immediately on status changes and dismissals', () => {
+    const qc = new QueryClient();
+    const {utils} = createMockCacheUtils();
+
+    const wodehouseBook: Book = {
+      id: 'b-psmith',
+      libraryId: 'lib-sterling',
+      title: 'Psmith in the City',
+      author: 'P. G. Wodehouse',
+      format: 'physical',
+      addedAt: '2026-01-01T00:00:00.000Z',
+      readingStatus: 'unset',
+    };
+    const filteredAuthorKey = [
+      ['books', 'list'],
+      {
+        input: {
+          libraryId: 'lib-sterling',
+          filter: {author: 'P. G. Wodehouse'},
+          pageSize: 25,
+        },
+        type: 'query',
+      },
+    ] as const;
+    const canonicalListKey = [
+      ['books', 'list'],
+      {input: {libraryId: 'lib-sterling'}, type: 'query'},
+    ] as const;
+    const recsBalancedKey = [
+      ['recommendations', 'list'],
+      {input: {filter: 'all', mood: 'balanced'}, type: 'query'},
+    ] as const;
+
+    qc.setQueryData(canonicalListKey, {books: [wodehouseBook], totalCount: 1});
+    qc.setQueryData(filteredAuthorKey, {books: [wodehouseBook], totalCount: 1});
+    qc.setQueryData(recsBalancedKey, {
+      items: [
+        {
+          id: 'shelf:lib-sterling:b-psmith',
+          title: 'Psmith in the City',
+          author: 'P. G. Wodehouse',
+          source: 'shelf',
+          reason: 'Comedy classic',
+          matchTag: 'From Your Libraries · Sterling Place',
+          libraryId: 'lib-sterling',
+          libraryName: 'Sterling Place',
+          bookId: 'b-psmith',
+          readingStatus: 'unset',
+        },
+        {
+          id: 'ai:chalion',
+          title: 'The Curse of Chalion',
+          author: 'Lois McMaster Bujold',
+          source: 'ai_curator',
+          reason: 'Echoes Robin Hobb',
+          matchTag: 'Curated Discovery',
+          readingStatus: 'unset',
+        },
+      ],
+    });
+
+    // 1. Marking Want to Read updates readingStatus on both book.list permutations and getRecommendations
+    commitReadingStatusDelta(
+      utils,
+      {
+        libraryId: 'lib-sterling',
+        bookId: 'b-psmith',
+        status: 'want_to_read',
+        bookHint: wodehouseBook,
+      },
+      qc,
+    );
+    expect(
+      (qc.getQueryData(filteredAuthorKey) as {books: Book[]}).books[0]
+        ?.readingStatus,
+    ).toBe('want_to_read');
+    expect(
+      (
+        qc.getQueryData(recsBalancedKey) as {
+          items: Array<{bookId?: string; readingStatus?: string}>;
+        }
+      ).items[0]?.readingStatus,
+    ).toBe('want_to_read');
+
+    // 2. Starting to read ('reading') removes the book from Suggested Next Reads immediately
+    commitReadingStatusDelta(
+      utils,
+      {
+        libraryId: 'lib-sterling',
+        bookId: 'b-psmith',
+        status: 'reading',
+        bookHint: wodehouseBook,
+      },
+      qc,
+    );
+    const afterStartRecs = qc.getQueryData(recsBalancedKey) as {
+      items: Array<{title: string}>;
+    };
+    expect(afterStartRecs.items.map(i => i.title)).toEqual([
+      'The Curse of Chalion',
+    ]);
+
+    // 3. Dismissing a recommendation removes it permanently from cached query data
+    commitRecommendationDismissal(utils, {title: 'The Curse of Chalion'}, qc);
+    const afterDismissRecs = qc.getQueryData(recsBalancedKey) as {
+      items: Array<{title: string}>;
+    };
+    expect(afterDismissRecs.items).toHaveLength(0);
+  });
+
+  it('propagates library creation, rename, and purge across all scopes and Reading Room shelves with zero book.list refetches', () => {
+    const qc = new QueryClient();
+    const {store, utils, invalidations} = createMockCacheUtils({
+      libraryName: 'Old Name',
+      shelfAll: {
+        items: [
+          {
+            id: 'b-1',
+            libraryId: 'lib-1',
+            libraryName: 'Old Name',
+            isVirtual: false,
+            ownershipStatus: 'owned',
+            title: 'Dune',
+            author: 'Frank Herbert',
+            format: 'physical',
+            addedAt: '2026-01-01T00:00:00.000Z',
+            readingStatus: 'reading',
+          },
+          {
+            id: 'b-keep',
+            libraryId: 'lib-keep',
+            libraryName: 'Keep Shelf',
+            isVirtual: false,
+            ownershipStatus: 'owned',
+            title: 'Foundation',
+            author: 'Isaac Asimov',
+            format: 'physical',
+            addedAt: '2026-01-02T00:00:00.000Z',
+            readingStatus: 'finished',
+          },
+        ],
+        counts: {
+          all: 2,
+          want_to_read: 0,
+          reading: 1,
+          finished: 1,
+          abandoned: 0,
+        },
+      },
+      unread: [
+        {
+          id: 'b-unread',
+          libraryId: 'lib-1',
+          libraryName: 'Old Name',
+          title: 'Hyperion',
+          author: 'Dan Simmons',
+          format: 'physical',
+          addedAt: '2026-01-03T00:00:00.000Z',
+          readingStatus: 'unset',
+        },
+      ],
+    });
+
+    const ownedSharedKey = [
+      ['libraries', 'list'],
+      {input: {scopes: ['owned', 'shared']}, type: 'query'},
+    ] as const;
+    const recsKey = [
+      ['recommendations', 'list'],
+      {input: {filter: 'all'}, type: 'query'},
+    ] as const;
+
+    qc.setQueryData(ownedSharedKey, {
+      libraries: [
+        {id: 'lib-1', name: 'Old Name', ownerId: 'u-1', bookCount: 2},
+      ],
+      pendingInvites: [{id: 'lib-invite', name: 'Invited Shelf'}],
+    });
+    qc.setQueryData(recsKey, {
+      items: [
+        {
+          id: 'shelf:lib-1:b-unread',
+          title: 'Hyperion',
+          author: 'Dan Simmons',
+          source: 'shelf',
+          reason: 'Space opera',
+          matchTag: 'From Your Libraries · Old Name',
+          libraryId: 'lib-1',
+          libraryName: 'Old Name',
+          bookId: 'b-unread',
+        },
+      ],
+    });
+
+    commitLibraryCreatedDelta(
+      utils,
+      {id: 'lib-new', name: 'New Archive', ownerId: 'u-1'},
+      qc,
+    );
+    expect(
+      (qc.getQueryData(ownedSharedKey) as {libraries: Library[]}).libraries.map(
+        l => l.id,
+      ),
+    ).toEqual(['lib-new', 'lib-1']);
+
+    commitLibraryRenamedDelta(
+      utils,
+      {libraryId: 'lib-1', name: 'Sterling Place'},
+      qc,
+    );
+    expect(store.libraryGet?.name).toBe('Sterling Place');
+    expect(
+      (
+        qc.getQueryData(ownedSharedKey) as {libraries: Library[]}
+      ).libraries.find(l => l.id === 'lib-1')?.name,
+    ).toBe('Sterling Place');
+    expect(store.shelfAll?.items[0]?.libraryName).toBe('Sterling Place');
+    expect(store.unread?.[0]?.libraryName).toBe('Sterling Place');
+    expect(
+      (
+        qc.getQueryData(recsKey) as {
+          items: Array<{libraryName?: string; matchTag: string}>;
+        }
+      ).items[0],
+    ).toMatchObject({
+      libraryName: 'Sterling Place',
+      matchTag: 'From Your Libraries · Sterling Place',
+    });
+    expect(invalidations.bookList).not.toHaveBeenCalled();
+
+    // Purging lib-1 evicts its library entry AND removes ghost books from shelf, unread, and recommendations
+    qc.setQueryData(
+      [['books', 'list'], {input: {libraryId: 'lib-1'}, type: 'query'}],
+      {books: [{id: 'b-1', title: 'Dune'}]},
+    );
+    purgeLibraryFromClientCaches('lib-1', utils, qc);
+
+    expect(
+      qc.getQueryData([
+        ['books', 'list'],
+        {input: {libraryId: 'lib-1'}, type: 'query'},
+      ]),
+    ).toBeUndefined();
+    expect(
+      (qc.getQueryData(ownedSharedKey) as {libraries: Library[]}).libraries.map(
+        l => l.id,
+      ),
+    ).toEqual(['lib-new']);
+    expect(store.shelfAll?.items.map(i => i.id)).toEqual(['b-keep']);
+    expect(store.shelfAll?.counts).toMatchObject({
+      all: 1,
+      reading: 0,
+      finished: 1,
+    });
+    expect(store.unread).toEqual([]);
+    expect((qc.getQueryData(recsKey) as {items: unknown[]}).items).toEqual([]);
+  });
+
+  it('propagates author standardization and metadata resets across book.list, warm book.get, Reading Room, and constellations', () => {
+    const qc = new QueryClient();
+    const {store, utils} = createMockCacheUtils({
+      bookGet: {
+        id: 'b-1',
+        libraryId: 'lib-1',
+        title: 'Carry On, Jeeves',
+        author: 'PG Wodehouse',
+        synopsis: 'Jeeves solves problems.',
+        embedding: [0.1, 0.2],
+        clusterCoordinates: {x: 1, y: 2, clusterId: 0},
+        format: 'physical',
+        addedAt: '2026-01-01T00:00:00.000Z',
+      },
+      shelfAll: {
+        items: [
+          {
+            id: 'b-1',
+            libraryId: 'lib-1',
+            libraryName: 'Study',
+            isVirtual: false,
+            ownershipStatus: 'owned',
+            title: 'Carry On, Jeeves',
+            author: 'PG Wodehouse',
+            synopsis: 'Jeeves solves problems.',
+            format: 'physical',
+            addedAt: '2026-01-01T00:00:00.000Z',
+            readingStatus: 'reading',
+          },
+        ],
+        counts: {
+          all: 1,
+          want_to_read: 0,
+          reading: 1,
+          finished: 0,
+          abandoned: 0,
+        },
+      },
+      unread: [
+        {
+          id: 'b-2',
+          libraryId: 'lib-1',
+          libraryName: 'Study',
+          title: 'Right Ho, Jeeves',
+          author: 'PG Wodehouse',
+          synopsis: 'Gussie Fink-Nottle.',
+          format: 'physical',
+          addedAt: '2026-01-02T00:00:00.000Z',
+          readingStatus: 'unset',
+        },
+      ],
+    });
+
+    const bookListKey = [
+      ['books', 'list'],
+      {input: {libraryId: 'lib-1'}, type: 'query'},
+    ] as const;
+    const bookGetKey = [
+      ['books', 'get'],
+      {input: {libraryId: 'lib-1', bookId: 'b-1'}, type: 'query'},
+    ] as const;
+    const constellationKey = [
+      ['constellations', 'get'],
+      {input: {libraryId: 'lib-1'}, type: 'query'},
+    ] as const;
+
+    qc.setQueryData(bookListKey, {
+      books: [
+        store.bookGet!,
+        {
+          id: 'b-2',
+          libraryId: 'lib-1',
+          title: 'Right Ho, Jeeves',
+          author: 'PG Wodehouse',
+          synopsis: 'Gussie Fink-Nottle.',
+          format: 'physical',
+          addedAt: '2026-01-02T00:00:00.000Z',
+        },
+      ],
+    });
+    qc.setQueryData(bookGetKey, store.bookGet!);
+    qc.setQueryData(constellationKey, {clusters: [{id: 0}]});
+
+    commitAuthorMergeDelta(
+      utils,
+      {
+        libraryId: 'lib-1',
+        canonicalAuthor: 'P. G. Wodehouse',
+        updatedBookIds: ['b-1', 'b-2'],
+        propagatedAuthorBio: 'English humorist.',
+      },
+      qc,
+    );
+
+    expect(store.bookGet?.author).toBe('P. G. Wodehouse');
+    expect(store.bookGet?.authorBio).toBe('English humorist.');
+    expect((qc.getQueryData(bookGetKey) as Book).author).toBe(
+      'P. G. Wodehouse',
+    );
+    expect((qc.getQueryData(bookGetKey) as Book).authorBio).toBe(
+      'English humorist.',
+    );
+    expect(
+      (qc.getQueryData(bookListKey) as {books: Book[]}).books.map(
+        b => b.author,
+      ),
+    ).toEqual(['P. G. Wodehouse', 'P. G. Wodehouse']);
+    expect(store.shelfAll?.items[0]?.author).toBe('P. G. Wodehouse');
+    expect(store.unread?.[0]?.author).toBe('P. G. Wodehouse');
+
+    // Reset synopsis clears warm book.get, book.list, and Reading Room synopses
+    commitLibraryMetadataResetDelta(
+      utils,
+      {libraryId: 'lib-1', metadataType: 'synopsis'},
+      qc,
+    );
+    expect((qc.getQueryData(bookGetKey) as Book).synopsis).toBeUndefined();
+    expect(store.shelfAll?.items[0]?.synopsis).toBeUndefined();
+    expect(store.unread?.[0]?.synopsis).toBeUndefined();
+
+    // Reset embedding evicts cached constellation topology
+    commitLibraryMetadataResetDelta(
+      utils,
+      {libraryId: 'lib-1', metadataType: 'embedding'},
+      qc,
+    );
+    expect(qc.getQueryData(constellationKey)).toBeUndefined();
   });
 });

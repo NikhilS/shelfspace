@@ -13,6 +13,7 @@ import {
 import {ReadStackCanvasCard} from '../../pages/reading-room/ReadStackCanvasCard';
 import {sortFinishedBooksByRecency} from '../../lib/readingRecency';
 import {GenreBreakdownCard} from './GenreBreakdownCard';
+import {ReadingBentoSkeleton} from './LibrarySkeletons';
 import {SuggestedNextReadsCard} from './SuggestedNextReadsCard';
 import {ExplorePerspectivesStrip} from './ExplorePerspectivesStrip';
 import {
@@ -23,7 +24,6 @@ import {
   computeEligibleUnreadLibraryBooks,
   ReadingBentoWantToReadCard,
 } from './ReadingBentoWantToReadCard';
-import {usePickOfTheDay} from '../../hooks/usePickOfTheDay';
 import {useBookRecommendations} from '../../hooks/useBookRecommendations';
 import type {
   Book,
@@ -42,6 +42,7 @@ export interface ReadingBentoProps {
   onCreateLibrary?: () => void;
   onOpenTour?: () => void;
   isLoading?: boolean;
+  isLoadingUnread?: boolean;
   onStatusChange?: (
     libraryId: string,
     bookId: string,
@@ -63,6 +64,7 @@ export function ReadingBento({
   onCreateLibrary,
   onOpenTour,
   isLoading: externalIsLoading,
+  isLoadingUnread: externalIsLoadingUnread,
   onStatusChange: externalOnStatusChange,
   onTrackBook,
   onOpenShelf,
@@ -76,11 +78,14 @@ export function ReadingBento({
     allItems: fetchedItems,
     unreadLibraryBooks: fetchedUnreadLibraryBooks,
     isLoading: isShelfLoading,
+    isLoadingUnread: fetchedIsLoadingUnread,
     updateItemStatus: shelfUpdateStatus,
     trackBookItem,
   } = useReadingShelf({enabled: shouldFetchShelf});
 
   const isLoading = externalIsLoading ?? (shouldFetchShelf && isShelfLoading);
+  const isLoadingUnread =
+    externalIsLoadingUnread ?? (shouldFetchShelf && fetchedIsLoadingUnread);
   const handleStatusChange = externalOnStatusChange ?? shelfUpdateStatus;
 
   const scopedItems = useMemo<TrackedBookItem[]>(() => {
@@ -152,66 +157,17 @@ export function ReadingBento({
     isRefreshing: isRefreshingRecommendations,
     refreshRecommendations,
     dismissRecommendation,
-    isRecommendationDismissed,
   } = useBookRecommendations({
     enabled: true,
     books: scopedItems,
     unreadLibraryBooks: eligibleUnreadLibraryBooks,
   });
 
-  const shouldEnableFallbackPick =
-    scopedItems.length > 0 &&
-    !isLoadingRecommendations &&
-    allHybridRecommendations.length === 0;
-
-  const fallbackPicker = usePickOfTheDay(
-    readingHistorySeed,
-    shouldEnableFallbackPick,
-    'personal-reading-room',
-  );
-
   const [internalSavedTitles, setInternalSavedTitles] = useState<Set<string>>(
     new Set(),
   );
 
-  const mergedRecommendations = useMemo<BookRecommendationItem[]>(() => {
-    const base = [...hybridRecommendations];
-    const activePick = fallbackPicker.pickOfTheDay;
-    if (
-      activePick &&
-      recommendationMood === 'balanced' &&
-      !isRecommendationDismissed(activePick.title) &&
-      (recommendationFilter === 'all' || recommendationFilter === 'discover')
-    ) {
-      const pickKey = activePick.title.toLowerCase().trim();
-      const alreadyPresent = base.some(
-        item => item.title.toLowerCase().trim() === pickKey,
-      );
-      if (!alreadyPresent) {
-        const fallbackItem: BookRecommendationItem = {
-          id: `pick:${pickKey}`,
-          title: activePick.title,
-          author: activePick.author,
-          coverUrl: activePick.coverUrl,
-          source: 'ai_curator',
-          reason: activePick.reason,
-          matchTag: 'Curated for Your Taste',
-        };
-        if (base.length === 0) {
-          base.push(fallbackItem);
-        } else {
-          base.splice(Math.min(1, base.length), 0, fallbackItem);
-        }
-      }
-    }
-    return base;
-  }, [
-    hybridRecommendations,
-    fallbackPicker.pickOfTheDay,
-    recommendationFilter,
-    recommendationMood,
-    isRecommendationDismissed,
-  ]);
+  const mergedRecommendations = hybridRecommendations;
 
   const trackedTitleKeys = useMemo(() => {
     const keys = new Set<string>(internalSavedTitles);
@@ -270,18 +226,11 @@ export function ReadingBento({
     }
   };
 
-  if (isLoading) {
-    return (
-      <div
-        className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6"
-        data-testid="reading-bento-skeleton"
-      >
-        <div className="md:col-span-7 h-72 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-        <div className="md:col-span-5 h-72 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-        <div className="md:col-span-5 h-56 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-        <div className="md:col-span-7 h-56 rounded-xl bg-surface-container/70 border border-outline-variant/40 animate-pulse" />
-      </div>
-    );
+  if (
+    isLoading ||
+    (scopedItems.length === 0 && librariesCount > 0 && isLoadingUnread)
+  ) {
+    return <ReadingBentoSkeleton />;
   }
 
   if (scopedItems.length === 0) {
@@ -348,10 +297,11 @@ export function ReadingBento({
           onFilterChange={setRecommendationFilter}
           activeMood={recommendationMood}
           onMoodChange={setRecommendationMood}
-          isLoading={isLoadingRecommendations && !fallbackPicker.pickOfTheDay}
-          isRefreshing={
-            isRefreshingRecommendations || fallbackPicker.isGeneratingPick
+          isLoading={
+            (isLoadingRecommendations || isLoadingUnread) &&
+            mergedRecommendations.length === 0
           }
+          isRefreshing={isRefreshingRecommendations}
           onRefresh={refreshRecommendations}
           onDismissRecommendation={dismissRecommendation}
           onAddExternalToWantToRead={handleAddRecommendationToWantToRead}

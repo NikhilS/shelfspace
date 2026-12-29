@@ -75,6 +75,13 @@ export const saveConstellationTopologyInputSchema = z
   })
   .strict();
 
+export const getConstellationInputSchema = z
+  .object({
+    libraryId: safeIdSchema.optional(),
+  })
+  .strict()
+  .optional();
+
 export const saveClusterCoordinatesEntrySchema = z
   .object({
     bookId: safeIdSchema,
@@ -84,13 +91,6 @@ export const saveClusterCoordinatesEntrySchema = z
     clusterId: z.number().int().min(-1).max(256),
     clusterName: z.string().max(200).optional(),
     clusterThesis: z.string().max(600).optional(),
-  })
-  .strict();
-
-export const saveClusterCoordinatesInputSchema = z
-  .object({
-    libraryId: safeIdSchema,
-    entries: z.array(saveClusterCoordinatesEntrySchema).min(1).max(2000),
   })
   .strict();
 
@@ -114,9 +114,6 @@ export type SaveConstellationTopologyInput = z.infer<
 >;
 export type SaveClusterCoordinatesEntry = z.infer<
   typeof saveClusterCoordinatesEntrySchema
->;
-export type SaveClusterCoordinatesInput = z.infer<
-  typeof saveClusterCoordinatesInputSchema
 >;
 
 /**

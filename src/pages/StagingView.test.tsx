@@ -7,14 +7,12 @@ import {parseQuickStageLines} from './staging/QuickStageDialog';
 import type {StoredStagedBookDoc} from '../types';
 
 const mockStageBooksMutate = vi.fn();
-const mockUpdateMutate = vi.fn();
+const mockBatchUpdateMutate = vi.fn();
 const mockApproveMutate = vi.fn();
-const mockRejectMutate = vi.fn();
-const mockRestoreMutate = vi.fn();
-const mockClearResolvedMutate = vi.fn();
+const mockDeleteResolvedMutate = vi.fn();
 
 let mockStagedListData: {
-  items: StoredStagedBookDoc[];
+  stagedBooks: StoredStagedBookDoc[];
   counts: {
     pending: number;
     duplicates: number;
@@ -23,7 +21,7 @@ let mockStagedListData: {
   };
   pendingStagedCount: number;
 } = {
-  items: [],
+  stagedBooks: [],
   counts: {pending: 0, duplicates: 0, approved: 0, rejected: 0},
   pendingStagedCount: 0,
 };
@@ -68,31 +66,26 @@ vi.mock('../hooks/useLibraryData', () => ({
 vi.mock('../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      staging: {
+      stagedBooks: {
         list: {
           setData: (...args: unknown[]): unknown =>
             mockStagingListSetData(...args),
           invalidate: vi.fn(),
         },
       },
-      book: {
+      books: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
-      library: {
+      libraries: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
-      readingTracker: {
-        getShelf: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
-        getUnreadLibraryBooks: {
-          invalidate: vi.fn(),
-          setData: vi.fn(),
-          getData: vi.fn(),
-        },
+      readingStates: {
+        list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
     }),
-    staging: {
+    stagedBooks: {
       list: {
         useQuery: () => ({
           data: mockStagedListData,
@@ -105,32 +98,26 @@ vi.mock('../lib/trpc', () => ({
     },
   },
   trpcVanilla: {
-    staging: {
-      stageBooks: {
+    stagedBooks: {
+      batchCreate: {
         mutate: (...args: unknown[]): unknown => mockStageBooksMutate(...args),
       },
-      update: {
-        mutate: (...args: unknown[]): unknown => mockUpdateMutate(...args),
+      batchUpdate: {
+        mutate: (...args: unknown[]): unknown => mockBatchUpdateMutate(...args),
       },
-      approve: {
+      batchApprove: {
         mutate: (...args: unknown[]): unknown => mockApproveMutate(...args),
       },
-      reject: {
-        mutate: (...args: unknown[]): unknown => mockRejectMutate(...args),
-      },
-      restore: {
-        mutate: (...args: unknown[]): unknown => mockRestoreMutate(...args),
-      },
-      clearResolved: {
+      purge: {
         mutate: (...args: unknown[]): unknown =>
-          mockClearResolvedMutate(...args),
+          mockDeleteResolvedMutate(...args),
       },
     },
-    readingTracker: {
-      searchUnified: {
+    catalog: {
+      search: {
         query: vi.fn().mockResolvedValue({
+          books: [],
           libraryMatches: [],
-          externalMatches: [],
         }),
       },
     },
@@ -182,7 +169,7 @@ describe('StagingView & QuickStageDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockStagedListData = {
-      items: [
+      stagedBooks: [
         buildStagedFixture({
           id: 'staged-1',
           title: 'Invisible Cities',
@@ -279,17 +266,32 @@ describe('StagingView & QuickStageDialog', () => {
       ],
       pendingStagedCount: 1,
     });
-    mockRejectMutate.mockResolvedValueOnce({
-      rejectedIds: ['staged-1', 'staged-2'],
-      pendingStagedCount: 0,
-    });
-    mockUpdateMutate.mockResolvedValueOnce({
-      stagedBook: buildStagedFixture({
-        id: 'staged-1',
-        title: 'Invisible Cities (Deluxe)',
-        author: 'Italo Calvino',
-      }),
-    });
+    mockBatchUpdateMutate
+      .mockResolvedValueOnce({
+        stagedBooks: [
+          buildStagedFixture({
+            id: 'staged-1',
+            title: 'Invisible Cities (Deluxe)',
+            author: 'Italo Calvino',
+          }),
+        ],
+        pendingStagedCount: 2,
+      })
+      .mockResolvedValueOnce({
+        stagedBooks: [
+          buildStagedFixture({
+            id: 'staged-1',
+            title: 'Invisible Cities',
+            status: 'rejected',
+          }),
+          buildStagedFixture({
+            id: 'staged-2',
+            title: 'Piranesi',
+            status: 'rejected',
+          }),
+        ],
+        pendingStagedCount: 0,
+      });
 
     renderStagingView();
 
@@ -310,13 +312,17 @@ describe('StagingView & QuickStageDialog', () => {
     });
     fireEvent.click(screen.getByTestId('save-staged-draft-btn'));
     await waitFor(() => {
-      expect(mockUpdateMutate).toHaveBeenCalledWith(
+      expect(mockBatchUpdateMutate).toHaveBeenCalledWith(
         expect.objectContaining({
           libraryId: 'lib-1',
-          stagedBookId: 'staged-1',
-          updates: expect.objectContaining({
-            title: 'Invisible Cities (Deluxe)',
-          }) as unknown,
+          items: [
+            expect.objectContaining({
+              stagedBookId: 'staged-1',
+              updates: expect.objectContaining({
+                title: 'Invisible Cities (Deluxe)',
+              }) as unknown,
+            }),
+          ],
         }),
       );
     });
@@ -328,21 +334,24 @@ describe('StagingView & QuickStageDialog', () => {
     );
     fireEvent.click(screen.getByTestId('batch-reject-staged-btn'));
     await waitFor(() => {
-      expect(mockRejectMutate).toHaveBeenCalledWith({
+      expect(mockBatchUpdateMutate).toHaveBeenLastCalledWith({
         libraryId: 'lib-1',
-        stagedBookIds: ['staged-1', 'staged-2'],
+        items: [
+          {stagedBookId: 'staged-1', status: 'rejected'},
+          {stagedBookId: 'staged-2', status: 'rejected'},
+        ],
       });
     });
   });
 
   it('renders empty state CTA and stages pasted ISBNs via QuickStageDialog', async () => {
     mockStagedListData = {
-      items: [],
+      stagedBooks: [],
       counts: {pending: 0, duplicates: 0, approved: 0, rejected: 0},
       pendingStagedCount: 0,
     };
     mockStageBooksMutate.mockResolvedValueOnce({
-      staged: [
+      stagedBooks: [
         buildStagedFixture({
           id: 'staged-new-1',
           title: 'The Odyssey',

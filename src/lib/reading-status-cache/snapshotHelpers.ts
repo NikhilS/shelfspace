@@ -1,7 +1,10 @@
+import type {QueryClient} from '@tanstack/react-query';
 import {
   userReadingStateBookSnapshotSchema,
   type UserReadingStateBookSnapshot,
 } from '../../schemas/readingState';
+import {extractProcedureAndInput} from '../idbQueryShardPersister';
+import {queryClient as defaultQueryClient} from '../queryClient';
 import {
   selectBookWithOverlay,
   useEntityCacheStore,
@@ -221,17 +224,295 @@ export function patchBookInListCache(
   return oldData;
 }
 
+export function normalizeRecommendationTitleKey(value?: string | null): string {
+  return (value || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export function doesBookMatchListFilters(
+  book: Partial<Book>,
+  filters: unknown,
+): boolean {
+  if (!filters || typeof filters !== 'object' || Array.isArray(filters)) {
+    return true;
+  }
+  const filterRec = filters as {author?: unknown; primaryGenre?: unknown};
+  if (
+    typeof filterRec.author === 'string' &&
+    filterRec.author.trim().length > 0
+  ) {
+    const expectedAuthor = filterRec.author.trim().toLowerCase();
+    const actualAuthor = (book.author ?? '').trim().toLowerCase();
+    if (actualAuthor !== expectedAuthor) {
+      return false;
+    }
+  }
+  if (
+    typeof filterRec.primaryGenre === 'string' &&
+    filterRec.primaryGenre.trim().length > 0
+  ) {
+    const expectedGenre = filterRec.primaryGenre.trim().toLowerCase();
+    const actualGenre = (book.primaryGenre ?? '').trim().toLowerCase();
+    if (actualGenre !== expectedGenre) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export const UNREAD_CROSS_LIBRARY_LIST_INPUT = {
+  libraryId: '-',
+  filter: {status: 'unread' as const},
+} as const;
+
+export const DEFAULT_READING_STATES_LIST_INPUT = {
+  status: 'all' as const,
+} as const;
+
+/**
+ * Predicate-matches and updates EVERY cached `books.list` query permutation for `libraryId`
+ * (including filtered author/genre sub-queries), falling back to `utils.books.list` when
+ * running against mocked `ReadingStatusCacheUtils` in unit tests.
+ */
+export function patchAllBookListQueriesForLibrary(
+  utils: ReadingStatusCacheUtils | null | undefined,
+  libraryId: string,
+  updater: (
+    oldData: unknown,
+    input: Record<string, unknown> | undefined,
+  ) => unknown,
+  targetQueryClient: QueryClient = defaultQueryClient,
+): void {
+  if (!libraryId || libraryId === '-') {
+    return;
+  }
+  const matchingQueries = targetQueryClient.getQueryCache().findAll({
+    predicate: q => {
+      const {procedure, input} = extractProcedureAndInput(q.queryKey);
+      return procedure === 'books.list' && input?.libraryId === libraryId;
+    },
+  });
+
+  if (matchingQueries.length > 0) {
+    for (const query of matchingQueries) {
+      const {input} = extractProcedureAndInput(query.queryKey);
+      if (query.state.fetchStatus === 'fetching') {
+        void targetQueryClient.cancelQueries({queryKey: query.queryKey});
+      }
+      targetQueryClient.setQueryData(query.queryKey, (old: unknown) =>
+        updater(old, input),
+      );
+    }
+    return;
+  }
+
+  cancelSlotIfWarm(utils?.books?.list, {libraryId});
+  utils?.books?.list?.setData?.({libraryId}, (old: unknown) =>
+    updater(old, {libraryId}),
+  );
+}
+
+/**
+ * Predicate-matches and updates EVERY cached `readingStates.list` query,
+ * falling back to `utils.readingStates.list({status: 'all'})` in mocked unit tests.
+ */
+export function patchAllReadingStateListQueries(
+  utils: ReadingStatusCacheUtils | null | undefined,
+  updater: (oldData: unknown) => unknown,
+  targetQueryClient: QueryClient = defaultQueryClient,
+): void {
+  const matchingQueries = targetQueryClient.getQueryCache().findAll({
+    predicate: q =>
+      extractProcedureAndInput(q.queryKey).procedure === 'readingStates.list',
+  });
+  if (matchingQueries.length > 0) {
+    for (const query of matchingQueries) {
+      if (query.state.fetchStatus === 'fetching') {
+        void targetQueryClient.cancelQueries({queryKey: query.queryKey});
+      }
+      targetQueryClient.setQueryData(query.queryKey, (old: unknown) =>
+        updater(old),
+      );
+    }
+    return;
+  }
+
+  cancelSlotIfWarm(
+    utils?.readingStates?.list,
+    DEFAULT_READING_STATES_LIST_INPUT,
+  );
+  utils?.readingStates?.list?.setData?.(
+    DEFAULT_READING_STATES_LIST_INPUT,
+    updater,
+  );
+}
+
+/**
+ * Predicate-matches and updates EVERY cached cross-library unread `books.list` query
+ * (`libraryId: '-'`), falling back to `utils.books.list({libraryId: '-', filter: {status: 'unread'}})`
+ * in mocked unit tests.
+ */
+export function patchAllUnreadBookListQueries(
+  utils: ReadingStatusCacheUtils | null | undefined,
+  updater: (oldData: unknown) => unknown,
+  targetQueryClient: QueryClient = defaultQueryClient,
+): void {
+  const matchingQueries = targetQueryClient.getQueryCache().findAll({
+    predicate: q => {
+      const {procedure, input} = extractProcedureAndInput(q.queryKey);
+      return procedure === 'books.list' && input?.libraryId === '-';
+    },
+  });
+  if (matchingQueries.length > 0) {
+    for (const query of matchingQueries) {
+      if (query.state.fetchStatus === 'fetching') {
+        void targetQueryClient.cancelQueries({queryKey: query.queryKey});
+      }
+      targetQueryClient.setQueryData(query.queryKey, (old: unknown) =>
+        updater(old),
+      );
+    }
+    return;
+  }
+
+  cancelSlotIfWarm(utils?.books?.list, UNREAD_CROSS_LIBRARY_LIST_INPUT);
+  utils?.books?.list?.setData?.(UNREAD_CROSS_LIBRARY_LIST_INPUT, updater);
+}
+
+/**
+ * Updates every warm `books.get` query in `targetQueryClient` belonging to `libraryId`.
+ */
+export function patchAllWarmBookGetQueriesForLibrary(
+  libraryId: string,
+  updater: (book: Book) => Book | undefined,
+  targetQueryClient: QueryClient = defaultQueryClient,
+): void {
+  if (!libraryId || libraryId === '-') {
+    return;
+  }
+  const matchingQueries = targetQueryClient.getQueryCache().findAll({
+    predicate: q => {
+      const {procedure, input} = extractProcedureAndInput(q.queryKey);
+      return procedure === 'books.get' && input?.libraryId === libraryId;
+    },
+  });
+  for (const query of matchingQueries) {
+    if (query.state.fetchStatus === 'fetching') {
+      void targetQueryClient.cancelQueries({queryKey: query.queryKey});
+    }
+    targetQueryClient.setQueryData(query.queryKey, (old: unknown) => {
+      if (!old || typeof old !== 'object') {
+        return old;
+      }
+      return updater(old as Book);
+    });
+  }
+}
+
+/**
+ * Predicate-matches and updates EVERY cached `libraries.list` query regardless of `scopes`,
+ * falling back to `utils.libraries.list` when running against mocked unit-test utilities.
+ */
+export function patchAllLibraryListQueries(
+  utils: ReadingStatusCacheUtils | null | undefined,
+  updater: (
+    oldData: unknown,
+    input: Record<string, unknown> | undefined,
+  ) => unknown,
+  targetQueryClient: QueryClient = defaultQueryClient,
+): void {
+  const matchingQueries = targetQueryClient.getQueryCache().findAll({
+    predicate: q =>
+      extractProcedureAndInput(q.queryKey).procedure === 'libraries.list',
+  });
+
+  if (matchingQueries.length > 0) {
+    for (const query of matchingQueries) {
+      const {input} = extractProcedureAndInput(query.queryKey);
+      if (query.state.fetchStatus === 'fetching') {
+        void targetQueryClient.cancelQueries({queryKey: query.queryKey});
+      }
+      targetQueryClient.setQueryData(query.queryKey, (old: unknown) =>
+        updater(old, input),
+      );
+    }
+    return;
+  }
+
+  const listInputs: Array<
+    {scopes?: Array<'owned' | 'shared' | 'all'>} | undefined
+  > = [undefined, {scopes: ['owned', 'shared']}, {scopes: ['all']}];
+
+  for (const listInput of listInputs) {
+    cancelSlotIfWarm(utils?.libraries?.list, listInput);
+    utils?.libraries?.list?.setData?.(listInput, (old: unknown) =>
+      updater(old, listInput),
+    );
+  }
+}
+
+/**
+ * Predicate-matches and updates EVERY cached `recommendations.list` query
+ * across all mood, filter, and refreshSeed permutations.
+ */
+export function patchAllRecommendationQueries(
+  utils: ReadingStatusCacheUtils | null | undefined,
+  updater: (oldData: unknown) => unknown,
+  targetQueryClient: QueryClient = defaultQueryClient,
+): void {
+  const matchingQueries = targetQueryClient.getQueryCache().findAll({
+    predicate: q =>
+      extractProcedureAndInput(q.queryKey).procedure === 'recommendations.list',
+  });
+
+  if (matchingQueries.length > 0) {
+    for (const query of matchingQueries) {
+      if (query.state.fetchStatus === 'fetching') {
+        void targetQueryClient.cancelQueries({queryKey: query.queryKey});
+      }
+      targetQueryClient.setQueryData(query.queryKey, (old: unknown) =>
+        updater(old),
+      );
+    }
+    return;
+  }
+
+  cancelSlotIfWarm(utils?.recommendations?.list, undefined);
+  utils?.recommendations?.list?.setData?.(undefined, updater);
+}
+
+export function markRecommendationQueriesStale(
+  targetQueryClient: QueryClient = defaultQueryClient,
+): void {
+  const hasRecommendations = targetQueryClient.getQueryCache().findAll({
+    predicate: q =>
+      extractProcedureAndInput(q.queryKey).procedure === 'recommendations.list',
+  });
+  if (hasRecommendations.length > 0) {
+    void targetQueryClient.invalidateQueries({
+      predicate: q =>
+        extractProcedureAndInput(q.queryKey).procedure ===
+        'recommendations.list',
+      refetchType: 'none',
+    });
+  }
+}
+
 export function adjustLibraryBookCountInCaches(
   utils: ReadingStatusCacheUtils,
   libraryId: string,
   delta: number,
+  targetQueryClient: QueryClient = defaultQueryClient,
 ): void {
   if (!delta || !libraryId || libraryId.startsWith('virtual_')) {
     return;
   }
 
-  cancelSlotIfWarm(utils.library?.get, {libraryId});
-  utils.library?.get?.setData?.({libraryId}, (old: unknown) => {
+  cancelSlotIfWarm(utils.libraries?.get, {libraryId});
+  utils.libraries?.get?.setData?.({libraryId}, (old: unknown) => {
     if (!old || typeof old !== 'object') {
       return old;
     }
@@ -243,50 +524,46 @@ export function adjustLibraryBookCountInCaches(
     };
   });
 
-  const patchLibraryList = (old: unknown): unknown => {
-    if (!old) {
-      return old;
-    }
-    const updateLib = (lib: Library): Library => {
-      if (lib.id !== libraryId) {
-        return lib;
+  patchAllLibraryListQueries(
+    utils,
+    old => {
+      if (!old) {
+        return old;
       }
-      const current = typeof lib.bookCount === 'number' ? lib.bookCount : 0;
-      return {
-        ...lib,
-        bookCount: Math.max(0, current + delta),
+      const updateLib = (lib: Library): Library => {
+        if (lib.id !== libraryId) {
+          return lib;
+        }
+        const current = typeof lib.bookCount === 'number' ? lib.bookCount : 0;
+        return {
+          ...lib,
+          bookCount: Math.max(0, current + delta),
+        };
       };
-    };
-    if (Array.isArray(old)) {
-      return (old as Library[]).map(updateLib);
-    }
-    if (
-      typeof old === 'object' &&
-      Array.isArray((old as {libraries?: unknown}).libraries)
-    ) {
-      const container = old as {libraries: Library[]; [k: string]: unknown};
-      return {
-        ...container,
-        libraries: container.libraries.map(updateLib),
-      };
-    }
-    return old;
-  };
-
-  const listInputs: Array<
-    {scopes?: Array<'owned' | 'shared' | 'all'>} | undefined
-  > = [undefined, {scopes: ['owned', 'shared']}, {scopes: ['all']}];
-
-  for (const listInput of listInputs) {
-    cancelSlotIfWarm(utils.library?.list, listInput);
-    utils.library?.list?.setData?.(listInput, patchLibraryList);
-  }
+      if (Array.isArray(old)) {
+        return (old as Library[]).map(updateLib);
+      }
+      if (
+        typeof old === 'object' &&
+        Array.isArray((old as {libraries?: unknown}).libraries)
+      ) {
+        const container = old as {libraries: Library[]; [k: string]: unknown};
+        return {
+          ...container,
+          libraries: container.libraries.map(updateLib),
+        };
+      }
+      return old;
+    },
+    targetQueryClient,
+  );
 }
 
 export function setLibraryPendingStagedCountInCaches(
   utils: ReadingStatusCacheUtils,
   libraryId: string,
   count: number,
+  targetQueryClient: QueryClient = defaultQueryClient,
 ): void {
   if (!libraryId || libraryId.startsWith('virtual_')) {
     return;
@@ -296,8 +573,8 @@ export function setLibraryPendingStagedCountInCaches(
     .getState()
     .setLibraryPendingStagedCount(libraryId, safeCount);
 
-  cancelSlotIfWarm(utils.library?.get, {libraryId});
-  utils.library?.get?.setData?.({libraryId}, (old: unknown) => {
+  cancelSlotIfWarm(utils.libraries?.get, {libraryId});
+  utils.libraries?.get?.setData?.({libraryId}, (old: unknown) => {
     if (!old || typeof old !== 'object') {
       return old;
     }
@@ -308,43 +585,38 @@ export function setLibraryPendingStagedCountInCaches(
     };
   });
 
-  const patchLibraryList = (old: unknown): unknown => {
-    if (!old) {
-      return old;
-    }
-    const updateLib = (lib: Library): Library => {
-      if (lib.id !== libraryId) {
-        return lib;
+  patchAllLibraryListQueries(
+    utils,
+    old => {
+      if (!old) {
+        return old;
       }
-      return {
-        ...lib,
-        pendingStagedCount: safeCount,
+      const updateLib = (lib: Library): Library => {
+        if (lib.id !== libraryId) {
+          return lib;
+        }
+        return {
+          ...lib,
+          pendingStagedCount: safeCount,
+        };
       };
-    };
-    if (Array.isArray(old)) {
-      return (old as Library[]).map(updateLib);
-    }
-    if (
-      typeof old === 'object' &&
-      Array.isArray((old as {libraries?: unknown}).libraries)
-    ) {
-      const container = old as {libraries: Library[]; [k: string]: unknown};
-      return {
-        ...container,
-        libraries: container.libraries.map(updateLib),
-      };
-    }
-    return old;
-  };
-
-  const listInputs: Array<
-    {scopes?: Array<'owned' | 'shared' | 'all'>} | undefined
-  > = [undefined, {scopes: ['owned', 'shared']}, {scopes: ['all']}];
-
-  for (const listInput of listInputs) {
-    cancelSlotIfWarm(utils.library?.list, listInput);
-    utils.library?.list?.setData?.(listInput, patchLibraryList);
-  }
+      if (Array.isArray(old)) {
+        return (old as Library[]).map(updateLib);
+      }
+      if (
+        typeof old === 'object' &&
+        Array.isArray((old as {libraries?: unknown}).libraries)
+      ) {
+        const container = old as {libraries: Library[]; [k: string]: unknown};
+        return {
+          ...container,
+          libraries: container.libraries.map(updateLib),
+        };
+      }
+      return old;
+    },
+    targetQueryClient,
+  );
 }
 
 export function resolveLibraryNameFromCache(
@@ -363,14 +635,14 @@ export function resolveLibraryNameFromCache(
   if (normalizedEntityLib?.name) {
     return normalizedEntityLib.name;
   }
-  const singleLib = utils.library?.get?.getData?.({libraryId}) as
+  const singleLib = utils.libraries?.get?.getData?.({libraryId}) as
     Partial<Library> | undefined;
   if (singleLib?.name) {
     return singleLib.name;
   }
   const libListRaw =
-    utils.library?.list?.getData?.(undefined) ??
-    utils.library?.list?.getData?.({scopes: ['owned', 'shared']});
+    utils.libraries?.list?.getData?.(undefined) ??
+    utils.libraries?.list?.getData?.({scopes: ['owned', 'shared']});
   const libList: Library[] | undefined = Array.isArray(libListRaw)
     ? (libListRaw as Library[])
     : libListRaw &&
@@ -396,22 +668,24 @@ export function resolveBookRecordFromCaches(
     libraryId,
     bookId,
   );
-  const fromGet = utils.book?.get?.getData?.({libraryId, bookId}) as
+  const fromGet = utils.books?.get?.getData?.({libraryId, bookId}) as
     Partial<Book> | undefined;
   const fromList = extractBooksFromListCache(
-    utils.book?.list?.getData?.({libraryId}),
+    utils.books?.list?.getData?.({libraryId}),
   )?.find(b => b.id === bookId);
 
-  const shelfSummary = utils.readingTracker?.getShelf?.getData?.({
-    shelf: 'all',
-  }) as ReadingShelfSummary | undefined;
+  const shelfSummary = (utils.readingStates?.list?.getData?.(
+    DEFAULT_READING_STATES_LIST_INPUT,
+  ) ?? utils.readingStates?.list?.getData?.(undefined)) as
+    ReadingShelfSummary | undefined;
   const fromShelf =
     shelfSummary?.items?.find(
       item => item.id === bookId && item.libraryId === libraryId,
     ) ?? shelfSummary?.items?.find(item => item.id === bookId);
 
-  const unreadRaw =
-    utils.readingTracker?.getUnreadLibraryBooks?.getData?.(undefined);
+  const unreadRaw = utils.books?.list?.getData?.(
+    UNREAD_CROSS_LIBRARY_LIST_INPUT,
+  );
   const unreadList: UnreadLibraryBookItem[] | undefined = Array.isArray(
     unreadRaw,
   )

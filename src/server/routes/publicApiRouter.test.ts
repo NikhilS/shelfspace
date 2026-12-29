@@ -158,7 +158,10 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
       `${running.baseUrl}/api/oauth/revoke`,
     );
     expect(discovery.code_challenge_methods_supported).toEqual(['S256']);
-    expect(discovery.scopes_supported).toEqual(['staging:write']);
+    expect(discovery.scopes_supported).toEqual([
+      'staging:read',
+      'staging:write',
+    ]);
     expect(discovery.service_documentation).toBe(
       `${running.baseUrl}/developers`,
     );
@@ -167,24 +170,32 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
     expect(openApiRes.status).toBe(200);
     const spec = (await openApiRes.json()) as {
       openapi: string;
+      info?: {version?: string};
       externalDocs?: {url?: string};
       paths: Record<string, unknown>;
       components: {schemas: Record<string, unknown>};
     };
     expect(spec.openapi).toBe('3.1.0');
+    expect(spec.info?.version).toBe('2.0.0');
     expect(spec.externalDocs?.url).toBe(`${running.baseUrl}/developers`);
-    // Strictly two endpoints exposed publicly: list stageable libraries + stage draft books
     expect(Object.keys(spec.paths)).toEqual([
       '/api/v1/libraries',
-      '/api/v1/libraries/{libraryId}/staged-books',
+      '/api/v1/libraries/{libraryId}',
+      '/api/v1/libraries/{libraryId}/stagedBooks',
+      '/api/v1/libraries/{libraryId}/stagedBooks:batchCreate',
     ]);
     expect(
       spec.components.schemas.ListStageableLibrariesResponse,
     ).toBeDefined();
     expect(spec.components.schemas.StageableLibrarySummary).toBeDefined();
-    expect(spec.components.schemas.StageBooksRequest).toBeDefined();
+    expect(spec.components.schemas.CreateStagedBookRequest).toBeDefined();
+    expect(spec.components.schemas.BatchCreateStagedBooksRequest).toBeDefined();
     expect(spec.components.schemas.StageBookDraftItem).toBeDefined();
-    expect(spec.components.schemas.StageBooksResponse).toBeDefined();
+    expect(spec.components.schemas.ListStagedBooksResponse).toBeDefined();
+    expect(
+      spec.components.schemas.BatchCreateStagedBooksResponse,
+    ).toBeDefined();
+    expect(spec.components.schemas.AipErrorEnvelope).toBeDefined();
 
     // Plain-Markdown agent guide endpoints (/llms.txt, /api/v1/guide.md, /developers?format=md, Accept: text/markdown)
     const llmsRes = await fetch(`${running.baseUrl}/llms.txt`);
@@ -194,7 +205,7 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
     const llmsMarkdown = await llmsRes.text();
     expect(llmsMarkdown).toContain('# book(ish) Public Staging API');
     expect(llmsMarkdown).toContain(
-      `${running.baseUrl}/api/v1/libraries/{libraryId}/staged-books`,
+      `${running.baseUrl}/api/v1/libraries/{libraryId}/stagedBooks:batchCreate`,
     );
 
     const guideMdRes = await fetch(`${running.baseUrl}/api/v1/guide.md`);
@@ -223,10 +234,10 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
     expect(htmlBrowserRes.headers.get('link')).toContain('/api/v1/guide.md');
   });
 
-  it('authenticates via OAuth 2.0, lists editable libraries, stages books with source="api" & sourceExternalId idempotency, enforces Editor RBAC, and blocks OAuth tokens on /trpc', async () => {
+  it('authenticates via OAuth 2.0, lists/gets editable libraries, stages single & batch books with source="api" & sourceExternalId idempotency, lists stagedBooks, enforces staging:read vs staging:write scopes & Editor RBAC, and blocks OAuth tokens on /trpc', async () => {
     const app = createApiApp({
       isProd: false,
-      publicStagingMaxRequestsPerMinute: 4,
+      publicStagingMaxRequestsPerMinute: 6,
     });
     running = await startServer(app);
 
@@ -263,7 +274,7 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
     expect(unauthListRes.headers.get('www-authenticate')).toContain('Bearer');
 
     const unauthRes = await fetch(
-      `${running.baseUrl}/api/v1/libraries/lib-owned/staged-books`,
+      `${running.baseUrl}/api/v1/libraries/lib-owned/stagedBooks:batchCreate`,
       {
         method: 'POST',
         headers: {
@@ -276,7 +287,7 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
     expect(unauthRes.status).toBe(401);
     expect(unauthRes.headers.get('www-authenticate')).toContain('Bearer');
 
-    // 2b. GET /api/v1/libraries returns ONLY owner + editor libraries (excluding viewer libraries) with zero PII/access fields
+    // 2b. GET /api/v1/libraries returns ONLY owner + editor libraries (excluding viewer libraries) with AIP-122 `name` and `displayName`
     const listLibsRes = await fetch(`${running.baseUrl}/api/v1/libraries`, {
       headers: {
         Authorization: `Bearer ${tokenBody.access_token}`,
@@ -289,22 +300,40 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
     };
     expect(listedLibs.libraries).toEqual([
       {
+        name: 'libraries/lib-owned',
         id: 'lib-owned',
-        name: 'Home Library',
+        displayName: 'Home Library',
         role: 'owner',
         pendingStagedCount: 0,
       },
       {
+        name: 'libraries/lib-shared-editor',
         id: 'lib-shared-editor',
-        name: 'Book Club Shelf',
+        displayName: 'Book Club Shelf',
         role: 'editor',
         pendingStagedCount: 2,
       },
     ]);
 
-    // 3. Rejects unknown fields (e.g. caller attempting to spoof `source: 'ui'`)
+    // 2c. GET /api/v1/libraries/:libraryId returns single AIP-122 summary
+    const getLibRes = await fetch(
+      `${running.baseUrl}/api/v1/libraries/lib-owned`,
+      {
+        headers: {Authorization: `Bearer ${tokenBody.access_token}`},
+      },
+    );
+    expect(getLibRes.status).toBe(200);
+    expect(await getLibRes.json()).toEqual({
+      name: 'libraries/lib-owned',
+      id: 'lib-owned',
+      displayName: 'Home Library',
+      role: 'owner',
+      pendingStagedCount: 0,
+    });
+
+    // 3. Rejects unknown fields (e.g. caller attempting to spoof `source: 'ui'`) with AIP-193 error envelope
     const spoofSourceRes = await fetch(
-      `${running.baseUrl}/api/v1/libraries/lib-owned/staged-books`,
+      `${running.baseUrl}/api/v1/libraries/lib-owned/stagedBooks:batchCreate`,
       {
         method: 'POST',
         headers: {
@@ -318,8 +347,13 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
       },
     );
     expect(spoofSourceRes.status).toBe(400);
+    const spoofErr = (await spoofSourceRes.json()) as {
+      error: {code: number; status: string};
+    };
+    expect(spoofErr.error.code).toBe(400);
+    expect(spoofErr.error.status).toBe('INVALID_ARGUMENT');
 
-    // 4. Stages draft books with auto-enrichment, sets source='api', and deduplicates on repeat sourceExternalId
+    // 4. Stages draft books with auto-enrichment via :batchCreate, sets source='api', and deduplicates on repeat sourceExternalId
     const stagePayload = {
       sourceLabel: 'Bookshop.org Order #84920',
       autoEnrich: true,
@@ -334,7 +368,7 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
     };
 
     const stageRes = await fetch(
-      `${running.baseUrl}/api/v1/libraries/lib-owned/staged-books`,
+      `${running.baseUrl}/api/v1/libraries/lib-owned/stagedBooks:batchCreate`,
       {
         method: 'POST',
         headers: {
@@ -346,7 +380,9 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
     );
     expect(stageRes.status).toBe(201);
     const stagedData = (await stageRes.json()) as {
-      staged: Array<{
+      stagedBooks: Array<{
+        name: string;
+        id: string;
         title: string;
         author: string;
         source: string;
@@ -356,17 +392,36 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
       deduplicatedCount: number;
       pendingStagedCount: number;
     };
-    expect(stagedData.staged).toHaveLength(1);
-    expect(stagedData.staged[0]?.title).toBe('Piranesi');
-    expect(stagedData.staged[0]?.author).toBe('Susanna Clarke');
-    expect(stagedData.staged[0]?.source).toBe('api');
-    expect(stagedData.staged[0]?.sourceLabel).toBe('Bookshop.org Order #84920');
+    expect(stagedData.stagedBooks).toHaveLength(1);
+    expect(stagedData.stagedBooks[0]?.name).toMatch(
+      /^libraries\/lib-owned\/stagedBooks\//,
+    );
+    expect(stagedData.stagedBooks[0]?.title).toBe('Piranesi');
+    expect(stagedData.stagedBooks[0]?.author).toBe('Susanna Clarke');
+    expect(stagedData.stagedBooks[0]?.source).toBe('api');
+    expect(stagedData.stagedBooks[0]?.sourceLabel).toBe(
+      'Bookshop.org Order #84920',
+    );
     expect(stagedData.deduplicatedCount).toBe(0);
     expect(stagedData.pendingStagedCount).toBe(1);
 
+    // 4b. GET /api/v1/libraries/lib-owned/stagedBooks lists staged drafts with AIP-122 `name` and zero PII
+    const listStagedRes = await fetch(
+      `${running.baseUrl}/api/v1/libraries/lib-owned/stagedBooks?status=pending`,
+      {
+        headers: {Authorization: `Bearer ${tokenBody.access_token}`},
+      },
+    );
+    expect(listStagedRes.status).toBe(200);
+    const listedStaged = (await listStagedRes.json()) as {
+      stagedBooks: Array<Record<string, unknown>>;
+    };
+    expect(listedStaged.stagedBooks).toHaveLength(1);
+    expect(listedStaged.stagedBooks[0]?.stagedByUid).toBeUndefined();
+
     // Re-submitting the same email line item returns idempotently without duplicating!
     const repeatRes = await fetch(
-      `${running.baseUrl}/api/v1/libraries/lib-owned/staged-books`,
+      `${running.baseUrl}/api/v1/libraries/lib-owned/stagedBooks:batchCreate`,
       {
         method: 'POST',
         headers: {
@@ -384,9 +439,9 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
     expect(repeatData.deduplicatedCount).toBe(1);
     expect(repeatData.pendingStagedCount).toBe(1);
 
-    // 5. Enforces per-client rate limit (4th request exceeds limit of 3)
-    const fourthRes = await fetch(
-      `${running.baseUrl}/api/v1/libraries/lib-owned/staged-books`,
+    // 5. Enforces per-client rate limit (7th request exceeds limit of 6)
+    const throttledRes = await fetch(
+      `${running.baseUrl}/api/v1/libraries/lib-owned/stagedBooks:batchCreate`,
       {
         method: 'POST',
         headers: {
@@ -396,18 +451,18 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
         body: JSON.stringify(stagePayload),
       },
     );
-    expect(fourthRes.status).toBe(429);
-    expect(fourthRes.headers.get('retry-after')).toBeTruthy();
+    expect(throttledRes.status).toBe(429);
+    expect(throttledRes.headers.get('retry-after')).toBeTruthy();
 
     // 6. OAuth token CANNOT invoke internal /trpc endpoints
-    const trpcAttempt = await fetch(`${running.baseUrl}/trpc/library.list`, {
+    const trpcAttempt = await fetch(`${running.baseUrl}/trpc/libraries.list`, {
       headers: {
         Authorization: `Bearer ${tokenBody.access_token}`,
       },
     });
     expect(trpcAttempt.status).toBe(401);
 
-    // 7. Any other /api/v1/* path returns 404 (staging is the sole capability)
+    // 7. Live `/books` path remains strictly inaccessible (404)
     const otherV1Res = await fetch(
       `${running.baseUrl}/api/v1/libraries/lib-owned/books`,
       {
@@ -442,7 +497,7 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
     };
 
     const viewerLibRes = await fetch(
-      `${running.baseUrl}/api/v1/libraries/lib-viewer-only/staged-books`,
+      `${running.baseUrl}/api/v1/libraries/lib-viewer-only/stagedBooks:batchCreate`,
       {
         method: 'POST',
         headers: {
@@ -469,7 +524,7 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
       updatedAt: '2026-01-01T00:00:00.000Z',
     });
     const privateLibRes = await fetch(
-      `${running.baseUrl}/api/v1/libraries/lib-stranger-private/staged-books`,
+      `${running.baseUrl}/api/v1/libraries/lib-stranger-private/stagedBooks:batchCreate`,
       {
         method: 'POST',
         headers: {
@@ -485,7 +540,7 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
 
     // Virtual reading shelf IDs are strictly rejected with 403 on public staging API
     const virtualLibRes = await fetch(
-      `${running.baseUrl}/api/v1/libraries/virtual_${ADMIN_USER.uid}/staged-books`,
+      `${running.baseUrl}/api/v1/libraries/virtual_${ADMIN_USER.uid}/stagedBooks:batchCreate`,
       {
         method: 'POST',
         headers: {
@@ -498,5 +553,41 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
       },
     );
     expect(virtualLibRes.status).toBe(403);
+
+    // Narrow `staging:read` token can read GET /api/v1/libraries and GET .../stagedBooks, but is rejected (403) on POST!
+    const readOnlyTokenRes = await fetch(`${running.baseUrl}/api/oauth/token`, {
+      method: 'POST',
+      headers: {
+        Authorization: basicAuth(client.id, clientSecret),
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        grant_type: 'client_credentials',
+        scope: 'staging:read',
+      }),
+    });
+    expect(readOnlyTokenRes.status).toBe(200);
+    const {access_token: readOnlyToken} = (await readOnlyTokenRes.json()) as {
+      access_token: string;
+    };
+    const readOkRes = await fetch(`${running.baseUrl}/api/v1/libraries`, {
+      headers: {Authorization: `Bearer ${readOnlyToken}`},
+    });
+    expect(readOkRes.status).toBe(200);
+
+    const writeDeniedRes = await fetch(
+      `${running.baseUrl}/api/v1/libraries/lib-owned/stagedBooks`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${readOnlyToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          book: {title: 'Read-only Write Attempt', author: 'Author'},
+        }),
+      },
+    );
+    expect(writeDeniedRes.status).toBe(403);
   });
 });

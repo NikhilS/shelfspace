@@ -30,6 +30,7 @@ import {
   applyEditableFieldsToStagedDoc,
   assertNonVirtualLibrary,
   buildValidatedLibraryPendingCountUpdate,
+  countPendingStagedBooks,
   loadTargetedLiveBookCandidates,
   type ApproveStagedBooksResult,
   type ClearResolvedStagedBooksResult,
@@ -216,8 +217,9 @@ export async function approveStagedBooks(
 
     // Phase 2: Promote claimed drafts into live `/books` outside the Firestore tx
     // (if promotion fails, restore the claimed drafts to `'pending'` in a compensating tx).
+    let promotionEnrichmentJob: ApproveStagedBooksResult['enrichmentJob'];
     try {
-      await batchUpsert(
+      const batchResult = await batchUpsert(
         userId,
         {
           libraryId,
@@ -226,6 +228,7 @@ export async function approveStagedBooks(
         },
         {allowAiFallback: options?.allowAiFallback},
       );
+      promotionEnrichmentJob = batchResult.enrichmentJob;
     } catch (promoteErr: unknown) {
       await db
         .runTransaction(async rollbackTx => {
@@ -284,6 +287,9 @@ export async function approveStagedBooks(
     return {
       approvedIds: claimResult.claimedTargets.map(t => t.prepared.id),
       promotedBooks,
+      ...(promotionEnrichmentJob
+        ? {enrichmentJob: promotionEnrichmentJob}
+        : {}),
       pendingStagedCount: claimResult.nextPendingCount,
     };
   } catch (err: unknown) {
@@ -624,8 +630,9 @@ export async function clearResolvedStagedBooks(
       }
     });
 
+    const pendingStagedCount = await countPendingStagedBooks(db, libraryId);
     if (refsToDelete.length === 0) {
-      return {deletedCount: 0};
+      return {deletedCount: 0, pendingStagedCount};
     }
 
     const BATCH_LIMIT = 400;
@@ -644,7 +651,7 @@ export async function clearResolvedStagedBooks(
       await batch.commit();
     }
 
-    return {deletedCount: refsToDelete.length};
+    return {deletedCount: refsToDelete.length, pendingStagedCount};
   } catch (err: unknown) {
     if (err instanceof TRPCError) {
       throw err;

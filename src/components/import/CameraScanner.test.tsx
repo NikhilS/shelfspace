@@ -15,8 +15,8 @@ vi.mock('sonner', () => ({
 
 vi.mock('../../lib/trpc', () => ({
   trpc: {
-    gemini: {
-      extractBooksFromImage: {
+    catalog: {
+      parseShelfImage: {
         useMutation: () => ({
           mutateAsync: mockExtractMutateAsync,
         }),
@@ -53,9 +53,9 @@ describe('CameraScanner', () => {
       fileName: 'shelf.jpg',
       receivedAtMs: Date.now(),
     });
-    mockExtractMutateAsync.mockResolvedValueOnce([
-      {title: 'Dune', author: 'Frank Herbert'},
-    ]);
+    mockExtractMutateAsync.mockResolvedValueOnce({
+      books: [{title: 'Dune', author: 'Frank Herbert'}],
+    });
 
     const onBooksExtracted = vi.fn();
     const setIsExtracting = vi.fn();
@@ -80,9 +80,9 @@ describe('CameraScanner', () => {
   });
 
   it('supports drag-and-drop image upload and rejects unsupported MIME types', async () => {
-    mockExtractMutateAsync.mockResolvedValueOnce([
-      {title: 'Piranesi', author: 'Susanna Clarke'},
-    ]);
+    mockExtractMutateAsync.mockResolvedValueOnce({
+      books: [{title: 'Piranesi', author: 'Susanna Clarke'}],
+    });
 
     const onBooksExtracted = vi.fn();
     const setIsExtracting = vi.fn();

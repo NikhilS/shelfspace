@@ -15,8 +15,8 @@ vi.mock('../../components/import/BarcodeScanner', () => ({
 vi.mock('../../lib/trpc', () => ({
   trpcVanilla: {
     catalog: {
-      searchByIsbn: {
-        mutate: vi.fn(),
+      search: {
+        query: vi.fn(),
       },
     },
   },
@@ -29,12 +29,16 @@ describe('ScanIsbnTab', () => {
   });
 
   it('keeps scanned row selected and commits cleanly even when catalog returns ISBN-10 for a scanned EAN-13', async () => {
-    vi.mocked(trpcVanilla.catalog.searchByIsbn.mutate).mockResolvedValueOnce({
-      title: 'The Odyssey',
-      author: 'Homer',
-      isbn: '0140449132',
-      coverUrl: '',
-      publishedDate: '1996',
+    vi.mocked(trpcVanilla.catalog.search.query).mockResolvedValueOnce({
+      books: [
+        {
+          title: 'The Odyssey',
+          author: 'Homer',
+          isbn: '0140449132',
+          coverUrl: '',
+          publishedDate: '1996',
+        },
+      ],
     });
 
     const addBooks = vi.fn().mockResolvedValue(undefined);
@@ -74,20 +78,28 @@ describe('ScanIsbnTab', () => {
   });
 
   it('supports manual ISBN fallback input and blocks true duplicates without falsely blocking shared generic titles', async () => {
-    vi.mocked(trpcVanilla.catalog.searchByIsbn.mutate)
+    vi.mocked(trpcVanilla.catalog.search.query)
       .mockResolvedValueOnce({
-        title: 'Piranesi',
-        author: 'Susanna Clarke',
-        isbn: '9781635575637',
-        coverUrl: '',
-        publishedDate: '2020',
+        books: [
+          {
+            title: 'Piranesi',
+            author: 'Susanna Clarke',
+            isbn: '9781635575637',
+            coverUrl: '',
+            publishedDate: '2020',
+          },
+        ],
       })
       .mockResolvedValueOnce({
-        title: 'Selected Poems',
-        author: 'W.H. Auden',
-        isbn: '9780679724773',
-        coverUrl: '',
-        publishedDate: '1991',
+        books: [
+          {
+            title: 'Selected Poems',
+            author: 'W.H. Auden',
+            isbn: '9780679724773',
+            coverUrl: '',
+            publishedDate: '1991',
+          },
+        ],
       });
 
     const addBooks = vi.fn().mockResolvedValue(undefined);
@@ -121,7 +133,7 @@ describe('ScanIsbnTab', () => {
     fireEvent.submit(manualInput.closest('form')!);
 
     await waitFor(() => {
-      expect(trpcVanilla.catalog.searchByIsbn.mutate).toHaveBeenCalledTimes(1);
+      expect(trpcVanilla.catalog.search.query).toHaveBeenCalledTimes(1);
     });
     // Duplicate Piranesi was skipped
     expect(screen.queryByText('Scanned 1 Book')).not.toBeInTheDocument();
@@ -135,12 +147,16 @@ describe('ScanIsbnTab', () => {
   });
 
   it('restores scanned rows if addBooks throws', async () => {
-    vi.mocked(trpcVanilla.catalog.searchByIsbn.mutate).mockResolvedValueOnce({
-      title: 'Dune',
-      author: 'Frank Herbert',
-      isbn: '9780441172719',
-      coverUrl: '',
-      publishedDate: '1965',
+    vi.mocked(trpcVanilla.catalog.search.query).mockResolvedValueOnce({
+      books: [
+        {
+          title: 'Dune',
+          author: 'Frank Herbert',
+          isbn: '9780441172719',
+          coverUrl: '',
+          publishedDate: '1965',
+        },
+      ],
     });
 
     const addBooks = vi.fn().mockRejectedValueOnce(new Error('Save failed'));

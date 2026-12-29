@@ -1,5 +1,6 @@
 import {z} from 'zod';
-import {safeIdSchema, safeImageUrlSchema} from './common';
+import {libraryIdOrWildcardSchema} from './aip';
+import {safeEmailSchema, safeIdSchema, safeImageUrlSchema} from './common';
 import {canonicalEnrichmentTypeEnum} from './enrichmentJob';
 
 /** Collaborator permission level on a library (`owner`, `editor`, or `viewer`). */
@@ -180,26 +181,72 @@ export const libraryListSchema = z
   .optional()
   .default({scopes: ['owned', 'shared']});
 
-/** Input schema for `library.resetMetadata` mutations. */
-export const libraryResetMetadataSchema = z.object({
-  libraryId: safeIdSchema,
-  metadataType: canonicalEnrichmentTypeEnum,
-});
+/** Input schema for `libraries.update` mutations (AIP-134 with optional `updateMask`). */
+export const libraryUpdateSchema = z
+  .object({
+    libraryId: safeIdSchema,
+    name: z.string().trim().min(1).max(120).optional(),
+    heroConfig: libraryHeroConfigSchema.nullable().optional(),
+    updateMask: z
+      .array(z.enum(['name', 'heroConfig']))
+      .min(1)
+      .max(2)
+      .optional(),
+  })
+  .strict();
 
-/** Input schema for `library.uploadImage` mutations. */
-export const libraryUploadImageSchema = z.object({
-  libraryId: safeIdSchema,
-  path: z
-    .string()
-    .trim()
-    .min(1, 'path is required')
-    .max(300, 'path exceeds maximum length')
-    .refine(
-      val => !val.includes('..') && !val.includes('//') && !val.includes('\\'),
-      'Invalid storage path',
-    ),
-  base64Data: z
-    .string()
-    .min(1, 'base64Data is required')
-    .max(10 * 1024 * 1024, 'Image payload exceeds maximum allowed size'),
-});
+export type LibraryUpdateInput = z.infer<typeof libraryUpdateSchema>;
+
+/** Input schema for `collaborators.list` (supports AIP-159 `libraryId: '-'` cross-library known collaborators). */
+export const collaboratorListSchema = z
+  .object({
+    libraryId: libraryIdOrWildcardSchema,
+    excludeLibraryId: safeIdSchema.optional(),
+  })
+  .strict();
+
+export const collaboratorUpsertSchema = z
+  .object({
+    libraryId: safeIdSchema,
+    email: safeEmailSchema,
+    role: z.enum(['editor', 'viewer']),
+  })
+  .strict();
+
+export const collaboratorDeleteSchema = z
+  .object({
+    libraryId: safeIdSchema,
+    email: z.union([safeEmailSchema, z.literal('me')]).optional(),
+  })
+  .strict();
+
+/** Input schema for `libraries.resetMetadata` mutations. */
+export const libraryResetMetadataSchema = z
+  .object({
+    libraryId: safeIdSchema,
+    metadataType: canonicalEnrichmentTypeEnum,
+  })
+  .strict();
+
+/** Input schema for `libraries.uploadMedia` mutations. */
+export const libraryUploadMediaSchema = z
+  .object({
+    libraryId: safeIdSchema,
+    path: z
+      .string()
+      .trim()
+      .min(1, 'path is required')
+      .max(300, 'path exceeds maximum length')
+      .refine(
+        val =>
+          !val.includes('..') && !val.includes('//') && !val.includes('\\'),
+        'Invalid storage path',
+      ),
+    base64Data: z
+      .string()
+      .min(1, 'base64Data is required')
+      .max(10 * 1024 * 1024, 'Image payload exceeds maximum allowed size'),
+  })
+  .strict();
+
+export const libraryUploadImageSchema = libraryUploadMediaSchema;

@@ -219,6 +219,9 @@ export default defineConfig(() => {
         },
     build: {
       chunkSizeWarningLimit: 1100,
+      modulePreload: {
+        polyfill: false,
+      },
       rolldownOptions: {
         output: {
           codeSplitting: {

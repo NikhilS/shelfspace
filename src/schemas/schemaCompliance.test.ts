@@ -31,7 +31,6 @@ import {
   buildValidStoredOauthAuthCodeFixture,
   buildValidStoredOauthClientFixture,
   buildValidStoredOauthTokenFixture,
-  buildValidStoredPickOfTheDayCacheFixture,
   buildValidStoredReadingStateFixture,
   buildValidStoredRecommendationsCacheFixture,
   buildValidStoredReviewFixture,
@@ -59,7 +58,7 @@ function collectServerSourceFiles(dir: string): string[] {
 }
 
 describe('Schema Compliance & Strict Converter Enforcement', () => {
-  it('validates all 16 canonical collection fixtures and strictly rejects unknown fields', () => {
+  it('validates all 19 canonical collection fixtures and strictly rejects unknown fields', () => {
     const fixtures = {
       users: buildValidStoredUserProfileFixture(),
       readingStates: buildValidStoredReadingStateFixture(),
@@ -80,7 +79,6 @@ describe('Schema Compliance & Strict Converter Enforcement', () => {
       constellationTopology: buildValidStoredConstellationTopologyFixture(),
       deduplicationReport: buildValidStoredDeduplicationReportFixture(),
       recommendationsCache: buildValidStoredRecommendationsCacheFixture(),
-      pickOfTheDayCache: buildValidStoredPickOfTheDayCacheFixture(),
     };
 
     for (const [collectionName, schema] of Object.entries(

@@ -14,19 +14,18 @@ let mockIsFetching = false;
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      auth: {
-        listWaitlist: {invalidate: mockInvalidate},
-        listAllowlist: {invalidate: mockInvalidate},
+      waitlist: {
+        list: {invalidate: mockInvalidate},
+      },
+      allowlist: {
+        list: {invalidate: mockInvalidate},
+      },
+      collaborators: {
+        list: {invalidate: mockInvalidate},
       },
     }),
-    useContext: () => ({
-      auth: {
-        listWaitlist: {invalidate: mockInvalidate},
-        listAllowlist: {invalidate: mockInvalidate},
-      },
-    }),
-    auth: {
-      listWaitlist: {
+    waitlist: {
+      list: {
         useQuery: (input?: {status?: string}) => {
           // If query is for 'all', return all entries
           if (input?.status === 'all') {
@@ -48,7 +47,7 @@ vi.mock('../../lib/trpc', () => ({
           };
         },
       },
-      reviewWaitlistEntry: {
+      review: {
         useMutation: (opts?: {
           onSuccess?: (
             res: unknown,

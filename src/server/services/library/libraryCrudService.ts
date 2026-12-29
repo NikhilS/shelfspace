@@ -118,6 +118,7 @@ export interface LibraryApiRecord {
   invitedAt?: string;
   collaboratorCount?: number;
   access?: Record<string, 'owner' | 'editor' | 'viewer'>;
+  activeJobId?: string | null;
   heroConfig?: LibraryHeroConfig | null;
   bookCount?: number;
   pendingStagedCount?: number;
@@ -365,7 +366,10 @@ export async function getUserLibraries(
   userEmail?: string,
   scopes: LibraryScope[] = ['owned', 'shared'],
   isAdmin = false,
-): Promise<{libraries: LibraryApiRecord[]}> {
+): Promise<{
+  libraries: LibraryApiRecord[];
+  pendingInvites?: LibraryApiRecord[];
+}> {
   const normalizedEmail = userEmail?.trim().toLowerCase();
   const isCallerAdmin = Boolean(isAdmin);
 
@@ -422,6 +426,7 @@ export async function getUserLibraries(
 
     const seenIds = new Set<string>();
     const result: LibraryApiRecord[] = [];
+    const pendingInvites: LibraryApiRecord[] = [];
 
     for (const snap of snapshots) {
       snap.forEach(docSnap => {
@@ -450,6 +455,7 @@ export async function getUserLibraries(
         let inviteStatus: CollaboratorInviteStatus = 'active';
         let invitedBy: string | undefined;
         let invitedAt: string | undefined;
+        let includeInPrimaryList = true;
 
         const collabMatch =
           ownerId === userId
@@ -477,11 +483,20 @@ export async function getUserLibraries(
           const includePendingInvites =
             inviteStatus === 'pending' &&
             activeScopes.includes('pending_invites');
+          const piggybackPendingOnShared =
+            inviteStatus === 'pending' && activeScopes.includes('shared');
 
-          if (!includeAll && !includeActiveShared && !includePendingInvites) {
+          if (
+            !includeAll &&
+            !includeActiveShared &&
+            !includePendingInvites &&
+            !piggybackPendingOnShared
+          ) {
             return;
           }
 
+          includeInPrimaryList =
+            includeAll || includeActiveShared || includePendingInvites;
           callerRole = isCallerAdmin ? 'owner' : collabMatch.role;
           ownershipType = 'shared';
         } else if (isCallerAdmin && activeScopes.includes('all')) {
@@ -493,7 +508,7 @@ export async function getUserLibraries(
         if (callerRole) {
           const isOwnerOrAdmin =
             callerRole === 'owner' || callerRole === 'admin';
-          result.push({
+          const apiRecord: LibraryApiRecord = {
             id: docSnap.id,
             name: storedLib.name || 'Untitled Library',
             ownerId: ownerId || userId,
@@ -512,17 +527,26 @@ export async function getUserLibraries(
               callerRole,
               normalizedEmail,
             ),
+            ...(storedLib.activeJobId !== undefined
+              ? {activeJobId: storedLib.activeJobId}
+              : {}),
             heroConfig: storedLib.heroConfig ?? undefined,
             bookCount: storedLib.bookCount,
             pendingStagedCount: storedLib.pendingStagedCount,
             createdAt: storedLib.createdAt,
             updatedAt: storedLib.updatedAt,
-          });
+          };
+          if (inviteStatus === 'pending') {
+            pendingInvites.push(apiRecord);
+          }
+          if (includeInPrimaryList) {
+            result.push(apiRecord);
+          }
         }
       });
     }
 
-    return {libraries: result};
+    return {libraries: result, pendingInvites};
   } catch (err: unknown) {
     if (err instanceof TRPCError) {
       throw err;
@@ -634,6 +658,7 @@ export async function getLibrary(
 
   return {
     ...restStoredLib,
+    activeJobId: storedLib.activeJobId ?? null,
     ...(isOwner && storedCollaboratorEmails
       ? {collaboratorEmails: storedCollaboratorEmails}
       : {}),

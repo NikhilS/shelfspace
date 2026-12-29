@@ -78,7 +78,7 @@ const mockBookGetUseQuery = vi.fn<
   (
     input: {libraryId: string; bookId: string},
     opts?: {enabled?: boolean; initialData?: () => Book | undefined},
-  ) => {data: Book | null | undefined; isLoading: boolean}
+  ) => {data: Book | null | undefined; isLoading: boolean; isFetching?: boolean}
 >(() => ({
   data: null,
   isLoading: true,
@@ -87,7 +87,7 @@ const mockListReviewsUseQuery = vi.fn<
   (
     input: {libraryId: string; bookId: string},
     opts?: {enabled?: boolean},
-  ) => {data: unknown[]; isLoading: boolean}
+  ) => {data: unknown[] | undefined; isLoading: boolean; isFetching?: boolean}
 >(() => ({
   data: [],
   isLoading: false,
@@ -119,10 +119,20 @@ vi.mock('../firebase', () => ({
   OperationType: {},
 }));
 
+const mockBookListUseQuery = vi.fn<
+  (
+    input: {
+      libraryId: string;
+      filter?: {author?: string};
+      pageSize?: number;
+    },
+    opts?: {enabled?: boolean},
+  ) => unknown
+>(() => ({data: undefined, isLoading: false}));
 vi.mock('../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         list: {
           invalidate: vi.fn(),
           setData: vi.fn(),
@@ -136,20 +146,18 @@ vi.mock('../lib/trpc', () => ({
           prefetch: () => mockPrefetchBook(),
         },
       },
-      library: {
+      libraries: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
-    }),
-    gemini: {
-      generateBookInsights: {
-        useMutation: vi.fn(() => ({
-          mutateAsync: vi.fn(),
-          isLoading: false,
-        })),
+      reviews: {
+        list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
-    },
-    library: {
+      readingStates: {
+        list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
+      },
+    }),
+    libraries: {
       get: {
         useQuery: vi.fn(() => ({
           data: {
@@ -161,28 +169,23 @@ vi.mock('../lib/trpc', () => ({
           isLoading: false,
         })),
       },
-      getPermissions: {
-        useQuery: vi.fn(() => ({
-          data: {
-            role: 'owner',
-            canEdit: true,
-          },
-          isLoading: false,
-        })),
-      },
     },
-    book: {
+    books: {
+      list: {
+        useQuery: (
+          input: {
+            libraryId: string;
+            filter?: {author?: string};
+            pageSize?: number;
+          },
+          opts?: {enabled?: boolean},
+        ) => mockBookListUseQuery(input, opts),
+      },
       get: {
         useQuery: (
           input: {libraryId: string; bookId: string},
           opts?: {enabled?: boolean; initialData?: () => Book | undefined},
         ) => mockBookGetUseQuery(input, opts),
-      },
-      listReviews: {
-        useQuery: (
-          input: {libraryId: string; bookId: string},
-          opts?: {enabled?: boolean},
-        ) => mockListReviewsUseQuery(input, opts),
       },
       update: {
         useMutation: vi.fn(() => ({
@@ -190,13 +193,21 @@ vi.mock('../lib/trpc', () => ({
           isLoading: false,
         })),
       },
-      addReview: {
+    },
+    reviews: {
+      list: {
+        useQuery: (
+          input: {libraryId: string; bookId: string},
+          opts?: {enabled?: boolean},
+        ) => mockListReviewsUseQuery(input, opts),
+      },
+      upsert: {
         useMutation: vi.fn(() => ({
           mutateAsync: vi.fn(),
           isLoading: false,
         })),
       },
-      deleteReview: {
+      delete: {
         useMutation: vi.fn(() => ({
           mutateAsync: vi.fn(),
           isLoading: false,
@@ -205,14 +216,20 @@ vi.mock('../lib/trpc', () => ({
     },
   },
   trpcVanilla: {
-    enrichment: {
-      trigger: {
-        mutate: vi.fn().mockResolvedValue({processedCount: 1}),
+    enrichmentJobs: {
+      create: {
+        mutate: vi.fn().mockResolvedValue({
+          mode: 'completed',
+          result: {processedCount: 1},
+        }),
+      },
+      get: {
+        query: vi.fn().mockResolvedValue(null),
       },
     },
-    book: {
-      getBookDetailsChunk: {
-        mutate: vi.fn().mockResolvedValue({details: {}}),
+    books: {
+      batchGetDetails: {
+        query: vi.fn().mockResolvedValue({details: {}}),
       },
       get: {
         query: vi.fn().mockResolvedValue(null),
@@ -521,5 +538,80 @@ describe('BookDetailsView (Mobile Folio Swipe Deck vs Desktop Native Monograph)'
     expect(useCoverTransitionStore.getState().activeTransition?.bookId).toBe(
       'b-3',
     );
+  });
+
+  it('renders progressive EditorialProseSkeleton & ReviewListSkeleton while heavy details stream in, and queries indexed author siblings when list cache is cold', () => {
+    mockViewportMatchMedia({isDesktop: true, reducedMotion: false});
+    mockGetListData.mockReturnValue(undefined);
+    mockGetBookData.mockReturnValue(undefined);
+
+    const baseBookWithoutProse: Book = {
+      id: 'b-cold',
+      title: 'Right Ho, Jeeves',
+      author: 'P. G. Wodehouse',
+      addedAt: '2026-02-01T00:00:00.000Z',
+      bookDetailsMetadata: {hasSynopsis: true, hasAuthorBio: true},
+    };
+
+    mockBookGetUseQuery.mockReturnValue({
+      data: baseBookWithoutProse,
+      isLoading: false,
+      isFetching: true,
+    });
+    mockListReviewsUseQuery.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+    });
+    mockBookListUseQuery.mockReturnValue({
+      data: {
+        books: [
+          baseBookWithoutProse,
+          {
+            id: 'b-sib-1',
+            title: 'The Code of the Woosters',
+            author: 'P. G. Wodehouse',
+            addedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      },
+      isLoading: false,
+    });
+
+    const testQueryClient = createTestQueryClient();
+    render(
+      <QueryClientProvider client={testQueryClient}>
+        <MemoryRouter initialEntries={['/library/123/book/b-cold']}>
+          <Routes>
+            <Route
+              path="/library/:libraryId/book/:bookId"
+              element={<BookDetailsView />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    // Must render inline prose skeletons instead of flashing "No synopsis added yet."
+    expect(screen.getByTestId('book-synopsis-skeleton')).toBeInTheDocument();
+    expect(screen.getByTestId('book-author-bio-skeleton')).toBeInTheDocument();
+    expect(screen.getByTestId('review-list-skeleton')).toBeInTheDocument();
+    expect(
+      screen.queryByText(/No synopsis added yet/i),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/No author biography added yet/i),
+    ).not.toBeInTheDocument();
+
+    // Indexed authorKey sibling query (`pageSize: 25`) powers "More by P. G. Wodehouse on Your Shelf" without 1,000-book list
+    expect(mockBookListUseQuery).toHaveBeenCalledWith(
+      {
+        libraryId: '123',
+        filter: {author: 'P. G. Wodehouse'},
+        pageSize: 25,
+      },
+      expect.objectContaining({enabled: true}),
+    );
+    expect(screen.getByTestId('more-on-shelf-strip')).toBeInTheDocument();
+    expect(screen.getByText(/The Code Of The Woosters/i)).toBeInTheDocument();
   });
 });

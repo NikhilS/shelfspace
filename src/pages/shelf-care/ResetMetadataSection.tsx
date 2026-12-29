@@ -23,8 +23,8 @@ import {
 } from '../../constants/enrichmentDescriptors';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
+import {commitLibraryMetadataResetDelta} from '../../lib/reading-status-cache';
 import {trpc, trpcVanilla} from '../../lib/trpc';
-import {useEntityCacheStore} from '../../stores/entityCacheStore';
 import type {Book, CanonicalEnrichmentType} from '../../types';
 
 export interface ResetMetadataSectionProps {
@@ -150,24 +150,15 @@ export function ResetMetadataSection({
   const handleConfirmReset = async () => {
     setIsResetting(true);
     try {
-      const res = await trpcVanilla.library.resetMetadata.mutate({
+      const res = await trpcVanilla.libraries.resetMetadata.mutate({
         libraryId,
         metadataType: selectedType,
       });
-      useEntityCacheStore
-        .getState()
-        .clearLibraryEnrichmentField(libraryId, selectedType);
-      void utils.book.list.invalidate({libraryId});
-      void utils.library.get.invalidate({libraryId});
-      if (
-        selectedType === 'coverImage' ||
-        selectedType === 'genre' ||
-        selectedType === 'series' ||
-        selectedType === 'synopsis'
-      ) {
-        void utils.readingTracker?.getShelf?.invalidate?.();
-        void utils.readingTracker?.getUnreadLibraryBooks?.invalidate?.();
-      }
+      commitLibraryMetadataResetDelta(utils, {
+        libraryId,
+        metadataType: selectedType,
+      });
+      void utils.libraries.get?.invalidate?.({libraryId});
 
       toast.success(
         `Reset ${currentOption.shortLabel} across ${res.count} book${res.count === 1 ? '' : 's'}.`,

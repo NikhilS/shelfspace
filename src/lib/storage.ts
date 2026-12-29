@@ -23,7 +23,7 @@ export async function uploadBase64Image(
   }
 
   try {
-    const res = await trpcVanilla.library.uploadImage.mutate({
+    const res = await trpcVanilla.libraries.uploadMedia.mutate({
       libraryId,
       path,
       base64Data,

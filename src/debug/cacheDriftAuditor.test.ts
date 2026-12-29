@@ -36,7 +36,7 @@ describe('auditLocalCacheHealth 3-tier cache drift auditor', () => {
     });
     useEntityCacheStore.getState().hydrateLibraryBooks('lib_1', [book]);
     queryClient.setQueryData(
-      [['book', 'list'], {input: {libraryId: 'lib_1'}, type: 'query'}],
+      [['books', 'list'], {input: {libraryId: 'lib_1'}, type: 'query'}],
       {books: [book]},
     );
 
@@ -61,7 +61,7 @@ describe('auditLocalCacheHealth 3-tier cache drift auditor', () => {
       isOptimistic: true,
     });
     queryClient.setQueryData(
-      [['book', 'list'], {input: {libraryId: 'lib_1'}, type: 'query'}],
+      [['books', 'list'], {input: {libraryId: 'lib_1'}, type: 'query'}],
       {books: [book]},
     );
     recordPendingShardFlushCount(1);
@@ -73,22 +73,23 @@ describe('auditLocalCacheHealth 3-tier cache drift auditor', () => {
   });
 
   it('detects settled readingStatus divergence between EntityCacheStore and book.list', async () => {
-    const entityBook = makeBook({
-      id: 'b_3',
-      title: 'Earthsea',
-      readingStatus: 'finished',
-    });
     const staleQueryBook = makeBook({
       id: 'b_3',
       title: 'Earthsea',
       readingStatus: 'want_to_read',
     });
 
-    useEntityCacheStore.getState().hydrateLibraryBooks('lib_1', [entityBook]);
     queryClient.setQueryData(
-      [['book', 'list'], {input: {libraryId: 'lib_1'}, type: 'query'}],
+      [['books', 'list'], {input: {libraryId: 'lib_1'}, type: 'query'}],
       {books: [staleQueryBook]},
     );
+    // Simulate a settled local reading-state mutation that was not applied to book.list
+    useEntityCacheStore.getState().patchReadingState({
+      libraryId: 'lib_1',
+      bookId: 'b_3',
+      status: 'finished',
+      isOptimistic: false,
+    });
 
     const report = await auditLocalCacheHealth();
     expect(report.status).toBe('drifted');

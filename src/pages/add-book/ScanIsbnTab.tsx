@@ -83,10 +83,11 @@ export function ScanIsbnTab({
     setProcessingIsbns(prev => new Set(prev).add(cleanInputIsbn));
 
     try {
-      const book = await trpcVanilla.catalog.searchByIsbn.mutate({
+      const searchRes = await trpcVanilla.catalog.search.query({
         isbn: cleanInputIsbn,
         priority: 'INTERACTIVE',
       });
+      const book = searchRes?.books?.[0];
 
       if (book && book.title) {
         const scanKey = buildCanonicalScanKey(book, cleanInputIsbn);

@@ -35,7 +35,7 @@ describe('createDiagnosticsTrpcLink cross-cutting link suite', () => {
 
     await new Promise<void>((resolve, reject) => {
       link({
-        op: makeOperation('book.list'),
+        op: makeOperation('books.list'),
         next: () =>
           observable(observer => {
             forwarded = true;
@@ -60,7 +60,7 @@ describe('createDiagnosticsTrpcLink cross-cutting link suite', () => {
 
     await new Promise<void>((resolve, reject) => {
       defaultLink({
-        op: makeOperation('book.list', 'query'),
+        op: makeOperation('books.list', 'query'),
         next: () =>
           observable(observer => {
             observer.next({result: {type: 'data', data: {}}});
@@ -71,7 +71,7 @@ describe('createDiagnosticsTrpcLink cross-cutting link suite', () => {
 
     await new Promise<void>((resolve, reject) => {
       defaultLink({
-        op: makeOperation('gemini.catchMeUp', 'mutation'),
+        op: makeOperation('catalog.parseShelfImage', 'mutation'),
         next: () =>
           observable(observer => {
             observer.next({result: {type: 'data', data: {}}});
@@ -82,7 +82,7 @@ describe('createDiagnosticsTrpcLink cross-cutting link suite', () => {
 
     await new Promise<void>((resolve, reject) => {
       defaultLink({
-        op: makeOperation('catalog.debugTelemetry', 'query'),
+        op: makeOperation('diagnostics.getTelemetry', 'query'),
         next: () =>
           observable(observer => {
             observer.next({result: {type: 'data', data: {}}});
@@ -93,7 +93,7 @@ describe('createDiagnosticsTrpcLink cross-cutting link suite', () => {
 
     await new Promise<void>(resolve => {
       vanillaLink({
-        op: makeOperation('book.delete', 'mutation'),
+        op: makeOperation('books.batchDelete', 'mutation'),
         next: () =>
           observable(observer => {
             observer.error(new Error('Forbidden') as never);
@@ -109,21 +109,21 @@ describe('createDiagnosticsTrpcLink cross-cutting link suite', () => {
     expect(events).toHaveLength(3);
     expect(events[0]).toMatchObject({
       type: 'trpc:span',
-      path: 'book.list',
+      path: 'books.list',
       opType: 'query',
       lane: 'bulk',
       status: 'ok',
     });
     expect(events[1]).toMatchObject({
       type: 'trpc:span',
-      path: 'gemini.catchMeUp',
+      path: 'catalog.parseShelfImage',
       opType: 'mutation',
       lane: 'slow',
       status: 'ok',
     });
     expect(events[2]).toMatchObject({
       type: 'trpc:span',
-      path: 'book.delete',
+      path: 'books.batchDelete',
       opType: 'mutation',
       lane: 'vanilla',
       status: 'error',

@@ -28,62 +28,74 @@ vi.mock('../../hooks/useAppPermissions', () => ({
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      auth: {
-        listWaitlist: {invalidate: vi.fn()},
-        listAllowlist: {invalidate: vi.fn()},
+      waitlist: {
+        list: {invalidate: vi.fn()},
       },
-      library: {
-        getCollaborators: {invalidate: vi.fn()},
+      allowlist: {
+        list: {invalidate: vi.fn()},
       },
-    }),
-    useContext: () => ({
-      auth: {
-        listWaitlist: {invalidate: vi.fn()},
-        listAllowlist: {invalidate: vi.fn()},
+      users: {
+        getMe: {invalidate: vi.fn()},
       },
-      library: {
-        getCollaborators: {invalidate: vi.fn()},
+      collaborators: {
+        list: {invalidate: vi.fn()},
       },
     }),
-    library: {
-      getCollaborators: {
+    collaborators: {
+      list: {
+        useQuery: (input: {libraryId: string}) => {
+          if (input.libraryId === '-') {
+            return {
+              data: {collaborators: []},
+              isLoading: false,
+            };
+          }
+          return {
+            data: {
+              collaborators: [
+                {
+                  email: 'pending@example.com',
+                  role: 'viewer',
+                  allowlistStatus: 'pending_approval',
+                  inviteStatus: 'pending',
+                },
+                {
+                  email: 'active@example.com',
+                  role: 'editor',
+                  allowlistStatus: 'approved',
+                  inviteStatus: 'active',
+                },
+              ],
+            },
+            refetch: mockRefetchCollaborators,
+          };
+        },
+      },
+    },
+    allowlist: {
+      list: {
         useQuery: () => ({
           data: {
-            collaborators: [
-              {
-                email: 'pending@example.com',
-                role: 'viewer',
-                allowlistStatus: 'pending_approval',
-                inviteStatus: 'pending',
-              },
-              {
-                email: 'active@example.com',
-                role: 'editor',
-                allowlistStatus: 'approved',
-                inviteStatus: 'active',
-              },
-            ],
+            entries: [{email: 'admin@bookish.internal', role: 'admin'}],
           },
-          refetch: mockRefetchCollaborators,
+          isLoading: false,
         }),
       },
-      listKnownCollaborators: {
-        useQuery: () => ({
-          data: {contacts: []},
-          isLoading: false,
+      upsert: {
+        useMutation: () => ({
+          mutateAsync: vi.fn(),
+          isPending: false,
+        }),
+      },
+      delete: {
+        useMutation: () => ({
+          mutateAsync: vi.fn(),
+          isPending: false,
         }),
       },
     },
-    auth: {
-      listAllowlist: {
-        useQuery: () => ({
-          data: {
-            users: [{email: 'admin@bookish.internal', role: 'admin'}],
-          },
-          isLoading: false,
-        }),
-      },
-      listWaitlist: {
+    waitlist: {
+      list: {
         useQuery: () => ({
           data: {
             entries: [
@@ -101,25 +113,7 @@ vi.mock('../../lib/trpc', () => ({
           refetch: vi.fn(),
         }),
       },
-      reviewWaitlistEntry: {
-        useMutation: () => ({
-          mutateAsync: vi.fn(),
-          isPending: false,
-        }),
-      },
-      addAllowlistUser: {
-        useMutation: () => ({
-          mutateAsync: vi.fn(),
-          isPending: false,
-        }),
-      },
-      removeAllowlistUser: {
-        useMutation: () => ({
-          mutateAsync: vi.fn(),
-          isPending: false,
-        }),
-      },
-      updateAllowlistAiPlan: {
+      review: {
         useMutation: () => ({
           mutateAsync: vi.fn(),
           isPending: false,

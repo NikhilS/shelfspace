@@ -171,8 +171,15 @@ export function ExportBooksDialog({
     if (effectiveIncludeReviews) {
       setPhase('fetching_reviews');
       try {
-        const res = await trpcVanilla.readingTracker.getExportReviews.query();
-        reviewsByKey = res?.reviewsByKey ?? {};
+        const res = await trpcVanilla.readingStates.list.query({
+          status: 'all',
+          view: 'WITH_REVIEWS',
+        });
+        reviewsByKey =
+          (
+            res as
+              {reviewsByKey?: Record<string, ExportReviewEntry>} | undefined
+          )?.reviewsByKey ?? {};
       } catch (err) {
         console.warn(
           '[ExportBooksDialog] Failed to fetch export reviews:',

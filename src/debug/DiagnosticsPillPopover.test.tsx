@@ -18,8 +18,8 @@ vi.mock('sonner', () => ({
 
 vi.mock('../lib/trpc', () => ({
   trpcVanilla: {
-    catalog: {
-      debugTelemetry: {
+    diagnostics: {
+      getTelemetry: {
         query: (...args: unknown[]) => mockDebugTelemetryQuery(...args),
       },
     },

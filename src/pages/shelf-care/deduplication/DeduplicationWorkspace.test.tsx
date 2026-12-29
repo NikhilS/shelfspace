@@ -15,9 +15,9 @@ const {mockGetBookDetailsChunk} = vi.hoisted(() => ({
 
 vi.mock('../../../lib/trpc', () => ({
   trpcVanilla: {
-    book: {
-      getBookDetailsChunk: {
-        mutate: mockGetBookDetailsChunk,
+    books: {
+      batchGetDetails: {
+        query: mockGetBookDetailsChunk,
       },
     },
   },

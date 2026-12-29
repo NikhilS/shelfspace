@@ -41,21 +41,21 @@ The **book(ish)** monorepo follows a strict, layered folder structure with clear
     ├── stores/                       # Zustand client stores (`*Store.ts`: `authStore.ts`, `appStore.ts`, `bookSelectionStore.ts`, `entityCacheStore.ts`, `coverTransitionStore.ts`, `debugStore.ts`)
     ├── workers/                      # Web Workers (`*.worker.ts`)
     ├── debug/                        # Lazy-loaded admin diagnostics runtime, pill/popover, build metadata badge, cache drift auditor & DevTools bridges
-    ├── lib/                          # Pure client & shared utilities (`authorNormalization.ts`, `catalogNormalization.ts`, `deduplicationSseClient.ts`, `motion.ts`, `viewTransitions.ts`, `archivalPalette.ts`, `buildInfo.ts`, `coverEnhancer.ts`, `authListener.ts`, `readSwipeMath.ts`, `routePreload.ts`, `tablistA11y.ts`), `clustering/`, `reading-status-cache/`, `diagnosticsSink.ts`
+    ├── lib/                          # Pure client & shared utilities (`aipTokens.ts`, `authorNormalization.ts`, `catalogNormalization.ts`, `deduplicationSseClient.ts`, `libraryCacheEviction.ts`, `motion.ts`, `viewTransitions.ts`, `archivalPalette.ts`, `buildInfo.ts`, `coverEnhancer.ts`, `authListener.ts`, `readSwipeMath.ts`, `routePreload.ts`, `tablistA11y.ts`), `clustering/`, `reading-status-cache/`, `diagnosticsSink.ts`
     ├── constants/                    # Pure isomorphic domain constants, taxonomies, Decisions catalogs & descriptors (`enrichmentDescriptors.ts`, `visualizerDescriptors.ts` — zero React/UI imports)
     ├── types/                        # Shared TypeScript domain interfaces & DTOs (`index.ts` barrel, `readingTracker.ts`, `metadata.ts`, `publicRuntimeConfig.ts`)
-    ├── schemas/                      # Domain-aligned Zod runtime validation schemas (`common.ts`, `book.ts`, `readingState.ts`, `library.ts`, `deduplication.ts`, `user.ts`, `enrichmentJob.ts`, `waitlist.ts`, `geolocation.ts`, `staging.ts`, `oauth.ts`, `constellation.ts`, `recommendation.ts`, `pickOfTheDay.ts`, `decisions.ts`, `schemaCompliance.ts`)
+    ├── schemas/                      # Domain-aligned Zod runtime validation schemas (`aip.ts`, `common.ts`, `book.ts`, `readingState.ts`, `library.ts`, `deduplication.ts`, `user.ts`, `enrichmentJob.ts`, `waitlist.ts`, `geolocation.ts`, `staging.ts`, `oauth.ts`, `constellation.ts`, `recommendation.ts`, `decisions.ts`, `schemaCompliance.ts`)
     └── server/                       # Server-only boundary (NEVER imported by browser code; enforced by ESLint)
         ├── auth/                     # JWT + revocation verification, RBAC/ABAC permissions & procedures (`index.ts` barrel)
         ├── config/                   # Validated runtime environment parsing (`env.ts`)
         ├── logging/                  # Structured Pino `serverLogger` with token/secret redaction (`no-console` enforced)
         ├── middleware/               # Express security headers, nonce CSP, post-auth per-UID rate limiting & SSE guards
-        ├── routes/                   # REST v1 Staging, OAuth 2.0, `/api/media/cover` WebP proxy, `/api/ai/book-insights/stream`, `/api/enrichment/stream`, `/api/libraries/:libraryId/duplicates/*`, Cloud Tasks worker
+        ├── routes/                   # AIP v2.0 REST `/api/v1/*`, OAuth 2.0, `/api/media/cover` WebP proxy, unified `internalStreamRouter.ts` (`/api/internal/*` SSE streams, client logs & Cloud Tasks worker)
         ├── productionStatic.ts       # Pre-compressed `.br`/`.gz` serving, `*.map`/`server.*` 404 guards, nonce CSP & runtime config injection
         ├── runtimeLifecycle.ts       # Readiness state (`/api/ready`) & <8s `SIGTERM` graceful drain coordinator
         ├── trpc/
         │   ├── trpc.ts               # tRPC initialization & procedure re-exports
-        │   └── routers/              # 1-to-1 domain routers + `index.ts` root `appRouter` (10 routers, zero `*Api` suffixes)
+        │   └── routers/              # 1-to-1 plural resource routers + `index.ts` root `appRouter` (16 routers, 63 procedures, zero `*Api` or AI-vendor suffixes)
         ├── testing/                  # `fakeFirestore.ts`, `firestoreEmulator.contract.test.ts`, `codebaseConventions.test.ts`
         └── services/                 # Modular server domain service packages (`book/`, `library/`, `deduplication/`, `reading-tracker/`, `recommendations/`, `enrichment-job-coordinator/`, `catalog/`, `metadata/`, `gemini/`, `oauth/`, `staging/`)
 ```
@@ -82,21 +82,22 @@ The **book(ish)** monorepo follows a strict, layered folder structure with clear
 
 | User-Facing Concept | Route | Page & Folder | tRPC Router | Server Service Package | Schema File |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Reading Room** | `/` | `ReadingRoomView.tsx` · `src/pages/reading-room/` | `readingTracker` | `src/server/services/reading-tracker/` | `src/schemas/readingState.ts` |
-| **Library / Shelf** | `/library/:id` | `LibraryView.tsx` · `src/pages/library/` | `library` | `src/server/services/library/` | `src/schemas/library.ts` |
-| **Book Details** | `/library/:libraryId/book/:bookId` | `BookDetailsView.tsx` · `src/pages/book-details/` | `book` | `src/server/services/book/` | `src/schemas/book.ts` |
-| **Shelf Care** | `/library/:id/shelf-care` *(permanent redirect from `/spruce-up`)* | `ShelfCareView.tsx` · `src/pages/shelf-care/` | `enrichment`, `library` | `src/server/services/deduplication/` · `src/server/services/library/libraryShelfCareService.ts` · `src/server/services/enrichment-job-coordinator/` · `src/server/services/metadata/` | `src/schemas/enrichmentJob.ts` · `src/schemas/deduplication.ts` |
-| **External Catalog Search** | — | — | `catalog` | `src/server/services/catalog/` | `src/schemas/book.ts` |
-| **Staging Queue** | `/library/:id/staging` | `StagingView.tsx` · `src/pages/staging/` | `staging` | `src/server/services/staging/` | `src/schemas/staging.ts` |
+| **Reading Room** | `/` | `ReadingRoomView.tsx` · `src/pages/reading-room/` | `readingStates`, `recommendations`, `books` (`libraryId: '-'`) | `src/server/services/reading-tracker/` · `src/server/services/recommendations/` | `src/schemas/readingState.ts` · `src/schemas/recommendation.ts` |
+| **Library / Shelf** | `/library/:id` | `LibraryView.tsx` · `src/pages/library/` | `libraries`, `collaborators` | `src/server/services/library/` | `src/schemas/library.ts` |
+| **Book Details & Reviews** | `/library/:libraryId/book/:bookId` | `BookDetailsView.tsx` · `src/pages/book-details/` | `books`, `reviews` *(+ `POST /api/internal/books:streamInsights`)* | `src/server/services/book/` | `src/schemas/book.ts` |
+| **Shelf Care** | `/library/:id/shelf-care` *(permanent redirect from `/spruce-up`)* | `ShelfCareView.tsx` · `src/pages/shelf-care/` | `enrichmentJobs`, `duplicateClusters`, `libraries` | `src/server/services/deduplication/` · `src/server/services/library/libraryShelfCareService.ts` · `src/server/services/enrichment-job-coordinator/` · `src/server/services/metadata/` | `src/schemas/enrichmentJob.ts` · `src/schemas/deduplication.ts` |
+| **External Catalog & Imports** | — | `src/components/import/` | `catalog` | `src/server/services/catalog/` · `src/server/services/gemini/` | `src/schemas/book.ts` |
+| **Staging Queue** | `/library/:id/staging` | `StagingView.tsx` · `src/pages/staging/` | `stagedBooks` | `src/server/services/staging/` | `src/schemas/staging.ts` |
 | **Literary World Map** | `/library/:id/map`, `/reading/map` | `WorldMapView.tsx` · `src/pages/world-map/` | — | `src/server/services/geolocation.ts` | `src/schemas/geolocation.ts` |
 | **Historical Timeline** | `/library/:id/timeline`, `/reading/timeline` | `TimelineView.tsx` · `src/pages/timeline/` | — | — | `src/schemas/book.ts` |
-| **Thematic Constellations** | `/library/:id/constellation`, `/reading/constellation` | `ConstellationView.tsx` · `src/pages/constellation/` | `book` | `src/server/services/book/constellationTopologyService.ts` | `src/schemas/constellation.ts` |
-| **Unread Triage** | `/library/:id/swipe` | `ReadSwipeView.tsx` · `src/pages/read-swipe/` | `book` | `src/server/services/book/` | `src/schemas/book.ts` |
-| **Developer Portal / OAuth** | `/developers`, `/oauth/authorize` | `DevelopersView.tsx` · `OauthAuthorizeView.tsx` | `oauth` | `src/server/services/oauth/` | `src/schemas/oauth.ts` |
-| **Admin Dashboard** | `/admin` | `AdminView.tsx` | `auth`, `user` | `src/server/auth/` · `src/server/services/userService.ts` | `src/schemas/waitlist.ts` · `src/schemas/user.ts` |
+| **Thematic Constellations** | `/library/:id/constellation`, `/reading/constellation` | `ConstellationView.tsx` · `src/pages/constellation/` | `constellations` | `src/server/services/book/constellationTopologyService.ts` | `src/schemas/constellation.ts` |
+| **Unread Triage** | `/library/:id/swipe` | `ReadSwipeView.tsx` · `src/pages/read-swipe/` | `readingStates`, `books` | `src/server/services/book/` | `src/schemas/readingState.ts` · `src/schemas/book.ts` |
+| **Developer Portal / OAuth** | `/developers`, `/oauth/authorize` | `DevelopersView.tsx` · `OauthAuthorizeView.tsx` | `oauthClients` *(+ `/api/v1/*` AIP REST)* | `src/server/services/oauth/` | `src/schemas/oauth.ts` · `src/schemas/aip.ts` |
+| **Admin Dashboard & Telemetry** | `/admin` | `AdminView.tsx` | `allowlist`, `waitlist`, `oauthClients`, `diagnostics` | `src/server/auth/` · `src/server/services/telemetry/` | `src/schemas/waitlist.ts` · `src/schemas/oauth.ts` |
+| **Current User Session** | — | `src/hooks/useAppPermissions.ts` | `users` (`getMe`, `updateMe`) | `src/server/services/userService.ts` · `src/server/services/userBootstrapCache.ts` | `src/schemas/user.ts` |
 | **Curator Lens Enhancer** | *(Book Cover Studio)* | `src/lib/coverEnhancer.ts` | — | — | — |
 | **Book Multi-Selection Store** | — | `src/stores/bookSelectionStore.ts` | — | — | — |
-| **Waitlist / Login** | `/login` *(+ gate)* | `LoginView.tsx` · `WaitlistView.tsx` | `auth` | `src/server/auth/` | `src/schemas/waitlist.ts` |
+| **Waitlist / Login** | `/login` *(+ gate)* | `LoginView.tsx` · `WaitlistView.tsx` | `waitlist`, `users` | `src/server/auth/` | `src/schemas/waitlist.ts` |
 
 ---
 
@@ -111,18 +112,12 @@ The **book(ish)** monorepo follows a strict, layered folder structure with clear
    - **Catalog Sources**: Declared via `CatalogSourceProvider` implementations registered in `src/server/services/catalog/providerManifest.ts` (`createDefaultCatalogProviders()`), driving wave scheduling and structured-series authority in `CatalogOrchestrator`.
    - **Interactive Visualizers**: Declared as pure isomorphic data in `src/constants/visualizerDescriptors.ts` (`VISUALIZER_DESCRIPTORS`, with per-visualizer progressive unlock readiness `computeReadiness`) paired with lazy component loaders in `src/lib/routePreload.ts` (`VISUALIZER_COMPONENT_LOADERS`).
    - See [`CONTRIBUTING.md`](../../CONTRIBUTING.md) for step-by-step plugin recipes.
-3. **1-to-1 tRPC Router Mapping (10 Routers, Zero `*Api` Suffixes):**
+3. **1-to-1 Google AIP Plural tRPC Router Mapping (16 Routers, 63 Procedures, Zero `*Api` / Vendor Suffixes):**
    - Every top-level namespace `<key>` on `appRouter` in `src/server/trpc/routers/index.ts` maps 1-to-1 to `src/server/trpc/routers/<key>.ts` exporting `<key>Router` and a co-located `<key>.test.ts` (enforced by `codebaseConventions.test.ts`):
-     - `auth` → `auth.ts` (`authRouter`)
-     - `user` → `user.ts` (`userRouter`)
-     - `library` → `library.ts` (`libraryRouter`)
-     - `book` → `book.ts` (`bookRouter`)
-     - `readingTracker` → `readingTracker.ts` (`readingTrackerRouter`)
-     - `enrichment` → `enrichment.ts` (`enrichmentRouter`)
-     - `catalog` → `catalog.ts` (`catalogRouter`)
-     - `gemini` → `gemini.ts` (`geminiRouter`)
-     - `staging` → `staging.ts` (`stagingRouter`)
-     - `oauth` → `oauth.ts` (`oauthRouter`)
+     - `users` (`2`: `getMe`, `updateMe`) · `allowlist` (`3`: `list`, `upsert`, `delete`) · `waitlist` (`4`: `getMyStatus`, `create`, `list`, `review`) · `oauthClients` (`7`) · `diagnostics` (`1`: `getTelemetry`)
+     - `libraries` (`8`) · `collaborators` (`4`) · `books` (`7`) · `reviews` (`2`) · `constellations` (`3`)
+     - `stagedBooks` (`5`) · `duplicateClusters` (`4`) · `enrichmentJobs` (`4`)
+     - `readingStates` (`3`) · `recommendations` (`2`) · `catalog` (`4`)
 4. **Strict Client/Server, Constants & Feature/Diagnostics Boundaries (Enforced in `eslint.config.cjs`):**
    - Files under `src/server/` and `firebase-admin` may never be imported by browser components, hooks, or stores (except `import type {AppRouter}` in `src/lib/trpc.ts`). Shared DTOs reside in `src/types/` or `src/schemas/`.
    - `src/constants/**` must remain pure isomorphic data/helpers with zero React, `src/pages/**`, `src/components/**`, or `src/hooks/**` imports.
@@ -180,12 +175,12 @@ The repository adheres to the official [Google TypeScript Style Guide](https://g
      - `scripts/build/buildPostProcess.ts` → `scripts/build/buildPostProcess.test.ts`
      - `src/server/middleware/securityGateway.ts` → `src/server/middleware/securityGateway.test.ts`
      - `src/server/services/book/bookPartitioner.ts` → `src/server/services/book/bookPartitioner.test.ts`
-     - `src/server/trpc/routers/book.ts` → `src/server/trpc/routers/book.test.ts`
+     - `src/server/trpc/routers/books.ts` → `src/server/trpc/routers/books.test.ts`
      - `src/workers/umap.worker.ts` → `src/workers/umap.worker.test.ts`
 2. **No Isolated `__tests__/` Subdirectories:**
    - Do not create `__tests__/` folders anywhere in `src/`. Keeping tests adjacent to implementation files ensures immediate visibility of test coverage and shallow relative imports.
 3. **1-to-1 Router, Service, Math Engine, Worker & Store Invariant:**
-   - **Routers**: Every domain router in `src/server/trpc/routers/` (`auth.ts`, `user.ts`, `library.ts`, `book.ts`, `readingTracker.ts`, `enrichment.ts`, `catalog.ts`, `gemini.ts`, `staging.ts`, `oauth.ts`) must have a dedicated co-located `*.test.ts` file exercising its procedures via `createCaller`.
+   - **Routers**: Every domain router in `src/server/trpc/routers/` (`allowlist.ts`, `books.ts`, `catalog.ts`, `collaborators.ts`, `constellations.ts`, `diagnostics.ts`, `duplicateClusters.ts`, `enrichmentJobs.ts`, `libraries.ts`, `oauthClients.ts`, `readingStates.ts`, `recommendations.ts`, `reviews.ts`, `stagedBooks.ts`, `users.ts`, `waitlist.ts`) must have a dedicated co-located `*.test.ts` file exercising its procedures via `createCaller`.
    - **Backend Services & Auth**: Every core server service (`book`, `library`, `deduplication`, `reading-tracker`, `recommendations`, `enrichment-job-coordinator`, `catalog`, `gemini`, `metadata`, `oauth`, `staging`, `scheduler`, `telemetry`, `userService`, `geolocation`) and auth module (`tokenVerifier`, `allowlistService`, `waitlistService`, `permissions`, `procedures`, `context`) must maintain a co-located unit test suite (executed in Vitest's fast `node` project pool without `jsdom` overhead).
    - **Pure Mathematical & Spatial Engines**: All clustering, geometry, chronological, normalization, and spatial modules (`clustering/`, `timelineMath.ts`, `worldMapMath.ts`, `readSwipeMath.ts`, `authorNormalization.ts`, `catalogNormalization.ts`, `isbn.ts`, `date.ts`, `coverEnhancer.ts`) and Web Workers (`umap.worker.ts`) must have deterministic unit test suites.
    - **Client RBAC, Gateway Helpers & Zustand Stores**: All client permission/gateway utilities (`permissions.ts`, `storage.ts`, `bookActions.ts`, `reading-status-cache/`, `idbQueryShardPersister.ts`, `tablistA11y.ts`) and Zustand stores/helpers (`authStore.ts`, `appStore.ts`, `bookSelectionStore.ts`, `entityCacheStore.ts`, `entityCacheHelpers.ts`, `coverTransitionStore.ts`) must have co-located unit suites.
@@ -204,12 +199,12 @@ Every pull request or feature addition must satisfy seven verification pillars b
    - Outbound provider orchestrators, rate-limit governors, and batch enrichment utilities must test both happy paths and degraded/cancelled paths (`AbortSignal` propagation, 429 quota backoff, interactive slot reservation, and ring-buffer bounding).
 4. **100% Read/Write Schema & Test Fixture Compliance (`src/schemas/schemaCompliance.ts`, `FakeFirestore` & `src/lib/schema.test.ts`):**
    - Every Firestore read and write in `src/server/**` must route through a typed `*Converter` (`fromFirestore` / `toFirestoreWrite`) and shared strict validators (`validateFirestoreReadPayload`, `validateFirestoreWritePayload`, `validateIncomingApiData`), with production bulk-list `allowFastReadPath` strictly retaining 5% strict Zod read auditing and 100% strict validation on writes, single-doc reads, and dev/test runs.
-   - Production server services must never contain mock-appeasing runtime reflection guards (`typeof col.where === 'function'`) or silent `catch {}` blocks that swallow broken query chains. Instead, back unit and integration tests with `FakeFirestore` (`src/server/testing/fakeFirestore.ts`) and schema-compliant fixtures (`src/schemas/schemaCompliance.ts`), and ensure `src/lib/schema.test.ts`, `src/schemas/schemaCompliance.test.ts`, and `src/server/testing/firestoreEmulator.contract.test.ts` pass across all 20 registered Firestore schemas.
+   - Production server services must never contain mock-appeasing runtime reflection guards (`typeof col.where === 'function'`) or silent `catch {}` blocks that swallow broken query chains. Instead, back unit and integration tests with `FakeFirestore` (`src/server/testing/fakeFirestore.ts`) and schema-compliant fixtures (`src/schemas/schemaCompliance.ts`), and ensure `src/lib/schema.test.ts`, `src/schemas/schemaCompliance.test.ts`, and `src/server/testing/firestoreEmulator.contract.test.ts` pass across all 19 registered Firestore schemas.
 5. **Cross-Browser E2E, Nonce CSP & Accessibility (`playwright.config.ts`, `e2e/*.spec.ts`):**
-   - End-to-end journeys (Auth Emulator sign-in, shelf CRUD, non-admin editor Shelf Care including `/spruce-up` → `/shelf-care` redirect, explicit banner click → SSE → `syncChanges`, staging + OAuth PKCE `S256`, offline SW reload + `POST /share-target`, strict nonce CSP validation, and `@axe-core/playwright` light/dark WCAG audits) execute in both **Chromium** and **WebKit** against the production build (`dist/` + `build/server.cjs`) and local Firebase Auth + Firestore Emulators via `npm run test:e2e`.
+   - End-to-end journeys (Auth Emulator sign-in, shelf CRUD, non-admin editor Shelf Care including `/spruce-up` → `/shelf-care` redirect, explicit banner click → SSE → `books.sync`, staging + OAuth PKCE `S256`, offline SW reload + `POST /share-target`, strict nonce CSP validation, and `@axe-core/playwright` light/dark WCAG audits) execute in both **Chromium** and **WebKit** against the production build (`dist/` + `build/server.cjs`) and local Firebase Auth + Firestore Emulators via `npm run test:e2e`.
 6. **Automated Bundle, Pre-Compression, Offline Manifest & Firestore Read Budgets (`scripts/check-bundle-budgets.mjs`, `firestoreReadBudgets.test.ts`):**
    - Every build runs `scripts/build/buildPostProcess.ts` to emit `dist/offline-chunks.json` and Brotli q11 (`.br`) + Gzip 9 (`.gz`) companions. `npm run budget:check` (enforced in CI `verify`) asserts `dist/index.html <= 8.0 KB` raw, root entry JS+CSS excl. Firebase `<= 235 KB gz` (`index-*.js <= 60 KB gz`, `index-*.css <= 35 KB gz`), lazy route chunks `<= 300 KB gz`, valid `dist/offline-chunks.json` with zero forbidden ZXing/Admin/sourcemap chunks, and complete `.br`/`.gz` companions.
-   - `src/server/services/book/firestoreReadBudgets.test.ts` enforces Firestore RPC/query ceilings (`book.get <= 2` RPCs / `0` queries, `book.syncChanges <= 3` queries, `BOOK_LIST_PROJECTION_FIELDS` projection hygiene).
+   - `src/server/services/book/firestoreReadBudgets.test.ts` enforces Firestore RPC/query ceilings (`books.get <= 2` RPCs / `0` queries, `books.sync <= 3` queries, `BOOK_LIST_PROJECTION_FIELDS` projection hygiene).
 7. **Automated Style, Naming, Concept & Documentation Path-Rot Guardrails (`src/server/testing/codebaseConventions.test.ts`):**
    - Runs automatically on every `npm test`, `.githooks/pre-push`, and CI `verify` job with zero external dependencies, verifying package name (`bookish`), pure relative imports (zero `@/*`), contiguous top imports, zero non-JSX `/* */` comments, zero `--font-serif`/`font-serif` or raw palette/hex colors, barrel encapsulation across all 15 barrel packages, universal `kebab-case` `src/` directories, hook-only `src/hooks/`, `*View.tsx` pages, zero `*Modal*` files, React 19 UI primitives (zero `React.forwardRef` / `React.ElementRef`), 1-to-1 tRPC router/test/schema naming, zero retired domain terms (`nanobanana`, `uiStore`, `spruce` outside `src/App.tsx`'s legacy redirect) or legacy window globals, zero `eslint-disable`/`@ts-*` suppressions, and **Evergreen Documentation Path-Rot Verification** asserting every backtick-quoted repo path in `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, and `docs/evergreen/*.md` exists on disk.
 

@@ -17,7 +17,7 @@ export const ALL_ENRICHMENT_KINDS: readonly EnrichmentKind[] = [
 
 /**
  * Default enrichment profile run inline for incoming staged book drafts
- * (UI staging & Public OAuth REST v1 `/api/v1/libraries/:id/staged-books`).
+ * (UI staging & Public OAuth REST v1 `/api/v1/libraries/:id/stagedBooks:batchCreate`).
  * Remaining dimensions (`authorBio`, `temporal`, `geo`, `embedding`) run
  * automatically via the durable DAG job when drafts are approved onto the shelf.
  */

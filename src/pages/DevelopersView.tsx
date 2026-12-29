@@ -567,7 +567,8 @@ export BOOKISH_LIBRARY_NAME="Home Library"`}</code>
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2 text-xs text-on-surface-variant">
                     <span>
-                      POST /api/v1/libraries/&#123;libraryId&#125;/staged-books
+                      POST
+                      /api/v1/libraries/&#123;libraryId&#125;/stagedBooks:batchCreate
                     </span>
                     <Button
                       type="button"

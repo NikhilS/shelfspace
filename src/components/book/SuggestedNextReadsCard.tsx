@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import {toTitleCase} from '../../lib/utils';
 import {Button} from '../ui/button';
-import {BookLoader} from '../ui/loader';
 import {SegmentedControl} from '../ui/segmented-control';
 import {ArchivalCoverImage} from './ArchivalCoverImage';
 import {SharedCoverFrame} from './SharedCoverFrame';
@@ -573,11 +572,31 @@ export function SuggestedNextReadsCard({
       {/* Body */}
       <div {...getTabPanelAriaProps('suggestions-filter', activeFilter)}>
         {isLoading ? (
-          <div className="w-full rounded-2xl bg-surface-container-low/45 border border-outline-variant/45 flex flex-col items-center justify-center gap-3 py-10 px-4">
-            <BookLoader size="sm" />
-            <p className="font-sans text-xs text-on-surface-variant animate-pulse text-center">
-              Curating next reads from your reading history and shelves...
-            </p>
+          <div
+            role="status"
+            aria-busy="true"
+            aria-label="Curating next reads from your reading history and shelves"
+            data-testid="suggested-next-reads-loading-slide"
+            className="rounded-2xl bg-surface-container-low/55 border border-outline-variant/50 p-3.5 sm:p-5"
+          >
+            <div className="grid grid-cols-[88px_minmax(0,1fr)] sm:grid-cols-[112px_minmax(0,1fr)] gap-x-3.5 sm:gap-x-5 gap-y-3 items-start">
+              <div className="w-[88px] sm:w-28 aspect-[2/3] rounded-lg archival-skeleton border border-outline-variant/45 sm:row-span-2" />
+              <div className="col-start-2 space-y-2 pt-0.5">
+                <div className="h-5 w-36 archival-skeleton rounded-md" />
+                <div className="h-6 sm:h-7 w-3/4 archival-skeleton rounded" />
+                <div className="h-3.5 w-2/5 archival-skeleton rounded opacity-75" />
+              </div>
+              <div className="col-span-2 sm:col-span-1 sm:col-start-2 space-y-3">
+                <div className="border-l-2 border-tertiary/30 pl-3 space-y-2 py-0.5">
+                  <div className="h-3.5 w-11/12 archival-skeleton rounded opacity-75" />
+                  <div className="h-3.5 w-4/5 archival-skeleton rounded opacity-65" />
+                </div>
+                <div className="flex items-center gap-2 pt-0.5">
+                  <div className="h-9 w-36 archival-skeleton rounded-xl" />
+                  <div className="h-9 w-24 archival-skeleton rounded-xl opacity-70" />
+                </div>
+              </div>
+            </div>
           </div>
         ) : !activeItem ? (
           <div className="w-full rounded-2xl bg-surface-container-low/45 border border-outline-variant/45 flex flex-col items-center justify-center gap-2 py-7 px-4 text-center">

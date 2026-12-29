@@ -140,8 +140,8 @@ export function LibrarySettingsDialogs({
     }
   }, [isSettingsOpen]);
 
-  const collaboratorsQuery = trpc.library?.getCollaborators?.useQuery
-    ? trpc.library.getCollaborators.useQuery(
+  const collaboratorsQuery = trpc.collaborators?.list?.useQuery
+    ? trpc.collaborators.list.useQuery(
         {libraryId: library.id},
         {
           enabled: Boolean(isSettingsOpen && isOwner && library.id),
@@ -161,11 +161,18 @@ export function LibrarySettingsDialogs({
       }
     > = {};
     for (const c of collaboratorsQuery?.data?.collaborators || []) {
-      map[c.email.toLowerCase()] = {
-        allowlistStatus: c.allowlistStatus,
-        inviteStatus: (c as {inviteStatus?: 'pending' | 'active'}).inviteStatus,
-        displayName: (c as {displayName?: string}).displayName,
-        photoURL: (c as {photoURL?: string}).photoURL,
+      const candidate = c as {
+        email: string;
+        allowlistStatus?: 'approved' | 'pending_approval';
+        inviteStatus?: 'pending' | 'active';
+        displayName?: string;
+        photoURL?: string;
+      };
+      map[candidate.email.toLowerCase()] = {
+        allowlistStatus: candidate.allowlistStatus ?? 'approved',
+        inviteStatus: candidate.inviteStatus,
+        displayName: candidate.displayName,
+        photoURL: candidate.photoURL,
       };
     }
     return map;

@@ -13,8 +13,8 @@ vi.mock('../stores/authStore');
 const mockCreateMutateAsync = vi.fn().mockResolvedValue({id: 'newLibId'});
 const mockUpdateStatusMutate = vi.fn().mockResolvedValue({});
 const mockGetUnreadLibraryBooksUseQuery = vi.fn(
-  (): {data: unknown[]; isLoading: boolean} => ({
-    data: [],
+  (): {data: unknown; isLoading: boolean} => ({
+    data: {books: [], totalCount: 0},
     isLoading: false,
   }),
 );
@@ -22,24 +22,40 @@ const mockGetUnreadLibraryBooksUseQuery = vi.fn(
 vi.mock('../lib/trpc', () => ({
   trpc: {
     useUtils: vi.fn(() => ({
-      library: {
+      libraries: {
         list: {invalidate: vi.fn()},
         get: {setData: vi.fn()},
       },
-      readingTracker: {
-        getShelf: {invalidate: vi.fn()},
-        getUnreadLibraryBooks: {invalidate: vi.fn()},
+      readingStates: {
+        list: {invalidate: vi.fn(), setData: vi.fn()},
+      },
+      books: {
+        list: {invalidate: vi.fn(), setData: vi.fn()},
+      },
+      users: {
+        getMe: {invalidate: vi.fn(), setData: vi.fn()},
       },
     })),
-    auth: {
-      getPermissions: {
+    users: {
+      getMe: {
         useQuery: vi.fn(() => ({
-          data: {isAllowed: true, role: 'user', hasAiPlan: true},
+          data: {
+            isAppAllowed: true,
+            isAdmin: false,
+            hasAiPlan: true,
+            onboardingCompletedAt: '2026-01-01T00:00:00.000Z',
+          },
           isLoading: false,
         })),
       },
+      updateMe: {
+        useMutation: vi.fn(() => ({
+          mutate: vi.fn(),
+          mutateAsync: vi.fn().mockResolvedValue({}),
+        })),
+      },
     },
-    library: {
+    libraries: {
       list: {
         useQuery: vi.fn(() => ({
           data: [
@@ -61,21 +77,13 @@ vi.mock('../lib/trpc', () => ({
         })),
       },
     },
-    gemini: {
-      getPickOfTheDay: {
-        useMutation: () => ({
-          mutateAsync: vi.fn().mockResolvedValue([
-            {
-              title: 'The Left Hand of Darkness',
-              author: 'Ursula K. Le Guin',
-              reason: 'A luminous exploration of duality and kinship.',
-            },
-          ]),
-        }),
+    books: {
+      list: {
+        useQuery: () => mockGetUnreadLibraryBooksUseQuery(),
       },
     },
-    readingTracker: {
-      getShelf: {
+    readingStates: {
+      list: {
         useQuery: vi.fn(() => ({
           data: {
             items: [
@@ -116,10 +124,9 @@ vi.mock('../lib/trpc', () => ({
           isLoading: false,
         })),
       },
-      getUnreadLibraryBooks: {
-        useQuery: () => mockGetUnreadLibraryBooksUseQuery(),
-      },
-      getRecommendations: {
+    },
+    recommendations: {
+      list: {
         useQuery: vi.fn(() => ({
           data: undefined,
           isLoading: false,
@@ -128,7 +135,7 @@ vi.mock('../lib/trpc', () => ({
           refetch: vi.fn(),
         })),
       },
-      dismissRecommendation: {
+      dismiss: {
         useMutation: vi.fn(() => ({
           mutateAsync: vi.fn().mockResolvedValue({
             success: true,
@@ -139,20 +146,20 @@ vi.mock('../lib/trpc', () => ({
     },
   },
   trpcVanilla: {
-    book: {
-      updateStatus: {
+    readingStates: {
+      upsert: {
         mutate: (...args: unknown[]): unknown =>
           mockUpdateStatusMutate(...args),
       },
     },
-    library: {
+    libraries: {
       update: {
         mutate: vi.fn().mockResolvedValue({}),
       },
     },
     catalog: {
-      searchByTitleAndAuthor: {
-        mutate: vi.fn().mockResolvedValue({}),
+      search: {
+        query: vi.fn().mockResolvedValue({books: []}),
       },
     },
   },
@@ -193,7 +200,7 @@ describe('Dashboard', () => {
     useCoverTransitionStore.getState().resetCoverTransitions();
     useEntityCacheStore.getState().clearAllEntities();
     mockGetUnreadLibraryBooksUseQuery.mockReturnValue({
-      data: [],
+      data: {books: [], totalCount: 0},
       isLoading: false,
     });
     queryClient = new QueryClient({
@@ -498,8 +505,8 @@ describe('Dashboard', () => {
 
   it('renders a single unified zero-state ReadingOnboardingStudio (suppressing duplicate empty-libraries-guide) and replays the Welcome Showcase tour', async () => {
     const {trpc} = await import('../lib/trpc');
-    const shelfMock = vi.mocked(trpc.readingTracker.getShelf.useQuery);
-    const listMock = vi.mocked(trpc.library.list.useQuery);
+    const shelfMock = vi.mocked(trpc.readingStates.list.useQuery);
+    const listMock = vi.mocked(trpc.libraries.list.useQuery);
     const prevShelfImpl = shelfMock.getMockImplementation();
     const prevListImpl = listMock.getMockImplementation();
 

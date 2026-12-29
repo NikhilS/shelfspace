@@ -7,10 +7,12 @@ import {
 } from './diagnosticsSink';
 import {useEntityCacheStore} from '../stores/entityCacheStore';
 import {
+  QUERY_CACHE_BUSTER,
   createAppQueryClient,
   extractHttpStatusFromError,
   getActivePersistenceUid,
   queryClient,
+  registerClientCacheResetHandler,
   resetClientQueryCaches,
   setActivePersistenceUid,
   shouldRetryQuery,
@@ -39,30 +41,63 @@ describe('queryClient helpers and passive diagnostics observer', () => {
     expect(getActivePersistenceUid()).toBe('anon');
   });
 
-  it('resetClientQueryCaches clears TanStack query cache, EntityCacheStore, and resets IDB diagnostics phase to cold', async () => {
-    queryClient.setQueryData([['library', 'list']], [{id: 'lib-1'}]);
-    useEntityCacheStore.getState().upsertLibrary({
-      id: 'lib-1',
-      name: 'Archive',
-      ownerId: 'uid-1',
-      ownerName: 'Reader',
-      access: {'a@b.com': 'owner'},
-      bookCount: 0,
-      createdAt: '2026-01-01T00:00:00.000Z',
-    });
+  it('resetClientQueryCaches clears TanStack query cache, EntityCacheStore, registered module teardown hooks, and resets IDB diagnostics phase to cold', async () => {
+    expect(QUERY_CACHE_BUSTER).toBe('v4.0.0');
+    const moduleResetSpy = vi.fn();
+    const unregister = registerClientCacheResetHandler(moduleResetSpy);
 
-    expect(queryClient.getQueryCache().getAll().length).toBeGreaterThan(0);
-    expect(
-      Object.keys(useEntityCacheStore.getState().librariesById),
-    ).toHaveLength(1);
+    try {
+      queryClient.setQueryData([['libraries', 'list']], [{id: 'lib-1'}]);
+      queryClient.setQueryData(
+        [['readingStates', 'list'], {input: {status: 'all'}}],
+        {
+          items: [
+            {
+              id: 'b-shelf-1',
+              libraryId: 'lib-1',
+              libraryName: 'Archive',
+              title: 'Piranesi',
+              author: 'Susanna Clarke',
+              readingStatus: 'reading',
+            },
+          ],
+          counts: {
+            all: 1,
+            want_to_read: 0,
+            reading: 1,
+            finished: 0,
+            abandoned: 0,
+          },
+        },
+      );
 
-    await resetClientQueryCaches('uid-1');
+      // Passive QueryCache subscriber automatically indexes Reading Room books into booksByKey
+      expect(
+        useEntityCacheStore.getState().booksByKey['lib-1:b-shelf-1']?.title,
+      ).toBe('Piranesi');
+      expect(
+        useEntityCacheStore.getState().bookIdsByLibrary['lib-1'],
+      ).toBeUndefined();
 
-    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
-    expect(
-      Object.keys(useEntityCacheStore.getState().librariesById),
-    ).toHaveLength(0);
-    expect(getIdbDiagnosticsSnapshot().phase).toBe('cold');
+      expect(queryClient.getQueryCache().getAll().length).toBeGreaterThan(0);
+      expect(
+        Object.keys(useEntityCacheStore.getState().librariesById),
+      ).toHaveLength(1);
+
+      await resetClientQueryCaches('uid-1');
+
+      expect(moduleResetSpy).toHaveBeenCalledWith('uid-1');
+      expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+      expect(
+        Object.keys(useEntityCacheStore.getState().librariesById),
+      ).toHaveLength(0);
+      expect(
+        Object.keys(useEntityCacheStore.getState().booksByKey),
+      ).toHaveLength(0);
+      expect(getIdbDiagnosticsSnapshot().phase).toBe('cold');
+    } finally {
+      unregister();
+    }
   });
 
   it('forwards query miss/error and mutation error events when diagnostics sink is active while excluding debugTelemetry self-queries', async () => {
@@ -72,7 +107,7 @@ describe('queryClient helpers and passive diagnostics observer', () => {
       // Normal query miss + error
       await expect(
         queryClient.fetchQuery({
-          queryKey: [['book', 'list'], {input: {libraryId: 'lib-1'}}],
+          queryKey: [['books', 'list'], {input: {libraryId: 'lib-1'}}],
           queryFn: async () => {
             throw new Error('Book list failed');
           },
@@ -80,16 +115,16 @@ describe('queryClient helpers and passive diagnostics observer', () => {
         }),
       ).rejects.toThrow('Book list failed');
 
-      // debugTelemetry self-query should be filtered out
+      // diagnostics.getTelemetry self-query should be filtered out
       await queryClient.fetchQuery({
-        queryKey: [['metadata', 'debugTelemetry']],
+        queryKey: [['diagnostics', 'getTelemetry']],
         queryFn: async () => ({ok: true}),
         retry: false,
       });
 
       expect(
         events.some(
-          e => e.type === 'cache:access' && e.queryKey === 'book.list',
+          e => e.type === 'cache:access' && e.queryKey === 'books.list',
         ),
       ).toBe(true);
       expect(
@@ -97,7 +132,7 @@ describe('queryClient helpers and passive diagnostics observer', () => {
           e =>
             e.type === 'cache:error' &&
             e.scope === 'query' &&
-            e.key === 'book.list' &&
+            e.key === 'books.list' &&
             e.message === 'Book list failed',
         ),
       ).toBe(true);
@@ -105,8 +140,8 @@ describe('queryClient helpers and passive diagnostics observer', () => {
         events.some(
           e =>
             (e.type === 'cache:access' &&
-              e.queryKey.includes('debugTelemetry')) ||
-            (e.type === 'cache:error' && e.key.includes('debugTelemetry')),
+              e.queryKey.includes('getTelemetry')) ||
+            (e.type === 'cache:error' && e.key.includes('getTelemetry')),
         ),
       ).toBe(false);
     } finally {

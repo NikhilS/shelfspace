@@ -90,16 +90,18 @@ export function WaitlistManagement({
 
   const utils = trpc.useUtils();
 
-  const {data, isLoading, isFetching, refetch} =
-    trpc.auth.listWaitlist.useQuery({status: filter}, {staleTime: 1000 * 15});
+  const {data, isLoading, isFetching, refetch} = trpc.waitlist.list.useQuery(
+    {status: filter},
+    {staleTime: 1000 * 15},
+  );
 
   const entries = data?.entries || [];
 
-  const reviewMutation = trpc.auth.reviewWaitlistEntry.useMutation({
+  const reviewMutation = trpc.waitlist.review.useMutation({
     onSuccess: (_result, variables) => {
-      void utils.auth.listWaitlist.invalidate();
-      void utils.auth.listAllowlist.invalidate();
-      void utils.library?.getCollaborators?.invalidate?.();
+      void utils.waitlist.list.invalidate();
+      void utils.allowlist.list.invalidate();
+      void utils.collaborators?.list?.invalidate?.();
       onEntryReviewed?.();
       if (variables.action === 'approve') {
         toast.success(`Access granted for ${variables.email}`);
@@ -118,7 +120,7 @@ export function WaitlistManagement({
 
   // Calculate high-level stats from the fetched or cached dataset
   // We also query 'all' counts if current filter is narrowed
-  const {data: allData} = trpc.auth.listWaitlist.useQuery(
+  const {data: allData} = trpc.waitlist.list.useQuery(
     {status: 'all'},
     {
       staleTime: 1000 * 30,
@@ -207,8 +209,8 @@ export function WaitlistManagement({
           successCount === 1 ? '' : 's'
         }.`,
       );
-      void utils.auth.listWaitlist.invalidate();
-      void utils.auth.listAllowlist.invalidate();
+      void utils.waitlist.list.invalidate();
+      void utils.allowlist.list.invalidate();
     } finally {
       setIsBatchProcessing(false);
     }

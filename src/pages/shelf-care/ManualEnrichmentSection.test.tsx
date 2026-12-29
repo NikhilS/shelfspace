@@ -30,34 +30,35 @@ vi.mock('../../stores/authStore', () => ({
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         list: {setData: vi.fn(), invalidate: vi.fn()},
         get: {setData: vi.fn(), invalidate: vi.fn()},
       },
-      readingTracker: {
-        getShelf: {setData: vi.fn()},
+      readingStates: {
+        list: {setData: vi.fn()},
       },
     }),
   },
   trpcVanilla: {
-    book: {
-      syncChanges: {
+    books: {
+      sync: {
         query: vi.fn().mockResolvedValue({
           upsertedBooks: [],
           deletedBookIds: [],
           readingStates: {},
           syncCursorMs: Date.now(),
-          hasMore: false,
         }),
       },
     },
-    enrichment: {
-      startJob: {mutate: (...args: unknown[]) => mockStartJobMutate(...args)},
-      trigger: {mutate: (...args: unknown[]) => mockTriggerMutate(...args)},
-      getJobStatus: {
+    enrichmentJobs: {
+      create: {
+        mutate: (input: {wait?: boolean}) =>
+          input.wait ? mockTriggerMutate(input) : mockStartJobMutate(input),
+      },
+      get: {
         query: (...args: unknown[]) => mockGetJobStatusQuery(...args),
       },
-      cancelJob: {
+      cancel: {
         mutate: (...args: unknown[]) => mockCancelJobMutate(...args),
       },
     },
@@ -119,17 +120,20 @@ describe('ManualEnrichmentSection', () => {
     capturedColumnsRefs.length = 0;
     mockGetJobStatusQuery.mockResolvedValue(null);
     mockStartJobMutate.mockResolvedValue({
-      jobId: 'job-shelf-1',
-      libraryId: 'lib-1',
-      status: 'running',
-      enrichmentTypes: ['geo', 'synopsis'],
-      totalBooks: 1,
-      completedBooks: 0,
-      failedBooks: 0,
-      lockedBookIds: ['b-1'],
-      overwrite: false,
-      startedAt: Date.now(),
-      updatedAt: Date.now(),
+      mode: 'running',
+      job: {
+        jobId: 'job-shelf-1',
+        libraryId: 'lib-1',
+        status: 'running',
+        enrichmentTypes: ['geo', 'synopsis'],
+        totalBooks: 1,
+        completedBooks: 0,
+        failedBooks: 0,
+        lockedBookIds: ['b-1'],
+        overwrite: false,
+        startedAt: Date.now(),
+        updatedAt: Date.now(),
+      },
     });
     mockCancelJobMutate.mockResolvedValue({
       jobId: 'job-shelf-1',

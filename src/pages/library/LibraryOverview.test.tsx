@@ -8,25 +8,20 @@ import {type Library, type Book} from '../../types';
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
-      library: {
+      libraries: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
-      readingTracker: {
-        getShelf: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
-        getUnreadLibraryBooks: {
-          invalidate: vi.fn(),
-          setData: vi.fn(),
-          getData: vi.fn(),
-        },
+      readingStates: {
+        list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
     }),
-    auth: {
-      getPermissions: {
+    users: {
+      getMe: {
         useQuery: () => ({
           data: {isAppAllowed: true, isAdmin: false, hasAiPlan: true},
           isLoading: false,
@@ -36,8 +31,8 @@ vi.mock('../../lib/trpc', () => ({
     },
   },
   trpcVanilla: {
-    book: {
-      updateStatus: {
+    readingStates: {
+      upsert: {
         mutate: vi.fn().mockResolvedValue({}),
       },
     },
@@ -107,7 +102,7 @@ describe('LibraryOverview - Curated Shelf Monograph Hierarchy', () => {
     selectAuthorAndGoToCollection: vi.fn(),
   };
 
-  it('renders Shelf Reading Ledger, Pulse & Spotlight, Collection Signature, Recent Acquisitions, and Explore Perspectives in order', () => {
+  it('renders Pulse & Spotlight, Shelf Reading Ledger below Waiting on This Shelf, Collection Signature, Recent Acquisitions, and Explore Perspectives in order', () => {
     const {container} = render(
       <MemoryRouter>
         <LibraryOverview {...defaultProps} />
@@ -120,13 +115,20 @@ describe('LibraryOverview - Curated Shelf Monograph Hierarchy', () => {
       .filter(Boolean);
 
     expect(sectionLabels).toEqual([
-      'Shelf reading progress',
       'Shelf reading pulse and spotlight',
       'Waiting on this shelf spotlight',
+      'Shelf reading progress',
       'Collection signature',
       'Recent Acquisitions',
       'Explore Collection Visualizers',
     ]);
+
+    const spotlightCard = screen.getByTestId('shelf-unread-spotlight-card');
+    const ledgerCard = screen.getByTestId('shelf-reading-progress-card');
+    expect(
+      spotlightCard.compareDocumentPosition(ledgerCard) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('shows Reading Pulse & Shelf Spotlight with CurrentlyReadingCard and ShelfUnreadSpotlightCard above Collection Signature', () => {
@@ -169,9 +171,14 @@ describe('LibraryOverview - Curated Shelf Monograph Hierarchy', () => {
     );
 
     expect(screen.getByText('Shelf Spotlight')).toBeInTheDocument();
+    const spotlightCard = screen.getByTestId('shelf-unread-spotlight-card');
+    const ledgerCard = screen.getByTestId('shelf-reading-progress-card');
+    expect(spotlightCard).toBeInTheDocument();
+    expect(ledgerCard).toBeInTheDocument();
     expect(
-      screen.getByTestId('shelf-unread-spotlight-card'),
-    ).toBeInTheDocument();
+      spotlightCard.compareDocumentPosition(ledgerCard) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('renders Recently Shelved with unboxed recent book covers and browse link', () => {

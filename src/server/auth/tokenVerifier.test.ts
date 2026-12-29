@@ -6,7 +6,9 @@ import {createSecurityContext} from './context';
 import {
   AuthServiceUnavailableError,
   REVOCATION_CACHE_TTL_MS,
+  VERIFIED_CLAIMS_CACHE_TTL_MS,
   clearTokenRevocationCacheForTesting,
+  setTokenClaimsCacheEnabledForTests,
   verifyIdToken,
 } from './tokenVerifier';
 
@@ -231,6 +233,75 @@ describe('TokenVerifier — 60s per-UID revocation/disabled LRU cache & 503 outa
       );
     } finally {
       loggerErrorSpy.mockRestore();
+    }
+  });
+
+  it('coalesces concurrent token verification & getUser bursts into 1 RPC each and honors short-TTL claims cache', async () => {
+    setTokenClaimsCacheEnabledForTests(true);
+    clearTokenRevocationCacheForTesting();
+    try {
+      const nowSec = Math.floor(Date.now() / 1000);
+      mockVerifyIdToken.mockImplementation(
+        () =>
+          new Promise(resolve => {
+            setTimeout(
+              () =>
+                resolve({
+                  uid: 'u-burst',
+                  email: 'burst@example.com',
+                  email_verified: true,
+                  name: 'Burst Reader',
+                  iat: nowSec,
+                  exp: nowSec + 3600,
+                }),
+              15,
+            );
+          }),
+      );
+      mockGetUser.mockImplementation(
+        () =>
+          new Promise(resolve => {
+            setTimeout(
+              () =>
+                resolve({
+                  uid: 'u-burst',
+                  disabled: false,
+                  tokensValidAfterTime: new Date(
+                    (nowSec - 60) * 1000,
+                  ).toUTCString(),
+                }),
+              15,
+            );
+          }),
+      );
+
+      const burstPromise = Promise.all(
+        Array.from({length: 6}, () => verifyIdToken('burst-jwt-token')),
+      );
+      await vi.advanceTimersByTimeAsync(40);
+      const users = await burstPromise;
+
+      expect(mockVerifyIdToken).toHaveBeenCalledTimes(1);
+      expect(mockGetUser).toHaveBeenCalledTimes(1);
+      expect(users.every(u => u?.uid === 'u-burst')).toBe(true);
+
+      // Within 15s claims TTL, skips RSA decode AND getUser
+      vi.advanceTimersByTime(5_000);
+      const cachedHit = await verifyIdToken('burst-jwt-token');
+      expect(cachedHit?.uid).toBe('u-burst');
+      expect(mockVerifyIdToken).toHaveBeenCalledTimes(1);
+      expect(mockGetUser).toHaveBeenCalledTimes(1);
+
+      // Past 15s claims TTL (still within 60s revocation TTL), re-verifies JWT claims once without calling getUser
+      vi.advanceTimersByTime(VERIFIED_CLAIMS_CACHE_TTL_MS);
+      const reVerifyPromise = verifyIdToken('burst-jwt-token');
+      await vi.advanceTimersByTimeAsync(20);
+      await reVerifyPromise;
+      expect(mockVerifyIdToken).toHaveBeenCalledTimes(2);
+      expect(mockGetUser).toHaveBeenCalledTimes(1);
+    } finally {
+      setTokenClaimsCacheEnabledForTests(null);
+      clearTokenRevocationCacheForTesting();
     }
   });
 });

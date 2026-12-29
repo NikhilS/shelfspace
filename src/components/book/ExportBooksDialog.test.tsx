@@ -36,8 +36,8 @@ vi.mock('../../hooks/useLibraryData', () => ({
 
 vi.mock('../../lib/trpc', () => ({
   trpcVanilla: {
-    readingTracker: {
-      getExportReviews: {
+    readingStates: {
+      list: {
         query: (...args: unknown[]): unknown =>
           mockGetExportReviewsQuery(...args),
       },

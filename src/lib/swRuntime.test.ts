@@ -452,7 +452,7 @@ describe('Service Worker runtime cache eviction, app-shell diffing, build digest
     ).toBe(false);
   });
 
-  it('scopes index.html Object.defineProperty shim strictly to AI Studio iframes and never swallows normal unhandledrejection events', () => {
+  it('never patches Object.defineProperty in index.html and never swallows normal unhandledrejection events', () => {
     const html = fs.readFileSync(
       path.resolve(process.cwd(), 'index.html'),
       'utf-8',
@@ -561,11 +561,11 @@ describe('Service Worker runtime cache eviction, app-shell diffing, build digest
     }
     expect(benignPrevented).toBe(true);
 
-    // 3. AI Studio preview iframe: Object.defineProperty shim activates ONLY there
-    const aiStudioBoot = runBootScript({
+    // 3. Even inside an iframe or legacy host, Object.defineProperty is never monkey-patched
+    const framedBoot = runBootScript({
       hostname: 'ais-dev-abc123.usercontent.goog',
       inIframe: true,
     });
-    expect(aiStudioBoot.wasDefinePropertyPatched).toBe(true);
+    expect(framedBoot.wasDefinePropertyPatched).toBe(false);
   });
 });

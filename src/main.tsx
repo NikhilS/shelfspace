@@ -2,8 +2,10 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {App} from './App';
 import './index.css';
+import {readAuthShellSnapshot} from './lib/authTokenCache';
 import {
   preloadCoreRouteChunks,
+  preloadRouteByPathname,
   shouldSkipBackgroundPreload,
 } from './lib/routePreload';
 
@@ -17,6 +19,19 @@ console.info(
   `[boot] main.tsx initialized (+${Date.now() - bootStart}ms) | mode=${import.meta.env.MODE} | url=${typeof window !== 'undefined' ? window.location.pathname : '/'}`,
 );
 
+// Kick off active route lazy JS chunk download immediately at t=0ms in parallel with
+// Firebase Auth and IndexedDB priority shard restoration instead of waiting on PrivateRouteShell.
+if (typeof window !== 'undefined') {
+  const initialPathname = window.location.pathname || '/';
+  const isPublicEntryRoute =
+    initialPathname.startsWith('/login') ||
+    initialPathname.startsWith('/developers') ||
+    initialPathname.startsWith('/oauth/authorize');
+  if (isPublicEntryRoute || readAuthShellSnapshot() !== null) {
+    preloadRouteByPathname(initialPathname);
+  }
+}
+
 function scheduleIdleWork(callback: () => void): void {
   if (typeof window === 'undefined') {
     return;
@@ -29,8 +44,7 @@ function scheduleIdleWork(callback: () => void): void {
 }
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  const isInIframe = window.self !== window.top;
-  if (import.meta.env.DEV || isInIframe) {
+  if (import.meta.env.DEV) {
     void navigator.serviceWorker
       .getRegistrations()
       .then(registrations =>
@@ -83,7 +97,7 @@ if (!rootElement) {
       sessionStorage.removeItem('__bookish_boot_recovery_ts');
       sessionStorage.removeItem('__bookish_stale_asset_reload');
     } catch {
-      // Ignore storage access errors in restricted cross-site iframe contexts
+      // Ignore storage access errors in restricted browsing contexts
     }
     try {
       if (

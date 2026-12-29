@@ -12,8 +12,8 @@ vi.mock('../../stores/authStore', () => ({
 
 vi.mock('../../lib/trpc', () => ({
   trpc: {
-    auth: {
-      getPermissions: {
+    users: {
+      getMe: {
         useQuery: () => ({
           data: {isAppAllowed: true, isAdmin: false, hasAiPlan: true},
           isLoading: false,
@@ -21,8 +21,8 @@ vi.mock('../../lib/trpc', () => ({
         }),
       },
     },
-    readingTracker: {
-      getRecommendations: {
+    recommendations: {
+      list: {
         useQuery: () => ({
           data: undefined,
           isLoading: false,
@@ -31,7 +31,7 @@ vi.mock('../../lib/trpc', () => ({
           refetch: vi.fn(),
         }),
       },
-      dismissRecommendation: {
+      dismiss: {
         useMutation: () => ({
           mutateAsync: vi.fn().mockResolvedValue({
             success: true,
@@ -50,19 +50,6 @@ vi.mock('../../pages/reading-room/useReadingShelf', () => ({
     isLoading: false,
     updateItemStatus: vi.fn(),
     trackBookItem: vi.fn(),
-  }),
-}));
-
-vi.mock('../../hooks/usePickOfTheDay', () => ({
-  usePickOfTheDay: () => ({
-    pickOfTheDay: {
-      title: 'The Left Hand of Darkness',
-      author: 'Ursula K. Le Guin',
-      reason: 'Matches your love of speculative worlds.',
-    },
-    isGeneratingPick: false,
-    generateNewPick: vi.fn(),
-    error: null,
   }),
 }));
 

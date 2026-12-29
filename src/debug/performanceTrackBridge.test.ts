@@ -19,7 +19,7 @@ describe('createPerformanceTrackBridge DevTools custom track suite', () => {
     for (let i = 0; i < 405; i++) {
       bridge.handleEvent({
         type: 'trpc:span',
-        path: `book.list.${i}`,
+        path: `books.list.${i}`,
         opType: 'query',
         lane: 'fast',
         startTimeMs: 10,

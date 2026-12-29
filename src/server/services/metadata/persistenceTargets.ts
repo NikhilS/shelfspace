@@ -347,7 +347,7 @@ export interface DraftEnrichmentSummary {
 
 /**
  * In-memory persistence adapter used when enriching staged book drafts (via UI
- * staging or `/api/v1/libraries/:libraryId/staged-books`) prior to `/books` creation.
+ * staging or `/api/v1/libraries/:libraryId/stagedBooks:batchCreate`) prior to `/books` creation.
  */
 export class InMemoryDraftPersistenceTarget implements EnrichmentPersistenceTarget {
   private readonly booksById = new Map<string, EnrichableBook>();

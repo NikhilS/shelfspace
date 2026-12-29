@@ -27,7 +27,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../ui/dialog';
-import {useEntityCacheStore} from '../../stores/entityCacheStore';
+import {
+  selectBookWithOverlay,
+  useEntityCacheStore,
+} from '../../stores/entityCacheStore';
 import {useAppStore} from '../../stores/appStore';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {trpcVanilla} from '../../lib/trpc';
@@ -229,6 +232,12 @@ export function CommandPaletteDialog({
   const isOnline = useOnlineStatus();
   const librariesById = useEntityCacheStore(state => state.librariesById);
   const booksByKey = useEntityCacheStore(state => state.booksByKey);
+  const readingStatesByBookKey = useEntityCacheStore(
+    state => state.readingStatesByBookKey,
+  );
+  const isbnReadingStateIndex = useEntityCacheStore(
+    state => state.isbnReadingStateIndex,
+  );
   const theme = useAppStore(state => state.theme);
   const setTheme = useAppStore(state => state.setTheme);
 
@@ -281,21 +290,28 @@ export function CommandPaletteDialog({
     const scored: Array<{score: number; book: Book; libId: string}> = [];
     const seen = new Set<string>();
 
-    for (const [entityKey, book] of entries) {
-      if (!book || !book.id || !book.title) {
+    for (const [entityKey, rawBook] of entries) {
+      if (!rawBook || !rawBook.id || !rawBook.title) {
         continue;
       }
       const keyLibId =
-        book.libraryId ||
+        rawBook.libraryId ||
         (entityKey.includes(':') ? entityKey.split(':')[0] : '');
       if (!keyLibId) {
         continue;
       }
-      const dedupeId = `${keyLibId}:${book.id}`;
+      const dedupeId = `${keyLibId}:${rawBook.id}`;
       if (seen.has(dedupeId)) {
         continue;
       }
       seen.add(dedupeId);
+
+      const book =
+        selectBookWithOverlay(
+          {booksByKey, readingStatesByBookKey, isbnReadingStateIndex},
+          keyLibId,
+          rawBook.id,
+        ) ?? rawBook;
 
       const libName =
         book.libraryName || librariesById[keyLibId]?.name || undefined;
@@ -353,9 +369,17 @@ export function CommandPaletteDialog({
         onSelect: () => goTo(targetPath),
       };
     });
-  }, [booksByKey, currentLibraryId, goTo, librariesById, normalizedQuery]);
+  }, [
+    booksByKey,
+    currentLibraryId,
+    goTo,
+    isbnReadingStateIndex,
+    librariesById,
+    normalizedQuery,
+    readingStatesByBookKey,
+  ]);
 
-  // Debounced remote fallback via `readingTracker.searchUnified` when online and local hits are sparse
+  // Debounced remote fallback via `catalog.search` (`includeLibraries: true`) when online and local hits are sparse
   useEffect(() => {
     if (
       !isOpen ||
@@ -374,9 +398,10 @@ export function CommandPaletteDialog({
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
-          const response = await trpcVanilla.readingTracker.searchUnified.query(
-            {query: trimmedQuery},
-          );
+          const response = await trpcVanilla.catalog.search.query({
+            query: trimmedQuery,
+            includeLibraries: true,
+          });
           if (searchSeqRef.current !== seq) {
             return;
           }
@@ -401,7 +426,7 @@ export function CommandPaletteDialog({
             });
           }
 
-          for (const ext of response?.externalMatches ?? []) {
+          for (const ext of response?.books ?? []) {
             combined.push({
               id: `remote-ext:${ext.isbn || ext.title}`,
               title: ext.title,

@@ -5,8 +5,8 @@ import {toast} from 'sonner';
 
 vi.mock('./trpc', () => ({
   trpcVanilla: {
-    library: {
-      uploadImage: {
+    libraries: {
+      uploadMedia: {
         mutate: vi.fn(),
       },
     },
@@ -32,7 +32,7 @@ describe('uploadBase64Image client storage gateway helper suite', () => {
         'libraries/lib-1/cover.jpg',
       ),
     ).toBe('https://images.example.com/cover.jpg');
-    expect(trpcVanilla.library.uploadImage.mutate).not.toHaveBeenCalled();
+    expect(trpcVanilla.libraries.uploadMedia.mutate).not.toHaveBeenCalled();
   });
 
   it('rejects storage paths missing the libraries/{libraryId}/ prefix', async () => {
@@ -41,8 +41,8 @@ describe('uploadBase64Image client storage gateway helper suite', () => {
     ).rejects.toThrow(/missing libraryId prefix/);
   });
 
-  it('extracts libraryId, delegates to trpcVanilla.library.uploadImage, and triggers toast on retry-limit-exceeded', async () => {
-    vi.mocked(trpcVanilla.library.uploadImage.mutate).mockResolvedValueOnce({
+  it('extracts libraryId, delegates to trpcVanilla.libraries.uploadMedia, and triggers toast on retry-limit-exceeded', async () => {
+    vi.mocked(trpcVanilla.libraries.uploadMedia.mutate).mockResolvedValueOnce({
       url: 'https://storage.googleapis.com/bucket/libraries/lib-42/hero.png',
     });
 
@@ -53,14 +53,14 @@ describe('uploadBase64Image client storage gateway helper suite', () => {
     expect(url).toBe(
       'https://storage.googleapis.com/bucket/libraries/lib-42/hero.png',
     );
-    expect(trpcVanilla.library.uploadImage.mutate).toHaveBeenCalledWith({
+    expect(trpcVanilla.libraries.uploadMedia.mutate).toHaveBeenCalledWith({
       libraryId: 'lib-42',
       path: 'libraries/lib-42/hero.png',
       base64Data: 'data:image/png;base64,iVBOR',
     });
 
     // retry-limit-exceeded error displays setup toast before rethrowing
-    vi.mocked(trpcVanilla.library.uploadImage.mutate).mockRejectedValueOnce(
+    vi.mocked(trpcVanilla.libraries.uploadMedia.mutate).mockRejectedValueOnce(
       new Error('Firebase Storage: retry-limit-exceeded'),
     );
     await expect(

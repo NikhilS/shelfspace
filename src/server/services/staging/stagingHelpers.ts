@@ -11,6 +11,7 @@ import type {
   StoredStagedBookDoc,
 } from '../../../schemas/staging';
 import type {Book} from '../../../types';
+import type {EnrichmentJobSnapshot} from '../enrichment-job-coordinator';
 import {
   BOOK_DUPLICATE_PROJECTION_FIELDS,
   bookDocConverter,
@@ -37,6 +38,7 @@ export interface ListStagedBooksResult {
   items: StoredStagedBookDoc[];
   counts: StagedQueueCounts;
   pendingStagedCount: number;
+  nextPageToken?: string;
 }
 
 export interface StageBooksResult {
@@ -48,6 +50,7 @@ export interface StageBooksResult {
 export interface ApproveStagedBooksResult {
   approvedIds: string[];
   promotedBooks: Book[];
+  enrichmentJob?: EnrichmentJobSnapshot;
   pendingStagedCount: number;
 }
 
@@ -63,6 +66,12 @@ export interface RestoreStagedBooksResult {
 
 export interface ClearResolvedStagedBooksResult {
   deletedCount: number;
+  pendingStagedCount?: number;
+}
+
+export interface BatchUpdateStagedBooksResult {
+  stagedBooks: StoredStagedBookDoc[];
+  pendingStagedCount: number;
 }
 
 export function assertNonVirtualLibrary(libraryId: string): string {

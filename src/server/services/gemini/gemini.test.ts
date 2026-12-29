@@ -8,7 +8,7 @@ import {
   generateBookSynopsesBatch,
   generateAuthorBiosBatch,
   extractBookSeriesBatch,
-  getPickOfTheDay,
+  generateBookInsightsStream,
 } from './enrichment';
 import {extractBooksFromCsv, extractBooksFromImage} from './vision';
 
@@ -182,7 +182,7 @@ describe('gemini service unit suite', () => {
     });
   });
 
-  it('extracts geo metadata, series batch with standalone gate, and pick of the day', async () => {
+  it('extracts geo metadata, series batch with standalone gate, and streams book insights', async () => {
     vi.spyOn(clientMod.geminiDecisionProvider, 'decide')
       .mockResolvedValueOnce({
         b0_non_earth: {type: 'noul', noul: 0.0},
@@ -238,27 +238,23 @@ describe('gemini service unit suite', () => {
 
     vi.spyOn(
       clientMod.geminiStructuredProvider,
-      'generateContent',
-    ).mockResolvedValueOnce({
-      text: JSON.stringify([
-        {
-          title: 'Invisible Cities',
-          author: 'Italo Calvino',
-          reason: 'Poetic architecture',
-        },
-      ]),
-    } as never);
+      'generateContentStream',
+    ).mockImplementationOnce(async () =>
+      (async function* () {
+        yield {text: '## Overview\n'} as never;
+        yield {text: 'A labyrinth of dreams.'} as never;
+      })(),
+    );
 
-    const picks = await getPickOfTheDay([
-      {title: 'Ficciones', author: 'Borges'},
-    ]);
-    expect(picks).toEqual([
-      {
-        title: 'Invisible Cities',
-        author: 'Italo Calvino',
-        reason: 'Poetic architecture',
-      },
-    ]);
+    const chunks: string[] = [];
+    const fullInsight = await generateBookInsightsStream(
+      'Ficciones',
+      'Borges',
+      'catchup',
+      delta => chunks.push(delta),
+    );
+    expect(chunks).toEqual(['## Overview\n', 'A labyrinth of dreams.']);
+    expect(fullInsight).toBe('## Overview\nA labyrinth of dreams.');
   });
 
   it('extracts CSV rows with format/ISBN normalization and vision image books', async () => {

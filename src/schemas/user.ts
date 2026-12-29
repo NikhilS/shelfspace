@@ -1,6 +1,26 @@
 import {z} from 'zod';
 import {safeIdSchema, safeUrlSchema} from './common';
 
+export const USER_EDITABLE_FIELD_NAMES = [
+  'displayName',
+  'photoURL',
+  'completeOnboarding',
+] as const;
+
+export const userEditableFieldEnum = z.enum(USER_EDITABLE_FIELD_NAMES);
+
+export const updateMeInputSchema = z
+  .object({
+    displayName: z.string().trim().max(120).optional(),
+    photoURL: safeUrlSchema.optional(),
+    completeOnboarding: z.boolean().optional(),
+    updateMask: z.array(userEditableFieldEnum).min(1).max(3).optional(),
+  })
+  .strict()
+  .optional();
+
+export type UpdateMeInput = z.infer<typeof updateMeInputSchema>;
+
 /** Persisted dismissed recommendation entry stored on `/users/{uid}`. */
 export const dismissedRecommendationEntrySchema = z
   .object({

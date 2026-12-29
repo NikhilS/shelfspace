@@ -59,16 +59,16 @@ const mockBookListUseQuery = vi.fn(() => ({
 vi.mock('../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
-      library: {
+      libraries: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
     }),
-    auth: {
-      getPermissions: {
+    users: {
+      getMe: {
         useQuery: () => ({
           data: {isAppAllowed: true, isAdmin: false, hasAiPlan: true},
           isLoading: false,
@@ -76,7 +76,7 @@ vi.mock('../lib/trpc', () => ({
         }),
       },
     },
-    library: {
+    libraries: {
       get: {
         useQuery: () => ({
           data: {
@@ -93,21 +93,18 @@ vi.mock('../lib/trpc', () => ({
           isLoading: false,
         }),
       },
-    },
-    gemini: {
-      getPickOfTheDay: {
-        useMutation: () => ({
-          mutateAsync: vi.fn().mockResolvedValue({}),
-        }),
-      },
-    },
-    libraryApi: {
       list: {
         useQuery: () => ({data: null, isLoading: false}),
       },
     },
-    book: {
+    books: {
       batchUpsert: {
+        useMutation: () => ({
+          mutateAsync: vi.fn().mockResolvedValue({}),
+          isPending: false,
+        }),
+      },
+      batchDelete: {
         useMutation: () => ({
           mutateAsync: vi.fn().mockResolvedValue({}),
           isPending: false,
@@ -117,23 +114,36 @@ vi.mock('../lib/trpc', () => ({
         useQuery: () => mockBookListUseQuery(),
       },
     },
+    readingStates: {
+      list: {
+        useQuery: () => ({data: undefined, isLoading: false}),
+      },
+      batchUpdate: {
+        useMutation: () => ({
+          mutateAsync: vi.fn().mockResolvedValue({}),
+          isPending: false,
+        }),
+      },
+    },
   },
   trpcVanilla: {
-    library: {
+    libraries: {
       renderHero: {mutate: vi.fn().mockResolvedValue(null)},
-    },
-    libraryApi: {
       list: {query: vi.fn()},
     },
     catalog: {
-      searchByTitleAndAuthor: {mutate: vi.fn().mockResolvedValue(null)},
+      search: {query: vi.fn().mockResolvedValue({books: []})},
     },
-    book: {
-      syncChanges: {
+    enrichmentJobs: {
+      get: {query: vi.fn().mockResolvedValue(null)},
+    },
+    books: {
+      sync: {
         query: vi.fn().mockResolvedValue({
-          books: [],
+          upsertedBooks: [],
           deletedBookIds: [],
-          serverTimestampMs: Date.now(),
+          readingStates: {},
+          syncCursorMs: Date.now(),
         }),
       },
     },

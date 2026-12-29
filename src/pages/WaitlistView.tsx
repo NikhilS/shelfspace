@@ -28,11 +28,11 @@ export function WaitlistView({
     data: waitlistData,
     isLoading,
     refetch: refetchWaitlist,
-  } = trpc.auth.getWaitlistStatus.useQuery(undefined, {
+  } = trpc.waitlist.getMyStatus.useQuery(undefined, {
     staleTime: 1000 * 30, // 30 seconds
   });
 
-  const joinMutation = trpc.auth.joinWaitlist.useMutation({
+  const joinMutation = trpc.waitlist.create.useMutation({
     onSuccess: () => {
       toast.success('You have joined the access waitlist.');
       void refetchWaitlist();

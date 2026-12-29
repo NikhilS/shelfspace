@@ -21,6 +21,7 @@ import {
   reconcileUnreadBooksWithLocalMutations,
   selectBookWithOverlay,
   selectLibraryBooks,
+  syncEntityIndexFromQueryData,
 } from './entityCacheHelpers';
 
 export {
@@ -29,33 +30,10 @@ export {
   reconcileUnreadBooksWithLocalMutations,
   selectBookWithOverlay,
   selectLibraryBooks,
+  syncEntityIndexFromQueryData,
 };
 
 export type NormalizedEntityReadingStatus = TrackedShelfStatus | 'unset';
-
-export interface NormalizedReadingStateEntry {
-  stateKey: string;
-  libraryId: string;
-  bookId: string;
-  cleanIsbn?: string;
-  status: NormalizedEntityReadingStatus;
-  rating?: number;
-  reviewedAt?: string | null;
-  startedAt?: string | null;
-  finishedAt?: string | null;
-  readMarker?: ReadMarker | null;
-  updatedAtMs: number;
-  isOptimistic?: boolean;
-}
-
-export interface EntityBookReview {
-  id: string;
-  userId: string;
-  userName: string;
-  rating: number;
-  text: string;
-  createdAt: string;
-}
 
 export interface LocalReadingMutationBookHint {
   title: string;
@@ -74,10 +52,12 @@ export interface LocalReadingMutationBookHint {
   addedAt?: string;
 }
 
-export interface LocalReadingMutationEntry {
-  entityKey: string;
+export interface NormalizedReadingStateEntry {
+  stateKey: string;
+  entityKey?: string;
   libraryId: string;
   bookId: string;
+  cleanIsbn?: string;
   status: NormalizedEntityReadingStatus;
   rating?: number;
   reviewedAt?: string | null;
@@ -86,18 +66,20 @@ export interface LocalReadingMutationEntry {
   readMarker?: ReadMarker | null;
   bookHint?: LocalReadingMutationBookHint;
   updatedAtMs: number;
-  isOptimistic: boolean;
+  isOptimistic?: boolean;
+  isLocalMutation?: boolean;
 }
 
 export interface EntityRollbackSnapshot {
   entityKey: string;
   stateKey: string;
+  migratedFromStateKey?: string;
+  migratedPreviousEntry?: NormalizedReadingStateEntry;
   libraryId: string;
   bookId: string;
   previousBook: Book | undefined;
   previousLibraryBookIds: string[] | undefined;
   previousReadingState: NormalizedReadingStateEntry | undefined;
-  previousLocalReadingMutation?: LocalReadingMutationEntry | undefined;
   previousIsbnStateKey: {
     cleanIsbn: string;
     stateKey: string | undefined;
@@ -124,9 +106,7 @@ export interface EntityCacheState {
   booksByKey: Record<string, Book>;
   bookIdsByLibrary: Record<string, string[]>;
   readingStatesByBookKey: Record<string, NormalizedReadingStateEntry>;
-  localReadingMutationsByEntityKey: Record<string, LocalReadingMutationEntry>;
   isbnReadingStateIndex: Record<string, string>;
-  reviewsByBookKey: Record<string, EntityBookReview[]>;
   mutationVersionByEntityKey: Record<string, number>;
   nextMutationVersion: number;
 
@@ -139,6 +119,7 @@ export interface EntityCacheState {
     books: Book[],
     options?: {replace?: boolean},
   ) => void;
+  indexBooksIntoCache: (books: Array<Book & {libraryId: string}>) => void;
   upsertBooksDelta: (
     libraryId: string,
     books: Array<Partial<Book> & {id: string}>,
@@ -169,11 +150,6 @@ export interface EntityCacheState {
     snapshot: EntityRollbackSnapshot,
     expectedVersion?: number,
   ) => boolean;
-  upsertBookReview: (
-    libraryId: string,
-    bookId: string,
-    review: EntityBookReview,
-  ) => void;
   hydrateTrackedShelfItems: (items: TrackedBookItem[]) => void;
   clearAllEntities: () => void;
 }
@@ -183,15 +159,23 @@ const INITIAL_ENTITY_CACHE_STATE = {
   booksByKey: {} as Record<string, Book>,
   bookIdsByLibrary: {} as Record<string, string[]>,
   readingStatesByBookKey: {} as Record<string, NormalizedReadingStateEntry>,
-  localReadingMutationsByEntityKey: {} as Record<
-    string,
-    LocalReadingMutationEntry
-  >,
   isbnReadingStateIndex: {} as Record<string, string>,
-  reviewsByBookKey: {} as Record<string, EntityBookReview[]>,
   mutationVersionByEntityKey: {} as Record<string, number>,
   nextMutationVersion: 1,
 };
+
+function findExistingStateEntryForEntity(
+  readingStatesByBookKey: Record<string, NormalizedReadingStateEntry>,
+  entityKey: string,
+  targetStateKey: string,
+): {key: string; entry: NormalizedReadingStateEntry} | undefined {
+  for (const [key, entry] of Object.entries(readingStatesByBookKey)) {
+    if (key !== targetStateKey && entry.entityKey === entityKey) {
+      return {key, entry};
+    }
+  }
+  return undefined;
+}
 
 export const useEntityCacheStore = create<EntityCacheState>()(
   devtools(
@@ -256,17 +240,37 @@ export const useEntityCacheStore = create<EntityCacheState>()(
               delete nextBooksByKey[key];
             }
           }
-          const nextReviewsByBookKey = {...state.reviewsByBookKey};
-          for (const key of Object.keys(nextReviewsByBookKey)) {
-            if (key.startsWith(prefix)) {
-              delete nextReviewsByBookKey[key];
+          const nextReadingStates = {...state.readingStatesByBookKey};
+          const removedStateKeys = new Set<string>();
+          for (const [stateKey, entry] of Object.entries(nextReadingStates)) {
+            if (entry.libraryId === libraryId) {
+              delete nextReadingStates[stateKey];
+              removedStateKeys.add(stateKey);
+            }
+          }
+          const nextIsbnIndex = {...state.isbnReadingStateIndex};
+          if (removedStateKeys.size > 0) {
+            for (const [isbnKey, mappedStateKey] of Object.entries(
+              nextIsbnIndex,
+            )) {
+              if (removedStateKeys.has(mappedStateKey)) {
+                delete nextIsbnIndex[isbnKey];
+              }
+            }
+          }
+          const nextMutationVersions = {...state.mutationVersionByEntityKey};
+          for (const entityKey of Object.keys(nextMutationVersions)) {
+            if (entityKey.startsWith(prefix)) {
+              delete nextMutationVersions[entityKey];
             }
           }
           return {
             librariesById: nextLibraries,
             bookIdsByLibrary: nextBookIdsByLibrary,
             booksByKey: nextBooksByKey,
-            reviewsByBookKey: nextReviewsByBookKey,
+            readingStatesByBookKey: nextReadingStates,
+            isbnReadingStateIndex: nextIsbnIndex,
+            mutationVersionByEntityKey: nextMutationVersions,
           };
         });
       },
@@ -340,8 +344,10 @@ export const useEntityCacheStore = create<EntityCacheState>()(
             });
             const existingState = nextReadingStates[stateKey];
 
-            // Preserve in-flight optimistic reading state over stale background hydration
-            const preserveOptimistic = Boolean(existingState?.isOptimistic);
+            // Preserve in-flight optimistic or local reading-state mutations over stale background hydration
+            const preserveLocalState = Boolean(
+              existingState?.isOptimistic || existingState?.isLocalMutation,
+            );
             const normalizedIncomingStatus = normalizeStatusValue(
               incoming.readingStatus,
             );
@@ -350,7 +356,7 @@ export const useEntityCacheStore = create<EntityCacheState>()(
               ...mergeBookPreservingHeavyDetails(existingBook, incoming),
               id: incoming.id,
               libraryId,
-              ...(preserveOptimistic && existingState
+              ...(preserveLocalState && existingState
                 ? {
                     readingStatus: existingState.status,
                     ...(existingState.rating !== undefined
@@ -372,12 +378,13 @@ export const useEntityCacheStore = create<EntityCacheState>()(
               orderedIds.push(incoming.id);
             }
 
-            if (!preserveOptimistic && normalizedIncomingStatus !== 'unset') {
+            if (!preserveLocalState && normalizedIncomingStatus !== 'unset') {
               const cleanIsbn = normalizeCleanIsbn(
                 incoming.cleanIsbn || incoming.isbn,
               );
               nextReadingStates[stateKey] = {
                 stateKey,
+                entityKey,
                 libraryId,
                 bookId: incoming.id,
                 ...(cleanIsbn ? {cleanIsbn} : {}),
@@ -413,6 +420,74 @@ export const useEntityCacheStore = create<EntityCacheState>()(
             },
             readingStatesByBookKey: nextReadingStates,
             isbnReadingStateIndex: nextIsbnIndex,
+          };
+        });
+      },
+
+      indexBooksIntoCache: books => {
+        if (!books || books.length === 0) {
+          return;
+        }
+        set(state => {
+          const nextBooksByKey = {...state.booksByKey};
+          let changed = false;
+
+          for (const incoming of books) {
+            if (!incoming?.id || !incoming.libraryId) {
+              continue;
+            }
+            const entityKey = makeEntityBookKey(
+              incoming.libraryId,
+              incoming.id,
+            );
+            const existingBook = nextBooksByKey[entityKey];
+            const stateKey = computeReadingStateKey({
+              libraryId: incoming.libraryId,
+              isbn: incoming.isbn ?? existingBook?.isbn,
+              cleanIsbn: incoming.cleanIsbn ?? existingBook?.cleanIsbn,
+              bookId: incoming.id,
+            });
+            const existingState = state.readingStatesByBookKey[stateKey];
+            if (
+              existingState?.isOptimistic ||
+              state.mutationVersionByEntityKey[entityKey]
+            ) {
+              if (!existingBook) {
+                nextBooksByKey[entityKey] = {
+                  ...incoming,
+                  ...(existingState
+                    ? {
+                        readingStatus: existingState.status,
+                        ...(existingState.rating !== undefined
+                          ? {userRating: existingState.rating}
+                          : {}),
+                        ...(existingState.reviewedAt !== undefined
+                          ? {readStatusReviewedAt: existingState.reviewedAt}
+                          : {}),
+                        ...(existingState.readMarker !== undefined
+                          ? {readMarker: existingState.readMarker}
+                          : {}),
+                      }
+                    : {}),
+                };
+                changed = true;
+              }
+              continue;
+            }
+
+            nextBooksByKey[entityKey] = {
+              ...mergeBookPreservingHeavyDetails(existingBook, incoming),
+              id: incoming.id,
+              libraryId: incoming.libraryId,
+            };
+            changed = true;
+          }
+
+          if (!changed) {
+            return state;
+          }
+          return {
+            booksByKey: nextBooksByKey,
           };
         });
       },
@@ -508,16 +583,26 @@ export const useEntityCacheStore = create<EntityCacheState>()(
           bookId,
         });
 
+        const migrated = findExistingStateEntryForEntity(
+          currentState.readingStatesByBookKey,
+          entityKey,
+          stateKey,
+        );
+
         const snapshot: EntityRollbackSnapshot = {
           entityKey,
           stateKey,
+          ...(migrated
+            ? {
+                migratedFromStateKey: migrated.key,
+                migratedPreviousEntry: migrated.entry,
+              }
+            : {}),
           libraryId,
           bookId,
           previousBook: existingBook,
           previousLibraryBookIds: currentState.bookIdsByLibrary[libraryId],
           previousReadingState: currentState.readingStatesByBookKey[stateKey],
-          previousLocalReadingMutation:
-            currentState.localReadingMutationsByEntityKey[entityKey],
           previousIsbnStateKey: cleanIsbn
             ? {
                 cleanIsbn,
@@ -531,9 +616,6 @@ export const useEntityCacheStore = create<EntityCacheState>()(
         set(state => {
           const nextBooksByKey = {...state.booksByKey};
           const nextReadingStates = {...state.readingStatesByBookKey};
-          const nextLocalMutations = {
-            ...state.localReadingMutationsByEntityKey,
-          };
           const nextIsbnIndex = {...state.isbnReadingStateIndex};
           const prevBook = nextBooksByKey[entityKey];
 
@@ -553,77 +635,53 @@ export const useEntityCacheStore = create<EntityCacheState>()(
 
           if (patch.readingStatus !== undefined) {
             const normalizedStatus = normalizeStatusValue(patch.readingStatus);
-            const prevStateEntry = nextReadingStates[stateKey];
-            const prevMutationEntry = nextLocalMutations[entityKey];
-            const nowMs = Date.now();
-            if (normalizedStatus === 'unset') {
-              delete nextReadingStates[stateKey];
-              if (cleanIsbn && nextIsbnIndex[cleanIsbn] === stateKey) {
-                delete nextIsbnIndex[cleanIsbn];
-              }
-            } else {
-              nextReadingStates[stateKey] = {
-                stateKey,
-                libraryId,
-                bookId,
-                ...(cleanIsbn ? {cleanIsbn} : {}),
-                status: normalizedStatus,
-                rating: patch.userRating ?? prevStateEntry?.rating,
-                reviewedAt:
-                  patch.readStatusReviewedAt !== undefined
-                    ? patch.readStatusReviewedAt
-                    : prevStateEntry?.reviewedAt,
-                startedAt:
-                  patch.startedAt !== undefined
-                    ? patch.startedAt
-                    : prevStateEntry?.startedAt,
-                finishedAt:
-                  patch.finishedAt !== undefined
-                    ? patch.finishedAt
-                    : prevStateEntry?.finishedAt,
-                readMarker:
-                  patch.readMarker !== undefined
-                    ? patch.readMarker
-                    : prevStateEntry?.readMarker,
-                updatedAtMs: nowMs,
-                isOptimistic: true,
-              };
-              if (cleanIsbn) {
-                nextIsbnIndex[cleanIsbn] = stateKey;
-              }
+            const prevStateEntry =
+              nextReadingStates[stateKey] ?? migrated?.entry;
+            if (migrated) {
+              delete nextReadingStates[migrated.key];
             }
-            nextLocalMutations[entityKey] = {
+            const nowMs = Date.now();
+            nextReadingStates[stateKey] = {
+              stateKey,
               entityKey,
               libraryId,
               bookId,
+              ...(cleanIsbn ? {cleanIsbn} : {}),
               status: normalizedStatus,
-              rating: patch.userRating ?? prevMutationEntry?.rating,
+              rating: patch.userRating ?? prevStateEntry?.rating,
               reviewedAt:
                 patch.readStatusReviewedAt !== undefined
                   ? patch.readStatusReviewedAt
-                  : prevMutationEntry?.reviewedAt,
+                  : prevStateEntry?.reviewedAt,
               startedAt:
                 patch.startedAt !== undefined
                   ? patch.startedAt
-                  : prevMutationEntry?.startedAt,
+                  : prevStateEntry?.startedAt,
               finishedAt:
                 patch.finishedAt !== undefined
                   ? patch.finishedAt
-                  : prevMutationEntry?.finishedAt,
+                  : prevStateEntry?.finishedAt,
               readMarker:
                 patch.readMarker !== undefined
                   ? patch.readMarker
-                  : prevMutationEntry?.readMarker,
-              bookHint: prevMutationEntry?.bookHint,
+                  : prevStateEntry?.readMarker,
+              bookHint: prevStateEntry?.bookHint,
               updatedAtMs: nowMs,
               isOptimistic: true,
+              isLocalMutation: true,
             };
+            if (normalizedStatus === 'unset') {
+              if (cleanIsbn && nextIsbnIndex[cleanIsbn] === stateKey) {
+                delete nextIsbnIndex[cleanIsbn];
+              }
+            } else if (cleanIsbn) {
+              nextIsbnIndex[cleanIsbn] = stateKey;
+            }
           }
 
           return {
             booksByKey: nextBooksByKey,
             readingStatesByBookKey: nextReadingStates,
-            localReadingMutationsByEntityKey: nextLocalMutations,
             isbnReadingStateIndex: nextIsbnIndex,
             mutationVersionByEntityKey: {
               ...state.mutationVersionByEntityKey,
@@ -691,16 +749,25 @@ export const useEntityCacheStore = create<EntityCacheState>()(
             cleanIsbn,
             bookId,
           });
+          const migrated = findExistingStateEntryForEntity(
+            currentState.readingStatesByBookKey,
+            entityKey,
+            stateKey,
+          );
           snapshots.push({
             entityKey,
             stateKey,
+            ...(migrated
+              ? {
+                  migratedFromStateKey: migrated.key,
+                  migratedPreviousEntry: migrated.entry,
+                }
+              : {}),
             libraryId,
             bookId,
             previousBook: prevBook,
             previousLibraryBookIds: prevIds,
             previousReadingState: currentState.readingStatesByBookKey[stateKey],
-            previousLocalReadingMutation:
-              currentState.localReadingMutationsByEntityKey[entityKey],
             previousIsbnStateKey: cleanIsbn
               ? {
                   cleanIsbn,
@@ -713,11 +780,7 @@ export const useEntityCacheStore = create<EntityCacheState>()(
         set(state => {
           const nextBooksByKey = {...state.booksByKey};
           const nextReadingStates = {...state.readingStatesByBookKey};
-          const nextLocalMutations = {
-            ...state.localReadingMutationsByEntityKey,
-          };
           const nextIsbnIndex = {...state.isbnReadingStateIndex};
-          const nextReviews = {...state.reviewsByBookKey};
           const nextMutationVersions = {...state.mutationVersionByEntityKey};
           let versionCounter = state.nextMutationVersion;
           const nowMs = Date.now();
@@ -734,17 +797,26 @@ export const useEntityCacheStore = create<EntityCacheState>()(
               cleanIsbn,
               bookId,
             });
+            const migrated = findExistingStateEntryForEntity(
+              nextReadingStates,
+              entityKey,
+              stateKey,
+            );
+            if (migrated) {
+              delete nextReadingStates[migrated.key];
+            }
             delete nextBooksByKey[entityKey];
-            delete nextReadingStates[stateKey];
-            nextLocalMutations[entityKey] = {
+            nextReadingStates[stateKey] = {
+              stateKey,
               entityKey,
               libraryId,
               bookId,
+              ...(cleanIsbn ? {cleanIsbn} : {}),
               status: 'unset',
               updatedAtMs: nowMs,
               isOptimistic: false,
+              isLocalMutation: true,
             };
-            delete nextReviews[entityKey];
             if (cleanIsbn && nextIsbnIndex[cleanIsbn] === stateKey) {
               delete nextIsbnIndex[cleanIsbn];
             }
@@ -779,9 +851,7 @@ export const useEntityCacheStore = create<EntityCacheState>()(
               [libraryId]: filteredIds,
             },
             readingStatesByBookKey: nextReadingStates,
-            localReadingMutationsByEntityKey: nextLocalMutations,
             isbnReadingStateIndex: nextIsbnIndex,
-            reviewsByBookKey: nextReviews,
             librariesById: nextLibraries,
             mutationVersionByEntityKey: nextMutationVersions,
             nextMutationVersion: versionCounter,
@@ -808,16 +878,26 @@ export const useEntityCacheStore = create<EntityCacheState>()(
           bookId,
         });
 
+        const migrated = findExistingStateEntryForEntity(
+          currentState.readingStatesByBookKey,
+          entityKey,
+          stateKey,
+        );
+
         const snapshot: EntityRollbackSnapshot = {
           entityKey,
           stateKey,
+          ...(migrated
+            ? {
+                migratedFromStateKey: migrated.key,
+                migratedPreviousEntry: migrated.entry,
+              }
+            : {}),
           libraryId,
           bookId,
           previousBook: existingBook,
           previousLibraryBookIds: currentState.bookIdsByLibrary[libraryId],
           previousReadingState: currentState.readingStatesByBookKey[stateKey],
-          previousLocalReadingMutation:
-            currentState.localReadingMutationsByEntityKey[entityKey],
           previousIsbnStateKey: cleanIsbn
             ? {
                 cleanIsbn,
@@ -832,80 +912,50 @@ export const useEntityCacheStore = create<EntityCacheState>()(
         set(state => {
           const nextBooksByKey = {...state.booksByKey};
           const nextReadingStates = {...state.readingStatesByBookKey};
-          const nextLocalMutations = {
-            ...state.localReadingMutationsByEntityKey,
-          };
           const nextIsbnIndex = {...state.isbnReadingStateIndex};
-          const prevStateEntry = nextReadingStates[stateKey];
-          const prevMutationEntry = nextLocalMutations[entityKey];
+          const prevStateEntry = nextReadingStates[stateKey] ?? migrated?.entry;
+          if (migrated) {
+            delete nextReadingStates[migrated.key];
+          }
           const nowMs = Date.now();
 
-          if (normalizedStatus === 'unset') {
-            delete nextReadingStates[stateKey];
-            if (cleanIsbn && nextIsbnIndex[cleanIsbn] === stateKey) {
-              delete nextIsbnIndex[cleanIsbn];
-            }
-          } else {
-            nextReadingStates[stateKey] = {
-              stateKey,
-              libraryId,
-              bookId,
-              ...(cleanIsbn ? {cleanIsbn} : {}),
-              status: normalizedStatus,
-              rating: params.rating ?? prevStateEntry?.rating,
-              reviewedAt:
-                params.reviewedAt !== undefined
-                  ? params.reviewedAt
-                  : prevStateEntry?.reviewedAt,
-              startedAt:
-                params.startedAt !== undefined
-                  ? params.startedAt
-                  : prevStateEntry?.startedAt,
-              finishedAt:
-                params.finishedAt !== undefined
-                  ? params.finishedAt
-                  : prevStateEntry?.finishedAt,
-              readMarker:
-                params.readMarker !== undefined
-                  ? params.readMarker
-                  : prevStateEntry?.readMarker,
-              updatedAtMs: nowMs,
-              isOptimistic: Boolean(params.isOptimistic),
-            };
-            if (cleanIsbn) {
-              nextIsbnIndex[cleanIsbn] = stateKey;
-            }
-          }
-
-          nextLocalMutations[entityKey] = {
+          nextReadingStates[stateKey] = {
+            stateKey,
             entityKey,
             libraryId,
             bookId,
+            ...(cleanIsbn ? {cleanIsbn} : {}),
             status: normalizedStatus,
-            rating:
-              params.rating ??
-              prevMutationEntry?.rating ??
-              prevStateEntry?.rating,
+            rating: params.rating ?? prevStateEntry?.rating,
             reviewedAt:
               params.reviewedAt !== undefined
                 ? params.reviewedAt
-                : (prevMutationEntry?.reviewedAt ?? prevStateEntry?.reviewedAt),
+                : prevStateEntry?.reviewedAt,
             startedAt:
               params.startedAt !== undefined
                 ? params.startedAt
-                : (prevMutationEntry?.startedAt ?? prevStateEntry?.startedAt),
+                : prevStateEntry?.startedAt,
             finishedAt:
               params.finishedAt !== undefined
                 ? params.finishedAt
-                : (prevMutationEntry?.finishedAt ?? prevStateEntry?.finishedAt),
+                : prevStateEntry?.finishedAt,
             readMarker:
               params.readMarker !== undefined
                 ? params.readMarker
-                : (prevMutationEntry?.readMarker ?? prevStateEntry?.readMarker),
-            bookHint: params.bookHint ?? prevMutationEntry?.bookHint,
+                : prevStateEntry?.readMarker,
+            bookHint: params.bookHint ?? prevStateEntry?.bookHint,
             updatedAtMs: nowMs,
             isOptimistic: Boolean(params.isOptimistic),
+            isLocalMutation: true,
           };
+
+          if (normalizedStatus === 'unset') {
+            if (cleanIsbn && nextIsbnIndex[cleanIsbn] === stateKey) {
+              delete nextIsbnIndex[cleanIsbn];
+            }
+          } else if (cleanIsbn) {
+            nextIsbnIndex[cleanIsbn] = stateKey;
+          }
 
           const bookRecord = nextBooksByKey[entityKey];
           if (bookRecord) {
@@ -928,12 +978,47 @@ export const useEntityCacheStore = create<EntityCacheState>()(
                 ? {readMarker: params.readMarker ?? undefined}
                 : {}),
             };
+          } else if (params.bookHint?.title) {
+            nextBooksByKey[entityKey] = {
+              id: bookId,
+              libraryId,
+              libraryName: params.bookHint.libraryName,
+              title: params.bookHint.title,
+              author: params.bookHint.author || 'Unknown Author',
+              coverUrl: params.bookHint.coverUrl,
+              coverUrlRaw: params.bookHint.coverUrlRaw,
+              isbn: params.isbn ?? params.bookHint.isbn,
+              ...(cleanIsbn ? {cleanIsbn} : {}),
+              publishedDate: params.bookHint.publishedDate,
+              primaryGenre: params.bookHint.primaryGenre,
+              subgenres: params.bookHint.subgenres,
+              series: params.bookHint.series,
+              synopsis: params.bookHint.synopsis,
+              format: params.bookHint.format ?? 'physical',
+              ownershipStatus: params.bookHint.ownershipStatus,
+              addedAt: params.bookHint.addedAt ?? new Date().toISOString(),
+              readingStatus: normalizedStatus,
+              ...(params.rating !== undefined
+                ? {userRating: params.rating}
+                : {}),
+              ...(params.reviewedAt !== undefined
+                ? {readStatusReviewedAt: params.reviewedAt}
+                : {}),
+              ...(params.startedAt !== undefined
+                ? {startedAt: params.startedAt ?? undefined}
+                : {}),
+              ...(params.finishedAt !== undefined
+                ? {finishedAt: params.finishedAt ?? undefined}
+                : {}),
+              ...(params.readMarker !== undefined
+                ? {readMarker: params.readMarker ?? undefined}
+                : {}),
+            };
           }
 
           return {
             booksByKey: nextBooksByKey,
             readingStatesByBookKey: nextReadingStates,
-            localReadingMutationsByEntityKey: nextLocalMutations,
             isbnReadingStateIndex: nextIsbnIndex,
             mutationVersionByEntityKey: {
               ...state.mutationVersionByEntityKey,
@@ -960,36 +1045,6 @@ export const useEntityCacheStore = create<EntityCacheState>()(
         set(state => applyEntityRollbackState(state, snapshot));
 
         return true;
-      },
-
-      upsertBookReview: (libraryId, bookId, review) => {
-        if (!libraryId || !bookId || !review) {
-          return;
-        }
-        const entityKey = makeEntityBookKey(libraryId, bookId);
-        set(state => {
-          const existingReviews = state.reviewsByBookKey[entityKey] || [];
-          const filtered = existingReviews.filter(
-            r =>
-              r.userId !== review.userId &&
-              r.id !== review.id &&
-              !String(r.id).startsWith('temp-'),
-          );
-          const nextBooksByKey = {...state.booksByKey};
-          if (nextBooksByKey[entityKey]) {
-            nextBooksByKey[entityKey] = {
-              ...nextBooksByKey[entityKey],
-              userRating: review.rating,
-            };
-          }
-          return {
-            reviewsByBookKey: {
-              ...state.reviewsByBookKey,
-              [entityKey]: [review, ...filtered],
-            },
-            booksByKey: nextBooksByKey,
-          };
-        });
       },
 
       hydrateTrackedShelfItems: items => {

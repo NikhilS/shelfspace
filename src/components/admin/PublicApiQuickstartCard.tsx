@@ -27,8 +27,8 @@ const QUICKSTART_TAB_PREFIX = 'quickstart-flow';
 
 export function PublicApiQuickstartCard() {
   const {user} = useAuth();
-  const {data: oauthData} = trpc.oauth.listClients.useQuery();
-  const {data: librariesData} = trpc.library.list.useQuery();
+  const {data: oauthData} = trpc.oauthClients.list.useQuery();
+  const {data: librariesData} = trpc.libraries.list.useQuery();
 
   const clients = oauthData?.clients ?? [];
   const editableLibraries = useMemo(() => {
@@ -81,7 +81,7 @@ export function PublicApiQuickstartCard() {
   const listLibrariesCurl = `curl "${origin}/api/v1/libraries" \\
   -H "Authorization: Bearer <ACCESS_TOKEN>"`;
 
-  const stageBooksCurl = `curl -X POST "${origin}/api/v1/libraries/${libraryIdPlaceholder}/staged-books" \\
+  const stageBooksCurl = `curl -X POST "${origin}/api/v1/libraries/${libraryIdPlaceholder}/stagedBooks:batchCreate" \\
   -H "Authorization: Bearer <ACCESS_TOKEN>" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -470,7 +470,7 @@ export function PublicApiQuickstartCard() {
               </span>
               <code className="font-mono text-on-surface-variant">
                 POST {origin}
-                /api/v1/libraries/&#123;libraryId&#125;/staged-books
+                /api/v1/libraries/&#123;libraryId&#125;/stagedBooks:batchCreate
               </code>
             </div>
             <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">

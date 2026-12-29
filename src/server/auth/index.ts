@@ -16,6 +16,7 @@ export {
   removeAllowlistUser,
   setAllowlistCache,
   updateAllowlistUserAiPlan,
+  upsertAllowlistUser,
 } from './allowlistService';
 export {
   ensureInvitedWaitlistEntriesBulk,
@@ -32,6 +33,8 @@ export {
   extractTokenFromHeader,
   getTokenRevocationCacheSizeForTesting,
   REVOCATION_CACHE_TTL_MS,
+  setTokenClaimsCacheEnabledForTests,
+  VERIFIED_CLAIMS_CACHE_TTL_MS,
   verifyIdToken,
 } from './tokenVerifier';
 export {createOauthSecurityContext, createSecurityContext} from './context';

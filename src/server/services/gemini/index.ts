@@ -67,13 +67,11 @@ export {
   formatCompactBookCatalog,
   gateSeriesCandidatesWithDecisions,
   generateAuthorBiosBatch,
-  generateBookInsights,
   generateBookInsightsStream,
   generateBookSynopsesBatch,
   GENRE_CONFIDENCE_THRESHOLD,
   type GenreDecisionRubricContext,
   GEO_CONFIDENCE_THRESHOLD,
-  getPickOfTheDay,
   resolveGenreDecisionFromAnswers,
   resolveSeriesGateDecisionFromAnswers,
   SERIES_STANDALONE_NOUL_THRESHOLD,
@@ -89,12 +87,3 @@ export {
   type TastePositiveAnchor,
   type TasteRerankProfileInput,
 } from './recommendations';
-export {
-  clearPickOfTheDayCacheForTests,
-  computePickOfTheDayBooksFingerprint,
-  getCachedPickOfTheDay,
-  getUtcDateKey,
-  pickOfTheDayCacheConverter,
-  setCachedPickOfTheDay,
-  setPickOfTheDayCacheEnabledForTests,
-} from './pickOfTheDayCache';

@@ -275,6 +275,42 @@ test.describe('Core reader journeys & non-admin Shelf Care', () => {
       page.getByTestId('book-details-desktop-monograph'),
     ).toBeVisible();
 
+    // Cold direct deep-link to Book Details on desktop: must NOT prefetch full 1,000-book list or probe idle enrichment.getJobStatus
+    const coldBookUrl = page.url();
+    const coldDetailTrpcUrls: string[] = [];
+    const recordColdDetailRequest = (req: {url: () => string}) => {
+      const u = req.url();
+      if (u.includes('/trpc/')) {
+        coldDetailTrpcUrls.push(u);
+      }
+    };
+    page.on('request', recordColdDetailRequest);
+    await page.goto(coldBookUrl);
+    await expect(
+      page.getByTestId('book-details-desktop-monograph'),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('heading', {name: /The Left Hand of Darkness/i}),
+    ).toBeVisible();
+    page.off('request', recordColdDetailRequest);
+
+    const firedUnfilteredFullBookList = coldDetailTrpcUrls.some(u => {
+      const pathPart = u.split('/trpc/')[1]?.split('?')[0] ?? '';
+      const procedures = decodeURIComponent(pathPart).split(',');
+      if (!procedures.includes('books.list')) {
+        return false;
+      }
+      return !decodeURIComponent(u).includes('"filter"');
+    });
+    const firedIdleJobStatus = coldDetailTrpcUrls.some(u => {
+      const pathPart = u.split('/trpc/')[1]?.split('?')[0] ?? '';
+      return decodeURIComponent(pathPart)
+        .split(',')
+        .includes('enrichmentJobs.get');
+    });
+    expect(firedUnfilteredFullBookList).toBe(false);
+    expect(firedIdleJobStatus).toBe(false);
+
     // 2b. Inline 1-tap quick star rating auto-promotes unset book to Finished, plus write & edit own note
     await Promise.all([
       page.waitForResponse(
@@ -597,5 +633,25 @@ test.describe('Core reader journeys & non-admin Shelf Care', () => {
     // 1-click Book Merge ("Piranesi" 2 copies -> 1 survivor)
     await page.getByTestId('primary-merge-btn-0').click();
     await expect(page.getByTestId('dedupe-empty-state')).toBeVisible();
+
+    // Verify synchronous client cache reconciliation: Cmd+K immediately shows canonicalized
+    // "P. G. Wodehouse" on "Right Ho, Jeeves" and opens Book Details with propagated authorBio
+    await page.getByTestId('command-palette-trigger').click();
+    const cmdInput = page.getByTestId('command-palette-input');
+    await expect(cmdInput).toBeVisible();
+    await cmdInput.fill('Right Ho');
+    const cmdDialog = page.getByTestId('command-palette-dialog');
+    await expect(cmdDialog.getByText('Right Ho, Jeeves')).toBeVisible();
+    await expect(cmdDialog).toContainText('P. G. Wodehouse');
+    await cmdInput.press('Enter');
+
+    await expect(page).toHaveURL(
+      /\/library\/lib-dedupe-e2e\/book\/wodehouse-pg$/,
+    );
+    await expect(
+      page.getByText(
+        /Sir Pelham Grenville Wodehouse was an English comic writer/i,
+      ),
+    ).toBeVisible();
   });
 });

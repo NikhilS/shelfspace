@@ -112,30 +112,27 @@ const mockReport = {
 vi.mock('../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
-      library: {
-        getDuplicates: {
+      duplicateClusters: {
+        getReport: {
           invalidate: vi.fn(),
           setData: vi.fn(),
           getData: vi.fn(),
         },
+      },
+      libraries: {
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
-      readingTracker: {
-        getShelf: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
-        getUnreadLibraryBooks: {
-          invalidate: vi.fn(),
-          setData: vi.fn(),
-          getData: vi.fn(),
-        },
+      readingStates: {
+        list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
     }),
-    auth: {
-      getPermissions: {
+    users: {
+      getMe: {
         useQuery: vi.fn(() => ({
           data: {isAppAllowed: true, isAdmin: true, hasAiPlan: true},
           isLoading: false,
@@ -143,7 +140,7 @@ vi.mock('../lib/trpc', () => ({
         })),
       },
     },
-    book: {
+    books: {
       list: {
         useQuery: vi.fn(() => ({
           data: {
@@ -169,11 +166,11 @@ vi.mock('../lib/trpc', () => ({
           isLoading: false,
         })),
       },
-      delete: {
+      batchDelete: {
         useMutation: vi.fn(() => ({mutateAsync: vi.fn()})),
       },
     },
-    library: {
+    libraries: {
       get: {
         useQuery: vi.fn(() => ({
           data: {id: '123', name: 'Test Library', ownerId: 'user123'},
@@ -181,26 +178,27 @@ vi.mock('../lib/trpc', () => ({
         })),
       },
     },
-    enrichment: {
-      trigger: {
+    enrichmentJobs: {
+      create: {
         useMutation: vi.fn(() => ({mutateAsync: vi.fn()})),
       },
     },
   },
   trpcVanilla: {
-    library: {
-      getDuplicates: {query: vi.fn(() => Promise.resolve(mockReport))},
-      resolveDuplicate: {mutate: vi.fn()},
-      batchResolveDuplicates: {mutate: vi.fn()},
-      dismissDuplicate: {mutate: vi.fn()},
-      undoDismissDuplicate: {mutate: vi.fn()},
+    duplicateClusters: {
+      getReport: {query: vi.fn(() => Promise.resolve(mockReport))},
+      resolve: {mutate: vi.fn()},
+      dismiss: {mutate: vi.fn()},
+      undismiss: {mutate: vi.fn()},
+    },
+    libraries: {
       resetMetadata: {mutate: vi.fn()},
     },
-    book: {
-      delete: {mutate: vi.fn()},
-      batchUpsert: {mutate: vi.fn()},
-      getBookDetailsChunk: {mutate: vi.fn().mockResolvedValue({details: {}})},
-      syncChanges: {
+    books: {
+      batchDelete: {mutate: vi.fn()},
+      batchCreate: {mutate: vi.fn()},
+      batchGetDetails: {query: vi.fn().mockResolvedValue({details: {}})},
+      sync: {
         query: vi.fn().mockResolvedValue({
           upsertedBooks: [],
           deletedBookIds: [],
@@ -209,17 +207,17 @@ vi.mock('../lib/trpc', () => ({
         }),
       },
     },
-    enrichment: {
-      auditPlaceholderCovers: {
+    enrichmentJobs: {
+      auditCovers: {
         mutate: vi.fn().mockResolvedValue({
           scannedCount: 1,
           clearedCount: 1,
           clearedBookIds: ['1'],
         }),
       },
-      startJob: {mutate: vi.fn()},
-      getJobStatus: {query: vi.fn()},
-      cancelJob: {mutate: vi.fn()},
+      create: {mutate: vi.fn()},
+      get: {query: vi.fn()},
+      cancel: {mutate: vi.fn()},
     },
   },
 }));
@@ -274,7 +272,7 @@ describe('ShelfCareView', () => {
 
   it('auto-scans Google Books cover URLs when opening Shelf Care and invalidates book list when placeholders are cleared', async () => {
     const {trpc, trpcVanilla} = await import('../lib/trpc');
-    vi.mocked(trpc.book.list.useQuery).mockReturnValue({
+    vi.mocked(trpc.books.list.useQuery).mockReturnValue({
       data: {
         books: [
           {
@@ -291,7 +289,7 @@ describe('ShelfCareView', () => {
         ],
       },
       isLoading: false,
-    } as unknown as ReturnType<typeof trpc.book.list.useQuery>);
+    } as unknown as ReturnType<typeof trpc.books.list.useQuery>);
 
     const queryClient = new QueryClient({
       defaultOptions: {queries: {retry: false}},
@@ -307,9 +305,9 @@ describe('ShelfCareView', () => {
     );
 
     expect(await screen.findByText('Shelf Care')).toBeInTheDocument();
-    expect(
-      trpcVanilla.enrichment.auditPlaceholderCovers.mutate,
-    ).toHaveBeenCalledWith({libraryId: '123'});
+    expect(trpcVanilla.enrichmentJobs.auditCovers.mutate).toHaveBeenCalledWith({
+      libraryId: '123',
+    });
   });
 
   it('opens Reset Book Details directly when navigated with ?tab=reset deep link', async () => {
@@ -335,11 +333,11 @@ describe('ShelfCareView', () => {
 
   it('allows non-admin library editors to open Shelf Care and starts zero enrichment jobs on mount', async () => {
     const {trpc, trpcVanilla} = await import('../lib/trpc');
-    vi.mocked(trpc.auth.getPermissions.useQuery).mockReturnValue({
+    vi.mocked(trpc.users.getMe.useQuery).mockReturnValue({
       data: {isAppAllowed: true, isAdmin: false, hasAiPlan: false},
       isLoading: false,
       refetch: vi.fn(),
-    } as unknown as ReturnType<typeof trpc.auth.getPermissions.useQuery>);
+    } as unknown as ReturnType<typeof trpc.users.getMe.useQuery>);
 
     const queryClient = new QueryClient({
       defaultOptions: {queries: {retry: false}},
@@ -355,6 +353,6 @@ describe('ShelfCareView', () => {
     );
 
     expect(await screen.findByText('Shelf Care')).toBeInTheDocument();
-    expect(trpcVanilla.enrichment.startJob.mutate).not.toHaveBeenCalled();
+    expect(trpcVanilla.enrichmentJobs.create.mutate).not.toHaveBeenCalled();
   });
 });

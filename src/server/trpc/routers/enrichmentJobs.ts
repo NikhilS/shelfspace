@@ -3,9 +3,8 @@ import {requiresAiPlanForEnrichment} from '../../../constants/enrichmentDescript
 import {
   enrichmentAuditCoversSchema,
   enrichmentCancelJobSchema,
-  enrichmentJobStatusSchema,
-  enrichmentStartJobSchema,
-  enrichmentTriggerSchema,
+  enrichmentJobCreateSchema,
+  enrichmentJobGetSchema,
 } from '../../../schemas/enrichmentJob';
 import {libraryProcedure, router} from '../trpc';
 
@@ -25,52 +24,55 @@ function assertEnrichmentAiPlanAccess(
   }
 }
 
-export const enrichmentRouter = router({
-  trigger: libraryProcedure('editor')
-    .input(enrichmentTriggerSchema)
+export const enrichmentJobsRouter = router({
+  get: libraryProcedure('viewer')
+    .input(enrichmentJobGetSchema)
+    .query(async ({input}) => {
+      const {enrichmentJobCoordinator} =
+        await import('../../services/enrichment-job-coordinator');
+      return await enrichmentJobCoordinator.getJobStatus(input.libraryId);
+    }),
+
+  create: libraryProcedure('editor')
+    .input(enrichmentJobCreateSchema)
     .mutation(async ({ctx, input}) => {
       const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
       assertEnrichmentAiPlanAccess(input.enrichmentTypes, allowAiFallback);
       const {enrichmentJobCoordinator} =
         await import('../../services/enrichment-job-coordinator');
-      return await enrichmentJobCoordinator.runAndWait(
+      const params = {
+        libraryId: input.libraryId,
+        enrichmentTypes: input.enrichmentTypes,
+        bookIds: input.bookIds,
+        overwrite: input.overwrite ?? false,
+        customGenres: input.customGenres,
+        allowAiFallback,
+      };
+      if (input.wait) {
+        const result = await enrichmentJobCoordinator.runAndWait(
+          ctx.user.uid,
+          ctx.user.email,
+          params,
+          {skipAccessCheck: true},
+        );
+        return {
+          mode: 'completed' as const,
+          result,
+        };
+      }
+      const job = await enrichmentJobCoordinator.startJob(
         ctx.user.uid,
         ctx.user.email,
-        {
-          libraryId: input.libraryId,
-          enrichmentTypes: input.enrichmentTypes,
-          bookIds: input.bookIds,
-          overwrite: input.overwrite ?? false,
-          customGenres: input.customGenres,
-          allowAiFallback,
-        },
+        params,
         {skipAccessCheck: true},
       );
+      return {
+        mode: 'running' as const,
+        job,
+      };
     }),
 
-  startJob: libraryProcedure('editor')
-    .input(enrichmentStartJobSchema)
-    .mutation(async ({ctx, input}) => {
-      const allowAiFallback = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
-      assertEnrichmentAiPlanAccess(input.enrichmentTypes, allowAiFallback);
-      const {enrichmentJobCoordinator} =
-        await import('../../services/enrichment-job-coordinator');
-      return await enrichmentJobCoordinator.startJob(
-        ctx.user.uid,
-        ctx.user.email,
-        {
-          libraryId: input.libraryId,
-          enrichmentTypes: input.enrichmentTypes,
-          bookIds: input.bookIds,
-          overwrite: input.overwrite ?? false,
-          customGenres: input.customGenres,
-          allowAiFallback,
-        },
-        {skipAccessCheck: true},
-      );
-    }),
-
-  cancelJob: libraryProcedure('editor')
+  cancel: libraryProcedure('editor')
     .input(enrichmentCancelJobSchema)
     .mutation(async ({ctx, input}) => {
       const {enrichmentJobCoordinator} =
@@ -84,15 +86,7 @@ export const enrichmentRouter = router({
       );
     }),
 
-  getJobStatus: libraryProcedure('viewer')
-    .input(enrichmentJobStatusSchema)
-    .query(async ({input}) => {
-      const {enrichmentJobCoordinator} =
-        await import('../../services/enrichment-job-coordinator');
-      return await enrichmentJobCoordinator.getJobStatus(input.libraryId);
-    }),
-
-  auditPlaceholderCovers: libraryProcedure('editor')
+  auditCovers: libraryProcedure('editor')
     .input(enrichmentAuditCoversSchema)
     .mutation(async ({ctx, input}) => {
       const allowVisualAudit =

@@ -1,8 +1,14 @@
 import {initTRPC, TRPCError} from '@trpc/server';
+import {ZodError} from 'zod';
 import type {SecurityContext, LibraryRole, CachedLibraryAccess} from './types';
 import {assertLibraryAccess, hasSufficientRole} from './permissions';
 import {captureLibraryAccess} from '../services/library';
-import {safeIdSchema} from '../../schemas/common';
+import {userBootstrapCache} from '../services/userBootstrapCache';
+import {
+  mapTrpcCodeToAipStatus,
+  type AipFieldViolation,
+} from '../../schemas/aip';
+import {safeIdSchema, SchemaValidationError} from '../../schemas/common';
 import {
   formatServerTimingHeader,
   runWithProcedureDiagnostics,
@@ -10,7 +16,35 @@ import {
 } from '../services/telemetry/requestDiagnostics';
 import {serverTelemetryBuffer} from '../services/telemetry/serverTelemetryBuffer';
 
-export const t = initTRPC.context<SecurityContext>().create();
+function extractFieldViolations(cause: unknown): AipFieldViolation[] {
+  if (cause instanceof ZodError) {
+    return cause.issues.map(issue => ({
+      field: issue.path.length > 0 ? issue.path.map(String).join('.') : '$root',
+      description: issue.message,
+    }));
+  }
+  if (cause instanceof SchemaValidationError) {
+    return cause.issues.map(issue => ({
+      field: issue.path || '$root',
+      description: issue.message,
+    }));
+  }
+  return [];
+}
+
+export const t = initTRPC.context<SecurityContext>().create({
+  errorFormatter({shape, error}) {
+    const fieldViolations = extractFieldViolations(error.cause);
+    return {
+      ...shape,
+      data: {
+        ...shape.data,
+        aipStatus: mapTrpcCodeToAipStatus(error.code),
+        ...(fieldViolations.length > 0 ? {fieldViolations} : {}),
+      },
+    };
+  },
+});
 
 export const router = t.router;
 
@@ -21,9 +55,17 @@ const instrumentedProcedure = t.procedure.use(({ctx, path, type, next}) =>
       opType: type,
       authDurationMs: ctx.authDurationMs,
     },
-    () => next(),
+    async () => {
+      try {
+        return await next();
+      } finally {
+        if (type === 'mutation') {
+          userBootstrapCache.invalidateForMutation(path, ctx.user?.uid);
+        }
+      }
+    },
     completedSpan => {
-      if (path !== 'catalog.debugTelemetry') {
+      if (path !== 'diagnostics.getTelemetry') {
         serverTelemetryBuffer.recordProcedureSpan(completedSpan);
       }
       const allowServerTiming = Boolean(
@@ -147,11 +189,32 @@ export const aiProtectedProcedure =
  * Uses request-isolated AsyncLocalStorage capture to populate libraryData and callerRole
  * without any cross-request mutable global state.
  */
-export function libraryProcedure(requiredRole: LibraryRole = 'viewer') {
+export function libraryProcedure(
+  requiredRole: LibraryRole = 'viewer',
+  options?: {allowWildcard?: boolean},
+) {
   return protectedProcedure.use(async ({ctx, getRawInput, next}) => {
     const rawInput = (await getRawInput()) as
       {libraryId?: unknown} | undefined | null;
     const rawLibraryId = rawInput?.libraryId;
+
+    if (rawLibraryId === '-') {
+      if (!options?.allowWildcard) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'Wildcard libraryId "-" is not supported by this procedure.',
+        });
+      }
+      return next({
+        ctx: {
+          ...ctx,
+          user: ctx.user,
+          libraryId: '-',
+          callerRole: undefined,
+          libraryData: undefined,
+        },
+      });
+    }
 
     const parsedId = safeIdSchema.safeParse(rawLibraryId);
     if (!parsedId.success) {

@@ -1,10 +1,14 @@
 import {describe, expect, it} from 'vitest';
+import {encodeOffsetPageToken} from './aip';
 import {
   createOauthClientInputSchema,
+  doesGrantedScopesSatisfy,
   isSafeOauthRedirectUri,
   parseOauthScopeString,
+  publicBatchCreateStagedBooksRequestSchema,
+  publicCreateStagedBookRequestSchema,
   publicListLibrariesResponseSchema,
-  publicStageBooksRequestSchema,
+  publicListStagedBooksResponseSchema,
   storedOauthAuthCodeDocSchema,
   storedOauthClientDocSchema,
   storedOauthTokenDocSchema,
@@ -52,9 +56,19 @@ describe('OAuth 2.0 & Public Staging API Schemas (src/schemas/oauth.ts)', () => 
     expect(validBoth.success).toBe(true);
   });
 
-  it('restricts OAuth scopes strictly to staging:write', () => {
+  it('restricts OAuth scopes to staging:read and staging:write with write-implies-read hierarchy', () => {
     expect(parseOauthScopeString(undefined)).toEqual(['staging:write']);
     expect(parseOauthScopeString('staging:write')).toEqual(['staging:write']);
+    expect(parseOauthScopeString('staging:read staging:write')).toEqual([
+      'staging:read',
+      'staging:write',
+    ]);
+    expect(doesGrantedScopesSatisfy(['staging:write'], 'staging:read')).toBe(
+      true,
+    );
+    expect(doesGrantedScopesSatisfy(['staging:read'], 'staging:write')).toBe(
+      false,
+    );
     expect(() => parseOauthScopeString('staging:write books:delete')).toThrow(
       /Unsupported OAuth scope/,
     );
@@ -115,9 +129,10 @@ describe('OAuth 2.0 & Public Staging API Schemas (src/schemas/oauth.ts)', () => 
     expect(storedOauthTokenDocSchema.safeParse(tokenDoc).success).toBe(true);
   });
 
-  it('shares stageBookInputItemSchema validation on publicStageBooksRequestSchema while rejecting source spoofing', () => {
-    const valid = publicStageBooksRequestSchema.safeParse({
+  it('shares stageBookInputItemSchema validation on publicBatchCreateStagedBooksRequestSchema and publicCreateStagedBookRequestSchema while rejecting source spoofing', () => {
+    const valid = publicBatchCreateStagedBooksRequestSchema.safeParse({
       sourceLabel: 'Bookshop.org Order #101',
+      requestId: 'req-2026-101',
       books: [
         {
           isbn: '9781635575637',
@@ -132,29 +147,59 @@ describe('OAuth 2.0 & Public Staging API Schemas (src/schemas/oauth.ts)', () => 
     });
     expect(valid.success).toBe(true);
 
+    const validSingle = publicCreateStagedBookRequestSchema.safeParse({
+      sourceLabel: 'Single Purchase',
+      book: {
+        isbn: '9781635575637',
+        sourceExternalId: 'bookshop:101:1',
+      },
+    });
+    expect(validSingle.success).toBe(true);
+
     // `source` is server-controlled ('api') and rejected if passed by external callers
-    const spoofedSource = publicStageBooksRequestSchema.safeParse({
+    const spoofedSource = publicBatchCreateStagedBooksRequestSchema.safeParse({
       source: 'ui',
       books: [{isbn: '9781635575637'}],
     });
     expect(spoofedSource.success).toBe(false);
   });
 
-  it('restricts publicListLibrariesResponseSchema to owner/editor roles and rejects leaked collaborator fields', () => {
+  it('enforces AIP-122 resource names, owner/editor roles, and pagination on publicListLibrariesResponseSchema and publicListStagedBooksResponseSchema', () => {
     expect(
       publicListLibrariesResponseSchema.safeParse({
         libraries: [
           {
+            name: 'libraries/lib-home',
             id: 'lib-home',
-            name: 'Home Library',
+            displayName: 'Home Library',
             role: 'owner',
             pendingStagedCount: 2,
           },
           {
+            name: 'libraries/lib-shared',
             id: 'lib-shared',
-            name: 'Family Shelf',
+            displayName: 'Family Shelf',
             role: 'editor',
             pendingStagedCount: 0,
+          },
+        ],
+        nextPageToken: encodeOffsetPageToken(2),
+      }).success,
+    ).toBe(true);
+
+    expect(
+      publicListStagedBooksResponseSchema.safeParse({
+        stagedBooks: [
+          {
+            name: 'libraries/lib-home/stagedBooks/stage-1',
+            id: 'stage-1',
+            title: 'Piranesi',
+            author: 'Susanna Clarke',
+            status: 'pending',
+            source: 'api',
+            enrichmentStatus: 'enriched',
+            createdAt: '2026-12-29T00:00:00.000Z',
+            updatedAt: '2026-12-29T00:00:00.000Z',
           },
         ],
       }).success,
@@ -164,8 +209,9 @@ describe('OAuth 2.0 & Public Staging API Schemas (src/schemas/oauth.ts)', () => 
       publicListLibrariesResponseSchema.safeParse({
         libraries: [
           {
+            name: 'libraries/lib-readonly',
             id: 'lib-readonly',
-            name: 'Viewer Shelf',
+            displayName: 'Viewer Shelf',
             role: 'viewer',
             pendingStagedCount: 0,
           },
@@ -177,8 +223,9 @@ describe('OAuth 2.0 & Public Staging API Schemas (src/schemas/oauth.ts)', () => 
       publicListLibrariesResponseSchema.safeParse({
         libraries: [
           {
+            name: 'libraries/lib-home',
             id: 'lib-home',
-            name: 'Home Library',
+            displayName: 'Home Library',
             role: 'owner',
             pendingStagedCount: 0,
             access: {'secret@example.com': 'editor'},

@@ -41,7 +41,7 @@ export interface AttachShardedPersistenceOptions {
   onError?: (err: unknown) => void;
 }
 
-function extractProcedureAndInput(queryKey: readonly unknown[]): {
+export function extractProcedureAndInput(queryKey: readonly unknown[]): {
   procedure: string;
   input: Record<string, unknown> | undefined;
 } {
@@ -87,38 +87,31 @@ export function resolveQueryShardKey(
   if (!procedure) {
     return null;
   }
-  if (
-    procedure === 'catalog.debugTelemetry' ||
-    procedure === 'catalog.providerCapacities'
-  ) {
+  if (procedure === 'diagnostics.getTelemetry') {
     return null;
   }
 
-  if (
-    procedure === 'auth.getPermissions' ||
-    procedure === 'library.list' ||
-    procedure === 'library.get' ||
-    procedure.startsWith('user.')
-  ) {
+  if (procedure === 'users.getMe' || procedure === 'libraries.list') {
     return 'core-shell';
   }
 
-  if (
-    procedure === 'readingTracker.getShelf' ||
-    procedure === 'readingTracker.getUnreadLibraryBooks'
-  ) {
+  if (procedure === 'readingStates.list') {
+    const view = input?.view;
+    return view === undefined || view === 'DEFAULT' ? 'reading-room' : null;
+  }
+
+  if (procedure === 'books.list' && input?.libraryId === '-') {
     return 'reading-room';
   }
 
-  if (
-    procedure === 'pickOfTheDay' ||
-    procedure === 'readingTracker.getRecommendations'
-  ) {
+  if (procedure === 'recommendations.list') {
     return 'editorial-daily';
   }
 
   const libraryId =
-    typeof input?.libraryId === 'string' && input.libraryId.length > 0
+    typeof input?.libraryId === 'string' &&
+    input.libraryId.length > 0 &&
+    input.libraryId !== '-'
       ? input.libraryId
       : undefined;
   const bookId =
@@ -127,26 +120,34 @@ export function resolveQueryShardKey(
       : undefined;
 
   if (
-    (procedure === 'book.get' || procedure === 'book.listReviews') &&
+    (procedure === 'books.get' || procedure === 'reviews.list') &&
     libraryId &&
     bookId
   ) {
     return `book-detail:${libraryId}:${bookId}`;
   }
 
-  if (procedure === 'book.list' && libraryId) {
+  if (procedure === 'libraries.get' && libraryId) {
     return `library:${libraryId}`;
   }
 
-  if (procedure === 'book.getConstellationTopology') {
+  if (procedure === 'books.list' && libraryId) {
+    const isCanonicalUnfilteredList =
+      input?.filter === undefined &&
+      input?.pageToken === undefined &&
+      input?.pageSize === undefined;
+    return isCanonicalUnfilteredList ? `library:${libraryId}` : null;
+  }
+
+  if (procedure === 'constellations.get') {
     return libraryId ? `constellation:${libraryId}` : 'constellation:reading';
   }
 
-  if (procedure === 'staging.list' && libraryId) {
+  if (procedure === 'stagedBooks.list' && libraryId) {
     return `staging:${libraryId}`;
   }
 
-  return 'misc';
+  return null;
 }
 
 /**
@@ -419,6 +420,12 @@ function writeShardRecords(
   });
 }
 
+const passiveIndexedClients = new WeakSet<QueryClient>();
+
+export function markClientHasPassiveEntityIndexer(client: QueryClient): void {
+  passiveIndexedClients.add(client);
+}
+
 export function hydrateShardRecordIntoClient(
   queryClient: QueryClient,
   record: PersistedQueryShardRecord,
@@ -450,18 +457,52 @@ export function hydrateShardRecordIntoClient(
     queryClient.setQueryData(entry.queryKey, entry.data, {
       updatedAt: entry.dataUpdatedAt,
     });
-    const {procedure, input} = extractProcedureAndInput(entry.queryKey);
-    if (procedure) {
-      hydrateEntityStoreFromPersistedQuery(
-        useEntityCacheStore.getState(),
-        procedure,
-        input,
-        entry.data,
-      );
+    if (!passiveIndexedClients.has(queryClient)) {
+      const {procedure, input} = extractProcedureAndInput(entry.queryKey);
+      if (procedure) {
+        hydrateEntityStoreFromPersistedQuery(
+          useEntityCacheStore.getState(),
+          procedure,
+          input,
+          entry.data,
+        );
+      }
     }
     hydratedAny = true;
   }
   return hydratedAny;
+}
+
+/**
+ * Deletes all persisted IndexedDB shards belonging to a specific library
+ * (`library:<id>`, `staging:<id>`, `constellation:<id>`, and `book-detail:<id>:*`)
+ * when a library is deleted, left, or revoked.
+ */
+export async function deletePersistedLibraryShards(
+  uid: string,
+  libraryId: string,
+): Promise<void> {
+  if (!uid || uid === 'anon' || !libraryId) {
+    return;
+  }
+  const db = await openShardDatabase();
+  if (!db) {
+    return;
+  }
+  const exactShardIds = [
+    `${uid}::library:${libraryId}`,
+    `${uid}::staging:${libraryId}`,
+    `${uid}::constellation:${libraryId}`,
+  ];
+  const bookDetailPrefix = `${uid}::book-detail:${libraryId}:`;
+  const existingKeys = await readShardKeysForUid(db, uid);
+  const bookDetailShardIds = existingKeys.filter(id =>
+    id.startsWith(bookDetailPrefix),
+  );
+  const idsToDelete = Array.from(
+    new Set([...exactShardIds, ...bookDetailShardIds]),
+  );
+  await writeShardRecords(db, [], idsToDelete);
 }
 
 /**

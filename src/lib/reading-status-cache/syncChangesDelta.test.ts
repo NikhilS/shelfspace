@@ -132,7 +132,7 @@ describe('Unified syncChangesDelta client cache consolidation', () => {
     };
 
     const utils: ReadingStatusCacheUtils = {
-      book: {
+      books: {
         list: {
           getData: () => bookListSlot,
           setData: (_input, updater) => {
@@ -148,15 +148,15 @@ describe('Unified syncChangesDelta client cache consolidation', () => {
           },
         },
       },
-      readingTracker: {
-        getShelf: {
+      readingStates: {
+        list: {
           getData: () => shelfSlot,
           setData: (_input, updater) => {
             shelfSlot = applySlotUpdate(shelfSlot, updater);
           },
         },
       },
-      library: {
+      libraries: {
         get: {
           getData: () => libraryGetSlot,
           setData: (_input, updater) => {

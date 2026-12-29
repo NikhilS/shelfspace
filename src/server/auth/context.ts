@@ -7,6 +7,7 @@ import {
   verifyIdToken,
 } from './tokenVerifier';
 import {getAllowlistPermissions} from './allowlistService';
+import {userBootstrapCache} from '../services/userBootstrapCache';
 import type {AuthUser, RequestScopedLoaders, SecurityContext} from './types';
 
 function createRequestScopedLoaders(
@@ -36,8 +37,10 @@ function createRequestScopedLoaders(
       if (existing) {
         return existing;
       }
-      const promise = import('../services/library').then(({getUserLibraries}) =>
-        getUserLibraries(userId, userEmail, ['owned', 'shared'], isAdmin),
+      const promise = userBootstrapCache.getOrLoadUserLibraries(cacheKey, () =>
+        import('../services/library').then(({getUserLibraries}) =>
+          getUserLibraries(userId, userEmail, ['owned', 'shared'], isAdmin),
+        ),
       );
       userLibrariesByKey.set(cacheKey, promise);
       return promise;
@@ -48,8 +51,10 @@ function createRequestScopedLoaders(
       if (existing) {
         return existing;
       }
-      const promise = import('../services/book').then(
-        ({loadUserReadingStatesMap}) => loadUserReadingStatesMap(userId),
+      const promise = userBootstrapCache.getOrLoadReadingStatesMap(userId, () =>
+        import('../services/book').then(({loadUserReadingStatesMap}) =>
+          loadUserReadingStatesMap(userId),
+        ),
       );
       readingStatesByUid.set(userId, promise);
       return promise;
@@ -64,9 +69,12 @@ function createRequestScopedLoaders(
       if (existingOverlay) {
         return existingOverlay;
       }
-      const promise = import('../services/book').then(
-        ({loadUserReadingStatesProjection}) =>
-          loadUserReadingStatesProjection(userId),
+      const promise = userBootstrapCache.getOrLoadReadingStatesOverlayMap(
+        userId,
+        () =>
+          import('../services/book').then(({loadUserReadingStatesProjection}) =>
+            loadUserReadingStatesProjection(userId),
+          ),
       );
       readingStateOverlaysByUid.set(userId, promise);
       return promise;

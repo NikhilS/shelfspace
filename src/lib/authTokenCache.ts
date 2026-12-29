@@ -6,6 +6,13 @@ const PROACTIVE_REFRESH_LEAD_MS = 120_000;
 const DEFAULT_FALLBACK_TTL_MS = 5 * 60_000;
 const MAX_SHELL_SNAPSHOT_AGE_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
 
+export interface AuthShellPermissions {
+  isAppAllowed: boolean;
+  isAdmin: boolean;
+  hasAiPlan: boolean;
+  updatedAtMs: number;
+}
+
 export interface AuthShellSnapshot {
   uid: string;
   email: string | null;
@@ -13,6 +20,7 @@ export interface AuthShellSnapshot {
   photoURL: string | null;
   emailVerified: boolean;
   updatedAtMs: number;
+  permissions?: AuthShellPermissions;
 }
 
 interface CachedJwtEntry {
@@ -316,6 +324,28 @@ export function readAuthShellSnapshot(): AuthShellSnapshot | null {
       window.localStorage.removeItem(AUTH_SHELL_STORAGE_KEY);
       return null;
     }
+    let permissions: AuthShellPermissions | undefined;
+    if (parsed.permissions && typeof parsed.permissions === 'object') {
+      const rawPerms = parsed.permissions as Partial<AuthShellPermissions>;
+      if (
+        typeof rawPerms.isAppAllowed === 'boolean' &&
+        typeof rawPerms.isAdmin === 'boolean'
+      ) {
+        permissions = {
+          isAppAllowed: rawPerms.isAppAllowed,
+          isAdmin: rawPerms.isAdmin,
+          hasAiPlan:
+            typeof rawPerms.hasAiPlan === 'boolean'
+              ? rawPerms.hasAiPlan
+              : rawPerms.isAdmin,
+          updatedAtMs:
+            typeof rawPerms.updatedAtMs === 'number' &&
+            Number.isFinite(rawPerms.updatedAtMs)
+              ? rawPerms.updatedAtMs
+              : parsed.updatedAtMs,
+        };
+      }
+    }
     return {
       uid: parsed.uid,
       email: typeof parsed.email === 'string' ? parsed.email : null,
@@ -324,6 +354,7 @@ export function readAuthShellSnapshot(): AuthShellSnapshot | null {
       photoURL: typeof parsed.photoURL === 'string' ? parsed.photoURL : null,
       emailVerified: true,
       updatedAtMs: parsed.updatedAtMs,
+      ...(permissions ? {permissions} : {}),
     };
   } catch {
     return null;
@@ -343,6 +374,9 @@ export function writeAuthShellSnapshot(user: {
   if (!user.uid || user.emailVerified === false) {
     return;
   }
+  const existing = readAuthShellSnapshot();
+  const preservedPermissions =
+    existing && existing.uid === user.uid ? existing.permissions : undefined;
   const snapshot: AuthShellSnapshot = {
     uid: user.uid,
     email: user.email ?? null,
@@ -350,6 +384,7 @@ export function writeAuthShellSnapshot(user: {
     photoURL: user.photoURL ?? null,
     emailVerified: true,
     updatedAtMs: Date.now(),
+    ...(preservedPermissions ? {permissions: preservedPermissions} : {}),
   };
   try {
     window.localStorage.setItem(
@@ -358,6 +393,70 @@ export function writeAuthShellSnapshot(user: {
     );
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+export function writeAuthShellPermissions(
+  identity: {uid?: string | null; email?: string | null},
+  permissions: AuthShellPermissions,
+): void {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return;
+  }
+  const normalizedEmail = identity.email?.toLowerCase().trim() || null;
+  const existing = readAuthShellSnapshot();
+  const matchesExisting =
+    existing &&
+    ((identity.uid && existing.uid === identity.uid) ||
+      (!identity.uid &&
+        normalizedEmail &&
+        existing.email?.toLowerCase().trim() === normalizedEmail));
+
+  const uid = identity.uid?.trim() || '';
+  if (!matchesExisting && !uid) {
+    return;
+  }
+
+  const nextSnapshot: AuthShellSnapshot = matchesExisting
+    ? {
+        ...existing,
+        ...(normalizedEmail && !existing.email ? {email: normalizedEmail} : {}),
+        permissions,
+      }
+    : {
+        uid,
+        email: normalizedEmail,
+        displayName: null,
+        photoURL: null,
+        emailVerified: true,
+        updatedAtMs: Date.now(),
+        permissions,
+      };
+
+  try {
+    window.localStorage.setItem(
+      AUTH_SHELL_STORAGE_KEY,
+      JSON.stringify(nextSnapshot),
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearAuthShellPermissions(): void {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return;
+  }
+  const existing = readAuthShellSnapshot();
+  if (!existing?.permissions) {
+    return;
+  }
+  const clone: AuthShellSnapshot = {...existing};
+  delete clone.permissions;
+  try {
+    window.localStorage.setItem(AUTH_SHELL_STORAGE_KEY, JSON.stringify(clone));
+  } catch {
+    // Ignore storage cleanup errors
   }
 }
 

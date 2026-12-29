@@ -83,6 +83,7 @@ describe('Full-stack HTTP + Express + tRPC + FakeFirestore smoke suite', () => {
     const trpcMiddleware = trpcExpress.createExpressMiddleware({
       router: appRouter,
       createContext,
+      allowMethodOverride: true,
     });
 
     const app = createApiApp({
@@ -124,7 +125,7 @@ describe('Full-stack HTTP + Express + tRPC + FakeFirestore smoke suite', () => {
       links: [httpLink({url: `${baseUrl}/trpc`})],
     });
     await expect(
-      unauthClient.library.list.query({scopes: ['owned']}),
+      unauthClient.libraries.list.query({scopes: ['owned']}),
     ).rejects.toThrow(/Authentication required/);
 
     // 2. Authenticated tRPC client executes full lifecycle over real HTTP
@@ -138,69 +139,75 @@ describe('Full-stack HTTP + Express + tRPC + FakeFirestore smoke suite', () => {
     });
 
     // Create library and verify real Firebase `displayName` populates `ownerName`
-    const createdLib = await client.library.create.mutate({
+    const createdLib = await client.libraries.create.mutate({
       name: 'Smoke Archive',
     });
     expect(createdLib.id).toBeTruthy();
-    expect(createdLib.library.ownerName).toBe('Smoke Reader');
+    expect(createdLib.ownerName).toBe('Smoke Reader');
 
     // List libraries
-    const listedLibs = await client.library.list.query({scopes: ['owned']});
+    const listedLibs = await client.libraries.list.query({scopes: ['owned']});
     expect(listedLibs.libraries.map(l => l.id)).toContain(createdLib.id);
     expect(
       listedLibs.libraries.find(l => l.id === createdLib.id)?.ownerName,
     ).toBe('Smoke Reader');
 
-    // Create book in library
-    const createdBook = await client.book.create.mutate({
+    // Batch-create book in library
+    const batchCreated = await client.books.batchCreate.mutate({
       libraryId: createdLib.id,
-      title: 'Piranesi',
-      author: 'Susanna Clarke',
-      isbn: '978-1-63557-563-7',
-      primaryGenre: 'Fantasy',
+      books: [
+        {
+          title: 'Piranesi',
+          author: 'Susanna Clarke',
+          isbn: '978-1-63557-563-7',
+          primaryGenre: 'Fantasy',
+        },
+      ],
     });
-    expect(createdBook.id).toBeTruthy();
+    const createdBook = batchCreated.books[0];
+    expect(createdBook?.id).toBeTruthy();
+    const createdBookId = createdBook?.id ?? '';
 
     // Fetch book by ID
-    const fetchedBook = await client.book.get.query({
+    const fetchedBook = await client.books.get.query({
       libraryId: createdLib.id,
-      bookId: createdBook.id,
+      bookId: createdBookId,
     });
     expect(fetchedBook.title).toBe('Piranesi');
     expect(fetchedBook.author).toBe('Susanna Clarke');
 
     // Update reading status & verify reading shelf projection reflects it
-    await client.book.updateStatus.mutate({
+    await client.readingStates.upsert.mutate({
       libraryId: createdLib.id,
-      bookId: createdBook.id,
+      bookId: createdBookId,
       status: 'finished',
       rating: 5,
     });
-    const shelf = await client.readingTracker.getShelf.query({shelf: 'all'});
+    const shelf = await client.readingStates.list.query({status: 'all'});
     expect(shelf.counts.finished).toBe(1);
-    expect(shelf.items[0]?.id).toBe(createdBook.id);
+    expect(shelf.items[0]?.id).toBe(createdBookId);
     expect(shelf.items[0]?.readingStatus).toBe('finished');
 
-    // Add a review and verify listReviews returns it
-    await client.book.addReview.mutate({
+    // Add a review and verify reviews.list returns it
+    await client.reviews.upsert.mutate({
       libraryId: createdLib.id,
-      bookId: createdBook.id,
+      bookId: createdBookId,
       rating: 5,
       text: 'Labyrinthine and deeply moving.',
     });
-    const reviewsRes = await client.book.listReviews.query({
+    const reviewsRes = await client.reviews.list.query({
       libraryId: createdLib.id,
-      bookId: createdBook.id,
+      bookId: createdBookId,
     });
     expect(reviewsRes.reviews).toHaveLength(1);
     expect(reviewsRes.reviews[0]?.text).toBe('Labyrinthine and deeply moving.');
 
     // Delete book and verify library list is empty
-    await client.book.delete.mutate({
+    await client.books.batchDelete.mutate({
       libraryId: createdLib.id,
-      bookId: createdBook.id,
+      bookIds: [createdBookId],
     });
-    const afterDelete = await client.book.list.query({
+    const afterDelete = await client.books.list.query({
       libraryId: createdLib.id,
     });
     expect(afterDelete.books).toHaveLength(0);
@@ -238,7 +245,7 @@ describe('Full-stack HTTP + Express + tRPC + FakeFirestore smoke suite', () => {
                 data: {
                   code: 'SERVICE_UNAVAILABLE',
                   httpStatus: 503,
-                  path: 'library.create',
+                  path: 'libraries.create',
                 },
               },
             },
@@ -254,14 +261,14 @@ describe('Full-stack HTTP + Express + tRPC + FakeFirestore smoke suite', () => {
 
     const appQueryClient = createAppQueryClient();
 
-    // 1. Unauthenticated client using real splitLink + customFetch succeeds on publicProcedure
+    // 1. Unauthenticated client using real splitLink + customFetch blocks protected tRPC calls locally before hitting the network
     const unauthCustomFetch = createCustomFetch({
       fetchFn: instrumentedFetch,
       getAuthHeadersFn: async () => ({}),
       retryDelaysMs: [0, 0],
       warmupRetryDelaysMs: [0, 0],
     });
-    const publicClient = createTRPCClient<AppRouter>({
+    const unauthProtectedClient = createTRPCClient<AppRouter>({
       links: createTrpcClientLinks({
         url: `${baseUrl}/trpc`,
         headers: async () => ({}),
@@ -269,15 +276,15 @@ describe('Full-stack HTTP + Express + tRPC + FakeFirestore smoke suite', () => {
       }),
     });
 
-    const publicStatus = await appQueryClient.fetchQuery({
-      queryKey: [['auth', 'publicStatus']],
-      queryFn: () => publicClient.auth.publicStatus.query(),
-    });
-    expect(publicStatus).toEqual({ok: true, service: 'bookish'});
-    expect(observedRequests).toHaveLength(1);
-    expect(observedRequests[0]?.hasAuth).toBe(false);
+    await expect(
+      appQueryClient.fetchQuery({
+        queryKey: [['libraries', 'list']],
+        queryFn: () => unauthProtectedClient.libraries.list.query(),
+      }),
+    ).rejects.toThrow();
+    expect(observedRequests).toHaveLength(0);
 
-    // 2. Authenticated dual-lane splitLink client (Fast Lane + Slow Lane) + real displayName ownerName
+    // 2. Authenticated 4-lane splitLink client (Fast + Bulk + BatchGet POST + Slow) + real displayName ownerName
     observedRequests.length = 0;
     const authedCustomFetch = createCustomFetch({
       fetchFn: instrumentedFetch,
@@ -293,26 +300,40 @@ describe('Full-stack HTTP + Express + tRPC + FakeFirestore smoke suite', () => {
       }),
     });
 
-    const created = await authedClient.library.create.mutate({
+    const created = await authedClient.libraries.create.mutate({
       name: 'Dual Lane Shelf',
     });
-    expect(created.library.ownerName).toBe('Smoke Reader');
+    expect(created.ownerName).toBe('Smoke Reader');
 
-    // Run Fast Lane (`library.list`) and Slow Lane (`enrichment.getJobStatus`) concurrently
-    const [libsRes, jobStatusRes] = await Promise.all([
-      authedClient.library.list.query({scopes: ['owned']}),
-      authedClient.enrichment.getJobStatus.query({libraryId: created.id}),
+    // Run Fast Lane (`libraries.list`), BatchGet POST Lane (`books.batchGetDetails`), and Slow Lane (`enrichmentJobs.get`) concurrently
+    observedRequests.length = 0;
+    const [libsRes, detailsRes, jobStatusRes] = await Promise.all([
+      authedClient.libraries.list.query({scopes: ['owned']}),
+      authedClient.books.batchGetDetails.query({
+        libraryId: created.id,
+        bookIds: ['b-missing'],
+      }),
+      authedClient.enrichmentJobs.get.query({libraryId: created.id}),
     ]);
     expect(libsRes.libraries.some(l => l.id === created.id)).toBe(true);
+    expect(detailsRes.details).toEqual({});
     expect(jobStatusRes).toBeNull();
+    expect(
+      observedRequests.some(
+        r => r.method === 'POST' && r.url.includes('books.batchGetDetails'),
+      ),
+    ).toBe(true);
 
     // 3. 4xx NOT_FOUND query through real QueryClient + splitLink + customFetch -> exactly 1 HTTP call (0 retries)
     observedRequests.length = 0;
     await expect(
       appQueryClient.fetchQuery({
-        queryKey: [['library', 'get'], {input: {libraryId: 'nonexistent-lib'}}],
+        queryKey: [
+          ['libraries', 'get'],
+          {input: {libraryId: 'nonexistent-lib'}},
+        ],
         queryFn: () =>
-          authedClient.library.get.query({libraryId: 'nonexistent-lib'}),
+          authedClient.libraries.get.query({libraryId: 'nonexistent-lib'}),
       }),
     ).rejects.toThrow();
     expect(observedRequests).toHaveLength(1);
@@ -322,7 +343,7 @@ describe('Full-stack HTTP + Express + tRPC + FakeFirestore smoke suite', () => {
     forceNextMutation503 = true;
     const mutation = appQueryClient.getMutationCache().build(appQueryClient, {
       mutationFn: () =>
-        authedClient.library.create.mutate({name: 'Should Not Multiply'}),
+        authedClient.libraries.create.mutate({name: 'Should Not Multiply'}),
     });
     await expect(mutation.execute(undefined)).rejects.toThrow();
     expect(observedRequests).toHaveLength(1);

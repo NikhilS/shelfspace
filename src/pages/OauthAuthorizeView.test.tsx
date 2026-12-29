@@ -54,7 +54,7 @@ vi.mock('../hooks/useOnlineStatus', () => ({
 
 vi.mock('../lib/trpc', () => ({
   trpc: {
-    oauth: {
+    oauthClients: {
       getAuthorizeContext: {
         useQuery: () => ({
           data: mockContextData,

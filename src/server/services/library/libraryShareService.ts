@@ -377,24 +377,27 @@ export async function resolveLibraryAccess(
     libraryMetadataCache.get(cleanLibraryId);
   if (!libData) {
     try {
-      const db = getAdminDb();
-      const libRef = db.collection('libraries').doc(cleanLibraryId);
-      const libSnap = await libRef.get();
-
-      if (!libSnap.exists) {
-        throw new TRPCError({
-          code: 'NOT_FOUND',
-          message: `Library '${cleanLibraryId}' not found`,
-        });
-      }
-
-      const parsedLib = parseAndSelfHealLibrarySnapshot(
+      libData = await libraryMetadataCache.getOrLoad(
         cleanLibraryId,
-        libSnap.data() || {},
-        'unknown_owner',
+        async () => {
+          const db = getAdminDb();
+          const libRef = db.collection('libraries').doc(cleanLibraryId);
+          const libSnap = await libRef.get();
+
+          if (!libSnap.exists) {
+            throw new TRPCError({
+              code: 'NOT_FOUND',
+              message: `Library '${cleanLibraryId}' not found`,
+            });
+          }
+
+          return parseAndSelfHealLibrarySnapshot(
+            cleanLibraryId,
+            libSnap.data() || {},
+            'unknown_owner',
+          );
+        },
       );
-      libraryMetadataCache.set(cleanLibraryId, parsedLib);
-      libData = parsedLib;
     } catch (err: unknown) {
       if (err instanceof TRPCError || err instanceof SchemaValidationError) {
         throw err;

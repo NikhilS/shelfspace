@@ -82,10 +82,9 @@ export function CameraScanner({
 
   useScreenWakeLock(isCameraActive && !isExtracting);
 
-  const extractBooksFromImageMutation =
-    trpc.gemini.extractBooksFromImage.useMutation();
-  const extractMutationRef = useRef(extractBooksFromImageMutation);
-  extractMutationRef.current = extractBooksFromImageMutation;
+  const parseShelfImageMutation = trpc.catalog.parseShelfImage.useMutation();
+  const extractMutationRef = useRef(parseShelfImageMutation);
+  extractMutationRef.current = parseShelfImageMutation;
 
   const onBooksExtractedRef = useRef(onBooksExtracted);
   onBooksExtractedRef.current = onBooksExtracted;
@@ -118,10 +117,11 @@ export function CameraScanner({
     ) => {
       setIsExtractingRef.current(true);
       try {
-        const books = await extractMutationRef.current.mutateAsync({
+        const rawResult = await extractMutationRef.current.mutateAsync({
           base64Image,
           mimeType,
         });
+        const books = rawResult?.books ?? [];
         const booksWithSpines = await attachCroppedSpinesFromShelfImage(
           base64Image,
           books,

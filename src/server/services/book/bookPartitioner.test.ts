@@ -15,8 +15,8 @@ import {
   addAllowlistUser,
   removeAllowlistUser,
 } from '../../auth/allowlistService';
-import {catalogRouter} from '../../trpc/routers/catalog';
-import {authRouter} from '../../trpc/routers/auth';
+import {allowlistRouter} from '../../trpc/routers/allowlist';
+import {diagnosticsRouter} from '../../trpc/routers/diagnostics';
 import {SUPERADMIN_EMAIL} from '../../auth/superAdmin';
 import type {SecurityContext} from '../../auth/types';
 
@@ -170,29 +170,26 @@ describe('BookPartitioner & Multi-User Privilege Boundaries (SEC-01, SEC-04, SEC
   });
 
   describe('Admin-Only Server Telemetry & Provider Quota Endpoints (SEC-08)', () => {
-    it('rejects non-admin allowlisted users on metadata.debugTelemetry and metadata.providerCapacities', async () => {
-      const regularCaller = catalogRouter.createCaller({
+    it('rejects non-admin allowlisted users on diagnostics.getTelemetry', async () => {
+      const regularCaller = diagnosticsRouter.createCaller({
         user: {uid: 'u_reg', email: 'reader@example.com'},
         isAppAllowed: true,
         isAdmin: false,
       } as SecurityContext);
 
-      await expect(regularCaller.debugTelemetry()).rejects.toMatchObject({
-        code: 'FORBIDDEN',
-      });
-      await expect(regularCaller.providerCapacities()).rejects.toMatchObject({
+      await expect(regularCaller.getTelemetry()).rejects.toMatchObject({
         code: 'FORBIDDEN',
       });
     });
 
-    it('permits system admins to query metadata.debugTelemetry and metadata.providerCapacities', async () => {
-      const adminCaller = catalogRouter.createCaller({
+    it('permits system admins to query diagnostics.getTelemetry (including provider capacities)', async () => {
+      const adminCaller = diagnosticsRouter.createCaller({
         user: {uid: 'u_adm', email: SUPERADMIN_EMAIL},
         isAppAllowed: true,
         isAdmin: true,
       } as SecurityContext);
 
-      const telemetry = await adminCaller.debugTelemetry();
+      const telemetry = await adminCaller.getTelemetry();
       expect(telemetry).toHaveProperty('entries');
       expect(telemetry).toHaveProperty('providers');
     });
@@ -209,21 +206,21 @@ describe('BookPartitioner & Multi-User Privilege Boundaries (SEC-01, SEC-04, SEC
       expect(mockAllowlistDocGet).not.toHaveBeenCalled();
     });
 
-    it('rejects invalid roles in AllowlistService.addUser and authRouter.addAllowlistUser', async () => {
+    it('rejects invalid roles in AllowlistService.addUser and allowlistRouter.upsert', async () => {
       await expect(
         addAllowlistUser('user@example.com', 'superadmin'),
       ).rejects.toMatchObject({
         code: 'BAD_REQUEST',
       });
 
-      const adminCaller = authRouter.createCaller({
+      const adminCaller = allowlistRouter.createCaller({
         user: {uid: 'u_adm', email: SUPERADMIN_EMAIL},
         isAppAllowed: true,
         isAdmin: true,
       } as SecurityContext);
 
       await expect(
-        adminCaller.addAllowlistUser({
+        adminCaller.upsert({
           email: 'user@example.com',
           role: 'owner' as unknown as 'user',
         }),

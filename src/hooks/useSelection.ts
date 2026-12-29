@@ -23,7 +23,9 @@ export function useSelection(
     clearSelection,
   } = useBookSelectionStore();
 
-  const batchUpsertMutation = trpc.book.batchUpsert.useMutation();
+  const batchUpdateStatusMutation =
+    trpc.readingStates.batchUpdate.useMutation();
+  const batchDeleteBooksMutation = trpc.books.batchDelete.useMutation();
 
   const toggleBookSelection = useCallback(
     (e: React.MouseEvent, bookId: string) => {
@@ -71,16 +73,11 @@ export function useSelection(
       }),
     );
     try {
-      await batchUpsertMutation.mutateAsync({
+      await batchUpdateStatusMutation.mutateAsync({
         libraryId,
-        operations: booksArray.map(bookId => ({
-          type: 'update',
-          bookId,
-          data: {
-            readingStatus: validStatus,
-            ...(isBulkFinished ? {readMarker: 'bulk' as const} : {}),
-          },
-        })),
+        bookIds: booksArray,
+        status: validStatus,
+        ...(isBulkFinished ? {readMarker: 'bulk' as const} : {}),
       });
       for (const bookId of booksArray) {
         commitReadingStatusDelta(utils, {
@@ -116,12 +113,9 @@ export function useSelection(
       }),
     );
     try {
-      await batchUpsertMutation.mutateAsync({
+      await batchDeleteBooksMutation.mutateAsync({
         libraryId,
-        operations: booksArray.map(bookId => ({
-          type: 'delete',
-          bookId,
-        })),
+        bookIds: booksArray,
       });
       for (const bookId of booksArray) {
         commitBookDeleteDelta(utils, {
@@ -150,6 +144,7 @@ export function useSelection(
     pruneSelection,
     handleBulkStatusChange,
     handleBulkDelete,
-    isProcessing: batchUpsertMutation.isPending,
+    isProcessing:
+      batchUpdateStatusMutation.isPending || batchDeleteBooksMutation.isPending,
   };
 }

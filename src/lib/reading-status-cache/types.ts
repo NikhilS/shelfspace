@@ -1,5 +1,11 @@
 import type {UserReadingStateBookSnapshot} from '../../schemas/readingState';
-import type {Book, Library, ReadMarker, TrackedShelfStatus} from '../../types';
+import type {
+  Book,
+  CanonicalEnrichmentType,
+  Library,
+  ReadMarker,
+  TrackedShelfStatus,
+} from '../../types';
 
 export type CanonicalReadingStatus = TrackedShelfStatus | 'unset';
 
@@ -14,23 +20,54 @@ export interface TrpcCacheSlot<Input, Data> {
 }
 
 export interface ReadingStatusCacheUtils {
-  book?: {
+  books?: {
     get?: TrpcCacheSlot<{libraryId: string; bookId: string}, unknown>;
-    list?: TrpcCacheSlot<{libraryId: string}, unknown>;
-    listReviews?: TrpcCacheSlot<{libraryId: string; bookId: string}, unknown>;
-  };
-  readingTracker?: {
-    getShelf?: TrpcCacheSlot<
-      {shelf?: TrackedShelfStatus | 'all'} | undefined,
+    list?: TrpcCacheSlot<
+      {
+        libraryId: string;
+        filter?: {
+          author?: string;
+          primaryGenre?: string;
+          status?: TrackedShelfStatus | 'unset' | 'unread';
+        };
+        pageToken?: string;
+        pageSize?: number;
+      },
       unknown
     >;
-    getUnreadLibraryBooks?: TrpcCacheSlot<undefined, unknown>;
-    getRecommendations?: TrpcCacheSlot<undefined, unknown>;
   };
-  library?: {
+  reviews?: {
+    list?: TrpcCacheSlot<{libraryId: string; bookId: string}, unknown>;
+  };
+  constellations?: {
+    get?: TrpcCacheSlot<{libraryId?: string} | undefined, unknown>;
+  };
+  readingStates?: {
+    list?: TrpcCacheSlot<
+      | {
+          status?: TrackedShelfStatus | 'all';
+          view?: 'DEFAULT' | 'WITH_REVIEWS';
+        }
+      | undefined,
+      unknown
+    >;
+  };
+  recommendations?: {
+    list?: TrpcCacheSlot<undefined, unknown>;
+  };
+  libraries?: {
     get?: TrpcCacheSlot<{libraryId: string}, unknown>;
     list?: TrpcCacheSlot<
       {scopes?: Array<'owned' | 'shared' | 'all'>} | undefined,
+      unknown
+    >;
+  };
+  duplicateClusters?: {
+    getReport?: TrpcCacheSlot<{libraryId: string}, unknown>;
+  };
+  collaborators?: {
+    list?: TrpcCacheSlot<
+      {libraryId: string; excludeLibraryId?: string},
       unknown
     >;
   };
@@ -95,6 +132,34 @@ export interface CommitBookReviewDeltaParams {
     text: string;
     createdAt: string;
   };
+}
+
+export interface CommitRecommendationDismissalTarget {
+  title: string;
+  bookId?: string;
+  libraryId?: string;
+}
+
+export interface CommitLibraryRenamedDeltaParams {
+  libraryId: string;
+  name: string;
+}
+
+export interface CommitAuthorMergeDeltaParams {
+  libraryId: string;
+  canonicalAuthor: string;
+  updatedBookIds: string[];
+  propagatedAuthorBio?: string;
+}
+
+export interface CommitLibraryMetadataResetDeltaParams {
+  libraryId: string;
+  metadataType: CanonicalEnrichmentType;
+}
+
+export interface CommitPlaceholderCoversClearedDeltaParams {
+  libraryId: string;
+  clearedBookIds: string[];
 }
 
 export type LibraryCacheUpdater = (

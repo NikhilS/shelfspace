@@ -12,25 +12,20 @@ vi.mock('../stores/authStore', () => ({
 vi.mock('../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
-      library: {
+      libraries: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
-      readingTracker: {
-        getShelf: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
-        getUnreadLibraryBooks: {
-          invalidate: vi.fn(),
-          setData: vi.fn(),
-          getData: vi.fn(),
-        },
+      readingStates: {
+        list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
     }),
-    auth: {
-      getPermissions: {
+    users: {
+      getMe: {
         useQuery: () => ({
           data: {isAppAllowed: true, isAdmin: false, hasAiPlan: true},
           isLoading: false,
@@ -38,38 +33,33 @@ vi.mock('../lib/trpc', () => ({
         }),
       },
     },
-    readingTracker: {
-      getShelf: {
+    books: {
+      list: {
+        useQuery: () => ({
+          data: {books: [], totalCount: 0},
+          isLoading: false,
+          refetch: vi.fn(),
+        }),
+      },
+    },
+    readingStates: {
+      list: {
         useQuery: () => ({
           data: undefined,
           isLoading: false,
           refetch: vi.fn(),
         }),
       },
-      getUnreadLibraryBooks: {
-        useQuery: () => ({
-          data: [],
-          isLoading: false,
-          refetch: vi.fn(),
-        }),
-      },
     },
-    enrichment: {
-      trigger: {
+    enrichmentJobs: {
+      create: {
         useMutation: () => ({mutateAsync: vi.fn()}),
       },
     },
   },
   trpcVanilla: {
-    enrichment: {
-      trigger: {
-        mutate: vi.fn().mockResolvedValue({
-          results: [],
-          processedCount: 1,
-          failedCount: 0,
-        }),
-      },
-      startJob: {
+    enrichmentJobs: {
+      create: {
         mutate: vi.fn().mockResolvedValue({
           jobId: 'job-wm-1',
           libraryId: 'lib-1',
@@ -83,12 +73,14 @@ vi.mock('../lib/trpc', () => ({
           updatedAt: Date.now(),
         }),
       },
-      getJobStatus: {query: vi.fn().mockResolvedValue(null)},
-      cancelJob: {mutate: vi.fn()},
+      get: {query: vi.fn().mockResolvedValue(null)},
+      cancel: {mutate: vi.fn()},
     },
-    book: {
-      syncChanges: {query: vi.fn()},
-      updateStatus: {mutate: vi.fn()},
+    books: {
+      sync: {query: vi.fn()},
+    },
+    readingStates: {
+      upsert: {mutate: vi.fn()},
     },
   },
 }));
@@ -249,12 +241,11 @@ describe('WorldMap Component Suite', () => {
     );
 
     await waitFor(() => {
-      expect(trpcVanilla.enrichment.getJobStatus.query).toHaveBeenCalled();
+      expect(trpcVanilla.enrichmentJobs.get.query).toHaveBeenCalled();
     });
 
     // Zero mount-time enrichment RPCs
-    expect(trpcVanilla.enrichment.startJob.mutate).not.toHaveBeenCalled();
-    expect(trpcVanilla.enrichment.trigger.mutate).not.toHaveBeenCalled();
+    expect(trpcVanilla.enrichmentJobs.create.mutate).not.toHaveBeenCalled();
 
     // 2-state CTA banner surfaces missing count & renders BELOW the map stage
     const stageEl = document.getElementById('map-interaction-stage');
@@ -286,7 +277,7 @@ describe('WorldMap Component Suite', () => {
       await Promise.resolve();
     });
     await waitFor(() => {
-      expect(trpcVanilla.enrichment.startJob.mutate).toHaveBeenCalledWith(
+      expect(trpcVanilla.enrichmentJobs.create.mutate).toHaveBeenCalledWith(
         expect.objectContaining({
           libraryId: 'lib-1',
           enrichmentTypes: ['geo'],

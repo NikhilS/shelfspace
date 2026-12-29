@@ -40,30 +40,30 @@ vi.mock('../../lib/reading-status-cache', () => ({
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      readingTracker: {
-        getShelf: {
+      readingStates: {
+        list: {
           setData: (...args: unknown[]) => mockSetShelfData(...args),
         },
       },
     }),
-    readingTracker: {
-      getShelf: {
+    readingStates: {
+      list: {
         useQuery: (...args: unknown[]) => mockGetShelfUseQuery(...args),
       },
-      getUnreadLibraryBooks: {
+    },
+    books: {
+      list: {
         useQuery: (...args: unknown[]) => mockGetUnreadUseQuery(...args),
       },
     },
   },
   trpcVanilla: {
-    book: {
-      updateStatus: {
-        mutate: (...args: unknown[]) => mockUpdateStatusMutate(...args),
-      },
-    },
-    readingTracker: {
-      trackBook: {
-        mutate: (...args: unknown[]) => mockTrackBookMutate(...args),
+    readingStates: {
+      upsert: {
+        mutate: (input: {externalBook?: unknown}) =>
+          input.externalBook
+            ? mockTrackBookMutate(input)
+            : mockUpdateStatusMutate(input),
       },
     },
   },
@@ -130,11 +130,11 @@ describe('useReadingShelf auth gating, filtering, and optimistic updates', () =>
     const {result} = renderHook(() => useReadingShelf());
 
     expect(mockGetShelfUseQuery).toHaveBeenCalledWith(
-      {shelf: 'all'},
+      {status: 'all'},
       expect.objectContaining({enabled: false}),
     );
     expect(mockGetUnreadUseQuery).toHaveBeenCalledWith(
-      undefined,
+      {libraryId: '-', filter: {status: 'unread'}},
       expect.objectContaining({enabled: false}),
     );
     expect(result.current.isLoading).toBe(true);
@@ -155,7 +155,7 @@ describe('useReadingShelf auth gating, filtering, and optimistic updates', () =>
     const {result} = renderHook(() => useReadingShelf());
 
     expect(mockGetShelfUseQuery).toHaveBeenCalledWith(
-      {shelf: 'all'},
+      {status: 'all'},
       expect.objectContaining({enabled: true}),
     );
     expect(result.current.items).toHaveLength(2);
@@ -293,7 +293,7 @@ describe('useReadingShelf auth gating, filtering, and optimistic updates', () =>
     expect(result.current.counts.finished).toBe(2);
     expect(mockSetShelfData).toHaveBeenCalled();
     const lastCall = mockSetShelfData.mock.lastCall;
-    expect(lastCall?.[0]).toEqual({shelf: 'all'});
+    expect(lastCall?.[0]).toEqual({status: 'all'});
     const healedSummary = lastCall?.[1] as ReadingShelfSummary | undefined;
     expect(healedSummary?.counts).toMatchObject({reading: 0, finished: 2});
   });

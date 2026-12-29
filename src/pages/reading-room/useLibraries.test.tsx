@@ -37,12 +37,12 @@ vi.mock('sonner', () => ({
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      library: {
+      libraries: {
         list: {invalidate: mockInvalidateLibraryList},
         get: {setData: mockSetLibraryGetData},
       },
     }),
-    library: {
+    libraries: {
       list: {
         useQuery: (...args: unknown[]) => mockLibraryListUseQuery(...args),
       },
@@ -58,7 +58,7 @@ vi.mock('../../lib/trpc', () => ({
     },
   },
   trpcVanilla: {
-    library: {
+    libraries: {
       update: {
         mutate: (...args: unknown[]) => mockTrpcVanillaUpdateMutate(...args),
       },

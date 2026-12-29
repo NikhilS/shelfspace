@@ -88,8 +88,8 @@ export function useReadingShelf(options?: {enabled?: boolean}) {
   const utilsRef = useRef(utils);
   utilsRef.current = utils;
 
-  const localReadingMutations = useEntityCacheStore(
-    state => state.localReadingMutationsByEntityKey,
+  const readingStatesByBookKey = useEntityCacheStore(
+    state => state.readingStatesByBookKey,
   );
 
   const shelfFetchTrackerRef = useRef<FetchOriginTracker>(
@@ -99,16 +99,16 @@ export function useReadingShelf(options?: {enabled?: boolean}) {
     createFetchOriginTracker(),
   );
 
-  const shelfQuery = trpc.readingTracker.getShelf.useQuery(
-    {shelf: 'all'},
+  const shelfQuery = trpc.readingStates.list.useQuery(
+    {status: 'all'},
     {
       enabled: canFetch,
       staleTime: 1000 * 60 * 5,
     },
   );
 
-  const unreadQuery = trpc.readingTracker.getUnreadLibraryBooks.useQuery(
-    undefined,
+  const unreadQuery = trpc.books.list.useQuery(
+    {libraryId: '-', filter: {status: 'unread'}},
     {
       enabled: canFetch,
       staleTime: 1000 * 60 * 5,
@@ -140,23 +140,19 @@ export function useReadingShelf(options?: {enabled?: boolean}) {
       {
         booksByKey: entityState.booksByKey,
         librariesById: entityState.librariesById,
-        readingStatesByBookKey: entityState.readingStatesByBookKey,
+        readingStatesByBookKey,
         isbnReadingStateIndex: entityState.isbnReadingStateIndex,
-        localReadingMutationsByEntityKey: localReadingMutations,
       },
       shelfDataOriginStartedAtMs,
     );
-  }, [shelfQuery?.data, localReadingMutations, shelfDataOriginStartedAtMs]);
+  }, [shelfQuery?.data, readingStatesByBookKey, shelfDataOriginStartedAtMs]);
 
   const summary = reconciledShelf.summary;
 
   useEffect(() => {
-    if (summary.items.length > 0) {
-      useEntityCacheStore.getState().hydrateTrackedShelfItems(summary.items);
-    }
     if (reconciledShelf.hasCommittedDrift) {
-      utilsRef.current?.readingTracker?.getShelf?.setData?.(
-        {shelf: 'all'},
+      utilsRef.current?.readingStates?.list?.setData?.(
+        {status: 'all'},
         {
           ...summary,
           items: summary.items.map(item => ({
@@ -177,13 +173,17 @@ export function useReadingShelf(options?: {enabled?: boolean}) {
 
   const unreadLibraryBooks = useMemo<UnreadLibraryBookItem[]>(() => {
     const raw = unreadQuery?.data;
-    const baseList = Array.isArray(raw) ? raw : [];
+    const baseList = Array.isArray(raw)
+      ? (raw as UnreadLibraryBookItem[])
+      : Array.isArray((raw as {books?: unknown} | undefined)?.books)
+        ? ((raw as {books: UnreadLibraryBookItem[]}).books ?? [])
+        : [];
     return reconcileUnreadBooksWithLocalMutations(
       baseList,
-      localReadingMutations,
+      readingStatesByBookKey,
       unreadDataOriginStartedAtMs,
     );
-  }, [unreadQuery?.data, localReadingMutations, unreadDataOriginStartedAtMs]);
+  }, [unreadQuery?.data, readingStatesByBookKey, unreadDataOriginStartedAtMs]);
 
   const filteredItems = useMemo<TrackedBookItem[]>(() => {
     if (activeShelf === 'all') {
@@ -221,7 +221,7 @@ export function useReadingShelf(options?: {enabled?: boolean}) {
         bookHint: existingItem,
       });
       try {
-        const response = await trpcVanilla.book.updateStatus.mutate({
+        const response = await trpcVanilla.readingStates.upsert.mutate({
           libraryId,
           bookId,
           status: nextStatus,
@@ -267,7 +267,30 @@ export function useReadingShelf(options?: {enabled?: boolean}) {
             })
           : () => {};
       try {
-        const result = await trpcVanilla.readingTracker.trackBook.mutate(input);
+        const upsertPayload =
+          input.source === 'external'
+            ? {
+                status: input.status,
+                ...(input.targetLibraryId
+                  ? {targetLibraryId: input.targetLibraryId}
+                  : {}),
+                ...(input.bookData ? {externalBook: input.bookData} : {}),
+                ...(typeof input.rating === 'number'
+                  ? {rating: input.rating}
+                  : {}),
+                ...(input.reviewText ? {reviewText: input.reviewText} : {}),
+              }
+            : {
+                libraryId: input.libraryId,
+                bookId: input.bookId,
+                status: input.status,
+                ...(typeof input.rating === 'number'
+                  ? {rating: input.rating}
+                  : {}),
+                ...(input.reviewText ? {reviewText: input.reviewText} : {}),
+              };
+        const result =
+          await trpcVanilla.readingStates.upsert.mutate(upsertPayload);
         const resolvedLibraryId =
           input.source === 'library'
             ? input.libraryId
@@ -325,6 +348,9 @@ export function useReadingShelf(options?: {enabled?: boolean}) {
     isLoading:
       Boolean(shelfQuery?.isLoading) ||
       (Boolean(user && isOptimisticShell && isEnabled) && !shelfQuery?.data),
+    isLoadingUnread:
+      Boolean(unreadQuery?.isLoading) ||
+      (Boolean(user && isOptimisticShell && isEnabled) && !unreadQuery?.data),
     error: shelfQuery?.error,
     refetch: shelfQuery?.refetch,
     updateItemStatus,

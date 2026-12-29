@@ -77,7 +77,7 @@ describe('entityCacheStore', () => {
     ).toBe(5);
   });
 
-  it('upserts book deltas, stores reviews, removes deleted books, and clears all entities on sign-out', () => {
+  it('upserts book deltas, indexes partial books without polluting bookIdsByLibrary, removes deleted books/libraries cleanly, and clears all entities on sign-out', () => {
     useEntityCacheStore.getState().upsertLibrary({
       id: 'lib-1',
       name: 'Home Study',
@@ -87,13 +87,18 @@ describe('entityCacheStore', () => {
       bookCount: 0,
     });
 
-    useEntityCacheStore
-      .getState()
-      .upsertBooksDelta(
-        'lib-1',
-        [{id: 'b-10', title: 'Exhalation', author: 'Ted Chiang'}],
-        {bookCountDelta: 1},
-      );
+    useEntityCacheStore.getState().upsertBooksDelta(
+      'lib-1',
+      [
+        {
+          id: 'b-10',
+          title: 'Exhalation',
+          author: 'Ted Chiang',
+          userRating: 5,
+        },
+      ],
+      {bookCountDelta: 1},
+    );
 
     expect(
       useEntityCacheStore.getState().librariesById['lib-1']?.bookCount,
@@ -103,21 +108,44 @@ describe('entityCacheStore', () => {
         makeEntityBookKey('lib-1', 'b-10')
       ]?.title,
     ).toBe('Exhalation');
-
-    useEntityCacheStore.getState().upsertBookReview('lib-1', 'b-10', {
-      id: 'u1',
-      userId: 'u1',
-      userName: 'Reader',
-      rating: 5,
-      text: 'Luminous.',
-      createdAt: '2026-02-01T00:00:00.000Z',
-    });
-
     expect(
       useEntityCacheStore.getState().booksByKey[
         makeEntityBookKey('lib-1', 'b-10')
       ]?.userRating,
     ).toBe(5);
+
+    useEntityCacheStore.getState().indexBooksIntoCache([
+      {
+        id: 'b-cold-shelf',
+        libraryId: 'lib-2',
+        title: 'The Curse of Chalion',
+        author: 'Lois McMaster Bujold',
+        format: 'physical',
+        addedAt: '2026-02-01T00:00:00.000Z',
+      },
+    ]);
+    expect(
+      useEntityCacheStore.getState().booksByKey['lib-2:b-cold-shelf']?.title,
+    ).toBe('The Curse of Chalion');
+    expect(
+      useEntityCacheStore.getState().bookIdsByLibrary['lib-2'],
+    ).toBeUndefined();
+
+    useEntityCacheStore.getState().patchReadingState({
+      libraryId: 'lib-2',
+      bookId: 'b-cold-shelf',
+      status: 'reading',
+      isbn: '9780380818600',
+    });
+    useEntityCacheStore.getState().removeLibrary('lib-2');
+    expect(
+      useEntityCacheStore.getState().booksByKey['lib-2:b-cold-shelf'],
+    ).toBeUndefined();
+    expect(
+      useEntityCacheStore.getState().readingStatesByBookKey[
+        'book:lib-2:b-cold-shelf'
+      ],
+    ).toBeUndefined();
 
     useEntityCacheStore
       .getState()

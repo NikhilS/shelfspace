@@ -3,6 +3,7 @@ import {act, renderHook, waitFor} from '@testing-library/react';
 import React from 'react';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {useLibraryData} from './useLibraryData';
+import {encodeBooksSyncToken} from '../lib/aipTokens';
 import {
   selectBookWithOverlay,
   useEntityCacheStore,
@@ -32,13 +33,13 @@ const mockSetLibraryGetData = vi.fn();
 vi.mock('../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         list: {
           getData: vi.fn(),
           setData: mockSetBookListData,
         },
       },
-      library: {
+      libraries: {
         get: {
           getData: vi.fn(),
           setData: mockSetLibraryGetData,
@@ -48,28 +49,28 @@ vi.mock('../lib/trpc', () => ({
         },
       },
     }),
-    library: {
+    libraries: {
       get: {
         useQuery: (...args: unknown[]): unknown =>
           mockTrpcLibraryQuery(...args),
       },
     },
-    book: {
+    books: {
       list: {
         useQuery: (...args: unknown[]): unknown => mockTrpcBooksQuery(...args),
       },
     },
   },
   trpcVanilla: {
-    book: {
+    books: {
       list: {
         query: vi.fn(),
       },
-      syncChanges: {
+      sync: {
         query: vi.fn(),
       },
     },
-    library: {
+    libraries: {
       get: {
         query: vi.fn(),
       },
@@ -325,9 +326,9 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
       expect(mockBooksRefetch).toHaveBeenCalled();
     });
 
-    it('automatically drains remaining nextCursor pages and reconciles library.bookCount', async () => {
+    it('automatically drains remaining nextPageToken pages and reconciles library.bookCount', async () => {
       const {trpcVanilla} = await import('../lib/trpc');
-      const mockVanillaList = vi.mocked(trpcVanilla.book.list.query);
+      const mockVanillaList = vi.mocked(trpcVanilla.books.list.query);
 
       mockTrpcLibraryQuery.mockReturnValue({
         data: {
@@ -351,7 +352,7 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
             {id: 'book-1', title: 'Book 1', author: 'Author 1'},
             {id: 'book-2', title: 'Book 2', author: 'Author 2'},
           ],
-          nextCursor: 'book-2',
+          nextPageToken: 'token-book-2',
           totalCount: 3,
         },
         isLoading: false,
@@ -364,8 +365,8 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
 
       mockVanillaList.mockResolvedValueOnce({
         books: [{id: 'book-3', title: 'Book 3', author: 'Author 3'}],
-        nextCursor: undefined,
-      } as unknown as Awaited<ReturnType<typeof trpcVanilla.book.list.query>>);
+        nextPageToken: undefined,
+      } as unknown as Awaited<ReturnType<typeof trpcVanilla.books.list.query>>);
 
       const {result} = renderHook(
         () => useLibraryData('lib-defcol', 'user123', navigate),
@@ -380,14 +381,14 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
 
       expect(mockVanillaList).toHaveBeenCalledWith({
         libraryId: 'lib-defcol',
-        cursor: 'book-2',
-        limit: 1000,
+        pageToken: 'token-book-2',
+        pageSize: 1000,
       });
     });
 
     it('deduplicates concurrent background cursor drains across multiple mounted hooks', async () => {
       const {trpcVanilla} = await import('../lib/trpc');
-      const mockVanillaList = vi.mocked(trpcVanilla.book.list.query);
+      const mockVanillaList = vi.mocked(trpcVanilla.books.list.query);
 
       mockTrpcLibraryQuery.mockReturnValue({
         data: {
@@ -411,7 +412,7 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
             {id: 'book-1', title: 'Book 1', author: 'Author 1'},
             {id: 'book-2', title: 'Book 2', author: 'Author 2'},
           ],
-          nextCursor: 'cursor-page-2',
+          nextPageToken: 'token-page-2',
           totalCount: 3,
         },
         isLoading: false,
@@ -424,9 +425,9 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
 
       mockVanillaList.mockResolvedValue({
         books: [{id: 'book-3', title: 'Book 3', author: 'Author 3'}],
-        nextCursor: undefined,
+        nextPageToken: undefined,
         totalCount: 3,
-      } as unknown as Awaited<ReturnType<typeof trpcVanilla.book.list.query>>);
+      } as unknown as Awaited<ReturnType<typeof trpcVanilla.books.list.query>>);
 
       const wrapper = createWrapper();
       const hookA = renderHook(
@@ -448,11 +449,11 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
       expect(mockVanillaList).toHaveBeenCalledTimes(1);
     });
 
-    it('reconciles warm cached libraries via incremental book.syncChanges deltas', async () => {
+    it('reconciles warm cached libraries via incremental books.sync deltas', async () => {
       const {resetWarmSyncStateForTests} = await import('./useLibraryData');
       resetWarmSyncStateForTests();
       const {trpcVanilla} = await import('../lib/trpc');
-      const mockSyncChanges = vi.mocked(trpcVanilla.book.syncChanges.query);
+      const mockSyncChanges = vi.mocked(trpcVanilla.books.sync.query);
 
       const initialBookList = {
         books: [
@@ -501,10 +502,11 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
           },
         },
         syncCursorMs: Date.parse('2026-11-15T11:00:00.000Z'),
+        nextSyncToken: encodeBooksSyncToken({
+          sinceMs: Date.parse('2026-11-15T11:00:00.000Z'),
+        }),
         totalCount: 2,
-      } as unknown as Awaited<
-        ReturnType<typeof trpcVanilla.book.syncChanges.query>
-      >);
+      } as unknown as Awaited<ReturnType<typeof trpcVanilla.books.sync.query>>);
 
       renderHook(() => useLibraryData('lib-warm', 'user123', navigate), {
         wrapper: createWrapper(),
@@ -513,7 +515,9 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
       await waitFor(() => {
         expect(mockSyncChanges).toHaveBeenCalledWith({
           libraryId: 'lib-warm',
-          sinceUpdatedAtMs: Date.parse('2026-11-15T10:00:00.000Z'),
+          syncToken: encodeBooksSyncToken({
+            sinceMs: Date.parse('2026-11-15T10:00:00.000Z'),
+          }),
           knownCount: 2,
         });
         expect(mockSetBookListData).toHaveBeenCalled();
@@ -545,12 +549,12 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
       ).toBeUndefined();
     });
 
-    it('reconciles background scheduleHeroRefresh updates via library.get delta sync when libraryHeroUpdatedAt advances', async () => {
+    it('reconciles background scheduleHeroRefresh updates via libraries.get delta sync when libraryHeroUpdatedAt advances', async () => {
       const {resetWarmSyncStateForTests} = await import('./useLibraryData');
       resetWarmSyncStateForTests();
       const {trpcVanilla} = await import('../lib/trpc');
-      const mockSyncChanges = vi.mocked(trpcVanilla.book.syncChanges.query);
-      const mockLibraryGet = vi.mocked(trpcVanilla.library.get.query);
+      const mockSyncChanges = vi.mocked(trpcVanilla.books.sync.query);
+      const mockLibraryGet = vi.mocked(trpcVanilla.libraries.get.query);
 
       useEntityCacheStore.getState().upsertLibrary({
         id: 'lib-hero-sync',
@@ -594,7 +598,9 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
         deletedBookIds: [],
         readingStates: {},
         syncCursorMs: Date.parse('2026-11-15T11:00:00.000Z'),
-        hasMore: false,
+        nextSyncToken: encodeBooksSyncToken({
+          sinceMs: Date.parse('2026-11-15T11:00:00.000Z'),
+        }),
         totalCount: 1,
         libraryHeroUpdatedAt: '2026-11-15T11:00:00.000Z',
       });
@@ -627,7 +633,7 @@ describe('Declarative TanStack React Query (useLibraryData)', () => {
           renderedAt: '2026-11-15T11:00:00.000Z',
         },
       } as unknown as Awaited<
-        ReturnType<typeof trpcVanilla.library.get.query>
+        ReturnType<typeof trpcVanilla.libraries.get.query>
       >);
 
       renderHook(() => useLibraryData('lib-hero-sync', 'user123', navigate), {

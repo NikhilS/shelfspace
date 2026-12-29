@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {aipPageTokenSchema} from './aip';
 import {safeEmailSchema, safeUrlSchema} from './common';
 
 export const waitlistStatusSchema = z.enum([
@@ -53,24 +54,51 @@ export type StoredWaitlistEntryDoc = z.infer<
   typeof storedWaitlistEntryDocSchema
 >;
 
+export const allowlistUpsertInputSchema = z
+  .object({
+    email: safeEmailSchema,
+    role: allowlistRoleSchema.optional(),
+    hasAiPlan: z.boolean().optional(),
+    updateMask: z
+      .array(z.enum(['role', 'hasAiPlan']))
+      .min(1)
+      .max(2)
+      .optional(),
+  })
+  .strict();
+
+export type AllowlistUpsertInput = z.infer<typeof allowlistUpsertInputSchema>;
+
+export const allowlistDeleteInputSchema = z
+  .object({
+    email: safeEmailSchema,
+  })
+  .strict();
+
 export const joinWaitlistInputSchema = z
   .object({
     displayName: z.string().trim().max(120).optional(),
     photoURL: safeUrlSchema.nullable().optional(),
   })
+  .strict()
   .optional();
 
 export const listWaitlistInputSchema = z
   .object({
     status: z.enum(['pending', 'approved', 'rejected', 'all']).optional(),
+    pageSize: z.number().int().min(1).max(250).optional().default(100),
+    pageToken: aipPageTokenSchema.optional(),
   })
+  .strict()
   .optional();
 
-export const reviewWaitlistInputSchema = z.object({
-  email: safeEmailSchema,
-  action: z.enum(['approve', 'reject']),
-  hasAiPlan: z.boolean().optional(),
-});
+export const reviewWaitlistInputSchema = z
+  .object({
+    email: safeEmailSchema,
+    action: z.enum(['approve', 'reject']),
+    hasAiPlan: z.boolean().optional(),
+  })
+  .strict();
 
 export type WaitlistStatus = z.infer<typeof waitlistStatusSchema>;
 export type WaitlistEntry = z.infer<typeof waitlistEntrySchema>;

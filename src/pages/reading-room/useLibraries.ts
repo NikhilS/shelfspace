@@ -3,8 +3,78 @@ import {useAuth} from '../../stores/authStore';
 import {type Library} from '../../types';
 import type {LibraryScope} from '../../schemas/library';
 import {toast} from 'sonner';
+import {commitLibraryCreatedDelta} from '../../lib/reading-status-cache';
 import {trpc} from '../../lib/trpc';
 import {useEntityCacheStore} from '../../stores/entityCacheStore';
+
+export interface SeedLibraryDetailCacheUtils {
+  libraries?: {
+    get?: {
+      getData?: (input: {libraryId: string}) => Library | undefined;
+      setData?: (
+        input: {libraryId: string},
+        updater: Library | ((old: Library | undefined) => Library | undefined),
+      ) => void;
+    };
+  };
+}
+
+/**
+ * Normalizes caller ownership/edit flags on a `Library` summary and seeds both
+ * `useEntityCacheStore` and `library.get({libraryId})` without clobbering richer
+ * existing detail fields (`activeJobId`, `access`) or triggering redundant IDB flushes.
+ */
+export function seedLibraryDetailCache(
+  utils: SeedLibraryDetailCacheUtils | undefined,
+  lib: Library,
+  userId?: string,
+): Library {
+  const normalizedRole = lib.callerRole === 'admin' ? 'owner' : lib.callerRole;
+  const isOwner =
+    normalizedRole === 'owner' ||
+    lib.ownershipType === 'owned' ||
+    (Boolean(userId) && lib.ownerId === userId);
+  const canEdit = isOwner || normalizedRole === 'editor';
+  const hydratedLib: Library = {
+    ...lib,
+    isOwner,
+    canEdit,
+  };
+
+  if (!lib.id) {
+    return hydratedLib;
+  }
+
+  useEntityCacheStore.getState().upsertLibrary(hydratedLib);
+
+  const existing = utils?.libraries?.get?.getData?.({libraryId: lib.id});
+  if (existing) {
+    if (
+      existing.name === hydratedLib.name &&
+      existing.bookCount === hydratedLib.bookCount &&
+      existing.pendingStagedCount === hydratedLib.pendingStagedCount &&
+      existing.isOwner === hydratedLib.isOwner &&
+      existing.canEdit === hydratedLib.canEdit &&
+      existing.heroConfig?.renderId === hydratedLib.heroConfig?.renderId &&
+      existing.heroConfig?.style === hydratedLib.heroConfig?.style
+    ) {
+      return hydratedLib;
+    }
+    utils?.libraries?.get?.setData?.(
+      {libraryId: lib.id},
+      {
+        ...existing,
+        ...hydratedLib,
+        activeJobId: hydratedLib.activeJobId ?? existing.activeJobId,
+        access: hydratedLib.access ?? existing.access,
+      },
+    );
+    return hydratedLib;
+  }
+
+  utils?.libraries?.get?.setData?.({libraryId: lib.id}, hydratedLib);
+  return hydratedLib;
+}
 
 function normalizeLibraries(data: unknown): Library[] {
   if (Array.isArray(data)) {
@@ -22,6 +92,16 @@ function normalizeLibraries(data: unknown): Library[] {
   return [];
 }
 
+function normalizePendingInvites(data: unknown): Library[] | undefined {
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    const rec = data as Record<string, unknown>;
+    if (Array.isArray(rec.pendingInvites)) {
+      return rec.pendingInvites as Library[];
+    }
+  }
+  return undefined;
+}
+
 export function useLibraries(
   initialScopes: LibraryScope[] = ['owned', 'shared'],
 ) {
@@ -32,7 +112,7 @@ export function useLibraries(
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [scopes, setScopes] = useState<LibraryScope[]>(initialScopes);
 
-  const librariesQuery = trpc.library.list.useQuery(
+  const librariesQuery = trpc.libraries.list.useQuery(
     {scopes},
     {
       enabled: Boolean(user && !isOptimisticShell),
@@ -65,40 +145,28 @@ export function useLibraries(
     });
   }, []);
 
-  const createLibraryMutation = trpc.library.create.useMutation({
+  const createLibraryMutation = trpc.libraries.create.useMutation({
     onSuccess: () => {
-      void utilsRef.current.library.list.invalidate();
+      void utilsRef.current.libraries.list.invalidate();
     },
   });
 
   const rawData = librariesQuery.data;
   const libraries = useMemo(() => normalizeLibraries(rawData), [rawData]);
+  const pendingInvites = useMemo(
+    () => normalizePendingInvites(rawData),
+    [rawData],
+  );
 
   // Pre-seed individual library caches once per libraries data change for instant navigation
   useEffect(() => {
     if (libraries.length > 0) {
       const currentUtils = utilsRef.current;
-      const entityStore = useEntityCacheStore.getState();
-      libraries.forEach(lib => {
+      for (const lib of libraries) {
         if (lib.id) {
-          const normalizedRole =
-            lib.callerRole === 'admin' ? 'owner' : lib.callerRole;
-          const isOwner =
-            normalizedRole === 'owner' ||
-            lib.ownershipType === 'owned' ||
-            (Boolean(user?.uid) && lib.ownerId === user?.uid);
-          const canEdit = isOwner || normalizedRole === 'editor';
-          const hydratedLib = {
-            ...lib,
-            isOwner,
-            canEdit,
-          };
-          entityStore.upsertLibrary(hydratedLib);
-          if (currentUtils?.library?.get?.setData) {
-            currentUtils.library.get.setData({libraryId: lib.id}, hydratedLib);
-          }
+          seedLibraryDetailCache(currentUtils, lib, user?.uid);
         }
-      });
+      }
     }
   }, [libraries, user?.uid]);
 
@@ -111,9 +179,18 @@ export function useLibraries(
     setIsSubmitting(true);
 
     try {
-      await createLibraryMutation.mutateAsync({
+      const created = (await createLibraryMutation.mutateAsync({
         name: trimmedName,
-      });
+      })) as {id?: string; heroConfig?: Library['heroConfig']} | undefined;
+      if (created?.id) {
+        commitLibraryCreatedDelta(utilsRef.current, {
+          id: created.id,
+          name: trimmedName,
+          ownerId: user.uid,
+          ownerName: user.displayName || user.email || 'Reader',
+          ...(created.heroConfig ? {heroConfig: created.heroConfig} : {}),
+        });
+      }
 
       toast.success('Library created successfully');
     } catch (error) {
@@ -126,6 +203,7 @@ export function useLibraries(
 
   return {
     libraries,
+    pendingInvites,
     isLoading:
       Boolean(librariesQuery.isLoading) ||
       (Boolean(user && isOptimisticShell) && librariesQuery.data === undefined),

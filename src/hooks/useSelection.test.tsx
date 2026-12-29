@@ -6,47 +6,62 @@ import type React from 'react';
 import {type Book} from '../types';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 
-const mockBatchUpsert = vi
+const mockBatchUpdateStatus = vi
   .fn<
     (vars: unknown) => Promise<{
-      createdCount: number;
       updatedCount: number;
-      deletedCount: number;
-      totalOperations: number;
     }>
   >()
   .mockResolvedValue({
-    createdCount: 0,
     updatedCount: 2,
-    deletedCount: 0,
-    totalOperations: 2,
   });
+const mockBatchDeleteBooks = vi
+  .fn<(vars: unknown) => Promise<{deletedCount: number}>>()
+  .mockResolvedValue({deletedCount: 0});
 
 vi.mock('../lib/trpc', () => ({
-  trpcVanilla: {
-    book: {
-      batchUpsert: {
-        mutate: vi.fn((vars: unknown) => mockBatchUpsert(vars)),
-      },
-    },
-  },
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         list: {
           invalidate: vi.fn(),
+          setData: vi.fn(),
+          getData: vi.fn(),
+        },
+        get: {
+          setData: vi.fn(),
+          getData: vi.fn(),
+        },
+      },
+      readingStates: {
+        list: {
+          invalidate: vi.fn(),
+          setData: vi.fn(),
+          getData: vi.fn(),
         },
       },
     }),
-    book: {
-      batchUpsert: {
+    readingStates: {
+      batchUpdate: {
         useMutation: (options?: {onSuccess?: () => void}) => ({
           mutate: vi.fn((vars: unknown) => {
-            void mockBatchUpsert(vars);
+            void mockBatchUpdateStatus(vars);
             options?.onSuccess?.();
           }),
           mutateAsync: vi.fn(async (vars: unknown) => {
-            const res = await mockBatchUpsert(vars);
+            const res = await mockBatchUpdateStatus(vars);
+            options?.onSuccess?.();
+            return res;
+          }),
+          isPending: false,
+        }),
+      },
+    },
+    books: {
+      batchDelete: {
+        useMutation: (options?: {onSuccess?: () => void}) => ({
+          mutateAsync: vi.fn(async (vars: unknown) => {
+            const res = await mockBatchDeleteBooks(vars);
             options?.onSuccess?.();
             return res;
           }),
@@ -152,7 +167,7 @@ describe('useSelection', () => {
       await result.current.handleBulkStatusChange('reading');
     });
 
-    expect(mockBatchUpsert).toHaveBeenCalledTimes(1);
+    expect(mockBatchUpdateStatus).toHaveBeenCalledTimes(1);
     expect(toast.success).toHaveBeenCalledWith('Updated status for 2 books');
     expect(result.current.selectedBooks.size).toBe(0);
   });
@@ -172,20 +187,11 @@ describe('useSelection', () => {
       await result.current.handleBulkStatusChange('finished');
     });
 
-    expect(mockBatchUpsert).toHaveBeenCalledWith({
+    expect(mockBatchUpdateStatus).toHaveBeenCalledWith({
       libraryId,
-      operations: [
-        {
-          type: 'update',
-          bookId: 'book1',
-          data: {readingStatus: 'finished', readMarker: 'bulk'},
-        },
-        {
-          type: 'update',
-          bookId: 'book2',
-          data: {readingStatus: 'finished', readMarker: 'bulk'},
-        },
-      ],
+      bookIds: ['book1', 'book2'],
+      status: 'finished',
+      readMarker: 'bulk',
     });
   });
 });

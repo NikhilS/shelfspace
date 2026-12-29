@@ -9,12 +9,60 @@ import {
   readAuthShellSnapshot,
   writeAuthShellSnapshot,
 } from './authTokenCache';
-import {resetClientQueryCaches, setActivePersistenceUid} from './queryClient';
+import {
+  resetClientQueryCaches,
+  registerClientCacheResetHandler,
+  setActivePersistenceUid,
+} from './queryClient';
 import {clearCachedAppPermissions} from '../hooks/useAppPermissions';
 import {trpcVanilla} from './trpc';
 import {useAuthStore, type AuthState} from '../stores/authStore';
 
 const PROFILE_FINGERPRINT_PREFIX = 'bookish_profile_fp_';
+const LEGACY_SESSION_SYNC_PREFIX = 'user_doc_synced_';
+
+registerClientCacheResetHandler(uid => {
+  clearSyncedProfileFingerprints(uid);
+});
+
+export function clearSyncedProfileFingerprints(uid?: string): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      if (uid) {
+        window.localStorage.removeItem(`${PROFILE_FINGERPRINT_PREFIX}${uid}`);
+      } else {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const key = window.localStorage.key(i);
+          if (key && key.startsWith(PROFILE_FINGERPRINT_PREFIX)) {
+            keysToRemove.push(key);
+          }
+        }
+        for (const key of keysToRemove) {
+          window.localStorage.removeItem(key);
+        }
+      }
+    }
+    if (typeof sessionStorage !== 'undefined') {
+      if (uid) {
+        sessionStorage.removeItem(`${LEGACY_SESSION_SYNC_PREFIX}${uid}`);
+      } else {
+        const sessionKeysToRemove: string[] = [];
+        for (let i = 0; i < sessionStorage.length; i++) {
+          const key = sessionStorage.key(i);
+          if (key && key.startsWith(LEGACY_SESSION_SYNC_PREFIX)) {
+            sessionKeysToRemove.push(key);
+          }
+        }
+        for (const key of sessionKeysToRemove) {
+          sessionStorage.removeItem(key);
+        }
+      }
+    }
+  } catch {
+    // Ignore storage cleanup errors
+  }
+}
 
 function updateAuthState(partial: Partial<AuthState>): void {
   useAuthStore.setState(partial);
@@ -30,12 +78,7 @@ function hasSyncedMatchingProfile(user: User, fingerprint: string): boolean {
       const saved = window.localStorage.getItem(
         `${PROFILE_FINGERPRINT_PREFIX}${user.uid}`,
       );
-      if (saved === fingerprint) {
-        return true;
-      }
-    }
-    if (typeof sessionStorage !== 'undefined') {
-      return Boolean(sessionStorage.getItem(`user_doc_synced_${user.uid}`));
+      return saved === fingerprint;
     }
     return false;
   } catch {
@@ -54,9 +97,6 @@ function recordSyncedProfileFingerprint(
         fingerprint,
       );
     }
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(`user_doc_synced_${uid}`, '1');
-    }
   } catch {
     // Ignore storage quota errors
   }
@@ -70,11 +110,12 @@ function scheduleIdleProfileSync(currentUser: User): void {
 
   const syncUserProfile = async () => {
     try {
-      await trpcVanilla.user.syncProfile.mutate({
-        uid: currentUser.uid,
-        email: currentUser.email || '',
+      await trpcVanilla.users.updateMe.mutate({
         displayName: currentUser.displayName || '',
-        photoURL: currentUser.photoURL || '',
+        ...(currentUser.photoURL ? {photoURL: currentUser.photoURL} : {}),
+        updateMask: currentUser.photoURL
+          ? ['displayName', 'photoURL']
+          : ['displayName'],
       });
       recordSyncedProfileFingerprint(currentUser.uid, fingerprint);
     } catch (error) {
@@ -153,6 +194,7 @@ export function initAuthListener(): () => void {
               clearAuthShellSnapshot();
               clearCachedIdToken();
               clearCachedAppPermissions();
+              clearSyncedProfileFingerprints(previousUid ?? currentUser.uid);
               setActivePersistenceUid(null);
               markLiveAuthResolved();
               if (previousUid) {
@@ -171,6 +213,7 @@ export function initAuthListener(): () => void {
 
             if (previousUid && previousUid !== currentUser.uid) {
               clearCachedAppPermissions();
+              clearSyncedProfileFingerprints(previousUid);
               void resetClientQueryCaches(previousUid);
             }
 
@@ -210,6 +253,7 @@ export function initAuthListener(): () => void {
             clearAuthShellSnapshot();
             clearCachedIdToken();
             clearCachedAppPermissions();
+            clearSyncedProfileFingerprints(previousUid);
             setActivePersistenceUid(null);
             markLiveAuthResolved();
             if (previousUid) {

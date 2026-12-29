@@ -160,37 +160,46 @@ export type StoredEnrichmentJobDoc = z.infer<
   typeof storedEnrichmentJobDocSchema
 >;
 
-/** Input schema for awaitable multi-kind `enrichment.trigger` mutations. */
-export const enrichmentTriggerSchema = z.object({
-  libraryId: safeIdSchema,
-  enrichmentTypes: z.array(canonicalEnrichmentTypeEnum).min(1).max(8),
-  bookIds: z.array(safeIdSchema).min(1).max(100),
-  overwrite: z.boolean().optional().default(false),
-  customGenres: z.array(z.string().max(200)).max(100).optional(),
-});
+/** Input schema for unified AIP-151 `enrichmentJobs.create` mutations (optional `wait: true` for <= 100 books). */
+export const enrichmentJobCreateSchema = z
+  .object({
+    libraryId: safeIdSchema,
+    enrichmentTypes: z.array(canonicalEnrichmentTypeEnum).min(1).max(8),
+    bookIds: z.array(safeIdSchema).min(1).max(5000),
+    overwrite: z.boolean().optional().default(false),
+    customGenres: z.array(z.string().max(200)).max(100).optional(),
+    wait: z.boolean().optional().default(false),
+  })
+  .strict()
+  .refine(data => !data.wait || data.bookIds.length <= 100, {
+    message: 'Synchronous wait mode supports at most 100 books per request',
+    path: ['bookIds'],
+  });
 
-/** Input schema for background streaming multi-kind `enrichment.startJob` mutations. */
-export const enrichmentStartJobSchema = z.object({
-  libraryId: safeIdSchema,
-  enrichmentTypes: z.array(canonicalEnrichmentTypeEnum).min(1).max(8),
-  bookIds: z.array(safeIdSchema).min(1).max(5000),
-  overwrite: z.boolean().optional().default(false),
-  customGenres: z.array(z.string().max(200)).max(100).optional(),
-});
+export type EnrichmentJobCreateInput = z.input<
+  typeof enrichmentJobCreateSchema
+>;
 
-/** Input schema for `enrichment.cancelJob` mutations. */
-export const enrichmentCancelJobSchema = z.object({
-  libraryId: safeIdSchema,
-  jobId: safeIdSchema.optional(),
-});
+/** Input schema for `enrichmentJobs.cancel` mutations. */
+export const enrichmentCancelJobSchema = z
+  .object({
+    libraryId: safeIdSchema,
+    jobId: safeIdSchema.optional(),
+  })
+  .strict();
 
-/** Input schema for `enrichment.getJobStatus` queries. */
-export const enrichmentJobStatusSchema = z.object({
-  libraryId: safeIdSchema,
-});
+/** Input schema for `enrichmentJobs.get` queries (active library job or specific `jobId`). */
+export const enrichmentJobGetSchema = z
+  .object({
+    libraryId: safeIdSchema,
+    jobId: safeIdSchema.optional(),
+  })
+  .strict();
 
-/** Input schema for `enrichment.auditPlaceholderCovers` mutations. */
-export const enrichmentAuditCoversSchema = z.object({
-  libraryId: safeIdSchema,
-  enableVisualAudit: z.boolean().optional(),
-});
+/** Input schema for `enrichmentJobs.auditCovers` mutations. */
+export const enrichmentAuditCoversSchema = z
+  .object({
+    libraryId: safeIdSchema,
+    enableVisualAudit: z.boolean().optional(),
+  })
+  .strict();

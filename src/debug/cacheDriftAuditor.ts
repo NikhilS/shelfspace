@@ -1,10 +1,14 @@
 import {getIdbDiagnosticsSnapshot} from '../lib/diagnosticsSink';
 import {
+  extractProcedureAndInput,
   inspectPersistedShardsForAudit,
   resolveQueryShardKey,
 } from '../lib/idbQueryShardPersister';
 import {getActivePersistenceUid, queryClient} from '../lib/queryClient';
-import {normalizeStatusValue} from '../stores/entityCacheHelpers';
+import {
+  normalizeStatusValue,
+  selectBookWithOverlay,
+} from '../stores/entityCacheHelpers';
 import {
   makeEntityBookKey,
   useEntityCacheStore,
@@ -29,46 +33,6 @@ export interface CacheDriftAuditReport {
   idbAvailable: boolean;
   idbShardCount: number;
   issues: CacheDriftIssue[];
-}
-
-function extractProcedureAndLibraryId(queryKey: readonly unknown[]): {
-  procedure: string;
-  libraryId?: string;
-} {
-  if (queryKey.length === 0) {
-    return {procedure: ''};
-  }
-  const first: unknown = queryKey[0];
-  const procedure = Array.isArray(first)
-    ? (first as readonly unknown[])
-        .filter((part): part is string => typeof part === 'string')
-        .join('.')
-    : typeof first === 'string'
-      ? first
-      : '';
-
-  const second: unknown = queryKey[1];
-  if (second && typeof second === 'object' && !Array.isArray(second)) {
-    const maybeWrapped = second as {input?: unknown; libraryId?: unknown};
-    if (
-      maybeWrapped.input &&
-      typeof maybeWrapped.input === 'object' &&
-      !Array.isArray(maybeWrapped.input)
-    ) {
-      const innerLibId = (maybeWrapped.input as {libraryId?: unknown})
-        .libraryId;
-      if (typeof innerLibId === 'string' && innerLibId.length > 0) {
-        return {procedure, libraryId: innerLibId};
-      }
-    }
-    if (
-      typeof maybeWrapped.libraryId === 'string' &&
-      maybeWrapped.libraryId.length > 0
-    ) {
-      return {procedure, libraryId: maybeWrapped.libraryId};
-    }
-  }
-  return {procedure};
 }
 
 /**
@@ -115,8 +79,21 @@ export async function auditLocalCacheHealth(): Promise<CacheDriftAuditReport> {
       }
     }
 
-    const {procedure, libraryId} = extractProcedureAndLibraryId(query.queryKey);
-    if (procedure === 'book.list' && libraryId) {
+    const {procedure, input} = extractProcedureAndInput(query.queryKey);
+    const libraryId =
+      typeof input?.libraryId === 'string' &&
+      input.libraryId.length > 0 &&
+      input.libraryId !== '-'
+        ? input.libraryId
+        : undefined;
+    const isCanonicalUnfilteredBookList =
+      procedure === 'books.list' &&
+      Boolean(libraryId) &&
+      input?.filter === undefined &&
+      input?.pageToken === undefined &&
+      input?.pageSize === undefined;
+
+    if (isCanonicalUnfilteredBookList && libraryId) {
       const payload = query.state.data as {books?: unknown};
       if (!Array.isArray(payload?.books)) {
         continue;
@@ -132,13 +109,17 @@ export async function auditLocalCacheHealth(): Promise<CacheDriftAuditReport> {
           continue;
         }
 
-        const entityBook = entityState.booksByKey[entityKey];
+        const entityBook = selectBookWithOverlay(
+          entityState,
+          libraryId,
+          rawBook.id,
+        );
         if (!entityBook) {
           if (Array.isArray(hydratedLibIds)) {
             issues.push({
               kind: 'entity-vs-query-missing',
               entityKey,
-              summary: `Book "${rawBook.title || rawBook.id}" exists in book.list(${libraryId}) but is missing from EntityCacheStore.`,
+              summary: `Book "${rawBook.title || rawBook.id}" exists in books.list(${libraryId}) but is missing from EntityCacheStore.`,
             });
           }
           continue;

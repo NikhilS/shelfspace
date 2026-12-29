@@ -24,7 +24,9 @@ const mockAcceptMutate = vi
   .fn<(input: {libraryId: string}) => Promise<{success: boolean}>>()
   .mockResolvedValue({success: true});
 const mockLeaveMutate = vi
-  .fn<(input: {libraryId: string}) => Promise<{success: boolean}>>()
+  .fn<
+    (input: {libraryId: string; email: string}) => Promise<{success: boolean}>
+  >()
   .mockResolvedValue({success: true});
 
 vi.mock('sonner', () => ({
@@ -38,32 +40,34 @@ vi.mock('sonner', () => ({
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      library: {
+      libraries: {
         list: {invalidate: vi.fn(), getData: vi.fn(), setData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn()},
       },
-      book: {
-        list: {setData: vi.fn()},
+      books: {
+        list: {setData: vi.fn(), invalidate: vi.fn()},
       },
-      readingTracker: {
-        getUnreadLibraryBooks: {invalidate: vi.fn()},
-        getRecommendations: {invalidate: vi.fn()},
-        getShelf: {invalidate: vi.fn()},
+      recommendations: {
+        list: {invalidate: vi.fn()},
+      },
+      readingStates: {
+        list: {invalidate: vi.fn()},
       },
     }),
-    library: {
+    libraries: {
       list: {
         useQuery: () => mockListUseQuery(),
       },
     },
   },
   trpcVanilla: {
-    library: {
+    collaborators: {
       acceptInvite: {
         mutate: (input: {libraryId: string}) => mockAcceptMutate(input),
       },
-      leave: {
-        mutate: (input: {libraryId: string}) => mockLeaveMutate(input),
+      delete: {
+        mutate: (input: {libraryId: string; email: string}) =>
+          mockLeaveMutate(input),
       },
     },
   },
@@ -127,7 +131,10 @@ describe('PendingLibraryInvitesBanner', () => {
 
     fireEvent.click(screen.getByRole('button', {name: /Decline/i}));
     await waitFor(() => {
-      expect(mockLeaveMutate).toHaveBeenCalledWith({libraryId: 'lib-club'});
+      expect(mockLeaveMutate).toHaveBeenCalledWith({
+        libraryId: 'lib-club',
+        email: 'me',
+      });
     });
   });
 });

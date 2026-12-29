@@ -6,7 +6,7 @@ import {CollaboratorInviteCombobox} from './CollaboratorInviteCombobox';
 const mockListKnownCollaborators = vi.fn<
   () => {
     data: {
-      contacts: Array<{
+      collaborators: Array<{
         email: string;
         displayName?: string;
         photoURL?: string;
@@ -18,8 +18,8 @@ const mockListKnownCollaborators = vi.fn<
 
 vi.mock('../../lib/trpc', () => ({
   trpc: {
-    library: {
-      listKnownCollaborators: {
+    collaborators: {
+      list: {
         useQuery: () => mockListKnownCollaborators(),
       },
     },
@@ -42,7 +42,7 @@ describe('CollaboratorInviteCombobox', () => {
     vi.clearAllMocks();
     mockListKnownCollaborators.mockReturnValue({
       data: {
-        contacts: [
+        collaborators: [
           {
             email: 'priya@example.com',
             displayName: 'Priya Sharma',

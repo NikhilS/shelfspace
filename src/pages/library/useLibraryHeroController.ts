@@ -35,7 +35,7 @@ function formatHeroRenderError(err: unknown, styleLabel: string): string {
     rawMsg.includes('key not valid') ||
     rawMsg.includes('Secrets')
   ) {
-    return 'Gemini API Key is missing or invalid. Configure a valid key in Settings > Secrets.';
+    return 'Gemini API Key is missing or invalid. Configure GEMINI_API_KEY in the server environment.';
   }
   if (
     rawMsg.includes('needs at least') ||
@@ -76,12 +76,12 @@ export function useLibraryHeroController({
         heroConfig,
       };
       useEntityCacheStore.getState().upsertLibrary(nextLibrary);
-      utils.library.get.setData({libraryId}, prev =>
+      utils.libraries.get.setData({libraryId}, prev =>
         prev ? {...prev, heroConfig} : nextLibrary,
       );
-      void utils.library.list?.invalidate?.();
+      void utils.libraries.list?.invalidate?.();
     },
-    [libraryId, library, utils.library.get, utils.library.list],
+    [libraryId, library, utils.libraries.get, utils.libraries.list],
   );
 
   const runHeroRender = useCallback(
@@ -98,7 +98,7 @@ export function useLibraryHeroController({
       setIsRefreshingHero(true);
       const toastId = toast.loading(loadingLabel);
       try {
-        const res = await trpcVanilla.library.renderHero.mutate({
+        const res = await trpcVanilla.libraries.renderHero.mutate({
           libraryId,
           style,
           reshuffle,
@@ -157,7 +157,7 @@ export function useLibraryHeroController({
     const coverCount = countPlausibleBookCovers(books);
     if (
       coverCount < 3 ||
-      typeof trpcVanilla.library?.renderHero?.mutate !== 'function'
+      typeof trpcVanilla.libraries?.renderHero?.mutate !== 'function'
     ) {
       return;
     }
@@ -165,7 +165,7 @@ export function useLibraryHeroController({
       coverCount >= 16 ? 'cover_mosaic' : 'spotlight';
 
     autoRenderedLibrariesRef.current.add(libraryId);
-    void trpcVanilla.library.renderHero
+    void trpcVanilla.libraries.renderHero
       .mutate({
         libraryId,
         style: initialStyle,

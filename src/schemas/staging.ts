@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {aipPageTokenSchema, aipRequestIdSchema} from './aip';
 import {
   bookGeoMetadataSchema,
   bookStatusEnum,
@@ -177,6 +178,36 @@ export const stageBookInputItemSchema = stagedBookEditableFieldsSchema
 
 export type StageBookInputItem = z.input<typeof stageBookInputItemSchema>;
 
+export const STAGED_BOOK_EDITABLE_FIELD_NAMES = [
+  'title',
+  'author',
+  'isbn',
+  'coverUrl',
+  'coverUrlRaw',
+  'spineImageUrl',
+  'pageCount',
+  'publishedDate',
+  'primaryGenre',
+  'subgenres',
+  'isCustomPrimary',
+  'series',
+  'format',
+  'synopsis',
+  'authorBio',
+  'geoMetadata',
+  'temporalMetadata',
+  'coverCandidates',
+  'sources',
+  'fieldSources',
+  'skippedProviders',
+  'targetReadingStatus',
+  'sourceLabel',
+] as const;
+
+export const stagedBookEditableFieldEnum = z.enum(
+  STAGED_BOOK_EDITABLE_FIELD_NAMES,
+);
+
 export const stageBooksInputSchema = z
   .object({
     libraryId: safeIdSchema,
@@ -187,10 +218,14 @@ export const stageBooksInputSchema = z
     source: stagedBookSourceEnum.optional().default('ui'),
     sourceLabel: z.string().trim().max(300).optional(),
     autoEnrich: z.boolean().optional().default(true),
+    requestId: aipRequestIdSchema.optional(),
   })
   .strict();
 
+export const batchCreateStagedBooksInputSchema = stageBooksInputSchema;
+
 export type StageBooksInput = z.input<typeof stageBooksInputSchema>;
+export type BatchCreateStagedBooksInput = StageBooksInput;
 
 export const listStagedBooksInputSchema = z
   .object({
@@ -199,7 +234,8 @@ export const listStagedBooksInputSchema = z
       .enum(['all', 'pending', 'approved', 'rejected'])
       .optional()
       .default('all'),
-    limit: z.number().int().min(1).max(500).optional().default(250),
+    pageSize: z.number().int().min(1).max(500).optional().default(250),
+    pageToken: aipPageTokenSchema.optional(),
   })
   .strict();
 
@@ -215,6 +251,40 @@ export const updateStagedBookInputSchema = z
 
 export type UpdateStagedBookInput = z.infer<typeof updateStagedBookInputSchema>;
 
+/**
+ * AIP-234 `stagedBooks.batchUpdate` item & request schemas (unifies single draft field edits,
+ * `status: 'rejected'` rejection, and `status: 'pending'` restoration).
+ */
+export const batchUpdateStagedBookItemSchema = z
+  .object({
+    stagedBookId: safeIdSchema,
+    status: z.enum(['pending', 'rejected']).optional(),
+    updates: stagedBookEditableFieldsSchema.optional(),
+    updateMask: z.array(stagedBookEditableFieldEnum).min(1).max(30).optional(),
+  })
+  .strict()
+  .refine(data => data.status !== undefined || data.updates !== undefined, {
+    message: 'Each item must specify status and/or updates',
+  });
+
+export type BatchUpdateStagedBookItem = z.infer<
+  typeof batchUpdateStagedBookItemSchema
+>;
+
+export const batchUpdateStagedBooksInputSchema = z
+  .object({
+    libraryId: safeIdSchema,
+    items: z
+      .array(batchUpdateStagedBookItemSchema)
+      .min(1, 'At least one staged book item is required')
+      .max(100, 'Maximum 100 staged books per batch update'),
+  })
+  .strict();
+
+export type BatchUpdateStagedBooksInput = z.infer<
+  typeof batchUpdateStagedBooksInputSchema
+>;
+
 export const approveStagedBooksInputSchema = z
   .object({
     libraryId: safeIdSchema,
@@ -227,6 +297,8 @@ export const approveStagedBooksInputSchema = z
       .optional(),
   })
   .strict();
+
+export const batchApproveStagedBooksInputSchema = approveStagedBooksInputSchema;
 
 export type ApproveStagedBooksInput = z.infer<
   typeof approveStagedBooksInputSchema
@@ -266,6 +338,9 @@ export const clearResolvedStagedBooksInputSchema = z
   })
   .strict();
 
+export const purgeStagedBooksInputSchema = clearResolvedStagedBooksInputSchema;
+
 export type ClearResolvedStagedBooksInput = z.infer<
   typeof clearResolvedStagedBooksInputSchema
 >;
+export type PurgeStagedBooksInput = ClearResolvedStagedBooksInput;

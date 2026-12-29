@@ -22,10 +22,10 @@
 | :--- | :--- |
 | **Reading Room & Shared Shelves** | Personal reading ledger (`reading`, `want_to_read`, `finished`, ratings, private reviews, swipe triage), global `Cmd/Ctrl+K` Command Palette with instant local search, plus collaborative multi-library shelves with `owner`, `editor`, and `viewer` RBAC and curated hero galleries. |
 | **Multi-Modal Book Capture** | Gemini Vision bookshelf photo scanning with automatic spine detection, cropping & Cloud Storage offloading, live ISBN barcode scanning, manual search, lossless JSON/CSV import & export, and Android PWA Web Share Target ingestion (`POST /share-target`) with offline preservation & reconnect auto-resume. |
-| **Interactive Perspectives & AI** | Unified `<VisualizerWorkspaceLayout>` housing the **Archival Vector Atlas** (pan/zoom vector world map + non-Earth archive, zero client Maps SDK), **Historical River Timeline** (D3 + Canvas century scrubber with Era/Pub toggle), **Semantic Constellations** (precomputed topology + Web Worker UMAP/K-Means++ + 60fps pan/zoom camera), **3-Pillar Suggested Next Reads**, and streaming **AI Book Insights** (`POST /api/ai/book-insights/stream`). |
-| **Shelf Care & Declarative Enrichment DAG** | Banner-first, explicit user-triggered metadata backfill across 8 canonical dimensions (`synopsis`, `coverImage`, `authorBio`, `series`, `genre`, `temporal`, `geo`, `embedding`) orchestrated via a 3-stage declarative DAG with lease-bounded per-book locks, centralized upstream throttlers, and live SSE progress, plus fuzzy duplicate detection & merge. |
-| **Staging Queue & Public REST API** | Review incoming recommendations or automated book-receipt imports before adding them to a shelf. Powered by standards-compliant **OAuth 2.0** (`S256` PKCE & Client Credentials), `/api/v1/openapi.json`, `/llms.txt`, and an interactive `/developers` portal. |
-| **Local-First PWA & Diagnostics** | Lean `< 8 KB` HTML shell + strict per-request nonce CSP, build-time `.br`/`.gz` pre-compressed assets, responsive WebP cover proxy (`/api/media/cover`), UID-indexed sharded IndexedDB (`bookish-cache-v3`), incremental cursor sync (`book.syncChanges`), idle SW `WARM_OFFLINE_CHUNKS` with pinned cover/font caches, and a `0 KB`-default lazy admin Diagnostics Pill (`Ctrl/Cmd + Shift + D`) showing W3C `Server-Timing` headers plus build commit SHA & last-change timestamp. |
+| **Interactive Perspectives & AI** | Unified `<VisualizerWorkspaceLayout>` housing the **Archival Vector Atlas** (pan/zoom vector world map + non-Earth archive, zero client Maps SDK), **Historical River Timeline** (D3 + Canvas century scrubber with Era/Pub toggle), **Semantic Constellations** (precomputed topology + Web Worker UMAP/K-Means++ + 60fps pan/zoom camera), **3-Pillar Suggested Next Reads**, and streaming **AI Book Insights** (`POST /api/internal/books:streamInsights`). |
+| **Shelf Care & Declarative Enrichment DAG** | Banner-first, explicit user-triggered metadata backfill across 8 canonical dimensions (`synopsis`, `coverImage`, `authorBio`, `series`, `genre`, `temporal`, `geo`, `embedding`) orchestrated via a 3-stage declarative DAG with lease-bounded per-book locks, centralized upstream throttlers, and live SSE progress (`GET /api/internal/libraries/:libraryId/enrichmentJobs:stream`), plus server-side author & book deduplication (`GET /api/internal/libraries/:libraryId/duplicateClusters:stream`). |
+| **Staging Queue & Public REST API** | Review incoming recommendations or automated book-receipt imports before adding them to a shelf. Powered by Google AIP v2.0 REST (`/api/v1/libraries`, `/api/v1/libraries/:libraryId/stagedBooks`, `:batchCreate`, AIP-193 structured errors), standards-compliant **OAuth 2.0** (`S256` PKCE & Client Credentials with `staging:read` / `staging:write` scopes), `/api/v1/openapi.json`, `/llms.txt`, and an interactive `/developers` portal. |
+| **Local-First PWA & Diagnostics** | Lean `< 8 KB` HTML shell + strict per-request nonce CSP, unified progressive skeletons (`SuspenseFallbackRouter`, `LibrarySkeletons`, `BookDetailsInlineSkeletons`), build-time `.br`/`.gz` pre-compressed assets, responsive WebP cover proxy (`/api/media/cover`), UID-indexed sharded IndexedDB (`bookish-cache-v3` with `QUERY_CACHE_BUSTER = 'v4.0.0'`), passive `QueryCache`-subscribed `useEntityCacheStore` read index, opaque-token incremental delta sync (`books.sync`), idle SW `WARM_OFFLINE_CHUNKS` with pinned cover/font caches, and a `0 KB`-default lazy admin Diagnostics Pill (`Ctrl/Cmd + Shift + D`) showing W3C `Server-Timing` headers plus build commit SHA & last-change timestamp. |
 
 ---
 
@@ -36,22 +36,22 @@ Every browser read and write flows through a single type-safe Express 5 + tRPC v
 ```mermaid
 flowchart TB
   subgraph Client["Browser SPA (React 19 · Vite 8 · Tailwind CSS v4)"]
-    UI["Views, Cmd+K Palette & WAI-ARIA Tabs<br/>Reading Room · Shelves · Visualizers · Shelf Care"]
-    State["TanStack Query + Normalized Entity Store<br/>Sharded IndexedDB (bookish-cache-v3) · Web Workers"]
-    Transport["3-Lane tRPC v11 Client (Fast Batch · AI/Catalog Stream · Mutate)<br/>Fetch SSE · Responsive /api/media/cover"]
+    UI["Views, Unified Skeletons, Cmd+K Palette & WAI-ARIA Tabs<br/>Reading Room · Shelves · Visualizers · Shelf Care"]
+    State["TanStack Query (Authoritative) + Passive Entity Read Index<br/>Sharded IndexedDB (bookish-cache-v3) · Web Workers"]
+    Transport["4-Lane tRPC v11 Client (Fast Batch · Bulk GET · BatchGet POST · Slow Stream)<br/>Fetch SSE (/api/internal/*) · Responsive /api/media/cover"]
     UI --> State --> Transport
   end
 
   subgraph Server["Node.js 24 Server (Express 5 · build/server.cjs)"]
     Gateway["Security & Auth Gateway · Nonce CSP · Pre-Compressed Static (.br/.gz)<br/>Firebase ID Token · OAuth 2.0 Bearer · Post-Auth Per-UID Rate Limiter"]
-    Routers["10 tRPC Routers + REST v1 Staging API · /api/media/cover<br/>OpenAPI · /llms.txt · /api/ai/book-insights/stream · /api/enrichment/stream"]
+    Routers["16 Plural Resource tRPC Routers (63 Procs) + AIP v2.0 REST (/api/v1/*)<br/>OpenAPI 3.1 · /llms.txt · internalStreamRouter (/api/internal/*)"]
     Services["Domain Services & Plugin Registries<br/>MetadataRegistry · CatalogOrchestrator · GlobalProviderGovernor"]
     Workers["EnrichmentJobCoordinator<br/>Cloud Tasks OIDC Worker (Cloud Run) / In-Process (Local)"]
     Gateway --> Routers --> Services --> Workers
   end
 
   subgraph Cloud["Data & AI Backing Services"]
-    Firestore[("Cloud Firestore Enterprise (Admin SDK Only)<br/>19 Strict Zod Schemas · 25 Explicit Indexes · 5 Native TTLs")]
+    Firestore[("Cloud Firestore Enterprise (Admin SDK Only)<br/>19 Strict Zod Schemas · 26 Explicit Indexes · 5 Native TTLs")]
     Storage[("Firebase Cloud Storage<br/>Covers · Spines · Hero Artwork")]
     Tasks["Google Cloud Tasks<br/>Mode A Scale-to-Zero Continuations"]
     External["Gemini API + External Catalogs<br/>Google Books · Open Library · Hardcover · PRH · Wikipedia"]
@@ -61,7 +61,7 @@ flowchart TB
   Services --> Firestore
   Services --> Storage
   Services --> External
-  Workers -- "OIDC POST /api/internal/enrichment/worker" --> Tasks
+  Workers -- "OIDC POST /api/internal/enrichmentJobs:runWorker" --> Tasks
   Tasks --> Gateway
   Workers --> Firestore
 ```
@@ -69,7 +69,7 @@ flowchart TB
 ### Core Engineering Invariants
 
 - **Strict Client–Server–Worker Isolation:** Four `tsconfig` boundaries ([`tsconfig.app.json`](./tsconfig.app.json), [`tsconfig.server.json`](./tsconfig.server.json), [`tsconfig.worker.json`](./tsconfig.worker.json), [`tsconfig.json`](./tsconfig.json)) plus ESLint import rules enforce zero server/Admin imports in browser code and zero DOM usage in server or worker code.
-- **100% Typed Firestore Converters:** All 20 registered domain schemas (`STORED_DOCUMENT_SCHEMAS`, plus `/rateLimits` distributed counters) read and write through Zod-validated converters (`fromFirestore` / `toFirestoreWrite`) with native Firestore `expiresAt` TTL fields on ephemeral collection groups (`jobs`, `tombstones`, `oauthAuthCodes`, `oauthTokens`, `rateLimits`).
+- **100% Typed Firestore Converters:** All 19 registered domain schemas (`STORED_DOCUMENT_SCHEMAS`, plus `/rateLimits` distributed counters) read and write through Zod-validated converters (`fromFirestore` / `toFirestoreWrite`) with native Firestore `expiresAt` TTL fields on ephemeral collection groups (`jobs`, `tombstones`, `oauthAuthCodes`, `oauthTokens`, `rateLimits`).
 - **Read-Only Route Mounts:** Visualizers and detail pages never mutate on mount; missing metadata renders a two-state action banner that requires explicit user confirmation before launching durable background enrichment jobs.
 - **Google TypeScript Style Guide (`gts`):** Pure relative imports (zero `@/*` aliases), explicit `node:*` built-ins, named exports only (zero `export *` barrels), named `function` declarations (zero static-only classes), Pino `serverLogger` on server (`no-console`), `kebab-case` directories, zero `any`, zero `@ts-*` / `eslint-disable` suppressions, zero non-null assertions (`!`) in production code, `noUnusedLocals` & `noUnusedParameters`, `--max-warnings=0`, and automated architectural/doc-path enforcement via `src/server/testing/codebaseConventions.test.ts`.
 
@@ -159,7 +159,7 @@ All checks run automatically across 5 CI jobs across [`.github/workflows/ci.yml`
 
 **book(ish)** is designed for **dual-target coexistence** from the same codebase:
 
-- **Google Cloud Run (Mode A Production):** Scale-to-zero (`--min-instances=0`, `--cpu-throttling`) with durable Cloud Tasks enrichment continuations (`POST /api/internal/enrichment/worker` with OIDC verification), `<8s` `SIGTERM` graceful draining, Firestore-backed distributed rate limiting (`RATE_LIMIT_STORE=firestore`), Secret Manager mounts, and zero secrets inside the container image or HTML shell. See the full runbook in [**`docs/cloud-run-deploy.md`**](./docs/cloud-run-deploy.md).
+- **Google Cloud Run (Mode A Production):** Scale-to-zero (`--min-instances=0`, `--cpu-throttling`) with durable Cloud Tasks enrichment continuations (`POST /api/internal/enrichmentJobs:runWorker` with OIDC verification), `<8s` `SIGTERM` graceful draining, Firestore-backed distributed rate limiting (`RATE_LIMIT_STORE=firestore`), Secret Manager mounts, and zero secrets inside the container image or HTML shell. See the full runbook in [**`docs/cloud-run-deploy.md`**](./docs/cloud-run-deploy.md).
 - **Self-Hosted / Local Mac Mini:** Run `npm run build && npm start` behind a reverse proxy or Tailscale Serve with `CLOUD_TASKS_QUEUE` unset; `EnrichmentJobCoordinator` seamlessly executes enrichment waves in-process with zero Cloud Tasks dependency.
 
 ---

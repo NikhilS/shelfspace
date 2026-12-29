@@ -67,7 +67,7 @@ export function OauthClientManagerCard() {
   const isOnline = useOnlineStatus();
   const utils = trpc.useUtils();
 
-  const {data, isLoading} = trpc.oauth.listClients.useQuery();
+  const {data, isLoading} = trpc.oauthClients.list.useQuery();
   const clients: OauthClientSummary[] = data?.clients ?? [];
 
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
@@ -84,24 +84,24 @@ export function OauthClientManagerCard() {
   const [confirmRotateId, setConfirmRotateId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const createMutation = trpc.oauth.createClient.useMutation({
+  const createMutation = trpc.oauthClients.create.useMutation({
     onSuccess: () => {
-      void utils.oauth.listClients.invalidate();
+      void utils.oauthClients.list.invalidate();
     },
   });
-  const rotateMutation = trpc.oauth.rotateClientSecret.useMutation({
+  const rotateMutation = trpc.oauthClients.rotateSecret.useMutation({
     onSuccess: () => {
-      void utils.oauth.listClients.invalidate();
+      void utils.oauthClients.list.invalidate();
     },
   });
-  const revokeTokensMutation = trpc.oauth.revokeClientTokens.useMutation({
+  const revokeTokensMutation = trpc.oauthClients.revokeTokens.useMutation({
     onSuccess: () => {
-      void utils.oauth.listClients.invalidate();
+      void utils.oauthClients.list.invalidate();
     },
   });
-  const deleteMutation = trpc.oauth.deleteClient.useMutation({
+  const deleteMutation = trpc.oauthClients.delete.useMutation({
     onSuccess: () => {
-      void utils.oauth.listClients.invalidate();
+      void utils.oauthClients.list.invalidate();
     },
   });
 

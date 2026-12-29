@@ -6,9 +6,11 @@ import {useAuth} from '../stores/authStore';
 import {BrowserRouter} from 'react-router-dom';
 
 const mockExtractBooksFromImage = vi.fn();
-const mockBatchUpsertMutate = vi.fn().mockResolvedValue({success: true});
+const mockBatchCreateMutate = vi
+  .fn()
+  .mockResolvedValue({books: [], addedCount: 1});
 const mockStageBooksMutate = vi.fn().mockResolvedValue({
-  staged: [{id: 'st-1', title: 'Book One'}],
+  stagedBooks: [{id: 'st-1', title: 'Book One'}],
   deduplicatedCount: 0,
   pendingStagedCount: 1,
 });
@@ -25,7 +27,7 @@ const mockSearchUnifiedQuery = vi.fn().mockResolvedValue({
       readingStatus: 'unset',
     },
   ],
-  externalMatches: [
+  books: [
     {
       title: 'Piranesi',
       author: 'Susanna Clarke',
@@ -40,27 +42,23 @@ let mockRouteParams: {id?: string} = {id: 'lib123'};
 vi.mock('../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
-        list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
-      },
-      library: {
+      books: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
-      staging: {
+      libraries: {
+        list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
+        get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
+      },
+      stagedBooks: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
-      readingTracker: {
-        getShelf: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
-        getUnreadLibraryBooks: {
-          invalidate: vi.fn(),
-          setData: vi.fn(),
-          getData: vi.fn(),
-        },
+      readingStates: {
+        list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
     }),
-    auth: {
-      getPermissions: {
+    users: {
+      getMe: {
         useQuery: vi.fn(() => ({
           data: {isAppAllowed: true, isAdmin: false, hasAiPlan: true},
           isLoading: false,
@@ -68,7 +66,7 @@ vi.mock('../lib/trpc', () => ({
         })),
       },
     },
-    book: {
+    books: {
       list: {
         useQuery: vi.fn(() => ({
           data: {books: []},
@@ -77,8 +75,8 @@ vi.mock('../lib/trpc', () => ({
         })),
       },
     },
-    readingTracker: {
-      getShelf: {
+    readingStates: {
+      list: {
         useQuery: vi.fn(() => ({
           data: {
             items: [],
@@ -93,15 +91,9 @@ vi.mock('../lib/trpc', () => ({
           isLoading: false,
         })),
       },
-      getUnreadLibraryBooks: {
-        useQuery: vi.fn(() => ({
-          data: [],
-          isLoading: false,
-        })),
-      },
     },
-    gemini: {
-      extractBooksFromImage: {
+    catalog: {
+      parseShelfImage: {
         useMutation: () => ({
           mutateAsync: mockExtractBooksFromImage,
         }),
@@ -109,24 +101,23 @@ vi.mock('../lib/trpc', () => ({
     },
   },
   trpcVanilla: {
-    book: {
-      create: {
-        mutate: vi.fn().mockResolvedValue({id: 'new-book-1'}),
-      },
-      batchUpsert: {
-        mutate: (...args: unknown[]): unknown => mockBatchUpsertMutate(...args),
+    books: {
+      batchCreate: {
+        mutate: (...args: unknown[]): unknown => mockBatchCreateMutate(...args),
       },
     },
-    staging: {
-      stageBooks: {
+    stagedBooks: {
+      batchCreate: {
         mutate: (...args: unknown[]): unknown => mockStageBooksMutate(...args),
       },
     },
-    readingTracker: {
-      searchUnified: {
+    catalog: {
+      search: {
         query: (...args: unknown[]): unknown => mockSearchUnifiedQuery(...args),
       },
-      trackBook: {
+    },
+    readingStates: {
+      upsert: {
         mutate: (...args: unknown[]): unknown => mockTrackBookMutate(...args),
       },
     },
@@ -201,9 +192,9 @@ describe('AddBookView', () => {
   });
 
   it('can add multiple books sequentially from the camera in Library Mode (marked as owned)', async () => {
-    mockExtractBooksFromImage.mockResolvedValueOnce([
-      {title: 'Book One', author: 'Author One'},
-    ]);
+    mockExtractBooksFromImage.mockResolvedValueOnce({
+      books: [{title: 'Book One', author: 'Author One'}],
+    });
 
     const queryClient = new QueryClient();
 
@@ -271,18 +262,16 @@ describe('AddBookView', () => {
     fireEvent.click(addButton);
 
     await waitFor(() => {
-      expect(mockBatchUpsertMutate).toHaveBeenCalledTimes(1);
+      expect(mockBatchCreateMutate).toHaveBeenCalledTimes(1);
     });
-    expect(mockBatchUpsertMutate).toHaveBeenCalledWith(
+    expect(mockBatchCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({
         libraryId: 'lib123',
-        operations: [
+        enrichOnCreate: true,
+        books: [
           expect.objectContaining({
-            type: 'create',
-            data: expect.objectContaining({
-              title: 'Book One',
-              ownershipStatus: 'owned',
-            }) as unknown,
+            title: 'Book One',
+            ownershipStatus: 'owned',
           }),
         ],
       }),
@@ -307,9 +296,9 @@ describe('AddBookView', () => {
 
     const captureButton2 = await screen.findByTestId('capture-shelf-action');
 
-    mockExtractBooksFromImage.mockResolvedValueOnce([
-      {title: 'Book Two', author: 'Author Two'},
-    ]);
+    mockExtractBooksFromImage.mockResolvedValueOnce({
+      books: [{title: 'Book Two', author: 'Author Two'}],
+    });
     fireEvent.click(captureButton2);
 
     await screen.findByText('Found 1 Book');
@@ -319,7 +308,7 @@ describe('AddBookView', () => {
     fireEvent.click(addButton2);
 
     await waitFor(() => {
-      expect(mockBatchUpsertMutate).toHaveBeenCalledTimes(2);
+      expect(mockBatchCreateMutate).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -364,7 +353,10 @@ describe('AddBookView', () => {
     fireEvent.submit(searchInput.closest('form')!);
 
     await waitFor(() => {
-      expect(mockSearchUnifiedQuery).toHaveBeenCalledWith({query: 'Piranesi'});
+      expect(mockSearchUnifiedQuery).toHaveBeenCalledWith({
+        query: 'Piranesi',
+        includeLibraries: true,
+      });
     });
 
     // Shows both accessible library match and external catalog match
@@ -379,7 +371,6 @@ describe('AddBookView', () => {
     );
     await waitFor(() => {
       expect(mockTrackBookMutate).toHaveBeenCalledWith({
-        source: 'library',
         libraryId: 'lib123',
         bookId: 'existing-lib-book-1',
         status: 'reading',
@@ -393,17 +384,14 @@ describe('AddBookView', () => {
     fireEvent.click(addButtons[0]);
 
     await waitFor(() => {
-      expect(mockBatchUpsertMutate).toHaveBeenCalledWith(
+      expect(mockBatchCreateMutate).toHaveBeenCalledWith(
         expect.objectContaining({
           libraryId: 'virtual_user1',
-          operations: [
+          books: [
             expect.objectContaining({
-              type: 'create',
-              data: expect.objectContaining({
-                title: 'Piranesi',
-                ownershipStatus: 'unowned',
-                readingStatus: 'reading',
-              }) as unknown,
+              title: 'Piranesi',
+              ownershipStatus: 'unowned',
+              readingStatus: 'reading',
             }),
           ],
         }),
@@ -411,7 +399,7 @@ describe('AddBookView', () => {
     });
   });
 
-  it('supports switching destination to Stage for Review in Library Mode and sends manual entry to staging.stageBooks', async () => {
+  it('supports switching destination to Stage for Review in Library Mode and sends manual entry to stagedBooks.batchCreate', async () => {
     const queryClient = new QueryClient();
 
     render(

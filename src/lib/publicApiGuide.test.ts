@@ -25,7 +25,7 @@ describe('publicApiGuide', () => {
       'GET https://books.example.org/api/v1/libraries',
     );
     expect(markdown).toContain(
-      'POST https://books.example.org/api/v1/libraries/{libraryId}/staged-books',
+      'POST https://books.example.org/api/v1/libraries/{libraryId}/stagedBooks:batchCreate',
     );
     expect(markdown).toContain(
       'https://books.example.org/.well-known/oauth-authorization-server',

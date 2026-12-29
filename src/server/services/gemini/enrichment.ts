@@ -29,8 +29,6 @@ export {
   type BookInsightType,
   extractBookSeriesBatch,
   generateAuthorBiosBatch,
-  generateBookInsights,
   generateBookInsightsStream,
   generateBookSynopsesBatch,
-  getPickOfTheDay,
 } from './generativeEnrichment';

@@ -9,9 +9,11 @@ import {
   User,
 } from 'lucide-react';
 import {ArchivalCoverImage} from '../../components/book/ArchivalCoverImage';
+import {EditorialProseSkeleton} from './BookDetailsInlineSkeletons';
 import {Button} from '../../components/ui/button';
 import {LazyMarkdown} from '../../components/ui/lazy-markdown';
 import {computeAuthorCanonicalKey} from '../../lib/authorNormalization';
+import {trpc} from '../../lib/trpc';
 import {toTitleCase} from '../../lib/utils';
 import type {Book} from '../../types';
 import {ExpandableProse} from './ExpandableProse';
@@ -25,6 +27,7 @@ export interface AuthorSpreadSectionProps {
   canEdit: boolean;
   hasAiPlan: boolean;
   isOnline: boolean;
+  isFetchingDetails?: boolean;
   isEnrichingBio: boolean;
   isBookEnrichmentLocked: boolean;
   onTriggerBioEnrichment: () => void;
@@ -53,6 +56,7 @@ export function AuthorSpreadSection({
   canEdit,
   hasAiPlan,
   isOnline,
+  isFetchingDetails = false,
   isEnrichingBio,
   isBookEnrichmentLocked,
   onTriggerBioEnrichment,
@@ -61,6 +65,54 @@ export function AuthorSpreadSection({
     book.author && book.author.trim() && book.author !== 'Unknown Author',
   );
   const isVirtualShelf = libraryId.startsWith('virtual_');
+  const hasWarmLibraryCatalog = Boolean(cachedBooks && cachedBooks.length > 1);
+
+  // When BookDetailsView opens cold (deep link or jump from Reading Room without 1,000-book list),
+  // query only books by this author via the dedicated `(authorKey ASC, addedAt DESC)` index.
+  const authorSiblingsQuery = trpc.books?.list?.useQuery
+    ? trpc.books.list.useQuery(
+        {
+          libraryId,
+          filter: {author: book.author.trim()},
+          pageSize: 25,
+        },
+        {
+          enabled: Boolean(
+            !hasWarmLibraryCatalog &&
+            !isVirtualShelf &&
+            hasNamedAuthor &&
+            isOnline,
+          ),
+          staleTime: 1000 * 60 * 5,
+        },
+      )
+    : undefined;
+
+  const effectiveCatalogBooks = useMemo<Book[] | undefined>(() => {
+    if (hasWarmLibraryCatalog) {
+      return cachedBooks;
+    }
+    const raw = authorSiblingsQuery?.data;
+    if (Array.isArray(raw)) {
+      return raw as Book[];
+    }
+    if (
+      raw &&
+      typeof raw === 'object' &&
+      Array.isArray((raw as {books?: unknown}).books)
+    ) {
+      return (raw as {books: Book[]}).books;
+    }
+    return cachedBooks;
+  }, [authorSiblingsQuery?.data, cachedBooks, hasWarmLibraryCatalog]);
+
+  const isStreamingAuthorBio = Boolean(
+    !book.authorBio &&
+    isFetchingDetails &&
+    hasNamedAuthor &&
+    book.bookDetailsMetadata?.hasAuthorBio !== false &&
+    book.enrichmentStatus?.authorBio !== 'unsupported',
+  );
 
   const railRef = useRef<HTMLDivElement | null>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -68,7 +120,7 @@ export function AuthorSpreadSection({
 
   const {siblingBooks, totalSiblingCount, siblingHeading, viewAllHref} =
     useMemo(() => {
-      if (!cachedBooks || cachedBooks.length <= 1) {
+      if (!effectiveCatalogBooks || effectiveCatalogBooks.length === 0) {
         return {
           siblingBooks: [] as Book[],
           totalSiblingCount: 0,
@@ -98,7 +150,7 @@ export function AuthorSpreadSection({
       const seriesMatches: Book[] = [];
       const authorMatches: Book[] = [];
 
-      for (const candidate of cachedBooks) {
+      for (const candidate of effectiveCatalogBooks) {
         if (!candidate || candidate.id === book.id) {
           continue;
         }
@@ -165,7 +217,7 @@ export function AuthorSpreadSection({
       book.author,
       book.id,
       book.series,
-      cachedBooks,
+      effectiveCatalogBooks,
       hasNamedAuthor,
       isVirtualShelf,
       libraryId,
@@ -251,46 +303,51 @@ export function AuthorSpreadSection({
               About {toTitleCase(book.author)}
             </h3>
 
-            {!book.authorBio && canEdit && hasNamedAuthor && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-no-swipe="true"
-                disabled={!isOnline || isEnrichingBio || isBookEnrichmentLocked}
-                title={
-                  !isOnline
-                    ? 'Unavailable while offline'
-                    : isBookEnrichmentLocked
-                      ? 'Enrichment already in progress for this book'
-                      : undefined
-                }
-                onClick={() => {
-                  if (isOnline && !isBookEnrichmentLocked) {
-                    onTriggerBioEnrichment();
+            {!book.authorBio &&
+              !isStreamingAuthorBio &&
+              canEdit &&
+              hasNamedAuthor && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-no-swipe="true"
+                  disabled={
+                    !isOnline || isEnrichingBio || isBookEnrichmentLocked
                   }
-                }}
-                className="gap-1.5 text-xs h-8 px-3 bg-surface"
-              >
-                {isEnrichingBio ? (
-                  <>
-                    <Loader2
-                      className="animate-spin w-3.5 h-3.5"
-                      aria-hidden="true"
-                    />
-                    <span>Fetching...</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles
-                      className="w-3.5 h-3.5 text-tertiary"
-                      aria-hidden="true"
-                    />
-                    <span>{hasAiPlan ? 'Generate Bio' : 'Fetch Bio'}</span>
-                  </>
-                )}
-              </Button>
-            )}
+                  title={
+                    !isOnline
+                      ? 'Unavailable while offline'
+                      : isBookEnrichmentLocked
+                        ? 'Enrichment already in progress for this book'
+                        : undefined
+                  }
+                  onClick={() => {
+                    if (isOnline && !isBookEnrichmentLocked) {
+                      onTriggerBioEnrichment();
+                    }
+                  }}
+                  className="gap-1.5 text-xs h-8 px-3 bg-surface"
+                >
+                  {isEnrichingBio ? (
+                    <>
+                      <Loader2
+                        className="animate-spin w-3.5 h-3.5"
+                        aria-hidden="true"
+                      />
+                      <span>Fetching...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles
+                        className="w-3.5 h-3.5 text-tertiary"
+                        aria-hidden="true"
+                      />
+                      <span>{hasAiPlan ? 'Generate Bio' : 'Fetch Bio'}</span>
+                    </>
+                  )}
+                </Button>
+              )}
           </div>
 
           <div className="mt-2.5">
@@ -307,6 +364,11 @@ export function AuthorSpreadSection({
                   <LazyMarkdown>{book.authorBio}</LazyMarkdown>
                 </div>
               </ExpandableProse>
+            ) : isStreamingAuthorBio ? (
+              <EditorialProseSkeleton
+                lines={3}
+                testId="book-author-bio-skeleton"
+              />
             ) : isEnrichingBio ||
               book.enrichmentStatus?.authorBio === 'in_progress' ? (
               <div className="flex items-center gap-2 text-on-surface-variant font-sans text-sm">

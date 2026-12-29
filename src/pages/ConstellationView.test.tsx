@@ -43,32 +43,39 @@ vi.mock('../hooks/useLibraryData', () => ({
 vi.mock('../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
-        getConstellationTopology: {
+      },
+      constellations: {
+        get: {
           invalidate: vi.fn(),
           setData: vi.fn(),
           getData: vi.fn(),
         },
       },
-      readingTracker: {
-        getShelf: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
-        getUnreadLibraryBooks: {
-          invalidate: vi.fn(),
-          setData: vi.fn(),
-          getData: vi.fn(),
-        },
+      readingStates: {
+        list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
+      },
+      libraries: {
+        list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
+        get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
     }),
-    book: {
-      getConstellationTopology: {
+    constellations: {
+      get: {
         useQuery: (...args: unknown[]) =>
           mockUseGetConstellationTopologyQuery(...args),
       },
+      generateThemes: {
+        useMutation: () => ({
+          mutateAsync: (...args: unknown[]) =>
+            mockGenerateClusterThemesMutateAsync(...args),
+        }),
+      },
     },
-    auth: {
-      getPermissions: {
+    users: {
+      getMe: {
         useQuery: () => ({
           data: {isAppAllowed: true, isAdmin: false, hasAiPlan: true},
           isLoading: false,
@@ -76,55 +83,49 @@ vi.mock('../lib/trpc', () => ({
         }),
       },
     },
-    readingTracker: {
-      getShelf: {
+    books: {
+      list: {
+        useQuery: () => ({
+          data: {books: [], totalCount: 0},
+          isLoading: false,
+        }),
+      },
+    },
+    readingStates: {
+      list: {
         useQuery: () => ({
           data: undefined,
           isLoading: true,
         }),
       },
-      getUnreadLibraryBooks: {
-        useQuery: () => ({
-          data: [],
-          isLoading: false,
-        }),
-      },
-    },
-    gemini: {
-      generateClusterThemes: {
-        useMutation: () => ({
-          mutateAsync: (...args: unknown[]) =>
-            mockGenerateClusterThemesMutateAsync(...args),
-        }),
-      },
     },
   },
   trpcVanilla: {
-    book: {
-      getBookDetailsChunk: {
-        mutate: vi.fn().mockResolvedValue({details: {}}),
+    books: {
+      batchGetDetails: {
+        query: vi.fn().mockResolvedValue({details: {}}),
       },
-      saveConstellationTopology: {
-        mutate: vi.fn().mockResolvedValue(null),
+      batchCreate: {
+        mutate: vi.fn().mockResolvedValue({books: [], addedCount: 0}),
       },
-      batchUpsert: {
-        mutate: vi.fn().mockResolvedValue({}),
-      },
-      syncChanges: {
+      sync: {
         query: vi.fn().mockResolvedValue({
           upsertedBooks: [],
           deletedBookIds: [],
           readingStates: {},
           syncCursorMs: Date.now(),
-          hasMore: false,
         }),
       },
     },
-    enrichment: {
-      trigger: {mutate: vi.fn()},
-      startJob: {mutate: vi.fn()},
-      getJobStatus: {query: vi.fn().mockResolvedValue(null)},
-      cancelJob: {mutate: vi.fn()},
+    constellations: {
+      save: {
+        mutate: vi.fn().mockResolvedValue(null),
+      },
+    },
+    enrichmentJobs: {
+      create: {mutate: vi.fn()},
+      get: {query: vi.fn().mockResolvedValue(null)},
+      cancel: {mutate: vi.fn()},
     },
   },
 }));
@@ -439,7 +440,7 @@ describe('ConstellationMap & Celestial Math Engine', () => {
       isBooksLoading: false,
     });
 
-    vi.mocked(trpcVanilla.book.getBookDetailsChunk.mutate).mockResolvedValue({
+    vi.mocked(trpcVanilla.books.batchGetDetails.query).mockResolvedValue({
       details: {
         e1: {
           embedding: [1, 0, 0],
@@ -507,13 +508,12 @@ describe('ConstellationMap & Celestial Math Engine', () => {
     ).toBeInTheDocument();
 
     // Policy 5: ZERO mount-time writes/enrichment RPCs!
-    expect(trpcVanilla.enrichment.trigger.mutate).not.toHaveBeenCalled();
-    expect(trpcVanilla.enrichment.startJob.mutate).not.toHaveBeenCalled();
+    expect(trpcVanilla.enrichmentJobs.create.mutate).not.toHaveBeenCalled();
     expect(mockGenerateClusterThemesMutateAsync).not.toHaveBeenCalled();
-    expect(trpcVanilla.book.batchUpsert.mutate).not.toHaveBeenCalled();
+    expect(trpcVanilla.books.batchCreate.mutate).not.toHaveBeenCalled();
   });
 
-  it('hydrates instantaneously from precomputed getConstellationTopology cache with zero getBookDetailsChunk calls', async () => {
+  it('hydrates instantaneously from precomputed constellations.get cache with zero books.batchGetDetails calls', async () => {
     const {trpcVanilla} = await import('../lib/trpc');
     const {computeConstellationBookIdsHash} =
       await import('../schemas/constellation');
@@ -623,9 +623,7 @@ describe('ConstellationMap & Celestial Math Engine', () => {
         screen.getAllByText('Precomputed Galaxies').length,
       ).toBeGreaterThan(0);
     });
-    expect(trpcVanilla.book.getBookDetailsChunk.mutate).not.toHaveBeenCalled();
-    expect(
-      trpcVanilla.book.saveConstellationTopology.mutate,
-    ).not.toHaveBeenCalled();
+    expect(trpcVanilla.books.batchGetDetails.query).not.toHaveBeenCalled();
+    expect(trpcVanilla.constellations.save.mutate).not.toHaveBeenCalled();
   });
 });

@@ -104,7 +104,7 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
       const validBooksToAdd = booksToAdd.map(b => normalizeBookDetails(b));
 
       // Upload any base64 camera photos with bounded concurrency before sending to server
-      const preparedOperations = await mapWithConcurrency(
+      const preparedBooks = await mapWithConcurrency(
         validBooksToAdd,
         MAX_CONCURRENT_IMAGE_UPLOADS,
         async (book, idx) => {
@@ -184,7 +184,8 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
           const format: 'digital' | 'physical' =
             book.format === 'digital' ? 'digital' : 'physical';
 
-          const bookData = {
+          return {
+            id: bookId,
             title: (book.title?.trim() || 'Unknown Title').slice(0, 500),
             author: (book.author?.trim() || 'Unknown Author').slice(0, 500),
             isbn: (book.isbn?.trim() || '').slice(0, 64),
@@ -222,48 +223,34 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
               ? {fieldSources: book.fieldSources}
               : {}),
           };
-
-          return {
-            type: 'create' as const,
-            bookId,
-            data: bookData,
-          };
         },
       );
 
       if (isStagingDestination) {
         const cleanNote = options?.sourceLabel?.trim() || undefined;
-        const stageItems: StageBookInputItem[] = preparedOperations.map(op => ({
-          title: op.data.title,
-          author: op.data.author,
-          ...(op.data.isbn ? {isbn: op.data.isbn} : {}),
-          ...(op.data.coverUrl ? {coverUrl: op.data.coverUrl} : {}),
-          ...(op.data.coverUrlRaw ? {coverUrlRaw: op.data.coverUrlRaw} : {}),
-          ...(op.data.spineImageUrl
-            ? {spineImageUrl: op.data.spineImageUrl}
+        const stageItems: StageBookInputItem[] = preparedBooks.map(item => ({
+          title: item.title,
+          author: item.author,
+          ...(item.isbn ? {isbn: item.isbn} : {}),
+          ...(item.coverUrl ? {coverUrl: item.coverUrl} : {}),
+          ...(item.coverUrlRaw ? {coverUrlRaw: item.coverUrlRaw} : {}),
+          ...(item.spineImageUrl ? {spineImageUrl: item.spineImageUrl} : {}),
+          ...(item.pageCount !== undefined ? {pageCount: item.pageCount} : {}),
+          ...(item.publishedDate ? {publishedDate: item.publishedDate} : {}),
+          ...(item.primaryGenre ? {primaryGenre: item.primaryGenre} : {}),
+          ...(item.subgenres.length > 0 ? {subgenres: item.subgenres} : {}),
+          ...(item.isCustomPrimary ? {isCustomPrimary: true} : {}),
+          ...(item.series ? {series: item.series} : {}),
+          ...(item.synopsis ? {synopsis: item.synopsis} : {}),
+          ...(item.authorBio ? {authorBio: item.authorBio} : {}),
+          format: item.format,
+          ...(item.readingStatus
+            ? {targetReadingStatus: item.readingStatus}
             : {}),
-          ...(op.data.pageCount !== undefined
-            ? {pageCount: op.data.pageCount}
-            : {}),
-          ...(op.data.publishedDate
-            ? {publishedDate: op.data.publishedDate}
-            : {}),
-          ...(op.data.primaryGenre ? {primaryGenre: op.data.primaryGenre} : {}),
-          ...(op.data.subgenres.length > 0
-            ? {subgenres: op.data.subgenres}
-            : {}),
-          ...(op.data.isCustomPrimary ? {isCustomPrimary: true} : {}),
-          ...(op.data.series ? {series: op.data.series} : {}),
-          ...(op.data.synopsis ? {synopsis: op.data.synopsis} : {}),
-          ...(op.data.authorBio ? {authorBio: op.data.authorBio} : {}),
-          format: op.data.format,
-          ...(op.data.readingStatus
-            ? {targetReadingStatus: op.data.readingStatus}
-            : {}),
-          ...(op.data.fieldSources ? {fieldSources: op.data.fieldSources} : {}),
+          ...(item.fieldSources ? {fieldSources: item.fieldSources} : {}),
         }));
 
-        const stageRes = await trpcVanilla.staging.stageBooks.mutate({
+        const stageRes = await trpcVanilla.stagedBooks.batchCreate.mutate({
           libraryId: effectiveLibraryId,
           books: stageItems,
           source: 'ui',
@@ -276,7 +263,9 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
           effectiveLibraryId,
           stageRes.pendingStagedCount,
         );
-        void utils.staging?.list?.invalidate?.({libraryId: effectiveLibraryId});
+        void utils.stagedBooks?.list?.invalidate?.({
+          libraryId: effectiveLibraryId,
+        });
 
         triggerHaptics(20);
         const toastMsg =
@@ -298,45 +287,41 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
       }
 
       // Single-pass server ingestion + server-side fast-tier catalog & metadata hydration
-      const batchRes = await trpcVanilla.book.batchUpsert.mutate({
+      const batchRes = await trpcVanilla.books.batchCreate.mutate({
         libraryId: effectiveLibraryId,
-        operations: preparedOperations,
+        books: preparedBooks,
         enrichOnCreate: true,
       });
 
-      const createdById = new Map(
-        (batchRes.createdBooks ?? []).map(b => [b.id, b]),
-      );
+      const createdById = new Map((batchRes.books ?? []).map(b => [b.id, b]));
       const nowIso = new Date().toISOString();
-      for (const op of preparedOperations) {
-        const hydrated = createdById.get(op.bookId);
+      for (const item of preparedBooks) {
+        const hydrated = createdById.get(item.id);
         commitBookUpsertDelta(utils, {
           libraryId: effectiveLibraryId,
           book: {
             ...(hydrated ?? {}),
-            id: op.bookId,
+            id: item.id,
             libraryId: effectiveLibraryId,
-            title: hydrated?.title ?? op.data.title,
-            author: hydrated?.author ?? op.data.author,
-            isbn: hydrated?.isbn ?? (op.data.isbn || undefined),
-            coverUrl: hydrated?.coverUrl ?? (op.data.coverUrl || undefined),
-            coverUrlRaw: hydrated?.coverUrlRaw ?? op.data.coverUrlRaw,
-            spineImageUrl: hydrated?.spineImageUrl ?? op.data.spineImageUrl,
-            pageCount: hydrated?.pageCount ?? op.data.pageCount,
+            title: hydrated?.title ?? item.title,
+            author: hydrated?.author ?? item.author,
+            isbn: hydrated?.isbn ?? (item.isbn || undefined),
+            coverUrl: hydrated?.coverUrl ?? (item.coverUrl || undefined),
+            coverUrlRaw: hydrated?.coverUrlRaw ?? item.coverUrlRaw,
+            spineImageUrl: hydrated?.spineImageUrl ?? item.spineImageUrl,
+            pageCount: hydrated?.pageCount ?? item.pageCount,
             publishedDate:
-              hydrated?.publishedDate ?? (op.data.publishedDate || undefined),
-            primaryGenre: hydrated?.primaryGenre ?? op.data.primaryGenre,
-            subgenres: hydrated?.subgenres ?? op.data.subgenres,
-            isCustomPrimary:
-              hydrated?.isCustomPrimary ?? op.data.isCustomPrimary,
-            series: hydrated?.series ?? (op.data.series || undefined),
-            synopsis: hydrated?.synopsis ?? (op.data.synopsis || undefined),
-            authorBio: hydrated?.authorBio ?? (op.data.authorBio || undefined),
-            format: hydrated?.format ?? op.data.format,
-            ownershipStatus:
-              hydrated?.ownershipStatus ?? op.data.ownershipStatus,
-            readingStatus: op.data.readingStatus ?? 'unset',
-            ...(op.data.readingStatus === 'finished'
+              hydrated?.publishedDate ?? (item.publishedDate || undefined),
+            primaryGenre: hydrated?.primaryGenre ?? item.primaryGenre,
+            subgenres: hydrated?.subgenres ?? item.subgenres,
+            isCustomPrimary: hydrated?.isCustomPrimary ?? item.isCustomPrimary,
+            series: hydrated?.series ?? (item.series || undefined),
+            synopsis: hydrated?.synopsis ?? (item.synopsis || undefined),
+            authorBio: hydrated?.authorBio ?? (item.authorBio || undefined),
+            format: hydrated?.format ?? item.format,
+            ownershipStatus: hydrated?.ownershipStatus ?? item.ownershipStatus,
+            readingStatus: item.readingStatus ?? 'unset',
+            ...(item.readingStatus === 'finished'
               ? {readMarker: 'bulk' as const, finishedAt: null}
               : {}),
             addedAt:
@@ -358,7 +343,7 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
       const destinationLabel = isReadingMode ? 'reading list' : 'library';
       if (validBooksToAdd.length === 1) {
         const addedTitle =
-          batchRes.createdBooks?.[0]?.title || validBooksToAdd[0].title;
+          batchRes.books?.[0]?.title || validBooksToAdd[0].title;
         toast.success(`Added "${addedTitle}" to ${destinationLabel}!`);
       } else {
         toast.success(
@@ -407,21 +392,32 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
     });
 
     try {
-      const response = await trpcVanilla.readingTracker.trackBook.mutate({
-        source: 'library',
+      const response = await trpcVanilla.readingStates.upsert.mutate({
         libraryId: match.libraryId,
         bookId: match.bookId,
         status: effectiveStatus,
       });
 
-      if (response?.book?.id && response.book.title) {
+      const returnedBook = (
+        response as
+          | {
+              book?: {
+                id: string;
+                title: string;
+                author: string;
+                libraryName?: string;
+              };
+            }
+          | undefined
+      )?.book;
+      if (returnedBook?.id && returnedBook.title) {
         commitBookUpsertDelta(utils, {
           libraryId: match.libraryId,
           book: {
-            ...response.book,
-            readingStatus: response.status ?? effectiveStatus,
+            ...returnedBook,
+            readingStatus: response?.status ?? effectiveStatus,
           },
-          libraryName: response.book.libraryName,
+          libraryName: returnedBook.libraryName,
         });
       } else {
         commitReadingStatusDelta(utils, {

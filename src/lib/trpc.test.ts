@@ -4,6 +4,7 @@ import {
   customFetch,
   getAuthHeaders,
   hasAuthorizationHeader,
+  isBatchGetPostProcedure,
   isBulkCompressedProcedure,
   isIdempotentHttpMethod,
   isPublicTrpcProcedure,
@@ -38,8 +39,6 @@ vi.mock('../stores/authStore', () => ({
 }));
 
 describe('trpc transport & auth header helpers', () => {
-  const originalNativeFetch = window.__BOOKISH_NATIVE_FETCH__;
-
   beforeEach(() => {
     resetLiveAuthGateForTests();
     mockStoreState = {
@@ -49,44 +48,41 @@ describe('trpc transport & auth header helpers', () => {
   });
 
   afterEach(() => {
-    window.__BOOKISH_NATIVE_FETCH__ = originalNativeFetch;
+    vi.restoreAllMocks();
   });
 
-  it('classifies Fast Metadata, Bulk Compressed, and Slow Streaming lane procedures accurately', () => {
-    expect(isSlowLaneProcedure('auth.getPermissions')).toBe(false);
-    expect(isBulkCompressedProcedure('auth.getPermissions')).toBe(false);
-    expect(isSlowLaneProcedure('library.list')).toBe(false);
-    expect(isBulkCompressedProcedure('library.list')).toBe(false);
-    expect(isSlowLaneProcedure('book.updateStatus')).toBe(false);
-    expect(isBulkCompressedProcedure('book.updateStatus')).toBe(false);
-    expect(isSlowLaneProcedure('readingTracker.trackBook')).toBe(false);
+  it('classifies Fast Metadata, Bulk Compressed, BatchGet POST, and Slow Streaming lane procedures accurately', () => {
+    expect(isSlowLaneProcedure('users.getMe')).toBe(false);
+    expect(isBulkCompressedProcedure('users.getMe')).toBe(false);
+    expect(isSlowLaneProcedure('libraries.list')).toBe(false);
+    expect(isBulkCompressedProcedure('libraries.list')).toBe(false);
+    expect(isSlowLaneProcedure('readingStates.upsert')).toBe(false);
+    expect(isBulkCompressedProcedure('readingStates.upsert')).toBe(false);
 
     // Bulk Compressed Lane (gzip/Brotli httpLink, isolated from jsonl streaming)
-    expect(isBulkCompressedProcedure('book.list')).toBe(true);
-    expect(isBulkCompressedProcedure('book.syncChanges')).toBe(true);
-    expect(isBulkCompressedProcedure('book.getConstellationTopology')).toBe(
-      true,
-    );
-    expect(isBulkCompressedProcedure('readingTracker.getShelf')).toBe(true);
-    expect(
-      isBulkCompressedProcedure('readingTracker.getUnreadLibraryBooks'),
-    ).toBe(true);
-    expect(isSlowLaneProcedure('book.list')).toBe(false);
-    expect(isSlowLaneProcedure('readingTracker.getShelf')).toBe(false);
-    expect(isSlowLaneProcedure('readingTracker.getUnreadLibraryBooks')).toBe(
-      false,
-    );
+    expect(isBulkCompressedProcedure('books.list')).toBe(true);
+    expect(isBulkCompressedProcedure('books.sync')).toBe(true);
+    expect(isBulkCompressedProcedure('constellations.get')).toBe(true);
+    expect(isBulkCompressedProcedure('readingStates.list')).toBe(true);
+    expect(isSlowLaneProcedure('books.list')).toBe(false);
+    expect(isSlowLaneProcedure('readingStates.list')).toBe(false);
+
+    // AIP-231 BatchGet POST Lane (methodOverride: 'POST')
+    expect(isBatchGetPostProcedure('books.batchGetDetails')).toBe(true);
+    expect(isBatchGetPostProcedure('books.list')).toBe(false);
+    expect(isSlowLaneProcedure('books.batchGetDetails')).toBe(false);
+    expect(isBulkCompressedProcedure('books.batchGetDetails')).toBe(false);
 
     // Slow AI / Catalog / Enrichment Streaming Lane
-    expect(isSlowLaneProcedure('gemini.getPickOfTheDay')).toBe(true);
-    expect(isSlowLaneProcedure('catalog.searchCatalog')).toBe(true);
-    expect(isSlowLaneProcedure('enrichment.startJob')).toBe(true);
-    expect(isSlowLaneProcedure('readingTracker.getRecommendations')).toBe(true);
-    expect(isSlowLaneProcedure('readingTracker.searchUnified')).toBe(true);
-    expect(isSlowLaneProcedure('book.getBookDetailsChunk')).toBe(true);
-    expect(isSlowLaneProcedure('book.batchUpsert')).toBe(true);
-    expect(isSlowLaneProcedure('book.saveConstellationTopology')).toBe(true);
-    expect(isSlowLaneProcedure('library.renderHero')).toBe(true);
+    expect(isSlowLaneProcedure('catalog.search')).toBe(true);
+    expect(isSlowLaneProcedure('catalog.parseShelfImage')).toBe(true);
+    expect(isSlowLaneProcedure('enrichmentJobs.create')).toBe(true);
+    expect(isSlowLaneProcedure('recommendations.list')).toBe(true);
+    expect(isSlowLaneProcedure('books.batchCreate')).toBe(true);
+    expect(isSlowLaneProcedure('constellations.save')).toBe(true);
+    expect(isSlowLaneProcedure('constellations.generateThemes')).toBe(true);
+    expect(isSlowLaneProcedure('libraries.renderHero')).toBe(true);
+    expect(isSlowLaneProcedure('duplicateClusters.resolve')).toBe(true);
   });
 
   it('returns cached JWT header synchronously without invoking async getIdToken when primed', async () => {
@@ -133,13 +129,12 @@ describe('trpc transport & auth header helpers', () => {
   });
 
   it('blocks unauthenticated /trpc requests before network fetch and rescues late-primed tokens', async () => {
-    const mockNetworkFetch = vi.fn().mockResolvedValue(
+    const mockNetworkFetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({result: {data: {}}}), {
         status: 200,
         headers: {'Content-Type': 'application/json'},
       }),
     );
-    window.__BOOKISH_NATIVE_FETCH__ = mockNetworkFetch;
 
     // 1. Signed-out state: customFetch must abort locally without calling network fetch
     mockStoreState = {
@@ -149,8 +144,11 @@ describe('trpc transport & auth header helpers', () => {
 
     await expect(
       customFetch(
-        '/trpc/readingTracker.getShelf,library.list,readingTracker.getUnreadLibraryBooks?batch=1',
-        {method: 'GET', headers: {}},
+        '/trpc/readingStates.list,libraries.list,books.list?batch=1',
+        {
+          method: 'GET',
+          headers: {},
+        },
       ),
     ).rejects.toThrow(/Authentication session is still initializing/);
     expect(mockNetworkFetch).not.toHaveBeenCalled();
@@ -162,14 +160,13 @@ describe('trpc transport & auth header helpers', () => {
       isOptimisticShell: false,
     };
 
-    const response = await customFetch('/trpc/library.list', {
+    const response = await customFetch('/trpc/libraries.list', {
       method: 'GET',
       headers: {'X-Custom': '1'},
     });
     expect(response.status).toBe(200);
     expect(mockNetworkFetch).toHaveBeenCalledTimes(1);
-    const passedOptions = mockNetworkFetch.mock.calls[0]?.[1] as
-      RequestInit | undefined;
+    const passedOptions = mockNetworkFetch.mock.calls[0]?.[1];
     expect(passedOptions?.headers).toEqual({
       'X-Custom': '1',
       Authorization: 'Bearer rescued-jwt',
@@ -177,25 +174,23 @@ describe('trpc transport & auth header helpers', () => {
   });
 
   it('allows unauthenticated publicProcedure calls without Authorization header and strips internal public marker header', async () => {
-    const mockNetworkFetch = vi.fn().mockResolvedValue(
+    const mockNetworkFetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({result: {data: {ok: true}}}), {
         status: 200,
         headers: {'Content-Type': 'application/json'},
       }),
     );
-    window.__BOOKISH_NATIVE_FETCH__ = mockNetworkFetch;
 
     mockStoreState = {
       user: null,
       isOptimisticShell: false,
     };
 
-    expect(isPublicTrpcProcedure('auth.publicStatus')).toBe(true);
     expect(isPublicTrpcProcedure('public.ping')).toBe(true);
-    expect(isPublicTrpcProcedure('library.list')).toBe(false);
+    expect(isPublicTrpcProcedure('libraries.list')).toBe(false);
 
-    // 1. Registered publicProcedure (`auth.publicStatus`) dispatches cleanly while signed out
-    const publicRes = await customFetch('/trpc/auth.publicStatus', {
+    // 1. Registered `public.*` namespace dispatches cleanly while signed out
+    const publicRes = await customFetch('/trpc/public.ping', {
       method: 'GET',
       headers: {},
     });
@@ -203,13 +198,12 @@ describe('trpc transport & auth header helpers', () => {
     expect(mockNetworkFetch).toHaveBeenCalledTimes(1);
 
     // 2. Explicit internal `x-bookish-public: 1` header allows call and is stripped before hitting network
-    await customFetch('/trpc/auth.customPublic', {
+    await customFetch('/trpc/users.customPublic', {
       method: 'GET',
       headers: {'x-bookish-public': '1', 'X-Trace': 'abc'},
     });
     expect(mockNetworkFetch).toHaveBeenCalledTimes(2);
-    const secondOpts = mockNetworkFetch.mock.calls[1]?.[1] as
-      RequestInit | undefined;
+    const secondOpts = mockNetworkFetch.mock.calls[1]?.[1];
     expect(secondOpts?.headers).toEqual({'X-Trace': 'abc'});
   });
 
@@ -233,7 +227,7 @@ describe('trpc transport & auth header helpers', () => {
       retryDelaysMs: [0, 0],
       warmupRetryDelaysMs: [0, 0],
     });
-    const res404 = await fastFetch404('/trpc/library.get', {method: 'GET'});
+    const res404 = await fastFetch404('/trpc/libraries.get', {method: 'GET'});
     expect(res404.status).toBe(404);
     expect(fetch404).toHaveBeenCalledTimes(1);
 
@@ -250,7 +244,7 @@ describe('trpc transport & auth header helpers', () => {
       retryDelaysMs: [0, 0],
       warmupRetryDelaysMs: [0, 0],
     });
-    const resPost503 = await fastFetchPost503('/trpc/book.create', {
+    const resPost503 = await fastFetchPost503('/trpc/books.batchCreate', {
       method: 'POST',
     });
     expect(resPost503.status).toBe(503);
@@ -272,7 +266,7 @@ describe('trpc transport & auth header helpers', () => {
       retryDelaysMs: [0, 0],
       warmupRetryDelaysMs: [0, 0],
     });
-    const resPostHtml = await fastFetchPostHtml('/trpc/library.create', {
+    const resPostHtml = await fastFetchPostHtml('/trpc/libraries.create', {
       method: 'POST',
     });
     expect(resPostHtml.status).toBe(503);
@@ -292,7 +286,7 @@ describe('trpc transport & auth header helpers', () => {
       warmupRetryDelaysMs: [0, 0],
     });
     await expect(
-      fastFetchPostErr('/trpc/book.delete', {method: 'POST'}),
+      fastFetchPostErr('/trpc/books.batchDelete', {method: 'POST'}),
     ).rejects.toThrow('Failed fetch');
     expect(fetchPostErr).toHaveBeenCalledTimes(1);
 
@@ -317,7 +311,7 @@ describe('trpc transport & auth header helpers', () => {
       retryDelaysMs: [0, 0],
       warmupRetryDelaysMs: [0, 0],
     });
-    const recoveredRes = await fastFetchGet('/trpc/library.list', {
+    const recoveredRes = await fastFetchGet('/trpc/libraries.list', {
       method: 'GET',
     });
     expect(recoveredRes.status).toBe(200);

@@ -3,6 +3,7 @@ import {Suspense, lazy, useEffect, useRef, useState} from 'react';
 import {Loader2, Sparkles} from 'lucide-react';
 import {toast} from 'sonner';
 import {BookDetailsContentSkeleton} from '../../components/book/LibrarySkeletons';
+import {EditorialProseSkeleton} from './BookDetailsInlineSkeletons';
 import {
   BookEnrichmentIndicator,
   EnrichmentStatusCard,
@@ -78,6 +79,8 @@ export function BookContent({
     libraryName,
     reviews,
     isLoading,
+    isFetchingDetails,
+    isLoadingReviews,
     canEdit,
     deleteBook,
     updateReadingStatus,
@@ -172,12 +175,29 @@ export function BookContent({
     );
   }
 
+  const isStreamingSynopsis = Boolean(
+    !book.synopsis &&
+    isFetchingDetails &&
+    book.bookDetailsMetadata?.hasSynopsis !== false &&
+    book.enrichmentStatus?.synopsis !== 'unsupported',
+  );
+  const isStreamingAuthorBio = Boolean(
+    !book.authorBio &&
+    isFetchingDetails &&
+    book.author &&
+    book.author !== 'Unknown Author' &&
+    book.bookDetailsMetadata?.hasAuthorBio !== false &&
+    book.enrichmentStatus?.authorBio !== 'unsupported',
+  );
+
   const isMissingSynopsis = Boolean(
+    !isStreamingSynopsis &&
     !book.synopsis &&
     !book.bookDetailsMetadata?.hasSynopsis &&
     book.enrichmentStatus?.synopsis !== 'unsupported',
   );
   const isMissingAuthorBio = Boolean(
+    !isStreamingAuthorBio &&
     !book.authorBio &&
     !book.bookDetailsMetadata?.hasAuthorBio &&
     book.author &&
@@ -321,6 +341,7 @@ export function BookContent({
                 </h3>
 
                 {!book.synopsis &&
+                  !isStreamingSynopsis &&
                   canEdit &&
                   (isBookEnrichmentLocked && !isEnrichingSynopsis ? (
                     <BookEnrichmentIndicator
@@ -391,6 +412,11 @@ export function BookContent({
                       <LazyMarkdown>{book.synopsis}</LazyMarkdown>
                     </div>
                   </ExpandableProse>
+                ) : isStreamingSynopsis ? (
+                  <EditorialProseSkeleton
+                    lines={4}
+                    testId="book-synopsis-skeleton"
+                  />
                 ) : isEnrichingSynopsis ||
                   book.enrichmentStatus?.synopsis === 'in_progress' ? (
                   <div className="flex items-center gap-2 text-on-surface-variant font-sans text-sm">
@@ -418,6 +444,7 @@ export function BookContent({
               canEdit={canEdit}
               hasAiPlan={hasAiPlan}
               isOnline={isOnline}
+              isFetchingDetails={isFetchingDetails}
               isEnrichingBio={isEnrichingBio}
               isBookEnrichmentLocked={isBookEnrichmentLocked}
               onTriggerBioEnrichment={() => {
@@ -445,6 +472,7 @@ export function BookContent({
                   libraryId={libraryId}
                   book={book}
                   reviews={reviews}
+                  isLoading={isLoadingReviews}
                   addReview={addReview}
                   composerTriggerCount={composerTriggerCount}
                 />

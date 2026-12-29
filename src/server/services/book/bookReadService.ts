@@ -2,6 +2,7 @@ import * as firestoreAdmin from 'firebase-admin/firestore';
 import {getAdminDb} from '../firebaseAdmin';
 import {TRPCError} from '@trpc/server';
 import {libraryMetadataCache, verifyLibraryAccess} from '../library';
+import {userBootstrapCache} from '../userBootstrapCache';
 import type {
   Book,
   BookDetailsPayload,
@@ -666,7 +667,11 @@ export async function listBooks(
     await Promise.all([
       query.get(),
       countAggregatePromise,
-      fetchUserReadingStatesProjection(db, userId),
+      userId
+        ? userBootstrapCache.getOrLoadReadingStatesOverlayMap(userId, () =>
+            fetchUserReadingStatesProjection(db, userId),
+          )
+        : fetchUserReadingStatesProjection(db, userId),
     ]);
 
   let rawDocs = snapshot.docs;

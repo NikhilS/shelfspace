@@ -109,7 +109,7 @@ export function LibraryOverview({
         bookHint,
       });
       try {
-        const response = await trpcVanilla.book.updateStatus.mutate({
+        const response = await trpcVanilla.readingStates.upsert.mutate({
           libraryId: targetLibraryId,
           bookId,
           status: nextStatus,
@@ -397,16 +397,7 @@ export function LibraryOverview({
         )
       ) : (
         <div className="space-y-9 sm:space-y-10">
-          {/* 1. Shelf Reading Ledger & Progress Bar */}
-          {user && (
-            <ShelfReadingProgressCard
-              books={books}
-              libraryId={library.id}
-              onSelectStatus={handleSelectStatus}
-            />
-          )}
-
-          {/* 2. Active Nightstand (when reading from this shelf) + Waiting on This Shelf Spotlight */}
+          {/* 1. Active Nightstand (when reading from this shelf) + Waiting on This Shelf Spotlight + Shelf Reading Ledger */}
           <section aria-label="Shelf reading pulse and spotlight">
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -423,41 +414,52 @@ export function LibraryOverview({
               </div>
             </div>
 
-            {readingBooks.length > 0 ? (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-stretch">
-                <div className="lg:col-span-6 flex flex-col">
-                  <CurrentlyReadingCard
-                    readingBooks={readingBooks}
-                    defaultLibrary={{id: library.id, name: library.name}}
-                    showLibraryProvenance={false}
-                    onStatusChange={handleReadingStatusChange}
-                    onOpenReadingLists={() => handleSelectStatus('reading')}
-                    fromPath={location.pathname + location.search}
-                  />
+            <div className="space-y-5 sm:space-y-6">
+              {readingBooks.length > 0 ? (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-stretch">
+                  <div className="lg:col-span-6 flex flex-col">
+                    <CurrentlyReadingCard
+                      readingBooks={readingBooks}
+                      defaultLibrary={{id: library.id, name: library.name}}
+                      showLibraryProvenance={false}
+                      onStatusChange={handleReadingStatusChange}
+                      onOpenReadingLists={() => handleSelectStatus('reading')}
+                      fromPath={location.pathname + location.search}
+                    />
+                  </div>
+                  <div className="lg:col-span-6 flex flex-col">
+                    <ShelfUnreadSpotlightCard
+                      books={books}
+                      libraryId={library.id}
+                      libraryName={library.name}
+                      orderedBookIds={orderedBookIds}
+                      onStatusChange={
+                        user ? handleReadingStatusChange : undefined
+                      }
+                      onSelectAuthor={handleSelectAuthor}
+                    />
+                  </div>
                 </div>
-                <div className="lg:col-span-6 flex flex-col">
-                  <ShelfUnreadSpotlightCard
-                    books={books}
-                    libraryId={library.id}
-                    libraryName={library.name}
-                    orderedBookIds={orderedBookIds}
-                    onStatusChange={
-                      user ? handleReadingStatusChange : undefined
-                    }
-                    onSelectAuthor={handleSelectAuthor}
-                  />
-                </div>
-              </div>
-            ) : (
-              <ShelfUnreadSpotlightCard
-                books={books}
-                libraryId={library.id}
-                libraryName={library.name}
-                orderedBookIds={orderedBookIds}
-                onStatusChange={user ? handleReadingStatusChange : undefined}
-                onSelectAuthor={handleSelectAuthor}
-              />
-            )}
+              ) : (
+                <ShelfUnreadSpotlightCard
+                  books={books}
+                  libraryId={library.id}
+                  libraryName={library.name}
+                  orderedBookIds={orderedBookIds}
+                  onStatusChange={user ? handleReadingStatusChange : undefined}
+                  onSelectAuthor={handleSelectAuthor}
+                />
+              )}
+
+              {/* 2. Shelf Reading Ledger & Progress Bar */}
+              {user && (
+                <ShelfReadingProgressCard
+                  books={books}
+                  libraryId={library.id}
+                  onSelectStatus={handleSelectStatus}
+                />
+              )}
+            </div>
           </section>
 
           {/* 3. Shelf Signature Grid: Books by Genre (6 cols) + Most-Collected Authors (6 cols) */}

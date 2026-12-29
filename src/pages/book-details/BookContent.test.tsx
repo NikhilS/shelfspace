@@ -5,8 +5,12 @@ import {enrichmentLiveStore} from '../../stores/enrichmentLiveStore';
 import type {Book} from '../../types';
 import {BookContent} from './BookContent';
 
-const mockEnrichmentTriggerMutate =
-  vi.fn<(...args: unknown[]) => Promise<{processedCount: number}>>();
+const mockEnrichmentTriggerMutate = vi.fn<
+  (...args: unknown[]) => Promise<{
+    mode: 'completed';
+    result: {processedCount: number};
+  }>
+>();
 const mockUseBook =
   vi.fn<
     (
@@ -38,34 +42,29 @@ vi.mock('../../stores/authStore', () => ({
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         get: {invalidate: vi.fn(), setData: vi.fn()},
         list: {invalidate: vi.fn(), setData: vi.fn()},
       },
-      readingTracker: {
-        getShelf: {setData: vi.fn(), invalidate: vi.fn()},
-        getUnreadLibraryBooks: {setData: vi.fn(), invalidate: vi.fn()},
+      readingStates: {
+        list: {setData: vi.fn(), invalidate: vi.fn()},
       },
-      library: {
-        get: {setData: vi.fn(), invalidate: vi.fn()},
+      libraries: {
+        get: {setData: vi.fn(), invalidate: vi.fn(), getData: vi.fn()},
         list: {setData: vi.fn(), invalidate: vi.fn()},
       },
     }),
-    gemini: {
-      generateBookInsights: {
-        useMutation: () => ({
-          mutateAsync: vi.fn().mockResolvedValue('Literary notes...'),
-        }),
-      },
-    },
   },
   trpcVanilla: {
-    enrichment: {
-      trigger: {
+    enrichmentJobs: {
+      create: {
         mutate: (...args: unknown[]) => mockEnrichmentTriggerMutate(...args),
       },
+      get: {
+        query: vi.fn().mockResolvedValue(null),
+      },
     },
-    book: {
+    books: {
       get: {
         query: vi.fn().mockResolvedValue(null),
       },
@@ -134,7 +133,10 @@ describe('BookContent (Exhibition Monograph + Zero Mount Writes)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     enrichmentLiveStore.resetForTesting();
-    mockEnrichmentTriggerMutate.mockResolvedValue({processedCount: 1});
+    mockEnrichmentTriggerMutate.mockResolvedValue({
+      mode: 'completed',
+      result: {processedCount: 1},
+    });
     mockUseBook.mockImplementation(
       (_libId: string, _bookId: string, passedCanEdit: boolean) => ({
         book: missingDetailsBook,
@@ -180,6 +182,7 @@ describe('BookContent (Exhibition Monograph + Zero Mount Writes)', () => {
       libraryId: 'lib-1',
       enrichmentTypes: ['synopsis', 'authorBio'],
       bookIds: ['b-1'],
+      wait: true,
     });
   });
 

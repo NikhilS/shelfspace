@@ -8,8 +8,8 @@ const {mockExtractCsvMutateAsync} = vi.hoisted(() => ({
 
 vi.mock('../../lib/trpc', () => ({
   trpc: {
-    gemini: {
-      extractBooksFromCsv: {
+    catalog: {
+      parseCsv: {
         useMutation: () => ({
           mutateAsync: mockExtractCsvMutateAsync,
           isPending: false,
@@ -19,8 +19,8 @@ vi.mock('../../lib/trpc', () => ({
   },
   trpcVanilla: {
     catalog: {
-      searchByIsbn: {
-        mutate: vi.fn().mockResolvedValue(null),
+      search: {
+        query: vi.fn().mockResolvedValue({books: []}),
       },
     },
   },

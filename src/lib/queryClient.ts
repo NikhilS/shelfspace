@@ -3,15 +3,20 @@ import {readAuthShellSnapshot} from './authTokenCache';
 import {
   attachShardedQueryPersistence,
   clearPersistedQueryShards,
+  extractProcedureAndInput,
+  markClientHasPassiveEntityIndexer,
 } from './idbQueryShardPersister';
-import {useEntityCacheStore} from '../stores/entityCacheStore';
+import {
+  syncEntityIndexFromQueryData,
+  useEntityCacheStore,
+} from '../stores/entityCacheStore';
 import {
   emitDiagnosticsEvent,
   isDiagnosticsSinkActive,
   recordIdbHydrationState,
 } from './diagnosticsSink';
 
-export const QUERY_CACHE_BUSTER = 'v3.0.0';
+export const QUERY_CACHE_BUSTER = 'v4.0.0';
 const SEVEN_DAYS_MS = 1000 * 60 * 60 * 24 * 7;
 
 const TRPC_CODE_TO_HTTP_STATUS: Record<string, number> = {
@@ -98,8 +103,41 @@ export function shouldRetryQuery(
   return false;
 }
 
+export function attachPassiveEntityCacheIndexer(
+  client: QueryClient,
+): () => void {
+  markClientHasPassiveEntityIndexer(client);
+  return client.getQueryCache().subscribe(event => {
+    if (
+      event.type !== 'updated' ||
+      !event.query ||
+      event.query.state.status !== 'success' ||
+      event.action.type !== 'success' ||
+      event.query.state.data === undefined
+    ) {
+      return;
+    }
+    const rawKey: unknown = event.query.queryKey;
+    if (!Array.isArray(rawKey)) {
+      return;
+    }
+    const {procedure, input} = extractProcedureAndInput(
+      rawKey as readonly unknown[],
+    );
+    if (!procedure) {
+      return;
+    }
+    syncEntityIndexFromQueryData(
+      useEntityCacheStore.getState(),
+      procedure,
+      input,
+      event.query.state.data,
+    );
+  });
+}
+
 export function createAppQueryClient(): QueryClient {
-  return new QueryClient({
+  const client = new QueryClient({
     defaultOptions: {
       queries: {
         staleTime: 1000 * 60 * 5, // 5 minutes fresh
@@ -114,6 +152,8 @@ export function createAppQueryClient(): QueryClient {
       },
     },
   });
+  attachPassiveEntityCacheIndexer(client);
+  return client;
 }
 
 export const queryClient = createAppQueryClient();
@@ -137,9 +177,33 @@ export function getActivePersistenceUid(): string {
   return 'anon';
 }
 
+const clientCacheResetHandlers = new Set<(uid?: string) => void>();
+
+/**
+ * Registers a module-level ephemeral cache teardown callback (e.g., navigation
+ * warmth sets, warm-sync timestamps, adjacent detail preloader keys) so all
+ * session state clears atomically on logout, account switch, or hard cache reset
+ * without pulling lazy route chunks into the root entry bundle.
+ */
+export function registerClientCacheResetHandler(
+  handler: (uid?: string) => void,
+): () => void {
+  clientCacheResetHandlers.add(handler);
+  return () => {
+    clientCacheResetHandlers.delete(handler);
+  };
+}
+
 export async function resetClientQueryCaches(uid?: string): Promise<void> {
   queryClient.clear();
   useEntityCacheStore.getState().clearAllEntities();
+  for (const handler of clientCacheResetHandlers) {
+    try {
+      handler(uid);
+    } catch {
+      // Ignore individual teardown callback errors
+    }
+  }
   await clearPersistedQueryShards(uid);
   recordIdbHydrationState({
     uid: uid || 'anon',
@@ -186,7 +250,7 @@ if (typeof window !== 'undefined') {
     const keyLabel = formatQueryKeyLabel(
       Array.isArray(rawQueryKey) ? (rawQueryKey as readonly unknown[]) : [],
     );
-    if (keyLabel.includes('debugTelemetry')) {
+    if (keyLabel === 'diagnostics.getTelemetry') {
       return;
     }
 

@@ -630,7 +630,10 @@ describe('RecommendationService', () => {
       ).toBeDefined();
 
       // Clear L1 cache to verify Firestore L2 cache hit works with 0 new AI/embedding calls
+      // AND skips scanning unread library books via getUnreadLibraryBooks!
       clearRecommendationCacheForTests();
+      const unreadCallsBeforeCacheHit = vi.mocked(getUnreadLibraryBooks).mock
+        .calls.length;
       const second = await RecommendationService.getRecommendationsForUser(
         'u-cache',
         'reader@example.com',
@@ -643,6 +646,9 @@ describe('RecommendationService', () => {
         },
       );
       expect(second.items).toEqual(first.items);
+      expect(vi.mocked(getUnreadLibraryBooks)).toHaveBeenCalledTimes(
+        unreadCallsBeforeCacheHit,
+      );
       expect(fetchBookEmbeddingsMap).toHaveBeenCalledTimes(1);
       expect(
         geminiRecommendations.generateStructuredTasteRecommendations,

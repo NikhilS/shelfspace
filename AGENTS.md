@@ -10,7 +10,7 @@ This file is the concise quick-reference for AI coding agents and human contribu
 
 1. **Zero Client Firestore SDK:** Browser bundles must never import `firebase/firestore` or `@firebase/firestore`. All data flows through the tRPC v11 gateway (`src/server/trpc/routers/index.ts`) backed by `firebase-admin/firestore`. Keep `firestore.rules` permanently sealed (`allow read, write: if false;`).
 2. **Strict 4-Project TypeScript Isolation:** `tsconfig.app.json` (browser DOM), `tsconfig.server.json` (Node server + `scripts/build/`), `tsconfig.worker.json` (WebWorker), and `tsconfig.json` (root). Browser code must never import from `src/server/**` (except `import type {AppRouter}` in `src/lib/trpc.ts`) or `firebase-admin`. `src/constants/**` must remain isomorphic with zero React/UI imports.
-3. **100% Typed Firestore Converters:** Every Firestore read and write across all 20 schemas in `STORED_DOCUMENT_SCHEMAS` (`src/schemas/schemaCompliance.ts`) must pass through a typed `*Converter` (`validateFirestoreReadPayload` / `validateFirestoreWritePayload`). Never cast raw `.data() as ...`.
+3. **100% Typed Firestore Converters:** Every Firestore read and write across all 19 schemas in `STORED_DOCUMENT_SCHEMAS` (`src/schemas/schemaCompliance.ts`) must pass through a typed `*Converter` (`validateFirestoreReadPayload` / `validateFirestoreWritePayload`). Never cast raw `.data() as ...`.
 4. **Banner-First Read-Only Mounts:** Views (`BookDetailsView`, `TimelineView`, `WorldMapView`, `ConstellationView`, `LibraryOverview`, `ShelfCareView`) must never auto-fire enrichment mutations on mount. Render an `<InlineNoticeBanner>` and start jobs only on explicit user action.
 5. **Zero-Cost Diagnostics:** Feature pages, components, and hooks must never import `src/debug/**` or `src/lib/diagnosticsSink.ts`. Diagnostics flow exclusively through the 4 architectural choke points.
 6. **Server Structured Logging:** Never call `console.*` in `server.ts` or `src/server/**` (enforced by ESLint `no-console: 'error'`). Always use Pino `serverLogger` (`src/server/logging/logger.ts`).
@@ -33,11 +33,11 @@ Enforced automatically by `eslint.config.cjs` (`--max-warnings=0`) and `src/serv
   - Overlays and dialogs use `*Dialog.tsx` — never `*Modal*`.
   - UI primitives in `src/components/ui/` are `kebab-case.tsx` and use React 19 `export function` accepting `ref` directly (never `React.forwardRef` or `React.ElementRef`).
   - `src/hooks/` contains strictly `use*.ts(x)` hooks. Browser lifecycle listeners live in `src/lib/` (no standalone client services directory).
-  - tRPC routers in `src/server/trpc/routers/` map 1-to-1 to `appRouter` keys (`<key>.ts`, `export const <key>Router`, `<key>.test.ts`) with zero `*Api` suffixes.
+  - tRPC routers in `src/server/trpc/routers/` follow Google AIP plural resource naming and map 1-to-1 to `appRouter` keys (`16` plural routers, `63` procedures: `<key>.ts`, `export const <key>Router`, `<key>.test.ts`) with zero `*Api` or AI-vendor (`gemini`) suffixes.
 - **Design Tokens & Boot Globals:**
   - Display headings use `--font-display` / `font-display` (`Plus Jakarta Sans`) — never `--font-serif` / `font-serif` and never introduce serif fonts (except `Playfair Display` italic strictly on `--font-brand`).
   - Never use raw Tailwind palette classes (`bg-red-500`) or hardcoded `#hex` colors in non-illustration `.tsx` files; use semantic tokens from `src/theme.css` and `src/lib/archivalPalette.ts`.
-  - Internal browser boot globals follow `window.__BOOKISH_*__` (`__BOOKISH_BOOT_START__`, `__BOOKISH_BOOTED__`, `__BOOKISH_EARLY_ERRORS__`, `__BOOKISH_HARD_RESET__`, `__BOOKISH_REPORT_LOG__`, `__BOOKISH_NATIVE_FETCH__`, `__BOOKISH_PUBLIC_CONFIG__`, `__BOOKISH_BUILD_INFO__`).
+  - Internal browser boot globals follow `window.__BOOKISH_*__` (`__BOOKISH_BOOT_START__`, `__BOOKISH_BOOTED__`, `__BOOKISH_EARLY_ERRORS__`, `__BOOKISH_HARD_RESET__`, `__BOOKISH_REPORT_LOG__`, `__BOOKISH_PUBLIC_CONFIG__`, `__BOOKISH_BUILD_INFO__`).
 
 ---
 
@@ -47,21 +47,22 @@ Use these canonical terms consistently across routes, filenames, routers, schema
 
 | User-Facing Concept | Route | Page & Folder | tRPC Router | Server Service Package | Schema File |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Reading Room** | `/` | `src/pages/ReadingRoomView.tsx` · `src/pages/reading-room/` | `readingTracker` | `src/server/services/reading-tracker/` | `src/schemas/readingState.ts` |
-| **Library / Shelf** | `/library/:id` | `src/pages/LibraryView.tsx` · `src/pages/library/` | `library` | `src/server/services/library/` | `src/schemas/library.ts` |
-| **Book Details** | `/library/:libraryId/book/:bookId` | `src/pages/BookDetailsView.tsx` · `src/pages/book-details/` | `book` | `src/server/services/book/` | `src/schemas/book.ts` |
-| **Shelf Care** | `/library/:id/shelf-care` *(legacy redirect from `spruce-up`)* | `src/pages/ShelfCareView.tsx` · `src/pages/shelf-care/` | `enrichment`, `library` | `src/server/services/deduplication/` · `src/server/services/library/libraryShelfCareService.ts` · `src/server/services/enrichment-job-coordinator/` · `src/server/services/metadata/` | `src/schemas/enrichmentJob.ts` · `src/schemas/deduplication.ts` |
-| **External Catalog Search** | — | — | `catalog` | `src/server/services/catalog/` | `src/schemas/book.ts` |
-| **Staging Queue** | `/library/:id/staging` | `src/pages/StagingView.tsx` · `src/pages/staging/` | `staging` | `src/server/services/staging/` | `src/schemas/staging.ts` |
+| **Reading Room** | `/` | `src/pages/ReadingRoomView.tsx` · `src/pages/reading-room/` | `readingStates`, `recommendations`, `books` (`libraryId: '-'`) | `src/server/services/reading-tracker/` · `src/server/services/recommendations/` | `src/schemas/readingState.ts` · `src/schemas/recommendation.ts` |
+| **Library / Shelf** | `/library/:id` | `src/pages/LibraryView.tsx` · `src/pages/library/` | `libraries`, `collaborators` | `src/server/services/library/` | `src/schemas/library.ts` |
+| **Book Details & Reviews** | `/library/:libraryId/book/:bookId` | `src/pages/BookDetailsView.tsx` · `src/pages/book-details/` | `books`, `reviews` *(+ `POST /api/internal/books:streamInsights`)* | `src/server/services/book/` | `src/schemas/book.ts` |
+| **Shelf Care** | `/library/:id/shelf-care` *(legacy redirect from `spruce-up`)* | `src/pages/ShelfCareView.tsx` · `src/pages/shelf-care/` | `enrichmentJobs`, `duplicateClusters`, `libraries` | `src/server/services/deduplication/` · `src/server/services/library/libraryShelfCareService.ts` · `src/server/services/enrichment-job-coordinator/` · `src/server/services/metadata/` | `src/schemas/enrichmentJob.ts` · `src/schemas/deduplication.ts` |
+| **External Catalog & Imports** | — | `src/components/import/` | `catalog` | `src/server/services/catalog/` · `src/server/services/gemini/` | `src/schemas/book.ts` |
+| **Staging Queue** | `/library/:id/staging` | `src/pages/StagingView.tsx` · `src/pages/staging/` | `stagedBooks` | `src/server/services/staging/` | `src/schemas/staging.ts` |
 | **Literary World Map** | `/library/:id/map`, `/reading/map` | `src/pages/WorldMapView.tsx` · `src/pages/world-map/` | — | `src/server/services/geolocation.ts` | `src/schemas/geolocation.ts` |
 | **Historical Timeline** | `/library/:id/timeline`, `/reading/timeline` | `src/pages/TimelineView.tsx` · `src/pages/timeline/` | — | — | `src/schemas/book.ts` |
-| **Thematic Constellations** | `/library/:id/constellation`, `/reading/constellation` | `src/pages/ConstellationView.tsx` · `src/pages/constellation/` | `book` | `src/server/services/book/constellationTopologyService.ts` | `src/schemas/constellation.ts` |
-| **Unread Triage** | `/library/:id/swipe` | `src/pages/ReadSwipeView.tsx` · `src/pages/read-swipe/` | `book` | `src/server/services/book/` | `src/schemas/book.ts` |
-| **Developer Portal / OAuth** | `/developers`, `/oauth/authorize` | `src/pages/DevelopersView.tsx` · `src/pages/OauthAuthorizeView.tsx` | `oauth` | `src/server/services/oauth/` | `src/schemas/oauth.ts` |
-| **Admin Dashboard** | `/admin` | `src/pages/AdminView.tsx` | `auth`, `user` | `src/server/auth/` · `src/server/services/userService.ts` | `src/schemas/waitlist.ts` · `src/schemas/user.ts` |
+| **Thematic Constellations** | `/library/:id/constellation`, `/reading/constellation` | `src/pages/ConstellationView.tsx` · `src/pages/constellation/` | `constellations` | `src/server/services/book/constellationTopologyService.ts` | `src/schemas/constellation.ts` |
+| **Unread Triage** | `/library/:id/swipe` | `src/pages/ReadSwipeView.tsx` · `src/pages/read-swipe/` | `readingStates`, `books` | `src/server/services/book/` | `src/schemas/readingState.ts` · `src/schemas/book.ts` |
+| **Developer Portal / OAuth** | `/developers`, `/oauth/authorize` | `src/pages/DevelopersView.tsx` · `src/pages/OauthAuthorizeView.tsx` | `oauthClients` *(+ `/api/v1/*` AIP REST)* | `src/server/services/oauth/` | `src/schemas/oauth.ts` · `src/schemas/aip.ts` |
+| **Admin Dashboard & Telemetry** | `/admin` | `src/pages/AdminView.tsx` | `allowlist`, `waitlist`, `oauthClients`, `diagnostics` | `src/server/auth/` · `src/server/services/telemetry/` | `src/schemas/waitlist.ts` · `src/schemas/oauth.ts` |
+| **Current User Session** | — | `src/hooks/useAppPermissions.ts` | `users` (`getMe`, `updateMe`) | `src/server/services/userService.ts` · `src/server/services/userBootstrapCache.ts` | `src/schemas/user.ts` |
 | **Curator Lens Enhancer** | *(Book Cover Studio)* | `src/lib/coverEnhancer.ts` | — | — | — |
 | **Book Multi-Selection Store** | — | `src/stores/bookSelectionStore.ts` | — | — | — |
-| **Waitlist / Login** | `/login` *(+ access gate)* | `src/pages/LoginView.tsx` · `src/pages/WaitlistView.tsx` | `auth` | `src/server/auth/` | `src/schemas/waitlist.ts` |
+| **Waitlist / Login** | `/login` *(+ access gate)* | `src/pages/LoginView.tsx` · `src/pages/WaitlistView.tsx` | `waitlist`, `users` | `src/server/auth/` | `src/schemas/waitlist.ts` |
 
 ---
 

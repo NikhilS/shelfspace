@@ -14,6 +14,7 @@ import {
   useEntityCacheStore,
 } from '../stores/entityCacheStore';
 import {useAuth} from '../stores/authStore';
+import {registerClientCacheResetHandler} from '../lib/queryClient';
 
 export interface UseLibraryDataResult {
   library: Library | null;
@@ -30,7 +31,7 @@ export interface UseLibraryDataResult {
 }
 
 type CachedBookRecord = NonNullable<
-  Awaited<ReturnType<typeof trpcVanilla.book.list.query>>
+  Awaited<ReturnType<typeof trpcVanilla.books.list.query>>
 >['books'][number];
 
 interface InFlightDrainResult {
@@ -47,6 +48,10 @@ export function resetWarmSyncStateForTests(): void {
   activeWarmSyncs.clear();
   lastWarmSyncAtByLibrary.clear();
 }
+
+registerClientCacheResetHandler(() => {
+  resetWarmSyncStateForTests();
+});
 
 function computeHighWaterUpdatedAtMs(books: Book[]): number {
   let maxMs = 0;
@@ -86,16 +91,16 @@ export function useLibraryData(
     if (fromEntityStore) {
       return fromEntityStore;
     }
-    if (!currentUtils?.library) {
+    if (!currentUtils?.libraries) {
       return undefined;
     }
-    const getFn = currentUtils.library.get?.getData;
+    const getFn = currentUtils.libraries.get?.getData;
     const fromGet = getFn?.({libraryId});
     if (fromGet) {
       return fromGet;
     }
 
-    const listFn = currentUtils.library.list?.getData;
+    const listFn = currentUtils.libraries.list?.getData;
     const rawOwned = listFn?.({scopes: ['owned', 'shared']})?.libraries;
     const ownedShared = rawOwned as Library[] | undefined;
     const fromOwnedShared = ownedShared?.find(l => l.id === libraryId);
@@ -115,7 +120,7 @@ export function useLibraryData(
   }, [libraryId, userId]);
 
   // 1. Declarative Library Query
-  const libraryQuery = trpc.library.get.useQuery(
+  const libraryQuery = trpc.libraries.get.useQuery(
     {libraryId: libraryId || ''},
     {
       enabled: isEnabled,
@@ -127,14 +132,14 @@ export function useLibraryData(
 
   const hasWarmBookListCache = Boolean(
     libraryId &&
-    (utilsRef.current?.book?.list?.getData?.({libraryId}) ||
+    (utilsRef.current?.books?.list?.getData?.({libraryId}) ||
       (useEntityCacheStore.getState().bookIdsByLibrary[libraryId]?.length ??
         0) > 0),
   );
 
   // 2. Declarative Books Collection Query (First 1,000 books for instant first paint;
-  // warm caches stay fresh for 60m and reconcile deltas via lightweight book.syncChanges)
-  const booksQuery = trpc.book.list.useQuery(
+  // warm caches stay fresh for 60m and reconcile deltas via lightweight books.sync)
+  const booksQuery = trpc.books.list.useQuery(
     {libraryId: libraryId || ''},
     {
       enabled: isEnabled,
@@ -189,11 +194,11 @@ export function useLibraryData(
       raw &&
       typeof raw === 'object' &&
       !Array.isArray(raw) &&
-      'nextCursor' in raw &&
-      typeof (raw as {nextCursor?: unknown}).nextCursor === 'string' &&
-      (raw as {nextCursor: string}).nextCursor.length > 0
+      'nextPageToken' in raw &&
+      typeof (raw as {nextPageToken?: unknown}).nextPageToken === 'string' &&
+      (raw as {nextPageToken: string}).nextPageToken.length > 0
     ) {
-      return (raw as {nextCursor: string}).nextCursor;
+      return (raw as {nextPageToken: string}).nextPageToken;
     }
     return undefined;
   }, [booksQuery.data]);
@@ -255,11 +260,11 @@ export function useLibraryData(
           });
       }
       const currentUtils = utilsRef.current;
-      if (!currentUtils?.book?.list?.setData) {
+      if (!currentUtils?.books?.list?.setData) {
         return;
       }
       let finalMergedLength = 0;
-      currentUtils.book.list.setData({libraryId: targetLibId}, old => {
+      currentUtils.books.list.setData({libraryId: targetLibId}, old => {
         if (!old || !Array.isArray(old.books)) {
           return old;
         }
@@ -282,7 +287,7 @@ export function useLibraryData(
         return {
           ...old,
           books: merged,
-          nextCursor,
+          nextPageToken: nextCursor,
           totalCount: latestTotalCount ?? merged.length,
         };
       });
@@ -290,9 +295,9 @@ export function useLibraryData(
       if (
         !nextCursor &&
         finalMergedLength > 0 &&
-        currentUtils.library?.get?.setData
+        currentUtils.libraries?.get?.setData
       ) {
-        currentUtils.library.get.setData({libraryId: targetLibId}, oldLib => {
+        currentUtils.libraries.get.setData({libraryId: targetLibId}, oldLib => {
           if (!oldLib) {
             return oldLib;
           }
@@ -314,10 +319,10 @@ export function useLibraryData(
 
         while (currentCursor && !visitedCursors.has(currentCursor)) {
           visitedCursors.add(currentCursor);
-          const page = await trpcVanilla.book.list.query({
+          const page = await trpcVanilla.books.list.query({
             libraryId,
-            cursor: currentCursor,
-            limit: 1000,
+            pageToken: currentCursor,
+            pageSize: 1000,
           });
 
           if (!page) {
@@ -334,8 +339,8 @@ export function useLibraryData(
           } else {
             accumulatedExtra.push(...pageBooks);
             currentCursor =
-              page.nextCursor && page.nextCursor !== currentCursor
-                ? page.nextCursor
+              page.nextPageToken && page.nextPageToken !== currentCursor
+                ? page.nextPageToken
                 : undefined;
           }
 
@@ -442,7 +447,7 @@ export function useLibraryData(
       if (!sharedSync) {
         sharedSync = (async () => {
           try {
-            const syncQueryFn = trpcVanilla.book?.syncChanges?.query;
+            const syncQueryFn = trpcVanilla.books?.sync?.query;
             if (!syncQueryFn) {
               if (
                 options?.bypassCooldown &&

@@ -89,10 +89,10 @@ describe('securityGateway — Rate Limiting, Security Headers & Log Sanitization
   describe('Query Token Redaction, Log Sanitization & SSE Concurrency (SEC-07, SEC-09, SEC-14)', () => {
     it('redacts sensitive token/key query parameters from logged URLs', () => {
       const rawUrl =
-        '/api/enrichment/stream?libraryId=lib_123&token=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.secret';
+        '/api/internal/libraries/lib_123/enrichmentJobs:stream?token=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.secret';
       const redacted = redactUrlForLog(rawUrl);
       expect(redacted).toBe(
-        '/api/enrichment/stream?libraryId=lib_123&token=[REDACTED]',
+        '/api/internal/libraries/lib_123/enrichmentJobs:stream?token=[REDACTED]',
       );
       expect(redacted).not.toContain('eyJhbGci');
     });

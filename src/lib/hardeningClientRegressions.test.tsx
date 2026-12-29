@@ -39,7 +39,7 @@ describe('Post-Audit Hardening Regressions (Client Cache, Enrichment & A11y)', (
     };
 
     const utils = {
-      book: {
+      books: {
         get: {
           setData: (_input: unknown, updater: (old: unknown) => unknown) => {
             bookGetCache = updater(bookGetCache);

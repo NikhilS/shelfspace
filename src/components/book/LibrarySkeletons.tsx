@@ -186,50 +186,52 @@ export function WarmLibraryTabsBar({
   );
 }
 
-// SKELETON OVERVIEW CONTENT: Matches ShelfReadingProgressCard + ShelfUnreadSpotlightCard + Signature Grid + Plinths
+// SKELETON OVERVIEW CONTENT: Matches ShelfUnreadSpotlightCard + ShelfReadingProgressCard + Signature Grid + Plinths
 export function LibraryOverviewSkeleton() {
   return (
     <div
       data-testid="library-overview-skeleton"
       className="layout-page-content space-y-9 sm:space-y-10 animate-pulse"
     >
-      {/* 1. Shelf Reading Ledger Skeleton */}
-      <div className="bg-surface p-4 sm:p-5 rounded-xl border border-outline-variant/40 space-y-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="h-3.5 w-48 bg-surface-variant/40 rounded" />
-          <div className="h-6 w-28 bg-surface-variant/25 rounded-lg" />
+      {/* 1. Waiting on This Shelf Spotlight + Shelf Reading Ledger Skeleton */}
+      <div className="space-y-5 sm:space-y-6">
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <div className="h-6 w-40 bg-surface-variant/40 rounded" />
+            <div className="h-4 w-72 bg-surface-variant/25 rounded" />
+          </div>
+          <div className="bg-surface p-5 sm:p-6 rounded-xl border border-outline-variant/40 flex flex-col sm:flex-row gap-5 min-h-[220px]">
+            <div className="w-28 sm:w-32 aspect-[2/3] bg-surface-container-high rounded-lg shadow-xs shrink-0 mx-auto sm:mx-0" />
+            <div className="flex-1 space-y-3 pt-1">
+              <div className="h-3 w-28 bg-surface-container-high rounded" />
+              <div className="h-7 w-3/4 bg-surface-variant/40 rounded" />
+              <div className="h-4 w-1/3 bg-surface-variant/30 rounded" />
+              <div className="space-y-1.5 pt-2">
+                <div className="h-3 w-full bg-surface-variant/20 rounded" />
+                <div className="h-3 w-5/6 bg-surface-variant/20 rounded" />
+              </div>
+              <div className="flex gap-2.5 pt-2">
+                <div className="h-9 w-28 bg-surface-container-high rounded-lg" />
+                <div className="h-9 w-28 bg-surface-container-low rounded-lg border border-outline-variant/40" />
+              </div>
+            </div>
+          </div>
         </div>
-        <div className="h-2 w-full rounded-full bg-surface-container-highest/70" />
-        <div className="flex flex-wrap gap-2">
-          {[1, 2, 3, 4].map(i => (
-            <div
-              key={i}
-              className="h-8 w-24 rounded-lg bg-surface-container-low border border-outline-variant/40"
-            />
-          ))}
-        </div>
-      </div>
 
-      {/* 2. Waiting on This Shelf Spotlight Skeleton */}
-      <div className="space-y-4">
-        <div className="space-y-1.5">
-          <div className="h-6 w-40 bg-surface-variant/40 rounded" />
-          <div className="h-4 w-72 bg-surface-variant/25 rounded" />
-        </div>
-        <div className="bg-surface p-5 sm:p-6 rounded-xl border border-outline-variant/40 flex flex-col sm:flex-row gap-5 min-h-[220px]">
-          <div className="w-28 sm:w-32 aspect-[2/3] bg-surface-container-high rounded-lg shadow-xs shrink-0 mx-auto sm:mx-0" />
-          <div className="flex-1 space-y-3 pt-1">
-            <div className="h-3 w-28 bg-surface-container-high rounded" />
-            <div className="h-7 w-3/4 bg-surface-variant/40 rounded" />
-            <div className="h-4 w-1/3 bg-surface-variant/30 rounded" />
-            <div className="space-y-1.5 pt-2">
-              <div className="h-3 w-full bg-surface-variant/20 rounded" />
-              <div className="h-3 w-5/6 bg-surface-variant/20 rounded" />
-            </div>
-            <div className="flex gap-2.5 pt-2">
-              <div className="h-9 w-28 bg-surface-container-high rounded-lg" />
-              <div className="h-9 w-28 bg-surface-container-low rounded-lg border border-outline-variant/40" />
-            </div>
+        {/* 2. Shelf Reading Ledger Skeleton */}
+        <div className="bg-surface p-4 sm:p-5 rounded-xl border border-outline-variant/40 space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="h-3.5 w-48 bg-surface-variant/40 rounded" />
+            <div className="h-6 w-28 bg-surface-variant/25 rounded-lg" />
+          </div>
+          <div className="h-2 w-full rounded-full bg-surface-container-highest/70" />
+          <div className="flex flex-wrap gap-2">
+            {[1, 2, 3, 4].map(i => (
+              <div
+                key={i}
+                className="h-8 w-24 rounded-lg bg-surface-container-low border border-outline-variant/40"
+              />
+            ))}
           </div>
         </div>
       </div>
@@ -262,26 +264,45 @@ export function LibraryOverviewSkeleton() {
         </div>
       </div>
 
-      {/* 4. Perspectives Section Skeleton */}
+      {/* 4. Recently Added 6-Cover Plinth Row Skeleton */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="space-y-1.5">
+            <div className="h-6 w-44 archival-skeleton rounded" />
+            <div className="h-3.5 w-64 archival-skeleton rounded opacity-70" />
+          </div>
+          <div className="h-4 w-20 archival-skeleton rounded opacity-70" />
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 sm:gap-5">
+          {[1, 2, 3, 4, 5, 6].map(i => (
+            <div key={i} className="space-y-2">
+              <div className="aspect-[2/3] w-full rounded-lg archival-skeleton border border-outline-variant/35" />
+              <div className="h-3.5 w-4/5 archival-skeleton rounded" />
+              <div className="h-3 w-1/2 archival-skeleton rounded opacity-70" />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 5. Panoramic Perspectives Engraving Strip Skeleton */}
       <div className="space-y-4">
         <div className="space-y-1.5">
-          <div className="h-6 w-48 bg-surface-variant/40 rounded" />
-          <div className="h-4 w-72 bg-surface-variant/25 rounded" />
+          <div className="h-6 w-48 archival-skeleton rounded" />
+          <div className="h-4 w-72 archival-skeleton rounded opacity-70" />
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
           {[1, 2, 3].map(i => (
             <div
               key={i}
-              className="bg-surface p-5 rounded-xl border border-outline-variant/40 space-y-4 min-h-[140px]"
+              className="bg-surface rounded-xl border border-outline-variant/45 overflow-hidden flex flex-col"
             >
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-surface-container-high shrink-0" />
-                <div className="space-y-1.5 flex-1">
-                  <div className="h-4 w-24 bg-surface-variant/40 rounded" />
-                  <div className="h-3 w-32 bg-surface-variant/20 rounded" />
-                </div>
+              <div className="w-full aspect-[2.35/1] archival-skeleton border-b border-outline-variant/40" />
+              <div className="p-4 sm:p-5 space-y-2.5">
+                <div className="h-5 w-36 archival-skeleton rounded" />
+                <div className="h-3.5 w-full archival-skeleton rounded opacity-75" />
+                <div className="h-3.5 w-3/4 archival-skeleton rounded opacity-65" />
+                <div className="h-5 w-28 archival-skeleton rounded-md opacity-70 mt-2" />
               </div>
-              <div className="h-3 w-full bg-surface-variant/20 rounded" />
             </div>
           ))}
         </div>
@@ -908,45 +929,241 @@ export function LibraryMainSkeleton({
   );
 }
 
-// DASHBOARD skeleton page that matches the Dashboard layout, header, and library cards
-export function DashboardMainSkeleton() {
+// READING BENTO ROW 1 SKELETON: Matches CurrentlyReadingCard (7 cols) + ReadStackCanvasCard (5 cols)
+export function ReadingBentoRowOneSkeleton() {
   return (
     <div
-      data-testid="dashboard-main-skeleton"
-      className="flex-1 flex flex-col min-w-0 h-full w-full"
+      data-testid="reading-bento-row-one-skeleton"
+      className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6 items-stretch"
     >
-      <div className="layout-page-content animate-pulse">
-        {/* Header matching Dashboard.tsx */}
-        <div className="layout-header border-none pb-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="space-y-2">
-            <div className="h-8 sm:h-9 bg-surface-variant/50 rounded-lg w-44" />
-            <div className="h-4 bg-surface-variant/30 rounded w-72 sm:w-96 max-w-full" />
-          </div>
-          <div className="h-[42px] w-36 bg-surface-variant/40 rounded-xl self-start sm:self-auto shrink-0" />
+      {/* Nightstand CurrentlyReadingCard Silhouette */}
+      <div className="md:col-span-7 bento-card p-5 sm:p-6 flex flex-col justify-between gap-5 min-h-[248px]">
+        <div className="flex items-center justify-between gap-2">
+          <div className="h-3 w-32 archival-skeleton rounded" />
+          <div className="h-5 w-16 archival-skeleton rounded-md opacity-80" />
         </div>
-
-        {/* 2-column cards grid matching LibraryCard anatomy exactly */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-7 mt-2">
-          {[1, 2, 3, 4].map(i => (
-            <div
-              key={i}
-              className="bg-surface-container-low rounded-xl overflow-hidden border border-outline-variant/45 shadow-elevation-1 flex flex-col h-full"
-            >
-              <div className="w-full aspect-[16/10] sm:aspect-[16/9] min-h-[200px] sm:min-h-[224px] max-h-[272px] bg-surface-variant/40 border-b border-outline-variant/45" />
-              <div className="p-4 sm:p-5 flex flex-col flex-grow justify-between bg-surface">
-                <div className="space-y-2 mb-5">
-                  <div className="h-3 bg-surface-variant/40 rounded w-28" />
-                  <div className="h-6 bg-surface-variant/50 rounded w-2/3" />
-                </div>
-                <div className="flex items-center justify-between mt-auto pt-3 border-t border-outline-variant/40">
-                  <div className="h-4 bg-surface-variant/40 rounded w-24" />
-                  <div className="h-4 bg-surface-variant/30 rounded w-28" />
-                </div>
-              </div>
+        <div className="flex flex-col sm:flex-row gap-5 items-center sm:items-start my-auto">
+          <div className="w-28 sm:w-32 aspect-[2/3] shrink-0 rounded-lg archival-skeleton border border-outline-variant/45" />
+          <div className="flex-1 w-full space-y-2.5 text-center sm:text-left pt-1">
+            <div className="h-3 w-36 archival-skeleton rounded mx-auto sm:mx-0 opacity-75" />
+            <div className="h-6 sm:h-7 w-4/5 archival-skeleton rounded mx-auto sm:mx-0" />
+            <div className="h-4 w-2/5 archival-skeleton rounded mx-auto sm:mx-0 opacity-80" />
+            <div className="space-y-1.5 pt-1">
+              <div className="h-3 w-full archival-skeleton rounded opacity-65" />
+              <div className="h-3 w-5/6 archival-skeleton rounded opacity-65 mx-auto sm:mx-0" />
             </div>
-          ))}
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 pt-2">
+              <div className="h-9 w-36 archival-skeleton rounded-lg" />
+              <div className="h-9 w-28 archival-skeleton rounded-lg opacity-75" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Bedside ReadStackCanvasCard Silhouette */}
+      <div className="md:col-span-5 bento-card p-5 sm:p-6 flex flex-col justify-between gap-4 min-h-[248px]">
+        <div className="flex items-center justify-between gap-2">
+          <div className="h-3 w-28 archival-skeleton rounded" />
+          <div className="h-5 w-16 archival-skeleton rounded-md opacity-75" />
+        </div>
+        <div className="flex-1 rounded-xl bg-surface-container-low/70 border border-outline-variant/40 flex items-end justify-center gap-2.5 px-4 pt-6 pb-3 min-h-[126px]">
+          <div className="w-14 h-20 rounded-t-md archival-skeleton opacity-70 -rotate-3" />
+          <div className="w-16 h-24 rounded-t-md archival-skeleton border border-outline-variant/40" />
+          <div className="w-14 h-20 rounded-t-md archival-skeleton opacity-75 rotate-3" />
+        </div>
+        <div className="pt-2 border-t border-outline-variant/45 flex items-center justify-between gap-3">
+          <div className="space-y-1.5 flex-1">
+            <div className="h-2.5 w-24 archival-skeleton rounded opacity-70" />
+            <div className="h-4 w-3/4 archival-skeleton rounded" />
+          </div>
+          <div className="h-4 w-12 archival-skeleton rounded opacity-75" />
         </div>
       </div>
     </div>
   );
 }
+
+// SUGGESTED NEXT READS SKELETON: Matches the full-width Editorial Curator Atelier card (Row 2)
+export function SuggestedNextReadsSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Curating suggested next reads"
+      data-testid="suggested-next-reads-skeleton"
+      className="bento-card p-5 sm:p-6 space-y-4"
+    >
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="h-3.5 w-40 archival-skeleton rounded" />
+            <div className="h-5 w-8 archival-skeleton rounded-md opacity-75" />
+          </div>
+          <div className="h-8 w-8 lg:hidden archival-skeleton rounded-lg" />
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="h-9 w-full lg:w-80 archival-skeleton rounded-xl opacity-85" />
+          <div className="hidden lg:block h-9 w-24 archival-skeleton rounded-lg opacity-75" />
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5 overflow-hidden">
+        <div className="h-3 w-10 archival-skeleton rounded opacity-65 mr-1" />
+        {[68, 84, 72, 108].map(width => (
+          <div
+            key={width}
+            className="h-7 rounded-lg archival-skeleton opacity-75 shrink-0"
+            style={{width: `${width}px`}}
+          />
+        ))}
+      </div>
+
+      <div className="rounded-xl bg-surface-container-low/60 border border-outline-variant/45 p-4 sm:p-6">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-7 items-center">
+          <div className="md:col-span-4 lg:col-span-3 flex justify-center">
+            <div className="w-28 sm:w-36 aspect-[2/3] rounded-lg archival-skeleton border border-outline-variant/45" />
+          </div>
+          <div className="md:col-span-8 lg:col-span-9 space-y-3">
+            <div className="flex items-center gap-2">
+              <div className="h-5 w-32 archival-skeleton rounded-md" />
+              <div className="h-4 w-24 archival-skeleton rounded opacity-70" />
+            </div>
+            <div className="h-7 w-3/5 archival-skeleton rounded" />
+            <div className="h-4 w-1/3 archival-skeleton rounded opacity-80" />
+            <div className="border-l-2 border-tertiary/30 pl-3.5 space-y-2 py-0.5">
+              <div className="h-3.5 w-11/12 archival-skeleton rounded opacity-75" />
+              <div className="h-3.5 w-3/4 archival-skeleton rounded opacity-65" />
+            </div>
+            <div className="flex items-center gap-2.5 pt-1">
+              <div className="h-9 w-36 archival-skeleton rounded-lg" />
+              <div className="h-9 w-24 archival-skeleton rounded-lg opacity-70" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// UNIFIED READING BENTO SKELETON: Composes Row 1 + Row 2 skeletons
+export function ReadingBentoSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Loading reading room overview"
+      data-testid="reading-bento-skeleton"
+      className="space-y-6"
+    >
+      <ReadingBentoRowOneSkeleton />
+      <SuggestedNextReadsSkeleton />
+    </div>
+  );
+}
+
+// CANONICAL LIBRARY CARDS GRID SKELETON: Shared by ReadingRoomSkeleton and ReadingRoomView Tier 2
+export function LibraryCardsGridSkeleton({count = 2}: {count?: number}) {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Loading libraries"
+      data-testid="library-cards-grid-skeleton"
+      className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-7"
+    >
+      {Array.from({length: count}, (_, idx) => (
+        <div
+          key={idx}
+          className="bg-surface-container-low rounded-xl overflow-hidden border border-outline-variant/45 shadow-elevation-1 flex flex-col h-full"
+        >
+          <div className="w-full aspect-[16/10] sm:aspect-[16/9] min-h-[200px] sm:min-h-[224px] max-h-[272px] archival-skeleton border-b border-outline-variant/45" />
+          <div className="p-4 sm:p-5 flex flex-col flex-grow justify-between bg-surface">
+            <div className="flex items-start justify-between gap-3 mb-5">
+              <div className="space-y-2 flex-1">
+                <div className="h-3 archival-skeleton rounded w-28 opacity-75" />
+                <div className="h-6 archival-skeleton rounded w-2/3" />
+              </div>
+              <div className="w-8 h-8 rounded-lg archival-skeleton opacity-75 shrink-0" />
+            </div>
+            <div className="flex items-center justify-between mt-auto pt-3 border-t border-outline-variant/45">
+              <div className="h-4 archival-skeleton rounded w-24" />
+              <div className="h-4 archival-skeleton rounded w-24 opacity-70" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export interface ReadingRoomSkeletonProps {
+  readerName?: string;
+}
+
+// UNIFIED READING ROOM SKELETON: Geometry-accurate skeleton matching post-overhaul ReadingRoomView
+export function ReadingRoomSkeleton({
+  readerName,
+}: ReadingRoomSkeletonProps = {}) {
+  const cleanName = readerName?.trim();
+
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Loading personal reading room"
+      data-testid="dashboard-main-skeleton"
+      className="flex-1 flex flex-col min-w-0 h-full w-full"
+    >
+      <div className="layout-page-content space-y-12">
+        {/* Tier 1: Personal Reading Room Masthead + Ledger Strip + Toolbar + Reading Bento */}
+        <section className="space-y-6">
+          <div className="layout-header border-none pb-0 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
+            <div className="min-w-0 space-y-2">
+              <span className="metadata-eyebrow block">
+                Personal Reading Room
+              </span>
+              {cleanName ? (
+                <h1 className="layout-header-title text-balance">
+                  {cleanName}&apos;s Reading Room
+                </h1>
+              ) : (
+                <div className="h-9 sm:h-10 w-64 sm:w-80 archival-skeleton rounded-lg" />
+              )}
+              <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                <div className="h-4 w-32 archival-skeleton rounded opacity-80" />
+                <div className="h-4 w-28 archival-skeleton rounded opacity-75" />
+                <div className="h-4 w-20 archival-skeleton rounded opacity-75" />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between sm:justify-end gap-2.5 w-full lg:w-auto shrink-0">
+              <div className="h-10 w-44 sm:w-48 archival-skeleton rounded-xl" />
+              <div className="h-10 w-28 sm:w-32 archival-skeleton rounded-lg" />
+            </div>
+          </div>
+
+          <ReadingBentoSkeleton />
+        </section>
+
+        {/* Tier 2: Owned & Shared Libraries Section */}
+        <section className="pt-10 border-t border-outline-variant/60 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="space-y-1.5">
+              <span className="metadata-eyebrow block">
+                Owned &amp; Shared Collections
+              </span>
+              <div className="h-7 w-32 archival-skeleton rounded" />
+              <div className="h-4 w-72 max-w-full archival-skeleton rounded opacity-75" />
+            </div>
+            <div className="h-10 w-36 archival-skeleton rounded-lg self-start sm:self-auto shrink-0" />
+          </div>
+
+          <LibraryCardsGridSkeleton />
+        </section>
+      </div>
+    </div>
+  );
+}
+
+// Alias preserved for SuspenseFallbackRouter and existing route-skeleton contract tests
+export const DashboardMainSkeleton = ReadingRoomSkeleton;

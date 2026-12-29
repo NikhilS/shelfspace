@@ -34,7 +34,6 @@ import {
   buildValidStoredOauthAuthCodeFixture,
   buildValidStoredOauthClientFixture,
   buildValidStoredOauthTokenFixture,
-  buildValidStoredPickOfTheDayCacheFixture,
   buildValidStoredReadingStateFixture,
   buildValidStoredRecommendationsCacheFixture,
   buildValidStoredReviewFixture,
@@ -55,7 +54,6 @@ import {bookTombstoneConverter} from '../server/services/book/bookTombstoneLedge
 import {constellationTopologyConverter} from '../server/services/book/constellationTopologyService';
 import {readingStateConverter} from '../server/services/book/readingStateLedger';
 import {enrichmentJobConverter} from '../server/services/enrichment-job-coordinator';
-import {pickOfTheDayCacheConverter} from '../server/services/gemini/pickOfTheDayCache';
 import {geolocationCacheConverter} from '../server/services/geolocation';
 import {
   allowedDuplicateConverter,
@@ -642,27 +640,6 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
           buildValidStoredRecommendationsCacheFixture({updatedAt: fixedIso}),
         ),
     },
-    {
-      collection: 'pickOfTheDayCache',
-      firestorePathPattern: '/users/{userId}/computed/pickOfTheDay',
-      snapshots: [
-        {
-          id: 'pickOfTheDay',
-          documentPath: '/users/user-1/computed/pickOfTheDay',
-          data: () => ({
-            ...buildValidStoredPickOfTheDayCacheFixture(),
-            updatedAt: fakeTimestamp,
-          }),
-        },
-      ],
-      parseWithConverter: snap =>
-        pickOfTheDayCacheConverter.fromFirestore('user-1', snap.data()),
-      createWritePayload: () =>
-        pickOfTheDayCacheConverter.toFirestoreWrite(
-          'user-1',
-          buildValidStoredPickOfTheDayCacheFixture({updatedAt: fixedIso}),
-        ),
-    },
   ];
 
   it('covers 100% of registered collections in STORED_DOCUMENT_SCHEMAS', () => {
@@ -670,7 +647,7 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
     const specCollections = collectionSpecs.map(s => s.collection).sort();
 
     expect(specCollections).toEqual(registeredCollections);
-    expect(registeredCollections.length).toBe(20);
+    expect(registeredCollections.length).toBe(19);
   });
 
   it('iterates through every Firestore collection snapshot and verifies converter output matches its strict Zod schema', () => {

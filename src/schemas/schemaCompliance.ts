@@ -39,10 +39,6 @@ import {
 } from './enrichmentJob';
 import {storedUserProfileDocSchema, type StoredUserProfileDoc} from './user';
 import {
-  storedPickOfTheDayCacheDocSchema,
-  type StoredPickOfTheDayCacheDoc,
-} from './pickOfTheDay';
-import {
   storedRecommendationsCacheDocSchema,
   type StoredRecommendationsCacheDoc,
 } from './recommendation';
@@ -67,7 +63,7 @@ import {
 } from './oauth';
 
 /**
- * Registry of all 16 persisted Firestore stores and their corresponding
+ * Registry of all 19 persisted Firestore stores and their corresponding
  * strict Zod schemas.
  */
 export const STORED_DOCUMENT_SCHEMAS = {
@@ -90,7 +86,6 @@ export const STORED_DOCUMENT_SCHEMAS = {
   constellationTopology: storedConstellationTopologyDocSchema,
   deduplicationReport: storedDeduplicationReportDocSchema,
   recommendationsCache: storedRecommendationsCacheDocSchema,
-  pickOfTheDayCache: storedPickOfTheDayCacheDocSchema,
 } as const;
 
 export type StoredCollectionName = keyof typeof STORED_DOCUMENT_SCHEMAS;
@@ -602,36 +597,6 @@ export function buildValidStoredRecommendationsCacheFixture(
     {
       entity: 'StoredRecommendationsCacheDoc',
       documentPath: 'users/user-1/computed/recommendations',
-      operation: 'read',
-    },
-  );
-}
-
-/**
- * Builds a schema-validated `StoredPickOfTheDayCacheDoc` fixture for tests.
- */
-export function buildValidStoredPickOfTheDayCacheFixture(
-  overrides: Partial<StoredPickOfTheDayCacheDoc> = {},
-): StoredPickOfTheDayCacheDoc {
-  const candidate: StoredPickOfTheDayCacheDoc = {
-    dateKey: '2026-12-25',
-    booksFingerprint: 'pod_10_abc123',
-    picks: [
-      {
-        title: 'Piranesi',
-        author: 'Susanna Clarke',
-        reason: 'Labyrinthine wonder echoing your literary fantasy shelf.',
-      },
-    ],
-    updatedAt: '2026-12-25T00:00:00.000Z',
-    ...overrides,
-  };
-  return validateFirestoreReadPayload(
-    storedPickOfTheDayCacheDocSchema,
-    candidate,
-    {
-      entity: 'StoredPickOfTheDayCacheDoc',
-      documentPath: 'users/user-1/computed/pickOfTheDay',
       operation: 'read',
     },
   );

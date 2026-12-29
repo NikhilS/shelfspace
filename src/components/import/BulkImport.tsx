@@ -58,8 +58,7 @@ export function BulkImport({
   const [pasteText, setPasteText] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const extractBooksFromCsvMutation =
-    trpc.gemini.extractBooksFromCsv.useMutation();
+  const parseCsvMutation = trpc.catalog.parseCsv.useMutation();
 
   const parsedLines = useMemo(() => parseBookLines(pasteText), [pasteText]);
 
@@ -82,10 +81,14 @@ export function BulkImport({
       const text = await file.text();
       setExtractionStatus('Extracting books from CSV…');
 
-      const rawResult = await extractBooksFromCsvMutation.mutateAsync({
+      const rawResult = await parseCsvMutation.mutateAsync({
         csvText: text,
       });
-      const books = Array.isArray(rawResult) ? rawResult : [];
+      const books = Array.isArray(rawResult)
+        ? rawResult
+        : Array.isArray(rawResult?.books)
+          ? rawResult.books
+          : [];
       onBooksExtracted(books);
 
       if (books.length === 0) {
@@ -157,10 +160,11 @@ export function BulkImport({
             subgenres?: string[];
           } | null = null;
           try {
-            catalogHit = await trpcVanilla.catalog?.searchByIsbn?.mutate?.({
+            const searchRes = await trpcVanilla.catalog?.search?.query?.({
               isbn: item.isbn,
               priority: 'INTERACTIVE',
             });
+            catalogHit = searchRes?.books?.[0] ?? null;
           } catch {
             catalogHit = null;
           }

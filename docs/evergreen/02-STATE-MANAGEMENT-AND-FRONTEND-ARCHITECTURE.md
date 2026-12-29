@@ -25,11 +25,11 @@ To avoid state fragmentation and dual-state synchronization bugs, **book(ish)** 
 +-----------------------------------------------------------------------------+
                                        |
 +-----------------------------------------------------------------------------+
-| TIER 3: CLIENT EPHEMERAL GLOBAL STATE (Zustand Stores)                       |
+| TIER 3: CLIENT EPHEMERAL GLOBAL STATE & PASSIVE READ INDEX (Zustand)          |
 | - `useAppStore`: Theme mode (`light` | `dark` | `system`) persisted locally |
 | - `useBookSelectionStore`: Multi-selection set (`selectedBookIds: Set<string>`) |
 | - `useAuthStore`: Firebase Auth user, allowlist readiness, superadmin flag  |
-| - `useEntityCacheStore`: Normalized entities (`booksByKey`, `readingStates`)|
+| - `useEntityCacheStore`: Passive `QueryCache`-subscribed O(1) read index    |
 | - `useCoverTransitionStore`: Shared-element FLIP cover state & scrollY map  |
 | - `useDebugStore`: Lazy Diagnostics Pill visibility & debug session toggles |
 +-----------------------------------------------------------------------------+
@@ -49,8 +49,8 @@ To avoid state fragmentation and dual-state synchronization bugs, **book(ish)** 
 - **Never use `skipToken` as a pseudo-global store.** TanStack Query must be given a real query function:
   ```typescript
   // CORRECT: Declarative query via tRPC React Query client
-  const booksQuery = trpc.book.list.useQuery(
-    { libraryId, ...filters },
+  const booksQuery = trpc.books.list.useQuery(
+    { libraryId, filter },
     {
       staleTime: 60 * 1000, // 1 minute fresh
       gcTime: 10 * 60 * 1000, // 10 minutes garbage collection
@@ -64,28 +64,28 @@ To avoid state fragmentation and dual-state synchronization bugs, **book(ish)** 
   ```typescript
   // CORRECT: Type-safe cache invalidation
   const utils = trpc.useUtils();
-  await utils.book.list.invalidate({ libraryId });
+  await utils.books.list.invalidate({ libraryId });
   ```
 
-### Rule 3: Optimistic Mutations & Normalized Zero-Refetch Delta Commits
-When applying mutations (toggling reading status, adding/editing/deleting a book, or posting a review), use the domain cache reconcilers in `src/lib/reading-status-cache/` backed by `useEntityCacheStore` (`src/stores/entityCacheStore.ts`):
+### Rule 3: Single-Authority Cache, Passive `QueryCache` Read Index & Optimistic Reconciliation
+TanStack Query (`src/lib/queryClient.ts`, `QUERY_CACHE_BUSTER = 'v4.0.0'`) is the **single authoritative client cache**. `useEntityCacheStore` (`src/stores/entityCacheStore.ts` + `src/stores/entityCacheHelpers.ts`) subscribes passively to `queryClient.getQueryCache().subscribe(...)` to maintain O(1) entity lookup maps (`librariesById`, `booksByKey`, `readingStatesByBookKey`, `isbnReadingStateIndex`) without manual dual-write drift. When applying mutations (toggling reading status, adding/editing/deleting a book, or posting a review), use the predicate-based domain reconcilers in `src/lib/reading-status-cache/`:
 1. Snapshot the existing entity and query cache state with a monotonically increasing mutation version and apply the optimistic patch (`applyOptimisticReadingStatusPatch`, `applyOptimisticBookEditPatch`, or `removeBookFromReadingCaches`).
 2. When mutating reading status or swipe reviews on a client-known book, pass `bookSnapshot: buildBookSnapshotHint(...)` (`< 2KB` `MinimalBookStub`, free of heavy prose or oversized `data:` URLs) so the server skips pre-write Firestore reads (`0` pre-write reads).
 3. On mutation error: invoke the returned version-guarded rollback closure, which restores state only if no newer mutation superseded the failed optimistic write, and toast a warm, clear message.
-4. On mutation success: commit the authoritative delta returned by the server (`commitReadingStatusDelta`, `commitBookUpsertDelta`, `commitBookDeleteDelta`, `commitBookReviewDelta`, or `commitSyncChangesDelta` for `book.syncChanges` deltas) across `useEntityCacheStore` and coupled TanStack Query views—**do not** trigger full-collection `invalidateQueries` storms for single-entity writes. Reserve `invalidateReadingStatusQueries` strictly for multi-entity background enrichment or merge jobs (with `includeRecommendations: false` so daily editorial picks remain stable).
+4. On mutation success: commit the authoritative delta returned by the server (`commitReadingStatusDelta`, `commitBookUpsertDelta`, `commitBookDeleteDelta`, `commitBookReviewDelta`, or `commitSyncChangesDelta` for `books.sync` deltas) across coupled TanStack Query projections (`books.update` and `libraries.update` return the updated canonical resource directly)—**do not** trigger full-collection `invalidateQueries` storms for single-entity writes. On revocation, leave, or library deletion, invoke `purgeRevokedLibraryCache` (`src/lib/libraryCacheEviction.ts`) to atomically clear memory queries, `useEntityCacheStore`, and persisted IDB shards.
 5. **Single-Layer Retries (`queryClient` Retries Disabled):** `queryClient` disables automatic retries on queries and mutations (`retry: false`); single-layer transport retries for idempotent `GET`/`HEAD` requests live solely in `customFetch` (`src/lib/trpc.ts`), and transient outbound provider retries and 429 backoff live exclusively in the server `ProviderQuotaScheduler`, preventing retry multiplication across layers.
 
 ### Rule 4: Cross-Query Cache Synchronization & UID-Indexed Sharded Persistence
-`src/lib/queryClient.ts` configures a **5-minute `staleTime`** (60 minutes for warm `book.list` caches backed by incremental `book.syncChanges`), `refetchOnWindowFocus: false`, and **7-day UID-Indexed Sharded Structured-Clone IndexedDB Persistence** (`bookish-cache-v3` with native `by_uid` `IDBIndex` in `src/lib/idbQueryShardPersister.ts`, querying `IDBKeyRange.only(uid)` instead of full-store cursor scans, flushing only dirty domain shards with `embedding` vectors stripped and zero `JSON.stringify`).
+`src/lib/queryClient.ts` configures a **5-minute `staleTime`** (60 minutes for warm `books.list` caches backed by opaque-token incremental `books.sync`), `refetchOnWindowFocus: false`, and **7-day UID-Indexed Sharded Structured-Clone IndexedDB Persistence** (`bookish-cache-v3` with native `by_uid` `IDBIndex` in `src/lib/idbQueryShardPersister.ts`, querying `IDBKeyRange.only(uid)` instead of full-store cursor scans, flushing only dirty domain shards with `embedding` vectors stripped and zero `JSON.stringify`).
 
 1. **Synchronize the Entire Query Family, Never Just the Local View's Query:**
-   When a domain entity is projection-backed across multiple tRPC procedures, a mutation must patch **all** projections simultaneously (`src/lib/reading-status-cache/`):
-   - `trpc.readingTracker.getShelf({ shelf: 'all' })` (Personal Reading Room Bento, Currently Reading card, Reading Lists modal, and shelf counts)
-   - `trpc.readingTracker.getUnreadLibraryBooks(undefined)` (*"Start Reading from Your Shelves"* picker)
-   - `trpc.book.list({ libraryId })` (`LibraryView` collection grid/list/table and `LibraryOverview` Reading Pulse)
-   - `trpc.book.get({ libraryId, bookId })` & `trpc.book.listReviews({ libraryId, bookId })` (`BookDetailsView` and `BookSwipeDeck` preview slots)
-   - `trpc.library.list()` / `trpc.library.get({ libraryId })` (incrementing/decrementing `bookCount` in place)
-   - Daily editorial queries (`usePickOfTheDay` keyed by `(scopeKey, YYYY-MM-DD, refreshEpoch)` and `useBookRecommendations` with 24h `staleTime`) are intentionally decoupled from catalog counts so status/book edits never trigger redundant Gemini calls.
+   When a domain entity is projection-backed across multiple tRPC procedures, a mutation must patch **all** projections simultaneously via `src/lib/reading-status-cache/`:
+   - `trpc.readingStates.list({ status: 'all' })` (Personal Reading Room Bento, Currently Reading card, and shelf counts)
+   - `trpc.books.list({ libraryId: '-', filter: { status: 'unread' } })` (AIP-159 cross-library unread shelf picker)
+   - `trpc.books.list({ libraryId })` (`LibraryView` collection grid/list/table and `LibraryOverview` Reading Pulse)
+   - `trpc.books.get({ libraryId, bookId })` & `trpc.reviews.list({ libraryId, bookId })` (`BookDetailsView` and `BookSwipeDeck` preview slots)
+   - `trpc.libraries.list()` / `trpc.libraries.get({ libraryId })` (in-place `bookCount`, `pendingStagedCount`, and `heroConfig` updates)
+   - `trpc.recommendations.list()` (reconciles status/dismissals in place while keeping its 24h `staleTime` decoupled from unrelated catalog mutations).
 
 2. **Centralize Cache Patching & Audit Every Mutation Entry Point:**
    Never hand-roll partial cache patches inside individual components. Route every mutation through `src/lib/reading-status-cache/` and `useEntityCacheStore` across all entry points:
@@ -123,17 +123,17 @@ When applying mutations (toggling reading status, adding/editing/deleting a book
 
 The main browser thread must remain silky smooth ($60\text{fps}$). Any mathematical or vector computation that exceeds $10\text{ms}$ execution time must be delegated to a dedicated Web Worker, and interactive spatial viewports must avoid React re-renders during drag/pan/zoom frames:
 
-- **Spatial Constellations & Precomputed Topology (`book.getConstellationTopology`, `src/workers/umap.worker.ts`):**
+- **Spatial Constellations & Precomputed Topology (`constellations.get`, `constellations.save`, `src/workers/umap.worker.ts`):**
   - Warm visits to **Thematic Constellations** (both Library and Personal Reading Room scopes) load a single precomputed Firestore document (`~80 KB` cached in `/libraries/{id}/computed/constellation` or `/users/{uid}/computed/readingConstellation` and persisted in priority IDB shards) for `< 350ms` offline-capable startup—never refetching raw 3072-d embeddings on warm opens.
-  - Cold recomputation runs UMAP dimensionality reduction and K-Means++ clustering inside `src/workers/umap.worker.ts` and persists cluster coordinates via `book.saveClusterCoordinates` (`bookDetails`-only write that preserves `books.updatedAt`).
+  - Cold recomputation runs UMAP dimensionality reduction and K-Means++ clustering inside `src/workers/umap.worker.ts` and persists the computed topology via `constellations.save` (preserving `books.updatedAt`).
   - Canvas rendering uses offscreen star sprite stamps, ref-driven `usePanZoomCamera` (`src/hooks/usePanZoomCamera.ts`), and rAF `translate3d` DOM overlay plates (committing React state only on LOD threshold changes or camera settle—0 React commits per drag/glide frame).
 - **Historical Timeline & Literary World Map (`VisualizerWorkspaceLayout`):**
   - All three visualizers share `<VisualizerWorkspaceLayout>` (stable desktop inspector rail that never resizes the canvas + mobile `<Dialog>` sheet + top/bottom toolbar placement) and synchronize active lenses/selections to URL search parameters.
   - **Historical Timeline** supports Story Setting Era vs. Publication Year mode, semantic `<SegmentedControl>` zoom (`1x / 5x / 20x`), chronological gap markers, interactive `spanArcs`, and Reading Status filtering.
   - **Literary World Map** uses the ref-driven Pan/Zoom **Archival Vector Atlas** (`scaleClusters` count badges, click-to-zoom, heat halos, Earth vs. non-Earth toggle, and Atlas Insights).
 - **Worker Termination & Progressive Server-Side Deduplication (`src/workers/umap.worker.ts`, `src/lib/deduplicationSseClient.ts`):**
-  - Client Web Workers (`src/workers/umap.worker.ts`) are gracefully terminated on unmount using standard `useEffect` teardown routines to avoid memory leaks, while Shelf Care author & book deduplication executes 100% server-side (`src/server/services/deduplication/`) and streams stage progress, `< 120ms` deterministic clusters, Gemini AI verification ticks, and batch-merge progress over authenticated SSE (`GET /api/libraries/:libraryId/duplicates/stream` and `POST /api/libraries/:libraryId/duplicates/resolve-stream`).
-- **Progressive Streaming AI Insights (`POST /api/ai/book-insights/stream`):**
+  - Client Web Workers (`src/workers/umap.worker.ts`) are gracefully terminated on unmount using standard `useEffect` teardown routines to avoid memory leaks, while Shelf Care author & book deduplication executes 100% server-side (`src/server/services/deduplication/`) and streams stage progress, `< 120ms` deterministic clusters, Gemini AI verification ticks, and batch-merge progress over authenticated SSE (`GET /api/internal/libraries/:libraryId/duplicateClusters:stream` and `POST /api/internal/libraries/:libraryId/duplicateClusters:batchResolveStream`).
+- **Progressive Streaming AI Insights (`POST /api/internal/books:streamInsights`):**
   - `BookDetailsView` (`useBookInsights` + `AiInsightsPanel`) streams Gemini book-insight tokens progressively via `fetch` `ReadableStream` SSE for sub-second TTFT without blocking tRPC batch lanes.
 
 ---
@@ -154,7 +154,7 @@ To deliver native document ergonomics on desktop and locked 60/120fps touch page
    - Flanking mobile slots (`isActive === false`) render synchronously from the TanStack Query / `useEntityCacheStore` cache with `listReviews`, `AiInsightsPanel`, and `ReviewSection` gated to `isActive === true`, while rendering `<LazyMarkdown>` consistently on synopsis/bio to prevent post-settle text reflow.
    - **Banner-First Read-Only Mounts:** Neither `BookDetailsView` (`useBookInsights`) nor exploratory views (`TimelineView`, `WorldMapView`, `ConstellationView`, `LibraryOverview`, `ShelfCareView`) auto-trigger enrichment writes on route mount. When metadata is missing, the view displays an action banner and starts durable enrichment only upon explicit user click.
 5. **Directional Sliding-Window Pre-Caching (`useAdjacentBooksPreloader`):**
-   - `src/pages/book-details/useAdjacentBooksPreloader.ts` immediately pre-decodes exact `/api/media/cover` responsive `srcSet` bitmaps for `±1` flanking books (`new Image().decode()`), biases a persistent non-cancelling lookahead window (`[+1, -1, +2, +3, +4, -2]`) in the reader's travel direction, and batches missing `synopsis` / `authorBio` / `clusterCoordinates` into a single `book.getBookDetailsChunk` RPC when list metadata is warm (falling back to `book.get.prefetch` on cold direct-URL entry).
+   - `src/pages/book-details/useAdjacentBooksPreloader.ts` immediately pre-decodes exact `/api/media/cover` responsive `srcSet` bitmaps for `±1` flanking books (`new Image().decode()`), biases a persistent non-cancelling lookahead window (`[+1, -1, +2, +3, +4, -2]`) in the reader's travel direction, and batches missing `synopsis` / `authorBio` / `clusterCoordinates` into a single compressed-POST `books.batchGetDetails` query when list metadata is warm (falling back to `books.get.prefetch` on cold direct-URL entry).
 6. **Zero-Overhead Shared-Element Cover Transitions (`useCoverTransitionStore` & `SharedCoverFrame`):**
    - `SharedCoverFrame` renders a plain `<div>` for 99.9% of shelf items via the granular `useShelfCoverLayoutId(surface, libraryId, bookId)` selector, upgrading only the single active `(surface, libraryId, bookId)` slot inside `flushSync` (`navigateWithCoverTransition`) so 1,000-book virtualized shelves incur zero idle Motion layout observers.
    - `BookSwipeDeck` notifies `setDeckDragging(true | false)` so `BookCoverStage` detaches `layoutId` during horizontal drags and `BookDetailsView` calls `syncActiveDetailBook(libraryId, nextBookId)` on commit—allowing `prepareReturnWithCoverTransition` and `ScrollToTop` (`useLayoutEffect` pre-paint `scrollY` restoration) to reverse-morph whichever book the reader navigated to back into its shelf slot.
@@ -166,18 +166,18 @@ To deliver native document ergonomics on desktop and locked 60/120fps touch page
 To support multi-thousand-volume libraries without sacrificing first-paint speed or client-side search/filter completeness:
 
 1. **Two-Stage Progressive Hydration (`useLibraryData`):**
-   - **Stage 1 (Instant 1,000-Book First Paint):** `trpc.book.list.useQuery({ libraryId })` fetches the first 1,000 lightweight book records immediately (`isBooksLoading = false`, `isCachedFirstPaint = true`).
-   - **Stage 2 (Background Cursor Drain):** When `nextCursor` is present, `useLibraryData` automatically drains remaining 1,000-book pages via `trpcVanilla.book.list.query` and merges deduplicated books directly into the canonical `{ libraryId }` TanStack Query cache entry (`nextCursor: undefined` once exhausted).
+   - **Stage 1 (Instant 1,000-Book First Paint):** `trpc.books.list.useQuery({ libraryId })` fetches the first 1,000 lightweight book records immediately (`isBooksLoading = false`, `isCachedFirstPaint = true`).
+   - **Stage 2 (Background Opaque-Token Drain):** When `nextPageToken` (**AIP-158**) is present, `useLibraryData` automatically drains remaining 1,000-book pages via `trpcVanilla.books.list.query` and merges deduplicated books directly into the canonical `{ libraryId }` TanStack Query cache entry (`nextPageToken: undefined` once exhausted).
 2. **Exploratory View Synchronization (`useCollectionScope` & `useShelfCare`):**
    - Exploratory views (`ConstellationView`, `TimelineView`, `WorldMapView`, and `ShelfCareView` duplicate scanning) gate on `isBooksLoading || isPaginating` so UMAP/K-Means clustering and duplicate detection execute once across the complete catalog rather than restarting mid-drain.
-   - `getBookDetailsChunk` batches full `bookDetails` reads in chunks of up to 250 books per request.
+   - `books.batchGetDetails` (a genuine `.query()` routed via `methodOverride: 'POST'` for Brotli/gzip compression) batches full `bookDetails` reads in chunks of up to 250 books per request.
 3. **Lookahead Pagination & Self-Healing `library.bookCount` (`listBooks` in `src/server/services/book/`):**
-   - Server queries use `limit + 1` lookahead to set `nextCursor` only when a $(N+1)\text{th}$ document exists, and asynchronously self-heal `libraries/{libraryId}.bookCount` whenever an unfiltered read detects drift between the stored count and actual collection count.
-4. **Incremental Warm Delta Sync (`book.syncChanges`, Composite Cursors & `commitSyncChangesDelta`):**
-   - Once a library's initial catalog is cached in memory or hydrated from its `library:<id>` IndexedDB shard, `useLibraryData` extends `book.list` freshness to 60 minutes and reconciles collaborator/cross-device changes via `trpcVanilla.book.syncChanges.query({ libraryId, sinceUpdatedAtMs, knownCount })` (throttled to 45s per library), downloading only `.select(...)`-projected modified `books` documents, Timestamp-filtered `readingStates` deltas (`updatedAt > cutoff`, forwarding `startedAt`/`finishedAt`), and durable `/libraries/{libraryId}/tombstones` deletions (`<= 3` Firestore queries when unchanged or single-edited; `0` spurious `activeBookIds` scans).
-   - **Composite Timestamp+DocID Pagination (`(updatedAt, __name__)`):** When more than 500 books change (including bulk imports sharing an identical Firestore sub-millisecond `Timestamp`), `book.syncChanges` paginates via a composite cursor (`cursorUpdatedAtSeconds`, `cursorUpdatedAtNanos`, `cursorDocId`) using `orderBy('updatedAt', 'asc').orderBy(FieldPath.documentId(), 'asc').startAfter(...)`, and client callers (`drainSyncChangesPages`) drain all pages while `hasMore === true` before advancing their local watermark—preventing boundary drops, duplicates, or infinite cursor loops.
-   - `useLibraryData`, `enrichmentLiveStore` (triggered on SSE `batch:committed` wakeups), and `useShelfCare` all apply `book.syncChanges` payloads through the single shared `commitSyncChangesDelta` reconciler (`src/lib/reading-status-cache/syncChangesDelta.ts`) so `useEntityCacheStore`, `book.list`, `book.get`, `library.list`, `library.get`, and reading-shelf projections stay 100% consistent.
+   - Server queries use `pageSize + 1` lookahead to mint an opaque `nextPageToken` only when a $(N+1)\text{th}$ document exists, and asynchronously self-heal `libraries/{libraryId}.bookCount` whenever an unfiltered read detects drift between the stored count and actual collection count.
+4. **Incremental Warm Delta Sync (`books.sync`, Opaque `syncToken` & `commitSyncChangesDelta`):**
+   - Once a library's initial catalog is cached in memory or hydrated from its `library:<id>` IndexedDB shard, `useLibraryData` extends `books.list` freshness to 60 minutes and reconciles collaborator/cross-device changes via `trpcVanilla.books.sync.query({ libraryId, syncToken, knownCount })` (throttled to 45s per library), downloading only `.select(...)`-projected modified `books` documents, Timestamp-filtered `readingStates` deltas (`updatedAt > cutoff`, forwarding `startedAt`/`finishedAt`), and durable `/libraries/{libraryId}/tombstones` deletions (`<= 3` Firestore queries when unchanged or single-edited; `0` spurious `activeBookIds` scans).
+   - **Opaque Composite Timestamp+DocID Pagination (`(updatedAt, __name__)`):** When more than 500 books change (including bulk imports sharing an identical Firestore sub-millisecond `Timestamp`), `books.sync` paginates via an opaque AIP-158 `nextPageToken` encoding `(sec, nanos, docId)` over `orderBy('updatedAt', 'asc').orderBy(FieldPath.documentId(), 'asc').startAfter(...)`, returning `nextSyncToken` (`src/lib/aipTokens.ts`) once caught up—preventing boundary drops, duplicates, or infinite cursor loops while keeping internal Firestore cursor formats encapsulated.
+   - `useLibraryData`, `enrichmentLiveStore` (triggered on SSE `batch:committed` wakeups), and `useShelfCare` all apply `books.sync` payloads through the single shared `commitSyncChangesDelta` reconciler (`src/lib/reading-status-cache/syncChangesDelta.ts`) so `useEntityCacheStore`, `books.list`, `books.get`, `libraries.list`, `libraries.get`, and reading-shelf projections stay 100% consistent.
 5. **Global Instant Search (`Cmd+K` Command Palette):**
-   - `CommandPaletteDialog` queries warm `useEntityCacheStore` (`librariesById` + `booksByKey`) synchronously at `0ms` for books, shelves, and actions, falling back after a `220ms` debounce to `trpcVanilla.readingTracker.searchUnified.query` only when online and local hits are sparse (`< 5`).
+   - `CommandPaletteDialog` queries warm `useEntityCacheStore` (`librariesById` + `booksByKey`) synchronously at `0ms` for books, shelves, and actions, falling back after a `220ms` debounce to `trpcVanilla.catalog.search.query({ query, includeLibraries: true })` only when online and local hits are sparse (`< 5`).
 
 

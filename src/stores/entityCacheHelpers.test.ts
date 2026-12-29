@@ -250,19 +250,19 @@ describe('entityCacheHelpers', () => {
   });
 
   describe('hydrateEntityStoreFromPersistedQuery', () => {
-    it('hydrates library.list, library.get, book.list, book.get, and readingTracker.getShelf without clobbering optimistic mutations', () => {
+    it('hydrates libraries.list, libraries.get, books.list, books.get, and readingStates.list without clobbering optimistic mutations', () => {
       const lib1 = createSampleLibrary({id: 'lib-1'});
       const lib2 = createSampleLibrary({id: 'lib-2', name: 'Poetry'});
 
       hydrateEntityStoreFromPersistedQuery(
         useEntityCacheStore.getState(),
-        'library.list',
+        'libraries.list',
         undefined,
         [lib1],
       );
       hydrateEntityStoreFromPersistedQuery(
         useEntityCacheStore.getState(),
-        'library.get',
+        'libraries.get',
         {libraryId: 'lib-2'},
         lib2,
       );
@@ -273,7 +273,7 @@ describe('entityCacheHelpers', () => {
       const book1 = createSampleBook({id: 'book-1'});
       hydrateEntityStoreFromPersistedQuery(
         useEntityCacheStore.getState(),
-        'book.list',
+        'books.list',
         {libraryId: 'lib-1'},
         {books: [book1]},
       );
@@ -282,7 +282,7 @@ describe('entityCacheHelpers', () => {
           ?.title,
       ).toBe('Invisible Cities');
 
-      // Mark book-2 with an in-flight optimistic mutation before book.get persistence arrives
+      // Mark book-2 with an in-flight optimistic mutation before books.get persistence arrives
       useEntityCacheStore
         .getState()
         .patchBookOptimistically('lib-2', 'book-2', {title: 'Optimistic Edit'});
@@ -292,7 +292,7 @@ describe('entityCacheHelpers', () => {
       });
       hydrateEntityStoreFromPersistedQuery(
         useEntityCacheStore.getState(),
-        'book.get',
+        'books.get',
         {libraryId: 'lib-2', bookId: 'book-2'},
         stalePersistedBook2,
       );
@@ -304,7 +304,7 @@ describe('entityCacheHelpers', () => {
       useEntityCacheStore.getState().removeBooks('lib-2', ['book-2']);
       hydrateEntityStoreFromPersistedQuery(
         useEntityCacheStore.getState(),
-        'book.get',
+        'books.get',
         {libraryId: 'lib-2', bookId: 'book-2'},
         stalePersistedBook2,
       );
@@ -312,14 +312,14 @@ describe('entityCacheHelpers', () => {
         useEntityCacheStore.getState().booksByKey['lib-2:book-2'],
       ).toBeUndefined();
 
-      // Clean book-3 without optimistic mutation hydrates from book.get
+      // Clean book-3 without optimistic mutation hydrates from books.get
       const cleanBook3 = createSampleBook({
         id: 'book-3',
         title: 'The Baron in the Trees',
       });
       hydrateEntityStoreFromPersistedQuery(
         useEntityCacheStore.getState(),
-        'book.get',
+        'books.get',
         {libraryId: 'lib-2', bookId: 'book-3'},
         cleanBook3,
       );
@@ -342,7 +342,7 @@ describe('entityCacheHelpers', () => {
       };
       hydrateEntityStoreFromPersistedQuery(
         useEntityCacheStore.getState(),
-        'readingTracker.getShelf',
+        'readingStates.list',
         undefined,
         {items: [shelfItem]},
       );
@@ -350,6 +350,61 @@ describe('entityCacheHelpers', () => {
         selectBookWithOverlay(useEntityCacheStore.getState(), 'lib-1', 'book-1')
           ?.readingStatus,
       ).toBe('reading');
+
+      // Also indexes cold Reading Room shelf & unread books into booksByKey for 0ms Cmd+K search
+      const coldShelfItem: TrackedBookItem = {
+        id: 'book-unvisited',
+        libraryId: 'lib-unvisited',
+        libraryName: 'Sterling Place',
+        isVirtual: false,
+        ownershipStatus: 'owned',
+        title: 'Psmith, Journalist',
+        author: 'P. G. Wodehouse',
+        addedAt: '2026-10-01T00:00:00.000Z',
+        readingStatus: 'reading',
+      };
+      hydrateEntityStoreFromPersistedQuery(
+        useEntityCacheStore.getState(),
+        'readingStates.list',
+        undefined,
+        {items: [coldShelfItem]},
+      );
+      hydrateEntityStoreFromPersistedQuery(
+        useEntityCacheStore.getState(),
+        'books.list',
+        {libraryId: '-', filter: {status: 'unread'}},
+        {
+          books: [
+            {
+              id: 'book-unread-1',
+              libraryId: 'lib-unvisited',
+              libraryName: 'Sterling Place',
+              title: 'The Curse of Chalion',
+              author: 'Lois McMaster Bujold',
+              addedAt: '2026-10-02T00:00:00.000Z',
+              readingStatus: 'unset',
+            },
+          ],
+          totalCount: 1,
+        },
+      );
+      expect(
+        selectBookWithOverlay(
+          useEntityCacheStore.getState(),
+          'lib-unvisited',
+          'book-unvisited',
+        )?.title,
+      ).toBe('Psmith, Journalist');
+      expect(
+        selectBookWithOverlay(
+          useEntityCacheStore.getState(),
+          'lib-unvisited',
+          'book-unread-1',
+        )?.title,
+      ).toBe('The Curse of Chalion');
+      expect(
+        useEntityCacheStore.getState().bookIdsByLibrary['lib-unvisited'],
+      ).toBeUndefined();
     });
   });
 });

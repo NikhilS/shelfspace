@@ -4,9 +4,11 @@ import {trpcVanilla} from './trpc';
 
 vi.mock('./trpc', () => ({
   trpcVanilla: {
-    book: {
-      delete: {
-        mutate: vi.fn().mockResolvedValue({success: true}),
+    books: {
+      batchDelete: {
+        mutate: vi
+          .fn()
+          .mockResolvedValue({deletedIds: ['book-77'], deletedCount: 1}),
       },
     },
   },
@@ -17,12 +19,12 @@ describe('deleteBookAtomic client action helper suite', () => {
     vi.clearAllMocks();
   });
 
-  it('delegates directly to trpcVanilla.book.delete.mutate', async () => {
+  it('delegates directly to trpcVanilla.books.batchDelete.mutate', async () => {
     await deleteBookAtomic('lib-99', 'book-77');
 
-    expect(trpcVanilla.book.delete.mutate).toHaveBeenCalledWith({
+    expect(trpcVanilla.books.batchDelete.mutate).toHaveBeenCalledWith({
       libraryId: 'lib-99',
-      bookId: 'book-77',
+      bookIds: ['book-77'],
     });
   });
 });

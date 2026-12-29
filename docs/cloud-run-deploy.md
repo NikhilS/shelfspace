@@ -2,7 +2,7 @@
 
 book(ish) supports **dual-target coexistence**:
 - **Local / Mac Mini (`com.shelfspace.app` + Tailscale Serve):** `CLOUD_TASKS_QUEUE` is unset; `EnrichmentJobCoordinator` runs enrichment waves in-process with zero Cloud Tasks dependency.
-- **Google Cloud Run (Mode A Production):** `CLOUD_TASKS_QUEUE` is set; enrichment jobs persist to Firestore and dispatch OIDC-authenticated HTTP tasks to `POST /api/internal/enrichment/worker` with ~20-minute continuation chaining and `503` retries on `SIGTERM`.
+- **Google Cloud Run (Mode A Production):** `CLOUD_TASKS_QUEUE` is set; enrichment jobs persist to Firestore and dispatch OIDC-authenticated HTTP tasks to `POST /api/internal/enrichmentJobs:runWorker` with ~20-minute continuation chaining and `503` retries on `SIGTERM`.
 
 ## 1. Least-Privilege Runtime Service Account (ADC)
 

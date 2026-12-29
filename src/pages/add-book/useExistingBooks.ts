@@ -147,7 +147,7 @@ export function useExistingBooks(
   }, [booksByKey, isReadingMode, librariesById, readingStatesByBookKey]);
 
   const cachedData = libraryId
-    ? utils?.book?.list?.getData?.({libraryId})
+    ? utils?.books?.list?.getData?.({libraryId})
     : undefined;
 
   const cachedRawBooks: BookLikeSummary[] | undefined = Array.isArray(
@@ -160,8 +160,8 @@ export function useExistingBooks(
     entityLibraryBooks.length > 0 ||
     Boolean(cachedRawBooks && cachedRawBooks.length > 0);
 
-  const bookListQuery = trpc.book?.list?.useQuery
-    ? trpc.book.list.useQuery(
+  const bookListQuery = trpc.books?.list?.useQuery
+    ? trpc.books.list.useQuery(
         {libraryId: libraryId || ''},
         {
           enabled: Boolean(libraryId && !isReadingMode && !hasWarmLibraryCache),
@@ -170,9 +170,9 @@ export function useExistingBooks(
       )
     : undefined;
 
-  const readingShelfQuery = trpc.readingTracker?.getShelf?.useQuery
-    ? trpc.readingTracker.getShelf.useQuery(
-        {shelf: 'all'},
+  const readingShelfQuery = trpc.readingStates?.list?.useQuery
+    ? trpc.readingStates.list.useQuery(
+        {status: 'all'},
         {
           enabled: isReadingMode && entityAllReadingBooks.length === 0,
           staleTime: 1000 * 60 * 2,

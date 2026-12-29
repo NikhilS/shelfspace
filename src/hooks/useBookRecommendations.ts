@@ -1,6 +1,7 @@
 import {useState, useMemo, useCallback} from 'react';
 import {toast} from 'sonner';
 import {useAuth} from '../stores/authStore';
+import {commitRecommendationDismissal} from '../lib/reading-status-cache';
 import {trpc} from '../lib/trpc';
 import {useAppPermissions} from './useAppPermissions';
 import {useOnlineStatus} from './useOnlineStatus';
@@ -191,6 +192,7 @@ export function useBookRecommendations(
   const {user, isOptimisticShell = false} = useAuth() ?? {};
   const {hasAiPlan} = useAppPermissions();
   const isOnline = useOnlineStatus();
+  const utils = trpc.useUtils?.();
   const [activeFilter, setActiveFilter] =
     useState<RecommendationCategoryFilter>('all');
   const [activeMood, setActiveMood] = useState<RecommendationMood>('balanced');
@@ -207,7 +209,7 @@ export function useBookRecommendations(
   const unreadLibraryBooks = options?.unreadLibraryBooks ?? [];
   const limit = options?.limit ?? 12;
 
-  const queryResult = trpc.readingTracker.getRecommendations.useQuery(
+  const queryResult = trpc.recommendations.list.useQuery(
     {
       filter: 'all',
       mood: activeMood,
@@ -217,13 +219,12 @@ export function useBookRecommendations(
     },
     {
       enabled: isEnabled && (books.length > 0 || unreadLibraryBooks.length > 0),
-      staleTime: 1000 * 60 * 60 * 24, // 24 hours daily editorial cache
+      staleTime: 1000 * 60 * 60 * 6, // 6 hours aligned with server recommendation cache TTL
       refetchOnWindowFocus: false,
     },
   );
 
-  const dismissMutation =
-    trpc.readingTracker.dismissRecommendation.useMutation();
+  const dismissMutation = trpc.recommendations.dismiss.useMutation();
 
   const localFallbackItems = useMemo(
     () =>
@@ -293,6 +294,11 @@ export function useBookRecommendations(
           return next;
         });
       }
+      commitRecommendationDismissal(utils, {
+        title: item.title,
+        bookId: item.bookId,
+        libraryId: item.libraryId,
+      });
       toast.success("Got it — we'll hide that suggestion.");
 
       if (!user || isOptimisticShell || !isOnline) {
@@ -309,7 +315,7 @@ export function useBookRecommendations(
         // Keep dismissed locally for this session if network hiccups
       }
     },
-    [dismissMutation, isOnline, isOptimisticShell, user],
+    [dismissMutation, isOnline, isOptimisticShell, user, utils],
   );
 
   const isRecommendationDismissed = useCallback(

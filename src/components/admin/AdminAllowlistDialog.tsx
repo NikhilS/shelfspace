@@ -46,35 +46,27 @@ export function AdminAllowlistDialog({
   }, [isOpen, initialEmail]);
 
   const utils = trpc.useUtils();
-  const {data, isLoading: loading} = trpc.auth.listAllowlist.useQuery(
-    undefined,
-    {
-      enabled: Boolean(isOpen && isAdmin),
-    },
-  );
+  const {data, isLoading: loading} = trpc.allowlist.list.useQuery(undefined, {
+    enabled: Boolean(isOpen && isAdmin),
+  });
 
-  const users = data?.users || [];
+  const users = data?.entries || [];
 
   const notifyAllowlistChanged = () => {
-    void utils.auth.listAllowlist.invalidate();
-    void utils.auth.listWaitlist.invalidate();
-    void utils.library.getCollaborators.invalidate();
+    void utils.allowlist.list.invalidate();
+    void utils.waitlist.list.invalidate();
+    void utils.users.getMe?.invalidate?.();
+    void utils.collaborators.list.invalidate();
     onAllowlistUpdated?.();
   };
 
-  const addMutation = trpc.auth.addAllowlistUser.useMutation({
+  const upsertMutation = trpc.allowlist.upsert.useMutation({
     onSuccess: () => {
       notifyAllowlistChanged();
     },
   });
 
-  const removeMutation = trpc.auth.removeAllowlistUser.useMutation({
-    onSuccess: () => {
-      notifyAllowlistChanged();
-    },
-  });
-
-  const updateAiPlanMutation = trpc.auth.updateAllowlistAiPlan.useMutation({
+  const removeMutation = trpc.allowlist.delete.useMutation({
     onSuccess: () => {
       notifyAllowlistChanged();
     },
@@ -90,7 +82,7 @@ export function AdminAllowlistDialog({
     const email = newEmail.trim().toLowerCase();
 
     try {
-      await addMutation.mutateAsync({
+      await upsertMutation.mutateAsync({
         email,
         role: 'user',
         hasAiPlan: newUserAiPlan,
@@ -111,9 +103,10 @@ export function AdminAllowlistDialog({
   const handleToggleAiPlan = async (email: string, nextAiPlan: boolean) => {
     setTogglingAiEmail(email);
     try {
-      await updateAiPlanMutation.mutateAsync({
+      await upsertMutation.mutateAsync({
         email,
         hasAiPlan: nextAiPlan,
+        updateMask: ['hasAiPlan'],
       });
       toast.success(
         nextAiPlan

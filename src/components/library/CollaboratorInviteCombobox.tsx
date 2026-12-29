@@ -64,9 +64,9 @@ export function CollaboratorInviteCombobox({
   const [activeIndex, setActiveIndex] = useState(-1);
   const supportsDeviceContacts = useMemo(() => isContactPickerSupported(), []);
 
-  const knownQuery = trpc.library?.listKnownCollaborators?.useQuery
-    ? trpc.library.listKnownCollaborators.useQuery(
-        {excludeLibraryId: libraryId},
+  const knownQuery = trpc.collaborators?.list?.useQuery
+    ? trpc.collaborators.list.useQuery(
+        {libraryId: '-', excludeLibraryId: libraryId},
         {
           enabled: Boolean(enabled && libraryId),
           staleTime: 60_000,
@@ -75,7 +75,7 @@ export function CollaboratorInviteCombobox({
     : undefined;
 
   const suggestions = useMemo<KnownContactOption[]>(() => {
-    const contacts = knownQuery?.data?.contacts ?? [];
+    const contacts = knownQuery?.data?.collaborators ?? [];
     if (contacts.length === 0) {
       return [];
     }
@@ -90,7 +90,7 @@ export function CollaboratorInviteCombobox({
         return (emailMatch || nameMatch) && c.email.toLowerCase() !== q;
       })
       .slice(0, 6);
-  }, [knownQuery?.data?.contacts, value]);
+  }, [knownQuery?.data?.collaborators, value]);
 
   const showDropdown = isOpen && !disabled && suggestions.length > 0;
 

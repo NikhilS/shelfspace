@@ -4,6 +4,8 @@ import {
   buildResponsiveCoverUrl,
   getCoverVariantSizing,
 } from '../../lib/coverProxy';
+import {registerLibraryCacheEvictionHandler} from '../../lib/libraryCacheEviction';
+import {registerClientCacheResetHandler} from '../../lib/queryClient';
 import {trpc, trpcVanilla} from '../../lib/trpc';
 import {
   selectBookWithOverlay,
@@ -133,12 +135,43 @@ export function preloadDetailCoverBitmap(
   }
 }
 
+export function evictPreloadedBookDetails(
+  libraryId: string,
+  bookIds?: readonly string[],
+): void {
+  if (!libraryId) {
+    return;
+  }
+  if (bookIds && bookIds.length > 0) {
+    for (const bookId of bookIds) {
+      if (bookId) {
+        hydratedDetailEntityKeys.delete(`${libraryId}:${bookId}`);
+      }
+    }
+    return;
+  }
+  const prefix = `${libraryId}:`;
+  for (const key of Array.from(hydratedDetailEntityKeys)) {
+    if (key.startsWith(prefix)) {
+      hydratedDetailEntityKeys.delete(key);
+    }
+  }
+}
+
 export function resetAdjacentPreloaderForTests(): void {
   preloadedCoverCacheKeys.clear();
   hydratedDetailEntityKeys.clear();
   inFlightChunkEntityKeys.clear();
   inFlightSingleFetches.clear();
 }
+
+registerClientCacheResetHandler(() => {
+  resetAdjacentPreloaderForTests();
+});
+
+registerLibraryCacheEvictionHandler(libraryId => {
+  evictPreloadedBookDetails(libraryId);
+});
 
 export interface UseAdjacentBooksPreloaderOptions {
   libraryId: string | undefined;
@@ -153,7 +186,7 @@ export interface UseAdjacentBooksPreloaderOptions {
  * swipe + desktop stepper). Prioritizes immediate `±1` cover bitmap pre-decoding
  * on mid-flight preview, biases lookahead (`+4` ahead, `-2` behind) in travel
  * direction, batches missing `synopsis` / `authorBio` / `clusterCoordinates`
- * into a single `book.getBookDetailsChunk` call when list metadata is warm, and
+ * into a single `books.batchGetDetails` call when list metadata is warm, and
  * never aborts in-flight preloads during rapid consecutive swipes.
  */
 export function useAdjacentBooksPreloader({
@@ -212,7 +245,7 @@ export function useAdjacentBooksPreloader({
     }
 
     const resolveKnownBaseBook = (id: string): Book | undefined => {
-      const fromDetailCache = utils.book?.get?.getData?.({
+      const fromDetailCache = utils.books?.get?.getData?.({
         libraryId,
         bookId: id,
       }) as Book | undefined;
@@ -244,9 +277,9 @@ export function useAdjacentBooksPreloader({
 
     // Tier 1: Hydrate sliding window heavy details & remaining cover bitmaps
     const isVirtualLibrary = libraryId.startsWith('virtual_');
-    const canUseChunkMutation =
+    const canUseChunkQuery =
       !isVirtualLibrary &&
-      typeof trpcVanilla?.book?.getBookDetailsChunk?.mutate === 'function';
+      typeof trpcVanilla?.books?.batchGetDetails?.query === 'function';
 
     const chunkCandidateIds: string[] = [];
     const chunkBaseBooksById = new Map<string, Book>();
@@ -254,7 +287,7 @@ export function useAdjacentBooksPreloader({
 
     for (const targetBookId of windowBookIds) {
       const entityKey = `${libraryId}:${targetBookId}`;
-      const existingDetail = utils.book?.get?.getData?.({
+      const existingDetail = utils.books?.get?.getData?.({
         libraryId,
         bookId: targetBookId,
       }) as Book | undefined;
@@ -282,11 +315,7 @@ export function useAdjacentBooksPreloader({
         preloadDetailCoverBitmap(baseBook.coverUrl);
       }
 
-      if (
-        canUseChunkMutation &&
-        baseBook &&
-        isStandardCatalogId(targetBookId)
-      ) {
+      if (canUseChunkQuery && baseBook && isStandardCatalogId(targetBookId)) {
         if (!inFlightChunkEntityKeys.has(entityKey)) {
           chunkCandidateIds.push(targetBookId);
           chunkBaseBooksById.set(targetBookId, baseBook);
@@ -301,8 +330,8 @@ export function useAdjacentBooksPreloader({
         inFlightChunkEntityKeys.add(`${libraryId}:${id}`);
       }
 
-      void trpcVanilla.book.getBookDetailsChunk
-        .mutate({
+      void trpcVanilla.books.batchGetDetails
+        .query({
           libraryId,
           bookIds: chunkCandidateIds,
           fields: ['synopsis', 'authorBio', 'clusterCoordinates'],
@@ -319,7 +348,7 @@ export function useAdjacentBooksPreloader({
 
             if (base) {
               const merged = normalizeBookForDetailCache(base, detail);
-              utils.book?.get?.setData?.({libraryId, bookId: id}, merged);
+              utils.books?.get?.setData?.({libraryId, bookId: id}, merged);
               preloadDetailCoverBitmap(merged.coverUrl);
             }
 
@@ -365,12 +394,12 @@ export function useAdjacentBooksPreloader({
 
       const runSingleFetch = async (): Promise<void> => {
         try {
-          if (typeof utils.book?.get?.prefetch === 'function') {
-            await utils.book.get.prefetch(
+          if (typeof utils.books?.get?.prefetch === 'function') {
+            await utils.books.get.prefetch(
               {libraryId, bookId: coldId},
               {staleTime: 1000 * 60 * 5},
             );
-            const fetched = utils.book?.get?.getData?.({
+            const fetched = utils.books?.get?.getData?.({
               libraryId,
               bookId: coldId,
             }) as Book | undefined;
@@ -378,15 +407,15 @@ export function useAdjacentBooksPreloader({
             preloadDetailCoverBitmap(fetched?.coverUrl);
             return;
           }
-          if (typeof trpcVanilla?.book?.get?.query === 'function') {
-            const fetched = (await trpcVanilla.book.get.query({
+          if (typeof trpcVanilla?.books?.get?.query === 'function') {
+            const fetched = (await trpcVanilla.books.get.query({
               libraryId,
               bookId: coldId,
             })) as Book | null | undefined;
             if (fetched) {
               hydratedDetailEntityKeys.add(entityKey);
               const wireFetched = normalizeBookForDetailCache(fetched);
-              utils.book?.get?.setData?.(
+              utils.books?.get?.setData?.(
                 {libraryId, bookId: coldId},
                 wireFetched,
               );

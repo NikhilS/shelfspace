@@ -50,7 +50,7 @@ const mockPrefetchBook = vi.fn<
   });
 });
 
-const mockGetBookDetailsChunkMutate = vi.fn<
+const mockBatchGetDetailsQuery = vi.fn<
   (input: {
     libraryId: string;
     bookIds: string[];
@@ -63,7 +63,7 @@ const mockGetBookDetailsChunkMutate = vi.fn<
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         get: {
           getData: (input: {libraryId: string; bookId: string}) =>
             mockGetDetailData(input),
@@ -78,13 +78,13 @@ vi.mock('../../lib/trpc', () => ({
     }),
   },
   trpcVanilla: {
-    book: {
-      getBookDetailsChunk: {
-        mutate: (input: {
+    books: {
+      batchGetDetails: {
+        query: (input: {
           libraryId: string;
           bookIds: string[];
           fields?: string[];
-        }) => mockGetBookDetailsChunkMutate(input),
+        }) => mockBatchGetDetailsQuery(input),
       },
       get: {
         query: vi.fn(),
@@ -174,8 +174,8 @@ describe('useAdjacentBooksPreloader', () => {
     expect(createdImages).toHaveLength(1);
   });
 
-  it('batches directional sliding-window heavy details in a single getBookDetailsChunk RPC and seeds caches', async () => {
-    mockGetBookDetailsChunkMutate.mockImplementation(async ({bookIds}) => ({
+  it('batches directional sliding-window heavy details in a single books.batchGetDetails RPC and seeds caches', async () => {
+    mockBatchGetDetailsQuery.mockImplementation(async ({bookIds}) => ({
       details: Object.fromEntries(
         bookIds.map(id => [
           id,
@@ -214,11 +214,11 @@ describe('useAdjacentBooksPreloader', () => {
     );
 
     await waitFor(() => {
-      expect(mockGetBookDetailsChunkMutate).toHaveBeenCalledTimes(1);
+      expect(mockBatchGetDetailsQuery).toHaveBeenCalledTimes(1);
     });
 
     // Forward bias from index 2: [+1, -1, +2, +3, +4, -2] => b-3, b-1, b-4, b-5, b-6, b-0
-    expect(mockGetBookDetailsChunkMutate).toHaveBeenCalledWith({
+    expect(mockBatchGetDetailsQuery).toHaveBeenCalledWith({
       libraryId: 'lib-1',
       bookIds: ['b-3', 'b-1', 'b-4', 'b-5', 'b-6', 'b-0'],
       fields: ['synopsis', 'authorBio', 'clusterCoordinates'],
@@ -232,16 +232,16 @@ describe('useAdjacentBooksPreloader', () => {
     // Mid-flight swipe preview forward to index 3 triggers only newly uncovered b-7
     rerender({activeIndex: 2, previewIndex: 3});
     await waitFor(() => {
-      expect(mockGetBookDetailsChunkMutate).toHaveBeenCalledTimes(2);
+      expect(mockBatchGetDetailsQuery).toHaveBeenCalledTimes(2);
     });
-    expect(mockGetBookDetailsChunkMutate).toHaveBeenLastCalledWith({
+    expect(mockBatchGetDetailsQuery).toHaveBeenLastCalledWith({
       libraryId: 'lib-1',
       bookIds: ['b-7'],
       fields: ['synopsis', 'authorBio', 'clusterCoordinates'],
     });
   });
 
-  it('biases lookahead backward when user steps backward and falls back to book.get.prefetch when list cache is cold', async () => {
+  it('biases lookahead backward when user steps backward and falls back to books.get.prefetch when list cache is cold', async () => {
     const coldIds = ['c-0', 'c-1', 'c-2', 'c-3', 'c-4', 'c-5'];
     const {rerender} = renderHook(
       ({activeIndex}: {activeIndex: number}) =>
@@ -257,7 +257,7 @@ describe('useAdjacentBooksPreloader', () => {
     await waitFor(() => {
       expect(mockPrefetchBook).toHaveBeenCalled();
     });
-    expect(mockGetBookDetailsChunkMutate).not.toHaveBeenCalled();
+    expect(mockBatchGetDetailsQuery).not.toHaveBeenCalled();
 
     vi.clearAllMocks();
     resetAdjacentPreloaderForTests();

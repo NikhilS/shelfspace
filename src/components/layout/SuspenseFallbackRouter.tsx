@@ -2,12 +2,12 @@ import {useEffect} from 'react';
 import {useLocation} from 'react-router-dom';
 import {useQueryClient, type QueryClient} from '@tanstack/react-query';
 import {useAuthStore} from '../../stores/authStore';
+import {registerClientCacheResetHandler} from '../../lib/queryClient';
 import {
   selectLibraryBooks,
   useEntityCacheStore,
 } from '../../stores/entityCacheStore';
 import {type Library, type Book} from '../../types';
-import {PageLoading} from './PageLoading';
 import {
   LibraryMainSkeleton,
   DashboardMainSkeleton,
@@ -51,6 +51,10 @@ export function resetSuspenseNavigationHistory(): void {
   visitedRoutePaths.clear();
   hasVisitedReadingShelf = false;
 }
+
+registerClientCacheResetHandler(() => {
+  resetSuspenseNavigationHistory();
+});
 
 export interface RouteFallbackDescriptor {
   routeCategory: 'dashboard' | 'library' | 'reading' | 'other';
@@ -345,7 +349,13 @@ export function SuspenseFallbackRouter({
   const descriptor = parseRouteForFallback(pathname, search);
 
   if (descriptor.routeCategory === 'dashboard') {
-    return <DashboardMainSkeleton />;
+    const rawName = user?.displayName?.trim() || '';
+    const firstName = rawName
+      ? rawName.split(/\s+/)[0]
+      : user?.email
+        ? user.email.split('@')[0]
+        : undefined;
+    return <DashboardMainSkeleton readerName={firstName} />;
   }
 
   if (descriptor.routeCategory === 'library' && descriptor.libraryId) {
@@ -405,13 +415,38 @@ export function SuspenseFallbackRouter({
 
   return (
     <div
+      role="status"
+      aria-live="polite"
       data-testid="generic-module-loading"
-      className="flex-1 flex flex-col items-center justify-center min-h-[50vh]"
+      className="flex-1 flex flex-col items-center justify-center min-h-[50vh] px-6 py-12 text-center"
     >
-      <PageLoading
-        title="Opening your shelves…"
-        subtitle="Preparing this view for you."
-      />
+      <svg
+        className="w-[50px] h-10 mx-auto mb-4 text-on-surface"
+        viewBox="0 0 64 48"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M8 10C16 8 25 10 32 15C39 10 48 8 56 10V38C48 36 39 38 32 43C25 38 16 36 8 38V10Z"
+          stroke="currentColor"
+          strokeOpacity=".28"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M32 15V43"
+          stroke="currentColor"
+          className="text-secondary"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+      </svg>
+      <h2 className="font-sans text-xl font-bold text-primary mb-1.5 tracking-tight">
+        Opening your shelves…
+      </h2>
+      <p className="font-body-md text-on-surface-variant text-sm max-w-xs leading-relaxed">
+        Preparing this view for you.
+      </p>
     </div>
   );
 }

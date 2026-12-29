@@ -27,7 +27,7 @@ export function buildPublicApiCodeExamples(
   const listLibrariesCurl = `curl "${baseUrl}/api/v1/libraries" \\
   -H "Authorization: Bearer $BOOKISH_ACCESS_TOKEN"`;
 
-  const stageBooksCurl = `curl -X POST "${baseUrl}/api/v1/libraries/$BOOKISH_LIBRARY_ID/staged-books" \\
+  const stageBooksCurl = `curl -X POST "${baseUrl}/api/v1/libraries/$BOOKISH_LIBRARY_ID/stagedBooks:batchCreate" \\
   -H "Authorization: Bearer $BOOKISH_ACCESS_TOKEN" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -74,8 +74,9 @@ export function buildPublicApiCodeExamples(
 }
 
 interface StageableLibrary {
-  id: string;
   name: string;
+  id: string;
+  displayName: string;
   role: 'owner' | 'editor';
   pendingStagedCount: number;
 }
@@ -121,7 +122,7 @@ export async function stageOrderInBookish(
     };
     const desiredName = process.env.BOOKISH_LIBRARY_NAME?.trim().toLowerCase();
     const matched = desiredName
-      ? libraries.find(lib => lib.name.toLowerCase() === desiredName)
+      ? libraries.find(lib => lib.displayName.toLowerCase() === desiredName)
       : libraries[0];
     if (!matched) {
       throw new Error('No matching editable book(ish) library found.');
@@ -129,9 +130,9 @@ export async function stageOrderInBookish(
     libraryId = matched.id;
   }
 
-  // 3. Stage books idempotently using sourceExternalId
+  // 3. Stage books idempotently using sourceExternalId (AIP-233 :batchCreate)
   const stageRes = await fetch(
-    \`\${baseUrl}/api/v1/libraries/\${libraryId}/staged-books\`,
+    \`\${baseUrl}/api/v1/libraries/\${libraryId}/stagedBooks:batchCreate\`,
     {
       method: 'POST',
       headers: {
@@ -183,7 +184,7 @@ def resolve_library_id(access_token: str) -> str:
     desired_name = os.environ.get("BOOKISH_LIBRARY_NAME", "").strip().lower()
     if desired_name:
         for lib in libraries:
-            if lib["name"].lower() == desired_name:
+            if lib["displayName"].lower() == desired_name:
                 return lib["id"]
     if not libraries:
         raise RuntimeError("No editable book(ish) libraries available.")
@@ -215,7 +216,7 @@ def stage_order_books(order_id: str, retailer: str, books: list[dict]) -> dict:
         "books": books,
     }
     stage_req = urllib.request.Request(
-        f"{BASE_URL}/api/v1/libraries/{library_id}/staged-books",
+        f"{BASE_URL}/api/v1/libraries/{library_id}/stagedBooks:batchCreate",
         data=json.dumps(payload).encode(),
         headers={
             "Authorization": f"Bearer {access_token}",
@@ -254,8 +255,8 @@ Read these machine-readable specs first:
 Integration requirements:
 - Read BOOKISH_BASE_URL (default "${baseUrl}"), BOOKISH_CLIENT_ID, and BOOKISH_CLIENT_SECRET from environment variables (plus optional BOOKISH_LIBRARY_ID or BOOKISH_LIBRARY_NAME).
 - Authenticate via OAuth 2.0 Client Credentials against POST ${baseUrl}/api/oauth/token with scope "staging:write" (tokens last 3600s; cache and refresh before expiry).
-- Discover editable destination libraries via GET ${baseUrl}/api/v1/libraries (returns {id, name, role, pendingStagedCount} for non-virtual libraries where the user is Owner or Editor). Match BOOKISH_LIBRARY_ID or BOOKISH_LIBRARY_NAME when provided, auto-select when only one editable library exists, or let the user pick by library name when multiple exist.
-- Submit books to POST ${baseUrl}/api/v1/libraries/{libraryId}/staged-books (1–50 books per batch).
+- Discover editable destination libraries via GET ${baseUrl}/api/v1/libraries (returns {name: "libraries/{id}", id, displayName, role, pendingStagedCount} for non-virtual libraries where the user is Owner or Editor). Match BOOKISH_LIBRARY_ID or BOOKISH_LIBRARY_NAME when provided, auto-select when only one editable library exists, or let the user pick by library displayName when multiple exist.
+- Submit books to POST ${baseUrl}/api/v1/libraries/{libraryId}/stagedBooks:batchCreate (1–50 books per batch, or POST .../stagedBooks for a single book).
 - Provide "isbn" whenever available (book(ish) auto-enriches title, author, cover art, genre, and duplicate checks), or "title" + "author" when an ebook receipt has no ISBN.
 - Always set a deterministic "sourceExternalId" per receipt line item (for example "<retailer>:<orderId>:<itemIndex>") so re-scanning the same email is 100% idempotent, and set a human-readable "sourceLabel" (for example "Bookshop.org Order #84920").
 - Respect HTTP 429 rate limits (60 requests/min per OAuth client) using the Retry-After response header.`;
@@ -280,9 +281,12 @@ Markdown Guide / llms.txt: \`${baseUrl}/api/v1/guide.md\` · \`${baseUrl}/llms.t
 
 The **book(ish) Public Staging API** lets automated workflows—such as an email purchase confirmation scanner, webhook worker, or 3-legged automation tool—discover your editable libraries and submit draft books into a library's **Staging Queue** for human review.
 
-- **Two Scoped Endpoints** (OAuth 2.0 scope \`staging:write\`):
-  1. \`GET /api/v1/libraries\` — List slim summaries (\`id\`, \`name\`, \`role\`, \`pendingStagedCount\`) of non-virtual libraries where you are an **Owner** or **Editor**.
-  2. \`POST /api/v1/libraries/{libraryId}/staged-books\` — Stage 1–50 draft books into the target library.
+- **Google AIP–Compliant Scoped Endpoints** (OAuth 2.0 scopes \`staging:read\` and \`staging:write\` — \`staging:write\` implies \`staging:read\`):
+  1. \`GET /api/v1/libraries\` — List slim AIP-122 summaries (\`name\`, \`id\`, \`displayName\`, \`role\`, \`pendingStagedCount\`) of non-virtual libraries where you are an **Owner** or **Editor**.
+  2. \`GET /api/v1/libraries/{libraryId}\` — Get a single editable library summary.
+  3. \`GET /api/v1/libraries/{libraryId}/stagedBooks\` — List staged book drafts (\`status\`, \`pageSize\`, \`pageToken\`).
+  4. \`POST /api/v1/libraries/{libraryId}/stagedBooks\` — Stage a single draft book (\`201 Created\`).
+  5. \`POST /api/v1/libraries/{libraryId}/stagedBooks:batchCreate\` — Batch stage 1–50 draft books into the target library (\`201 Created\`).
 - **Safety Guarantee**: External OAuth tokens (\`bk_at_...\`) can **only** list editable destination library names and stage draft books. They cannot read book collections, modify live bookshelves, delete books, approve drafts, or read personal reading notes.
 
 ---
@@ -360,14 +364,16 @@ Response (\`200 OK\`):
 {
   "libraries": [
     {
+      "name": "libraries/lib_home_shelf",
       "id": "lib_home_shelf",
-      "name": "Home Library",
+      "displayName": "Home Library",
       "role": "owner",
       "pendingStagedCount": 1
     },
     {
+      "name": "libraries/lib_book_club",
       "id": "lib_book_club",
-      "name": "Book Club Shelf",
+      "displayName": "Book Club Shelf",
       "role": "editor",
       "pendingStagedCount": 0
     }
@@ -379,9 +385,9 @@ Response (\`200 OK\`):
 
 ---
 
-## 5. Step 3 — Stage Draft Books
+## 5. Step 3 — Stage Draft Books (AIP-233 BatchCreate)
 
-\`POST ${baseUrl}/api/v1/libraries/{libraryId}/staged-books\`
+\`POST ${baseUrl}/api/v1/libraries/{libraryId}/stagedBooks:batchCreate\`
 
 Headers:
 - \`Authorization: Bearer <access_token>\`

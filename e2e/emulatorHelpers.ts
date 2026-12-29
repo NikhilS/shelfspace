@@ -296,7 +296,7 @@ export async function seedOauthClient(options: {
     secretPrefix: clientSecret.slice(0, 12),
     grantTypes: ['authorization_code', 'client_credentials'],
     redirectUris: options.redirectUris,
-    scopes: ['staging:write'],
+    scopes: ['staging:read', 'staging:write'],
     status: 'active',
     createdAt: nowIso,
     updatedAt: nowIso,

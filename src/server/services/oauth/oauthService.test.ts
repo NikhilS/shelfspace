@@ -54,7 +54,7 @@ describe('OauthService', () => {
     expect(created.client.id).toMatch(/^bk_client_/);
     expect(created.clientSecret).toMatch(/^bk_cs_/);
     expect(created.client.secretPrefix).toBe(created.clientSecret.slice(0, 12));
-    expect(created.client.scopes).toEqual(['staging:write']);
+    expect(created.client.scopes).toEqual(['staging:read', 'staging:write']);
     expect(created.client.activeTokenCount).toBe(0);
 
     // Raw Firestore document must never contain plaintext secret

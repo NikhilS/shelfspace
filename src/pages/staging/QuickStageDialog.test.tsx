@@ -3,15 +3,17 @@ import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {QuickStageDialog} from './QuickStageDialog';
 
-const {mockNavigate, mockSearchByTitleMutate} = vi.hoisted(() => ({
+const {mockNavigate, mockCatalogSearchQuery} = vi.hoisted(() => ({
   mockNavigate: vi.fn(),
-  mockSearchByTitleMutate: vi.fn().mockResolvedValue([
-    {
-      title: 'Invisible Cities',
-      author: 'Italo Calvino',
-      isbn: '9780156453806',
-    },
-  ]),
+  mockCatalogSearchQuery: vi.fn().mockResolvedValue({
+    books: [
+      {
+        title: 'Invisible Cities',
+        author: 'Italo Calvino',
+        isbn: '9780156453806',
+      },
+    ],
+  }),
 }));
 
 vi.mock('react-router-dom', async () => {
@@ -25,8 +27,7 @@ vi.mock('react-router-dom', async () => {
 vi.mock('../../lib/trpc', () => ({
   trpcVanilla: {
     catalog: {
-      searchByIsbn: {mutate: vi.fn().mockResolvedValue(null)},
-      searchByTitle: {mutate: mockSearchByTitleMutate},
+      search: {query: mockCatalogSearchQuery},
     },
   },
 }));

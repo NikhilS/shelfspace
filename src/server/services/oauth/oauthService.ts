@@ -2,6 +2,7 @@ import {TRPCError} from '@trpc/server';
 import {
   approveOauthAuthorizationInputSchema,
   createOauthClientInputSchema,
+  doesGrantedScopesSatisfy,
   getOauthAuthorizeContextInputSchema,
   OAUTH_SCOPE_REGISTRY,
   parseOauthScopeString,
@@ -111,7 +112,7 @@ export async function createOauthClient(
     secretPrefix,
     grantTypes: uniqueGrants,
     redirectUris: uniqueRedirects,
-    scopes: ['staging:write'],
+    scopes: ['staging:read', 'staging:write'],
     status: 'active',
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -380,7 +381,7 @@ export async function getOauthAuthorizeContext(
   }
 
   for (const s of parsedScopes) {
-    if (!client.scopes.includes(s)) {
+    if (!doesGrantedScopesSatisfy(client.scopes, s)) {
       throw new TRPCError({
         code: 'BAD_REQUEST',
         message: `Scope '${s}' is not permitted for this OAuth application.`,

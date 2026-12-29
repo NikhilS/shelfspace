@@ -18,6 +18,21 @@ interface RequireLibraryPermissionProps {
   requireAdmin?: boolean;
 }
 
+export function shouldPrefetchFullBookListForPath(pathname: string): boolean {
+  const clean = (pathname || '').split('?')[0]?.replace(/\/+$/, '') || '';
+  if (!clean.startsWith('/library/')) {
+    return false;
+  }
+  if (
+    clean.includes('/book/') ||
+    clean.endsWith('/add') ||
+    clean.endsWith('/staging')
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function RequireLibraryPermission({
   children,
   requires,
@@ -37,14 +52,20 @@ export function RequireLibraryPermission({
   const utilsRef = useRef(utils);
   utilsRef.current = utils;
 
-  // Preload view chunk and prefetch book list in parallel with library/permission resolution
+  // Preload view chunk and prefetch book list only on collection-consuming routes
+  // (never download 1,000 books when opening a single BookDetails monograph, AddBook, or Staging)
   useEffect(() => {
     preloadRouteByPathname(location.pathname);
     if (!isOnline) {
       return;
     }
-    if (libraryId && user?.uid && !isOptimisticShell) {
-      void utilsRef.current.book.list.prefetch(
+    if (
+      libraryId &&
+      user?.uid &&
+      !isOptimisticShell &&
+      shouldPrefetchFullBookListForPath(location.pathname)
+    ) {
+      void utilsRef.current.books.list.prefetch(
         {libraryId},
         {staleTime: 1000 * 60 * 5},
       );

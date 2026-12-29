@@ -1,4 +1,4 @@
-import {useEffect} from 'react';
+import {useEffect, useRef} from 'react';
 import {useAuth} from '../stores/authStore';
 import {trpc} from '../lib/trpc';
 import {getAccessFromLibrary} from '../lib/permissions';
@@ -16,6 +16,8 @@ export function useLibraryPermissions(
   const {user, isAuthReady, isOptimisticShell = false} = useAuth() ?? {};
   const email = user?.email?.toLowerCase().trim();
   const utils = trpc.useUtils();
+  const utilsRef = useRef(utils);
+  utilsRef.current = utils;
 
   // Fast-path only for the user's own virtual reading shelf
   const isUserVirtualShelf = Boolean(
@@ -31,17 +33,17 @@ export function useLibraryPermissions(
     if (fromEntityStore) {
       return fromEntityStore;
     }
-    if (!utils?.library) {
+    if (!utils?.libraries) {
       return undefined;
     }
     return (
-      utils.library.get?.getData?.({libraryId}) ||
+      utils.libraries.get?.getData?.({libraryId}) ||
       (
-        utils.library.list?.getData?.({scopes: ['owned', 'shared']})
+        utils.libraries.list?.getData?.({scopes: ['owned', 'shared']})
           ?.libraries as Library[] | undefined
       )?.find(l => l.id === libraryId) ||
       (
-        utils.library.list?.getData?.()?.libraries as Library[] | undefined
+        utils.libraries.list?.getData?.()?.libraries as Library[] | undefined
       )?.find(l => l.id === libraryId)
     );
   };
@@ -59,7 +61,7 @@ export function useLibraryPermissions(
     !isUserVirtualShelf,
   );
 
-  const libraryQuery = trpc.library.get.useQuery(
+  const libraryQuery = trpc.libraries.get.useQuery(
     {libraryId: libraryId || ''},
     {
       enabled: isQueryEnabled,
@@ -73,11 +75,44 @@ export function useLibraryPermissions(
     libraryQuery?.isError && isRevokedLibraryError(libraryQuery.error),
   );
 
+  const fetchedLib = libraryQuery?.data;
+  const fetchedLibRef = useRef(fetchedLib);
+  fetchedLibRef.current = fetchedLib;
+  const fetchedLibActiveJobId =
+    fetchedLib && 'activeJobId' in fetchedLib
+      ? (fetchedLib.activeJobId ?? null)
+      : undefined;
+
   useEffect(() => {
     if (isRevoked && libraryId) {
-      purgeRevokedLibraryCache(libraryId, utils);
+      purgeRevokedLibraryCache(libraryId, utilsRef.current);
+      return;
     }
-  }, [isRevoked, libraryId, utils]);
+    const currentLib = fetchedLibRef.current;
+    if (!isRevoked && libraryId && currentLib && currentLib.id === libraryId) {
+      const existing = useEntityCacheStore.getState().librariesById[libraryId];
+      if (
+        !existing ||
+        existing.name !== currentLib.name ||
+        existing.activeJobId !== currentLib.activeJobId ||
+        existing.bookCount !== currentLib.bookCount ||
+        existing.callerRole !== currentLib.callerRole ||
+        existing.inviteStatus !== currentLib.inviteStatus
+      ) {
+        useEntityCacheStore.getState().upsertLibrary(currentLib);
+      }
+    }
+    // Depend strictly on primitive scalars so inline mocked useQuery objects never trigger render loops
+  }, [
+    isRevoked,
+    libraryId,
+    fetchedLib?.id,
+    fetchedLib?.name,
+    fetchedLibActiveJobId,
+    fetchedLib?.bookCount,
+    fetchedLib?.callerRole,
+    fetchedLib?.inviteStatus,
+  ]);
 
   if (isUserVirtualShelf) {
     return {

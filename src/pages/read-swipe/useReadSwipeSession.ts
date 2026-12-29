@@ -8,7 +8,8 @@ import {
 } from '../../lib/reading-status-cache';
 import {trpc, trpcVanilla} from '../../lib/trpc';
 import {useAuth} from '../../stores/authStore';
-import type {Book, Library, ReadMarker, ReadingStatusValue} from '../../types';
+import {useEntityCacheStore} from '../../stores/entityCacheStore';
+import type {Book, Library, ReadMarker} from '../../types';
 import type {LastSwipeRecord} from './ReadSwipeCardDeck';
 import {
   formatFriendlyReturnTime,
@@ -19,58 +20,6 @@ import {
 } from '../../lib/readSwipeMath';
 
 const UNDO_BANNER_DURATION_MS = 4000;
-
-interface OptimisticBookPatch {
-  nextStatus?: ReadingStatusValue;
-  reviewedAtIso?: string | null;
-  readMarker?: ReadMarker | null;
-  finishedAt?: string | null;
-}
-
-function patchBookInCachedList(
-  oldData: unknown,
-  bookId: string,
-  patch: OptimisticBookPatch,
-): unknown {
-  if (!oldData) {
-    return oldData;
-  }
-  const updateOne = (book: Book): Book => {
-    if (book.id !== bookId) {
-      return book;
-    }
-    const nextBook: Book = {...book};
-    if (patch.nextStatus !== undefined) {
-      nextBook.readingStatus = patch.nextStatus;
-    }
-    if (patch.reviewedAtIso !== undefined) {
-      nextBook.readStatusReviewedAt = patch.reviewedAtIso ?? null;
-    }
-    if (patch.readMarker !== undefined) {
-      nextBook.readMarker = patch.readMarker ?? undefined;
-    }
-    if (patch.finishedAt !== undefined) {
-      nextBook.finishedAt = patch.finishedAt ?? undefined;
-    }
-    return nextBook;
-  };
-
-  if (Array.isArray(oldData)) {
-    return (oldData as Book[]).map(updateOne);
-  }
-  if (
-    typeof oldData === 'object' &&
-    'books' in oldData &&
-    Array.isArray((oldData as {books?: unknown}).books)
-  ) {
-    const container = oldData as {books: Book[]; [k: string]: unknown};
-    return {
-      ...container,
-      books: container.books.map(updateOne),
-    };
-  }
-  return oldData;
-}
 
 export interface ReadSwipeSessionState {
   library: Library | null;
@@ -239,7 +188,7 @@ export function useReadSwipeSession(
         }
       }
 
-      if (!isOnline || !trpcVanilla.book?.getBookDetailsChunk?.mutate) {
+      if (!isOnline || !trpcVanilla.books?.batchGetDetails?.query) {
         return;
       }
       const missingDetailIds = upcomingWindow.filter(id => {
@@ -260,8 +209,8 @@ export function useReadSwipeSession(
         fetchedDetailsIdsRef.current.add(id);
       }
 
-      void trpcVanilla.book.getBookDetailsChunk
-        .mutate({
+      void trpcVanilla.books.batchGetDetails
+        .query({
           libraryId,
           bookIds: missingDetailIds,
           fields: ['synopsis'],
@@ -272,12 +221,24 @@ export function useReadSwipeSession(
             return;
           }
           const nextSynopses: Record<string, string> = {};
+          const entityPatches: Array<{id: string; synopsis: string}> = [];
           for (const [id, payload] of Object.entries(detailsMap)) {
             if (payload?.synopsis) {
               nextSynopses[id] = payload.synopsis;
+              entityPatches.push({id, synopsis: payload.synopsis});
+              if (utils.books?.get?.getData?.({libraryId, bookId: id})) {
+                utils.books.get.setData({libraryId, bookId: id}, old =>
+                  old ? {...old, synopsis: payload.synopsis ?? undefined} : old,
+                );
+              }
             }
           }
-          if (Object.keys(nextSynopses).length > 0) {
+          if (entityPatches.length > 0) {
+            useEntityCacheStore
+              .getState()
+              .upsertBooksDelta(libraryId, entityPatches, {
+                bookCountDelta: 0,
+              });
             setSynopsisByBookId(prev => ({...prev, ...nextSynopses}));
           }
         })
@@ -304,7 +265,7 @@ export function useReadSwipeSession(
         clearTimeout(fallbackTimer);
       }
     };
-  }, [booksById, isOnline, libraryId, queueIds, synopsisByBookId]);
+  }, [booksById, isOnline, libraryId, queueIds, synopsisByBookId, utils.books]);
 
   const applyOptimisticBookPatch = useCallback(
     (
@@ -319,20 +280,18 @@ export function useReadSwipeSession(
       if (!libraryId) {
         return;
       }
-      const normalizedStatus: ReadingStatusValue | undefined =
+      const existingBook = booksById.get(bookId);
+      const resolvedStatus =
         options.nextStatus !== undefined
-          ? options.nextStatus === 'reading' ||
-            options.nextStatus === 'want_to_read' ||
-            options.nextStatus === 'finished' ||
-            options.nextStatus === 'abandoned'
-            ? options.nextStatus
-            : 'unset'
-          : undefined;
+          ? options.nextStatus
+          : existingBook
+            ? getBookReadingStatusForUser(existingBook)
+            : 'unset';
 
-      const patch: OptimisticBookPatch = {
-        ...(normalizedStatus !== undefined
-          ? {nextStatus: normalizedStatus}
-          : {}),
+      applyOptimisticReadingStatusPatch(utils, {
+        libraryId,
+        bookId,
+        status: resolvedStatus,
         ...(options.reviewedAtIso !== undefined
           ? {reviewedAtIso: options.reviewedAtIso}
           : {}),
@@ -342,50 +301,12 @@ export function useReadSwipeSession(
         ...(options.finishedAt !== undefined
           ? {finishedAt: options.finishedAt}
           : {}),
-      };
-
-      utils.book?.list?.setData?.(
-        {libraryId},
-        oldData =>
-          patchBookInCachedList(oldData, bookId, patch) as typeof oldData,
-      );
-
-      utils.book?.get?.setData?.({libraryId, bookId}, oldBook => {
-        if (!oldBook) {
-          return oldBook;
-        }
-        const nextBook = {...oldBook};
-        if (normalizedStatus !== undefined) {
-          nextBook.readingStatus = normalizedStatus;
-        }
-        if (options.reviewedAtIso !== undefined) {
-          nextBook.readStatusReviewedAt = options.reviewedAtIso ?? null;
-        }
-        if (options.readMarker !== undefined) {
-          nextBook.readMarker = options.readMarker ?? undefined;
-        }
-        if (options.finishedAt !== undefined) {
-          nextBook.finishedAt = options.finishedAt ?? undefined;
-        }
-        return nextBook;
+        bookHint: existingBook
+          ? {...existingBook, libraryName: library?.name}
+          : undefined,
       });
-      if (normalizedStatus !== undefined) {
-        applyOptimisticReadingStatusPatch(utils, {
-          libraryId,
-          bookId,
-          status: normalizedStatus,
-          reviewedAtIso: options.reviewedAtIso,
-          ...(options.readMarker !== undefined
-            ? {readMarker: options.readMarker}
-            : {}),
-          ...(options.finishedAt !== undefined
-            ? {finishedAt: options.finishedAt}
-            : {}),
-          bookHint: booksById.get(bookId),
-        });
-      }
     },
-    [booksById, libraryId, utils],
+    [booksById, library?.name, libraryId, utils],
   );
 
   const persistBookStatus = useCallback(
@@ -412,21 +333,21 @@ export function useReadSwipeSession(
         libraryName: library?.name,
       });
       const executeStatusUpdate = () =>
-        trpcVanilla.book.updateStatus.mutate({
+        trpcVanilla.readingStates.upsert.mutate({
           libraryId,
           bookId,
           status: statusToSave,
           ...(options?.readMarker ? {readMarker: options.readMarker} : {}),
           ...(reviewedAtOverride !== undefined
-            ? {reviewedAtOverride}
-            : {recordReadStatusReview: true}),
+            ? {swipeReviewedAt: reviewedAtOverride}
+            : {recordSwipeReview: true}),
           ...(snapshotHint ? {bookSnapshot: snapshotHint} : {}),
         });
 
       try {
         setMutationError(null);
         let response:
-          | Awaited<ReturnType<typeof trpcVanilla.book.updateStatus.mutate>>
+          | Awaited<ReturnType<typeof trpcVanilla.readingStates.upsert.mutate>>
           | undefined;
         try {
           response = await executeStatusUpdate();
@@ -494,7 +415,7 @@ export function useReadSwipeSession(
       if (
         !libraryId ||
         !isOnline ||
-        !trpcVanilla.book?.recordReadSwipeReview?.mutate
+        !trpcVanilla.readingStates?.upsert?.mutate
       ) {
         return;
       }
@@ -505,11 +426,11 @@ export function useReadSwipeSession(
         libraryName: library?.name,
       });
       const executeSkipReview = () =>
-        trpcVanilla.book.recordReadSwipeReview.mutate({
+        trpcVanilla.readingStates.upsert.mutate({
           libraryId,
           bookId,
           ...(reviewedAtOverride !== undefined
-            ? {reviewedAt: reviewedAtOverride}
+            ? {swipeReviewedAt: reviewedAtOverride}
             : {}),
           ...(snapshotHint ? {bookSnapshot: snapshotHint} : {}),
         });

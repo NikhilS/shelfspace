@@ -179,6 +179,105 @@ export {
   resolveReadingStateKeyType,
 } from '../lib/readingStateKey';
 
+export const readingStateViewEnum = z.enum(['DEFAULT', 'WITH_REVIEWS']);
+export type ReadingStateView = z.infer<typeof readingStateViewEnum>;
+
+export const listReadingStatesInputSchema = z
+  .object({
+    status: z
+      .enum(['all', 'want_to_read', 'reading', 'finished', 'abandoned'])
+      .optional()
+      .default('all'),
+    view: readingStateViewEnum.optional().default('DEFAULT'),
+  })
+  .strict()
+  .optional();
+
+export type ListReadingStatesInput = z.input<
+  typeof listReadingStatesInputSchema
+>;
+
+export const externalReadingBookInputSchema = z
+  .object({
+    title: z.string().trim().min(1).max(500),
+    author: z.string().trim().max(500).optional(),
+    isbn: z.string().trim().max(64).optional(),
+    coverUrl: safeImageUrlSchema.optional(),
+    publishedDate: z.string().trim().max(100).optional(),
+    primaryGenre: z.string().trim().max(200).optional(),
+    subgenres: z.array(z.string().trim().max(200)).max(50).optional(),
+    synopsis: z.string().max(50000).optional(),
+    authorBio: z.string().max(50000).optional(),
+    series: z.string().trim().max(300).optional(),
+    format: z.enum(['physical', 'digital']).optional(),
+  })
+  .strict();
+
+export type ExternalReadingBookInput = z.infer<
+  typeof externalReadingBookInputSchema
+>;
+
+/**
+ * Unified AIP-134 (`allowMissing: true`) upsert schema for `/users/me/readingStates/{stateKey}`.
+ * Replaces the 3 separate legacy procedures (`book.updateStatus`, `book.recordReadSwipeReview`,
+ * and `readingTracker.trackBook`).
+ */
+export const upsertReadingStateInputSchema = z
+  .object({
+    libraryId: safeIdSchema.optional(),
+    bookId: safeBookOrStateIdSchema.optional(),
+    targetLibraryId: safeIdSchema.optional(),
+    externalBook: externalReadingBookInputSchema.optional(),
+    status: bookStatusEnum.optional(),
+    rating: z.number().min(1).max(5).optional(),
+    reviewText: z.string().max(5000).optional(),
+    readMarker: readMarkerEnum.optional(),
+    recordSwipeReview: z.boolean().optional(),
+    swipeReviewedAt: z.string().max(100).nullable().optional(),
+    bookSnapshot: minimalBookStubSchema.optional(),
+  })
+  .strict()
+  .refine(
+    data =>
+      Boolean(data.libraryId && data.bookId) ||
+      Boolean(data.externalBook && data.externalBook.title),
+    {
+      message:
+        'Provide either (libraryId + bookId) for an existing book or externalBook for a newly tracked book',
+    },
+  )
+  .refine(
+    data =>
+      data.status !== undefined ||
+      data.rating !== undefined ||
+      data.recordSwipeReview === true ||
+      data.swipeReviewedAt !== undefined,
+    {
+      message:
+        'At least one reading state update (status, rating, or swipe review marker) is required',
+    },
+  );
+
+export type UpsertReadingStateInput = z.input<
+  typeof upsertReadingStateInputSchema
+>;
+
+/**
+ * AIP-234 batch reading state update schema (`viewer`-accessible on library books).
+ */
+export const batchUpdateReadingStatesInputSchema = z
+  .object({
+    libraryId: safeIdSchema,
+    bookIds: z.array(safeBookOrStateIdSchema).min(1).max(500),
+    status: bookStatusEnum,
+    readMarker: readMarkerEnum.nullable().optional(),
+  })
+  .strict();
+
+export type BatchUpdateReadingStatesInput = z.infer<
+  typeof batchUpdateReadingStatesInputSchema
+>;
+
 export type GeoCoordinates = z.infer<typeof geoCoordinatesSchema>;
 export type GeoSublocation = z.infer<typeof geoSublocationSchema>;
 export type GeoCountrySetting = z.infer<typeof geoCountrySettingSchema>;

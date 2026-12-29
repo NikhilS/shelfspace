@@ -1,8 +1,9 @@
 import {z} from 'zod';
+import {aipPageTokenSchema, aipRequestIdSchema} from './aip';
 import {hasControlCharacters, safeEmailSchema, safeIdSchema} from './common';
 import {stageBookInputItemSchema, storedStagedBookDocSchema} from './staging';
 
-export const OAUTH_SCOPES = ['staging:write'] as const;
+export const OAUTH_SCOPES = ['staging:read', 'staging:write'] as const;
 
 export const oauthScopeEnum = z.enum(OAUTH_SCOPES);
 export type OauthScope = z.infer<typeof oauthScopeEnum>;
@@ -14,13 +15,39 @@ export interface OauthScopeDescriptor {
 }
 
 export const OAUTH_SCOPE_REGISTRY: Record<OauthScope, OauthScopeDescriptor> = {
+  'staging:read': {
+    scope: 'staging:read',
+    title: 'Inspect Editable Libraries & Staged Book Queue',
+    description:
+      'Read slim summaries of non-virtual editable libraries and inspect draft books in their Staging Queues.',
+  },
   'staging:write': {
     scope: 'staging:write',
     title: 'Discover Editable Libraries & Stage Draft Books',
     description:
-      'List non-virtual libraries where you are an Owner or Editor and add draft books to their Staging Queues.',
+      'Includes staging:read plus adding draft books into editable library Staging Queues.',
   },
 };
+
+/**
+ * Evaluates whether a token's granted scopes satisfy a required scope
+ * (`staging:write` automatically implies `staging:read`).
+ */
+export function doesGrantedScopesSatisfy(
+  grantedScopes: readonly string[],
+  requiredScope: OauthScope,
+): boolean {
+  if (grantedScopes.includes(requiredScope)) {
+    return true;
+  }
+  if (
+    requiredScope === 'staging:read' &&
+    grantedScopes.includes('staging:write')
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export const oauthGrantTypeEnum = z.enum([
   'authorization_code',
@@ -357,12 +384,24 @@ export type OauthRevokeRequestBody = z.infer<
 >;
 
 /**
- * Public REST API request body for `POST /api/v1/libraries/:libraryId/staged-books`.
- * Directly reuses `stageBookInputItemSchema` from `src/schemas/staging.ts` so external
- * callers and the internal UI share the exact same item contract.
- * (`libraryId` is taken from the URL path and `source: 'api'` is enforced server-side.)
+ * Public REST API v1 (Google AIP-121..233) request & response contracts.
+ * Every returned resource includes its canonical AIP-122 relative resource `name`
+ * (`"libraries/{libraryId}"` or `"libraries/{libraryId}/stagedBooks/{stagedBookId}"`).
  */
-export const publicStageBooksRequestSchema = z
+export const publicCreateStagedBookRequestSchema = z
+  .object({
+    book: stageBookInputItemSchema,
+    sourceLabel: z.string().trim().max(300).optional(),
+    autoEnrich: z.boolean().optional().default(true),
+    requestId: aipRequestIdSchema.optional(),
+  })
+  .strict();
+
+export type PublicCreateStagedBookRequest = z.input<
+  typeof publicCreateStagedBookRequestSchema
+>;
+
+export const publicBatchCreateStagedBooksRequestSchema = z
   .object({
     books: z
       .array(stageBookInputItemSchema)
@@ -370,29 +409,132 @@ export const publicStageBooksRequestSchema = z
       .max(50, 'Maximum 50 books per public API request'),
     sourceLabel: z.string().trim().max(300).optional(),
     autoEnrich: z.boolean().optional().default(true),
+    requestId: aipRequestIdSchema.optional(),
   })
   .strict();
 
-export type PublicStageBooksRequest = z.input<
-  typeof publicStageBooksRequestSchema
+export type PublicBatchCreateStagedBooksRequest = z.input<
+  typeof publicBatchCreateStagedBooksRequestSchema
 >;
 
-export const publicStageBooksResponseSchema = z
+export const publicStagedBookResourceSchema = z
   .object({
-    staged: z.array(storedStagedBookDocSchema),
+    name: z
+      .string()
+      .regex(
+        /^libraries\/[a-zA-Z0-9_-]+\/stagedBooks\/[a-zA-Z0-9_-]+$/,
+        'Expected AIP-122 resource name libraries/{libraryId}/stagedBooks/{stagedBookId}',
+      ),
+    id: safeIdSchema,
+    title: z.string().max(500),
+    author: z.string().max(500),
+    isbn: z.string().max(64).optional(),
+    coverUrl: z.string().max(2048).optional(),
+    publishedDate: z.string().max(100).optional(),
+    pageCount: z.number().int().min(1).max(50000).nullable().optional(),
+    primaryGenre: z.string().max(200).nullable().optional(),
+    subgenres: z.array(z.string().max(200)).max(50).optional(),
+    series: z.string().max(300).nullable().optional(),
+    format: z.enum(['physical', 'digital']).optional(),
+    synopsis: z.string().max(50000).nullable().optional(),
+    targetReadingStatus: storedStagedBookDocSchema.shape.targetReadingStatus,
+    status: storedStagedBookDocSchema.shape.status,
+    source: storedStagedBookDocSchema.shape.source,
+    sourceLabel: z.string().max(300).optional(),
+    sourceExternalId: z.string().max(256).optional(),
+    enrichmentStatus: storedStagedBookDocSchema.shape.enrichmentStatus,
+    duplicateMatch: storedStagedBookDocSchema.shape.duplicateMatch,
+    promotedBookId: safeIdSchema.optional(),
+    resolvedAt: z.string().max(100).optional(),
+    createdAt: z.string().max(100),
+    updatedAt: z.string().max(100),
+  })
+  .strict();
+
+export type PublicStagedBookResource = z.infer<
+  typeof publicStagedBookResourceSchema
+>;
+
+export function toPublicStagedBookResource(
+  libraryId: string,
+  doc: z.infer<typeof storedStagedBookDocSchema>,
+): PublicStagedBookResource {
+  return publicStagedBookResourceSchema.parse({
+    name: `libraries/${libraryId}/stagedBooks/${doc.id}`,
+    id: doc.id,
+    title: doc.title,
+    author: doc.author,
+    ...(doc.isbn !== undefined ? {isbn: doc.isbn} : {}),
+    ...(doc.coverUrl !== undefined ? {coverUrl: doc.coverUrl} : {}),
+    ...(doc.publishedDate !== undefined
+      ? {publishedDate: doc.publishedDate}
+      : {}),
+    ...(doc.pageCount !== undefined ? {pageCount: doc.pageCount} : {}),
+    ...(doc.primaryGenre !== undefined ? {primaryGenre: doc.primaryGenre} : {}),
+    ...(doc.subgenres !== undefined ? {subgenres: doc.subgenres} : {}),
+    ...(doc.series !== undefined ? {series: doc.series} : {}),
+    ...(doc.format !== undefined ? {format: doc.format} : {}),
+    ...(doc.synopsis !== undefined ? {synopsis: doc.synopsis} : {}),
+    ...(doc.targetReadingStatus !== undefined
+      ? {targetReadingStatus: doc.targetReadingStatus}
+      : {}),
+    status: doc.status,
+    source: doc.source,
+    ...(doc.sourceLabel !== undefined ? {sourceLabel: doc.sourceLabel} : {}),
+    ...(doc.sourceExternalId !== undefined
+      ? {sourceExternalId: doc.sourceExternalId}
+      : {}),
+    enrichmentStatus: doc.enrichmentStatus,
+    ...(doc.duplicateMatch !== undefined
+      ? {duplicateMatch: doc.duplicateMatch}
+      : {}),
+    ...(doc.promotedBookId !== undefined
+      ? {promotedBookId: doc.promotedBookId}
+      : {}),
+    ...(doc.resolvedAt !== undefined ? {resolvedAt: doc.resolvedAt} : {}),
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  });
+}
+
+export const publicBatchCreateStagedBooksResponseSchema = z
+  .object({
+    stagedBooks: z.array(publicStagedBookResourceSchema),
     deduplicatedCount: z.number().int().min(0),
     pendingStagedCount: z.number().int().min(0),
   })
   .strict();
 
-export type PublicStageBooksResponse = z.infer<
-  typeof publicStageBooksResponseSchema
+export type PublicBatchCreateStagedBooksResponse = z.infer<
+  typeof publicBatchCreateStagedBooksResponseSchema
+>;
+
+export const publicListStagedBooksQuerySchema = z
+  .object({
+    status: z
+      .enum(['all', 'pending', 'approved', 'rejected'])
+      .optional()
+      .default('all'),
+    pageSize: z.coerce.number().int().min(1).max(200).optional().default(50),
+    pageToken: aipPageTokenSchema.optional(),
+  })
+  .strict();
+
+export const publicListStagedBooksResponseSchema = z
+  .object({
+    stagedBooks: z.array(publicStagedBookResourceSchema),
+    nextPageToken: z.string().optional(),
+  })
+  .strict();
+
+export type PublicListStagedBooksResponse = z.infer<
+  typeof publicListStagedBooksResponseSchema
 >;
 
 /**
- * Slim, PII-free summary of a destination library returned by `GET /api/v1/libraries`.
- * Exposes ONLY libraries where the OAuth token's administrator is an `owner` or `editor`,
- * stripping internal `access` maps (collaborator emails), `ownerId` UIDs, and hero artwork.
+ * Slim, PII-free summary of a destination library returned by `GET /api/v1/libraries`
+ * and `GET /api/v1/libraries/{libraryId}`. Uses AIP-122 `name` (`"libraries/{id}"`)
+ * and `displayName` for the human-readable title.
  */
 export const publicStageableLibraryRoleEnum = z.enum(['owner', 'editor']);
 export type PublicStageableLibraryRole = z.infer<
@@ -401,8 +543,14 @@ export type PublicStageableLibraryRole = z.infer<
 
 export const publicStageableLibrarySummarySchema = z
   .object({
+    name: z
+      .string()
+      .regex(
+        /^libraries\/[a-zA-Z0-9_-]+$/,
+        'Expected AIP-122 resource name libraries/{libraryId}',
+      ),
     id: safeIdSchema,
-    name: z.string().trim().min(1).max(200),
+    displayName: z.string().trim().min(1).max(200),
     role: publicStageableLibraryRoleEnum,
     pendingStagedCount: z.number().int().min(0),
   })
@@ -412,9 +560,17 @@ export type PublicStageableLibrarySummary = z.infer<
   typeof publicStageableLibrarySummarySchema
 >;
 
+export const publicListLibrariesQuerySchema = z
+  .object({
+    pageSize: z.coerce.number().int().min(1).max(100).optional().default(50),
+    pageToken: aipPageTokenSchema.optional(),
+  })
+  .strict();
+
 export const publicListLibrariesResponseSchema = z
   .object({
     libraries: z.array(publicStageableLibrarySummarySchema),
+    nextPageToken: z.string().optional(),
   })
   .strict();
 

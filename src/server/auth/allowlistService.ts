@@ -13,6 +13,7 @@ import {
   type AllowlistRole,
   type StoredAllowlistUserDoc,
 } from '../../schemas/waitlist';
+import {applyUpdateMask} from '../../schemas/aip';
 import {normalizeFirestoreTimestamp} from '../services/book';
 import type {SecurityPermissions} from './types';
 import {serverLogger} from '../logging/logger';
@@ -89,6 +90,10 @@ export const allowlistDocConverter = {
 };
 
 const allowlistCache = new Map<string, CachedUserPerms>();
+const inFlightAllowlistByEmail = new Map<
+  string,
+  Promise<SecurityPermissions>
+>();
 const ALLOWLIST_DEFAULT_TTL_MS = 1000 * 60 * 3; // 3 minutes
 const ALLOWLIST_MAX_CACHE_ENTRIES = 1000;
 
@@ -142,52 +147,66 @@ export async function getAllowlistPermissions(
     allowlistCache.delete(normalizedEmail);
   }
 
-  // Query Firestore via firebase-admin
-  try {
-    const db = getAdminDb();
-    const docSnap = await db
-      .doc(`appSettings/allowlist/users/${normalizedEmail}`)
-      .get();
-
-    let result: SecurityPermissions = {
-      isAppAllowed: false,
-      isAdmin: false,
-      hasAiPlan: false,
-    };
-    if (docSnap && docSnap.exists) {
-      const data = allowlistDocConverter.fromFirestore(
-        normalizedEmail,
-        docSnap.data() || {},
-      );
-      const isAdmin = data.role === 'admin';
-      result = {
-        isAppAllowed: true,
-        isAdmin,
-        hasAiPlan: isAdmin || Boolean(data.hasAiPlan),
-      };
-    }
-
-    writeBoundedAllowlistCache(normalizedEmail, {
-      perms: result,
-      expiresAt: now + ALLOWLIST_DEFAULT_TTL_MS,
-    });
-
-    return result;
-  } catch (err: unknown) {
-    if (err instanceof SchemaValidationError) {
-      throw err;
-    }
-    const errMsg = err instanceof Error ? err.message : String(err);
-    serverLogger.error(
-      {email: normalizedEmail, err: errMsg},
-      '[AllowlistService] Error querying allowlist for email:',
-    );
-    throw new TRPCError({
-      code: 'SERVICE_UNAVAILABLE',
-      message:
-        'Allowlist verification is temporarily unavailable. Please try again shortly.',
-    });
+  const existingInFlight = inFlightAllowlistByEmail.get(normalizedEmail);
+  if (existingInFlight) {
+    return existingInFlight;
   }
+
+  // Query Firestore via firebase-admin (coalesced across concurrent initial requests)
+  const loadPromise = (async (): Promise<SecurityPermissions> => {
+    try {
+      const db = getAdminDb();
+      const docSnap = await db
+        .doc(`appSettings/allowlist/users/${normalizedEmail}`)
+        .get();
+
+      let result: SecurityPermissions = {
+        isAppAllowed: false,
+        isAdmin: false,
+        hasAiPlan: false,
+      };
+      if (docSnap && docSnap.exists) {
+        const data = allowlistDocConverter.fromFirestore(
+          normalizedEmail,
+          docSnap.data() || {},
+        );
+        const isAdmin = data.role === 'admin';
+        result = {
+          isAppAllowed: true,
+          isAdmin,
+          hasAiPlan: isAdmin || Boolean(data.hasAiPlan),
+        };
+      }
+
+      writeBoundedAllowlistCache(normalizedEmail, {
+        perms: result,
+        expiresAt: Date.now() + ALLOWLIST_DEFAULT_TTL_MS,
+      });
+
+      return result;
+    } catch (err: unknown) {
+      if (err instanceof SchemaValidationError) {
+        throw err;
+      }
+      const errMsg = err instanceof Error ? err.message : String(err);
+      serverLogger.error(
+        {email: normalizedEmail, err: errMsg},
+        '[AllowlistService] Error querying allowlist for email:',
+      );
+      throw new TRPCError({
+        code: 'SERVICE_UNAVAILABLE',
+        message:
+          'Allowlist verification is temporarily unavailable. Please try again shortly.',
+      });
+    }
+  })().finally(() => {
+    if (inFlightAllowlistByEmail.get(normalizedEmail) === loadPromise) {
+      inFlightAllowlistByEmail.delete(normalizedEmail);
+    }
+  });
+
+  inFlightAllowlistByEmail.set(normalizedEmail, loadPromise);
+  return loadPromise;
 }
 
 /**
@@ -303,6 +322,7 @@ export async function getAllowlistPermissionsBulk(
  */
 export function clearAllowlistCache(): void {
   allowlistCache.clear();
+  inFlightAllowlistByEmail.clear();
 }
 
 /**
@@ -497,6 +517,93 @@ export async function updateAllowlistUserAiPlan(
   });
 
   return {email: normalized, hasAiPlan: effectiveAiPlan};
+}
+
+/**
+ * AIP-134/136 idempotent upsert for allowlisted users (`/appSettings/allowlist/users/{email}`).
+ * Creates a new allowlist entry (and approves any pending waitlist request) or updates
+ * `role` / `hasAiPlan` (respecting `updateMask` when supplied) on an existing entry.
+ */
+export async function upsertAllowlistUser(input: {
+  email: string;
+  role?: AllowlistRole;
+  hasAiPlan?: boolean;
+  updateMask?: ReadonlyArray<'role' | 'hasAiPlan'>;
+}): Promise<{email: string; role: AllowlistRole; hasAiPlan: boolean}> {
+  let normalized: string;
+  try {
+    normalized = validateAndNormalizeEmail(input.email);
+  } catch (err) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: err instanceof Error ? err.message : 'Invalid email address',
+    });
+  }
+
+  const db = getAdminDb();
+  const docRef = db.collection('appSettings/allowlist/users').doc(normalized);
+  const snap = await docRef.get();
+
+  if (!snap || !snap.exists) {
+    const initialRole: AllowlistRole = input.role ?? 'user';
+    await addAllowlistUser(normalized, initialRole, input.hasAiPlan);
+    const isAdmin =
+      initialRole === 'admin' ||
+      normalized === SUPERADMIN_EMAIL.toLowerCase().trim();
+    return {
+      email: normalized,
+      role: initialRole,
+      hasAiPlan: isAdmin ? true : Boolean(input.hasAiPlan),
+    };
+  }
+
+  const existingData = allowlistDocConverter.fromFirestore(
+    normalized,
+    snap.data() || {},
+  );
+  const maskedPatch = applyUpdateMask(
+    {
+      ...(input.role !== undefined ? {role: input.role} : {}),
+      ...(input.hasAiPlan !== undefined ? {hasAiPlan: input.hasAiPlan} : {}),
+    },
+    input.updateMask,
+  );
+  const nextRole: AllowlistRole =
+    maskedPatch.role ?? existingData.role ?? 'user';
+  if (!ALLOWED_ROLES.has(nextRole)) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: `Invalid allowlist role '${nextRole}'. Allowed roles: 'user', 'admin'`,
+    });
+  }
+  const isAdmin =
+    nextRole === 'admin' ||
+    normalized === SUPERADMIN_EMAIL.toLowerCase().trim();
+  const nextAiPlan = isAdmin
+    ? true
+    : maskedPatch.hasAiPlan !== undefined
+      ? Boolean(maskedPatch.hasAiPlan)
+      : Boolean(existingData.hasAiPlan);
+
+  await docRef.update(
+    allowlistDocConverter.toFirestoreWrite(normalized, {
+      role: nextRole,
+      hasAiPlan: nextAiPlan,
+      isCreate: false,
+    }),
+  );
+
+  setAllowlistCache(normalized, {
+    isAppAllowed: true,
+    isAdmin,
+    hasAiPlan: nextAiPlan,
+  });
+
+  return {
+    email: normalized,
+    role: nextRole,
+    hasAiPlan: nextAiPlan,
+  };
 }
 
 /**

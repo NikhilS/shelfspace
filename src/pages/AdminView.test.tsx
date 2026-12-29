@@ -34,25 +34,27 @@ vi.mock('../hooks/useOnlineStatus', () => ({
 vi.mock('../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      auth: {
-        listWaitlist: {invalidate: vi.fn()},
-        listAllowlist: {invalidate: vi.fn()},
+      waitlist: {
+        list: {invalidate: vi.fn()},
       },
-      oauth: {
-        listClients: {invalidate: vi.fn()},
+      allowlist: {
+        list: {invalidate: vi.fn()},
+      },
+      users: {
+        getMe: {invalidate: vi.fn()},
+      },
+      collaborators: {
+        list: {invalidate: vi.fn()},
+      },
+      oauthClients: {
+        list: {invalidate: vi.fn()},
       },
     }),
-    useContext: () => ({
-      auth: {
-        listWaitlist: {invalidate: vi.fn()},
-        listAllowlist: {invalidate: vi.fn()},
-      },
-    }),
-    auth: {
-      listAllowlist: {
+    allowlist: {
+      list: {
         useQuery: () => ({
           data: {
-            users: [
+            entries: [
               {email: 'admin@bookish.internal', role: 'admin'},
               {email: 'reader@example.com', role: 'user'},
             ],
@@ -60,7 +62,21 @@ vi.mock('../lib/trpc', () => ({
           isLoading: false,
         }),
       },
-      listWaitlist: {
+      upsert: {
+        useMutation: () => ({
+          mutateAsync: vi.fn(),
+          isPending: false,
+        }),
+      },
+      delete: {
+        useMutation: () => ({
+          mutateAsync: vi.fn(),
+          isPending: false,
+        }),
+      },
+    },
+    waitlist: {
+      list: {
         useQuery: () => ({
           data: {
             entries: [
@@ -78,33 +94,15 @@ vi.mock('../lib/trpc', () => ({
           refetch: vi.fn(),
         }),
       },
-      reviewWaitlistEntry: {
+      review: {
         useMutation: () => ({
           mutateAsync: mockReviewWaitlistMutateAsync,
           isPending: false,
         }),
       },
-      addAllowlistUser: {
-        useMutation: () => ({
-          mutateAsync: vi.fn(),
-          isPending: false,
-        }),
-      },
-      removeAllowlistUser: {
-        useMutation: () => ({
-          mutateAsync: vi.fn(),
-          isPending: false,
-        }),
-      },
-      updateAllowlistAiPlan: {
-        useMutation: () => ({
-          mutateAsync: vi.fn(),
-          isPending: false,
-        }),
-      },
     },
-    oauth: {
-      listClients: {
+    oauthClients: {
+      list: {
         useQuery: () => ({
           data: {
             clients: [
@@ -117,7 +115,7 @@ vi.mock('../lib/trpc', () => ({
                 secretPrefix: 'bk_cs_9a8b7c',
                 grantTypes: ['client_credentials'],
                 redirectUris: [],
-                scopes: ['staging:write'],
+                scopes: ['staging:read', 'staging:write'],
                 status: 'active',
                 activeTokenCount: 1,
                 createdAt: '2026-12-01T00:00:00.000Z',
@@ -128,32 +126,32 @@ vi.mock('../lib/trpc', () => ({
           isLoading: false,
         }),
       },
-      createClient: {
+      create: {
         useMutation: () => ({
           mutateAsync: mockCreateOauthClientMutateAsync,
           isPending: false,
         }),
       },
-      rotateClientSecret: {
+      rotateSecret: {
         useMutation: () => ({
           mutateAsync: vi.fn(),
           isPending: false,
         }),
       },
-      revokeClientTokens: {
+      revokeTokens: {
         useMutation: () => ({
           mutateAsync: vi.fn(),
           isPending: false,
         }),
       },
-      deleteClient: {
+      delete: {
         useMutation: () => ({
           mutateAsync: vi.fn(),
           isPending: false,
         }),
       },
     },
-    library: {
+    libraries: {
       list: {
         useQuery: () => ({
           data: {
@@ -214,7 +212,9 @@ describe('AdminDashboard', () => {
     expect(screen.getByText('Email Purchase Scanner')).toBeInTheDocument();
     expect(screen.getByText('bk_client_email_scanner')).toBeInTheDocument();
     expect(
-      screen.getByText(/\/api\/v1\/libraries\/lib_home_shelves\/staged-books/),
+      screen.getByText(
+        /\/api\/v1\/libraries\/lib_home_shelves\/stagedBooks:batchCreate/,
+      ),
     ).toBeInTheDocument();
   });
 

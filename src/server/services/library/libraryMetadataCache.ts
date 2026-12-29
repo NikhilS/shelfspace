@@ -33,6 +33,7 @@ function cloneStoredLibraryDoc(doc: StoredLibraryDoc): StoredLibraryDoc {
  */
 export class LibraryMetadataCache {
   private readonly entries = new Map<string, CachedLibraryEntry>();
+  private readonly inFlightLoads = new Map<string, Promise<StoredLibraryDoc>>();
   private readonly tombstones = new Map<string, DeletedBookTombstone[]>();
   private enabledForTests: boolean | null = null;
 
@@ -98,6 +99,39 @@ export class LibraryMetadataCache {
       return;
     }
     this.entries.delete(libraryId);
+    this.inFlightLoads.delete(libraryId);
+  }
+
+  async getOrLoad(
+    libraryId: string,
+    loader: () => Promise<StoredLibraryDoc>,
+    ttlMs: number = DEFAULT_TTL_MS,
+  ): Promise<StoredLibraryDoc> {
+    if (!libraryId) {
+      return loader();
+    }
+    const cached = this.get(libraryId);
+    if (cached) {
+      return cached;
+    }
+    const existingInFlight = this.inFlightLoads.get(libraryId);
+    if (existingInFlight) {
+      const shared = await existingInFlight;
+      return cloneStoredLibraryDoc(shared);
+    }
+    const promise = loader()
+      .then(doc => {
+        this.set(libraryId, doc, ttlMs);
+        return doc;
+      })
+      .finally(() => {
+        if (this.inFlightLoads.get(libraryId) === promise) {
+          this.inFlightLoads.delete(libraryId);
+        }
+      });
+    this.inFlightLoads.set(libraryId, promise);
+    const loaded = await promise;
+    return cloneStoredLibraryDoc(loaded);
   }
 
   adjustBookCount(libraryId: string, delta: number): void {
@@ -218,6 +252,7 @@ export class LibraryMetadataCache {
 
   clear(): void {
     this.entries.clear();
+    this.inFlightLoads.clear();
     this.tombstones.clear();
   }
 }

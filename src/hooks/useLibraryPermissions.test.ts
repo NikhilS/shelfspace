@@ -16,12 +16,12 @@ vi.mock('../stores/authStore', () => ({
 vi.mock('../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      library: {
+      libraries: {
         get: {getData: vi.fn()},
         list: {getData: vi.fn()},
       },
     }),
-    library: {
+    libraries: {
       get: {
         useQuery: (...args: unknown[]): unknown => mockLibraryGetQuery(...args),
       },

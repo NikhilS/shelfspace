@@ -21,6 +21,11 @@ describe('PWA, Service Worker & Stale-Bundle Boot Recovery Configuration', () =>
       /window\.addEventListener\(\s*'error'[\s\S]*?,\s*true\s*\)/,
     );
 
+    expect(html).not.toContain('__BOOKISH_NATIVE_FETCH__');
+    expect(html).not.toContain('Object.defineProperty');
+    expect(bootRecoveryCode).not.toContain('ais-dev-');
+    expect(bootRecoveryCode).not.toContain('_aistudio-iframe');
+    expect(bootRecoveryCode).not.toContain('__BOOKISH_NATIVE_FETCH__');
     expect(bootRecoveryCode).toContain('attemptBootAutoRecovery');
     expect(bootRecoveryCode).toContain('__bookish_boot_recovery_ts');
     expect(bootRecoveryCode).toContain('readLastRecoveryTimestamp');
@@ -30,11 +35,11 @@ describe('PWA, Service Worker & Stale-Bundle Boot Recovery Configuration', () =>
     );
   });
 
-  it('clears boot recovery sessionStorage & window.name guards, skips SW in iframes, and strips _cb query param on mount in src/main.tsx', () => {
+  it('clears boot recovery sessionStorage & window.name guards and strips _cb query param on mount in src/main.tsx', () => {
     const mainPath = path.resolve(process.cwd(), 'src/main.tsx');
     const mainCode = fs.readFileSync(mainPath, 'utf-8');
 
-    expect(mainCode).toContain('window.self !== window.top');
+    expect(mainCode).not.toContain('window.self !== window.top');
     expect(mainCode).toContain(
       "sessionStorage.removeItem('__bookish_boot_recovery_ts')",
     );
@@ -74,14 +79,15 @@ describe('PWA, Service Worker & Stale-Bundle Boot Recovery Configuration', () =>
     expect(serverCode).not.toContain('__bookish_stale_asset_reload');
   });
 
-  it('hardens public/sw.js against auth-bridge redirects, ?import JSON modules, non-JS cache poisoning, and stale shell hashes', () => {
+  it('hardens public/sw.js against redirects, ?import JSON modules, non-JS cache poisoning, and stale shell hashes without AI Studio shims', () => {
     const swPath = path.resolve(process.cwd(), 'public/sw.js');
     const swCode = fs.readFileSync(swPath, 'utf-8');
 
     expect(swCode).toContain("url.pathname === '/firebase-applet-config.json'");
     expect(swCode).toContain("url.searchParams.has('import')");
     expect(swCode).toContain("url.searchParams.has('_cb')");
-    expect(swCode).toContain("url.searchParams.has('__aistudio_auth_token')");
+    expect(swCode).not.toContain('__aistudio');
+    expect(swCode).not.toContain('aistudio.google.com');
     expect(swCode).toContain("networkResponse.type === 'opaqueredirect'");
     expect(swCode).toContain('isCacheableStaticResponse');
     expect(swCode).toContain('evictStaleAppShell');

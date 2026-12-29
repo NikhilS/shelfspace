@@ -257,9 +257,12 @@ export const batchResolveDuplicatesInputSchema = z
   })
   .strict();
 
+export const resolveDuplicatesInputSchema = batchResolveDuplicatesInputSchema;
+
 export type BatchResolveDuplicatesInput = z.infer<
   typeof batchResolveDuplicatesInputSchema
 >;
+export type ResolveDuplicatesInput = BatchResolveDuplicatesInput;
 
 export const dismissDuplicateInputSchema = z.discriminatedUnion('kind', [
   z

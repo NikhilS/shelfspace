@@ -44,7 +44,7 @@ export function installBookishWindowToolkit(): () => void {
       );
       const listQuery = queryClient.getQueryData<{
         books?: Array<{id: string; readingStatus?: string; title?: string}>;
-      }>([['book', 'list'], {input: {libraryId}, type: 'query'}]);
+      }>([['books', 'list'], {input: {libraryId}, type: 'query'}]);
       const listProjection =
         listQuery?.books?.find(b => b.id === bookId) ?? null;
 
@@ -59,7 +59,7 @@ export function installBookishWindowToolkit(): () => void {
     },
 
     async governor() {
-      const snapshot = await trpcVanilla.catalog.debugTelemetry.query();
+      const snapshot = await trpcVanilla.diagnostics.getTelemetry.query();
       if (snapshot.providers.length > 0) {
         console.table(
           snapshot.providers.map(p => ({

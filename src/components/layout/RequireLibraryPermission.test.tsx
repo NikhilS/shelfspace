@@ -1,7 +1,10 @@
 import {render, screen} from '@testing-library/react';
 import {MemoryRouter, Routes, Route} from 'react-router-dom';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {RequireLibraryPermission} from './RequireLibraryPermission';
+import {
+  RequireLibraryPermission,
+  shouldPrefetchFullBookListForPath,
+} from './RequireLibraryPermission';
 import {useAuth} from '../../stores/authStore';
 import {useAppPermissions} from '../../hooks/useAppPermissions';
 import {useLibraryPermissions} from '../../hooks/useLibraryPermissions';
@@ -23,12 +26,14 @@ vi.mock('../../hooks/useOnlineStatus', () => ({
   useOnlineStatus: vi.fn(),
 }));
 
+const mockPrefetchBookList = vi.fn();
+
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: vi.fn(() => ({
-      book: {
+      books: {
         list: {
-          prefetch: vi.fn(),
+          prefetch: mockPrefetchBookList,
         },
       },
     })),
@@ -45,6 +50,9 @@ describe('RequireLibraryPermission', () => {
       isAppAllowed: true,
       isAdmin: false,
       hasAiPlan: false,
+      displayName: 'Reader',
+      onboardingCompletedAt: null,
+      hasServerProfile: true,
       isPermissionsError: false,
       isLoadingPermissions: false,
       refetchPermissions: vi.fn(),
@@ -129,6 +137,9 @@ describe('RequireLibraryPermission', () => {
       isAppAllowed: true,
       isAdmin: true,
       hasAiPlan: true,
+      displayName: 'Admin',
+      onboardingCompletedAt: null,
+      hasServerProfile: true,
       isPermissionsError: false,
       isLoadingPermissions: false,
       refetchPermissions: vi.fn(),
@@ -231,5 +242,53 @@ describe('RequireLibraryPermission', () => {
     expect(screen.getByText('Not Available Offline Yet')).toBeInTheDocument();
     expect(screen.getByText('Return to Reading Room')).toBeInTheDocument();
     expect(screen.queryByText('Access Denied')).not.toBeInTheDocument();
+  });
+
+  it('prefetches book.list on collection routes but skips 1,000-book prefetch on Book Details, Add Book, and Staging routes', () => {
+    expect(shouldPrefetchFullBookListForPath('/library/lib-1')).toBe(true);
+    expect(shouldPrefetchFullBookListForPath('/library/lib-1/collection')).toBe(
+      true,
+    );
+    expect(shouldPrefetchFullBookListForPath('/library/lib-1/swipe')).toBe(
+      true,
+    );
+    expect(shouldPrefetchFullBookListForPath('/library/lib-1/book/b-99')).toBe(
+      false,
+    );
+    expect(shouldPrefetchFullBookListForPath('/library/lib-1/add')).toBe(false);
+    expect(shouldPrefetchFullBookListForPath('/library/lib-1/staging')).toBe(
+      false,
+    );
+
+    vi.mocked(useOnlineStatus).mockReturnValue(true);
+    vi.mocked(useLibraryPermissions).mockReturnValue({
+      role: 'owner',
+      isOwner: true,
+      canEdit: true,
+      canDeleteBook: true,
+      canDeleteLibrary: true,
+      canView: true,
+      isPendingInvite: false,
+      loading: false,
+      isError: false,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/library/lib-1/book/b-99']}>
+        <Routes>
+          <Route
+            path="/library/:libraryId/book/:bookId"
+            element={
+              <RequireLibraryPermission requires="viewer">
+                <div>Single Book Monograph</div>
+              </RequireLibraryPermission>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Single Book Monograph')).toBeInTheDocument();
+    expect(mockPrefetchBookList).not.toHaveBeenCalled();
   });
 });

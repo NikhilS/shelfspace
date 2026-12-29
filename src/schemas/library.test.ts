@@ -1,7 +1,8 @@
 import {describe, it, expect} from 'vitest';
+import {encodeDocIdPageToken} from './aip';
 import {libraryListSchema} from './library';
-import {bookListSchema} from './book';
-import {enrichmentTriggerSchema} from './enrichmentJob';
+import {bookAipListSchema} from './book';
+import {enrichmentJobCreateSchema} from './enrichmentJob';
 
 describe('Library API Zod Validation Schemas', () => {
   describe('libraryListSchema', () => {
@@ -15,51 +16,58 @@ describe('Library API Zod Validation Schemas', () => {
     });
   });
 
-  describe('bookListSchema', () => {
-    it('validates libraryId, missingMetadata filters, limit and cursor', () => {
-      const valid = bookListSchema.parse({
+  describe('bookAipListSchema', () => {
+    it('validates libraryId (including AIP-159 "-" wildcard), filter, pageSize, and pageToken', () => {
+      const valid = bookAipListSchema.parse({
         libraryId: 'lib_123',
-        filters: {
+        filter: {
           missingMetadata: 'coverImage',
         },
-        limit: 100,
-        cursor: 'book_cursor_456',
+        pageSize: 100,
+        pageToken: encodeDocIdPageToken('book_cursor_456'),
       });
 
       expect(valid.libraryId).toBe('lib_123');
-      expect(valid.filters?.missingMetadata).toBe('coverImage');
-      expect(valid.limit).toBe(100);
+      expect(valid.filter?.missingMetadata).toBe('coverImage');
+      expect(valid.pageSize).toBe(100);
+
+      const wildcard = bookAipListSchema.parse({
+        libraryId: '-',
+        filter: {status: 'unread'},
+      });
+      expect(wildcard.libraryId).toBe('-');
+      expect(wildcard.filter?.status).toBe('unread');
     });
 
-    it('defaults limit to 1000 when omitted', () => {
-      const parsed = bookListSchema.parse({
+    it('defaults pageSize to 1000 when omitted', () => {
+      const parsed = bookAipListSchema.parse({
         libraryId: 'lib_123',
       });
-      expect(parsed.limit).toBe(1000);
+      expect(parsed.pageSize).toBe(1000);
     });
 
     it('rejects empty libraryId string', () => {
       expect(() =>
-        bookListSchema.parse({
+        bookAipListSchema.parse({
           libraryId: '',
         }),
       ).toThrow();
     });
 
-    it('rejects limit exceeding max of 2000', () => {
+    it('rejects pageSize exceeding max of 2000', () => {
       expect(() =>
-        bookListSchema.parse({
+        bookAipListSchema.parse({
           libraryId: 'lib_123',
-          limit: 2500,
+          pageSize: 2500,
         }),
       ).toThrow();
     });
 
     it('rejects invalid missingMetadata values', () => {
       expect(() =>
-        bookListSchema.parse({
+        bookAipListSchema.parse({
           libraryId: 'lib_123',
-          filters: {
+          filter: {
             missingMetadata: 'invalid_type' as unknown as 'geo',
           },
         }),
@@ -67,9 +75,9 @@ describe('Library API Zod Validation Schemas', () => {
     });
   });
 
-  describe('enrichmentTriggerSchema', () => {
-    it('validates canonical enrichmentTypes and bookIds arrays', () => {
-      const valid = enrichmentTriggerSchema.parse({
+  describe('enrichmentJobCreateSchema', () => {
+    it('validates canonical enrichmentTypes, bookIds arrays, and wait flag', () => {
+      const valid = enrichmentJobCreateSchema.parse({
         libraryId: 'lib_123',
         enrichmentTypes: ['geo', 'synopsis'],
         bookIds: ['book1', 'book2'],
@@ -77,11 +85,12 @@ describe('Library API Zod Validation Schemas', () => {
 
       expect(valid.enrichmentTypes).toEqual(['geo', 'synopsis']);
       expect(valid.bookIds.length).toBe(2);
+      expect(valid.wait).toBe(false);
     });
 
     it('rejects empty bookIds or empty enrichmentTypes arrays', () => {
       expect(() =>
-        enrichmentTriggerSchema.parse({
+        enrichmentJobCreateSchema.parse({
           libraryId: 'lib_123',
           enrichmentTypes: ['genre'],
           bookIds: [],
@@ -89,7 +98,7 @@ describe('Library API Zod Validation Schemas', () => {
       ).toThrow();
 
       expect(() =>
-        enrichmentTriggerSchema.parse({
+        enrichmentJobCreateSchema.parse({
           libraryId: 'lib_123',
           enrichmentTypes: [],
           bookIds: ['b1'],
@@ -97,19 +106,28 @@ describe('Library API Zod Validation Schemas', () => {
       ).toThrow();
     });
 
-    it('rejects bookIds array exceeding 100 items', () => {
-      const hugeList = Array.from({length: 101}, (_, i) => `b_${i}`);
-      expect(() =>
-        enrichmentTriggerSchema.parse({
+    it('allows up to 5000 bookIds asynchronously, and rejects > 100 bookIds when wait is true', () => {
+      const mediumList = Array.from({length: 101}, (_, i) => `b_${i}`);
+      expect(
+        enrichmentJobCreateSchema.parse({
           libraryId: 'lib_123',
           enrichmentTypes: ['synopsis'],
-          bookIds: hugeList,
+          bookIds: mediumList,
+        }).bookIds.length,
+      ).toBe(101);
+
+      expect(() =>
+        enrichmentJobCreateSchema.parse({
+          libraryId: 'lib_123',
+          enrichmentTypes: ['synopsis'],
+          bookIds: mediumList,
+          wait: true,
         }),
       ).toThrow();
     });
 
     it('accepts canonical enrichmentTypes values and rejects deprecated aliases like primaryGenre or sanitize', () => {
-      const parsed = enrichmentTriggerSchema.parse({
+      const parsed = enrichmentJobCreateSchema.parse({
         libraryId: 'lib_123',
         enrichmentTypes: ['genre'],
         bookIds: ['b1', 'b2'],
@@ -118,7 +136,7 @@ describe('Library API Zod Validation Schemas', () => {
       expect(parsed.bookIds).toEqual(['b1', 'b2']);
 
       expect(() =>
-        enrichmentTriggerSchema.parse({
+        enrichmentJobCreateSchema.parse({
           libraryId: 'lib_123',
           enrichmentTypes: ['primaryGenre' as unknown as 'genre'],
           bookIds: ['b1'],

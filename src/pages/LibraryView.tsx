@@ -31,7 +31,11 @@ import {preloadRouteChunk} from '../lib/routePreload';
 // Hooks
 import {useLibraryData} from '../hooks/useLibraryData';
 import {getAccessFromLibrary} from '../lib/permissions';
-import {purgeRevokedLibraryCache} from '../lib/libraryCacheEviction';
+import {
+  purgeLibraryFromClientCaches,
+  purgeRevokedLibraryCache,
+} from '../lib/libraryCacheEviction';
+import {commitLibraryRenamedDelta} from '../lib/reading-status-cache';
 import {useBookFilters} from '../hooks/useBookFilters';
 import {useSelection} from '../hooks/useSelection';
 import {useAppPermissions} from '../hooks/useAppPermissions';
@@ -55,7 +59,6 @@ import {
 import {EDITORIAL_EASE, usePrefersReducedMotion} from '../lib/motion';
 import {useCoverTransitionStore} from '../stores/coverTransitionStore';
 import {prepareReturnFromLibraryTransition} from '../lib/libraryTransition';
-import {useEntityCacheStore} from '../stores/entityCacheStore';
 
 function loadLibrarySettingsModals() {
   return import('./library/LibrarySettingsDialogs').then(m => ({
@@ -76,7 +79,9 @@ export function LibraryView() {
   const {user} = useAuth();
   const {hasAiPlan, isAdmin} = useAppPermissions();
   const isOnline = useOnlineStatus();
-  const libraryEnrichment = useLibraryEnrichment(isOnline ? id : undefined);
+  const libraryEnrichment = useLibraryEnrichment(isOnline ? id : undefined, {
+    deferUntilLibraryLoaded: true,
+  });
   const navigate = useNavigate();
   const utils = trpc.useUtils();
 
@@ -152,14 +157,14 @@ export function LibraryView() {
 
       const targetEmail = email.trim().toLowerCase();
 
-      await trpcVanilla.library.removeCollaborator.mutate({
+      await trpcVanilla.collaborators.delete.mutate({
         libraryId: id,
         email: targetEmail,
       });
 
-      void refetch();
-      void utils.library.list?.invalidate?.();
-      void utils.library.getCollaborators?.invalidate?.({libraryId: id});
+      void utils.libraries.get?.invalidate?.({libraryId: id});
+      void utils.libraries.list?.invalidate?.();
+      void utils.collaborators.list?.invalidate?.({libraryId: id});
       toast.success(`Removed access for ${email}`);
     } catch (error) {
       console.error('Failed to remove collaborator:', error);
@@ -174,15 +179,15 @@ export function LibraryView() {
     try {
       const targetEmail = email.trim().toLowerCase();
 
-      await trpcVanilla.library.upsertCollaborator.mutate({
+      await trpcVanilla.collaborators.upsert.mutate({
         libraryId: id,
         email: targetEmail,
         role,
       });
 
-      void refetch();
-      void utils.library.list?.invalidate?.();
-      void utils.library.getCollaborators?.invalidate?.({libraryId: id});
+      void utils.libraries.get?.invalidate?.({libraryId: id});
+      void utils.libraries.list?.invalidate?.();
+      void utils.collaborators.list?.invalidate?.({libraryId: id});
       toast.success(`Updated role for ${email} to ${toTitleCase(role)}`);
     } catch (error) {
       console.error('Failed to update role:', error);
@@ -195,12 +200,14 @@ export function LibraryView() {
       return;
     }
     try {
-      await trpcVanilla.library.update.mutate({
+      await trpcVanilla.libraries.update.mutate({
         libraryId: id,
         name: newName,
+        updateMask: ['name'],
       });
-      void refetch();
-      void utils.library.list?.invalidate?.();
+      commitLibraryRenamedDelta(utils, {libraryId: id, name: newName});
+      void utils.libraries.get?.invalidate?.({libraryId: id});
+      void utils.libraries.list?.invalidate?.();
       toast.success('Library name updated');
     } catch (error) {
       console.error('Failed to rename library:', error);
@@ -218,20 +225,8 @@ export function LibraryView() {
         throw new Error('Not logged in');
       }
 
-      await trpcVanilla.library.delete.mutate({libraryId: id});
-
-      useEntityCacheStore.getState().removeLibrary(id);
-      utils.library?.get?.setData?.({libraryId: id}, undefined);
-      utils.library?.list?.setData?.(undefined, old => {
-        if (!old || !Array.isArray(old.libraries)) {
-          return old;
-        }
-        return {
-          ...old,
-          libraries: old.libraries.filter(lib => lib.id !== id),
-        };
-      });
-      void utils.library?.list?.invalidate?.();
+      await trpcVanilla.libraries.delete.mutate({libraryId: id});
+      purgeLibraryFromClientCaches(id, utils);
 
       toast.success('Library deleted');
       void navigate('/');
@@ -249,11 +244,14 @@ export function LibraryView() {
     }
     setIsRespondingInvite(true);
     try {
-      await trpcVanilla.library.acceptInvite.mutate({libraryId: id});
+      await trpcVanilla.collaborators.acceptInvite.mutate({libraryId: id});
       await refetch();
-      void utils.library.list?.invalidate?.();
-      void utils.readingTracker?.getUnreadLibraryBooks?.invalidate?.();
-      void utils.readingTracker?.getRecommendations?.invalidate?.();
+      void utils.libraries.list?.invalidate?.();
+      void utils.books?.list?.invalidate?.({
+        libraryId: '-',
+        filter: {status: 'unread'},
+      });
+      void utils.recommendations?.list?.invalidate?.();
       toast.success(`Added "${toTitleCase(library.name)}" to your libraries`);
     } catch (err) {
       console.error('Failed to accept library invitation:', err);
@@ -269,7 +267,10 @@ export function LibraryView() {
     }
     setIsRespondingInvite(true);
     try {
-      await trpcVanilla.library.leave.mutate({libraryId: id});
+      await trpcVanilla.collaborators.delete.mutate({
+        libraryId: id,
+        email: 'me',
+      });
       purgeRevokedLibraryCache(id, utils);
       toast.success(
         library.inviteStatus === 'pending'
@@ -795,16 +796,15 @@ export function LibraryView() {
 
                     const newEmail = email.trim().toLowerCase();
 
-                    const res =
-                      await trpcVanilla.library.upsertCollaborator.mutate({
-                        libraryId: id,
-                        email: newEmail,
-                        role,
-                      });
+                    const res = await trpcVanilla.collaborators.upsert.mutate({
+                      libraryId: id,
+                      email: newEmail,
+                      role,
+                    });
 
-                    void refetch();
-                    void utils.library.list?.invalidate?.();
-                    void utils.library.getCollaborators?.invalidate?.({
+                    void utils.libraries.get?.invalidate?.({libraryId: id});
+                    void utils.libraries.list?.invalidate?.();
+                    void utils.collaborators.list?.invalidate?.({
                       libraryId: id,
                     });
 

@@ -1,39 +1,37 @@
-export type {
-  CanonicalReadingStatus,
-  CommitBookDeleteDeltaParams,
-  CommitBookReviewDeltaParams,
-  CommitBookUpsertDeltaParams,
-  CommitReadingStatusDeltaParams,
-  OptimisticBookEditParams,
-  OptimisticReadingStatusParams,
-  ReadingStatusCacheUtils,
-  TrpcCacheSlot,
-} from './types';
-
-export {
+import {
+  commitAuthorMergeDelta,
+  commitBookDeleteDelta,
+  commitBookReviewDelta,
+  commitBookUpsertDelta,
+  commitLibraryCreatedDelta,
+  commitLibraryMetadataResetDelta,
+  commitLibraryRenamedDelta,
+  commitPlaceholderCoversClearedDelta,
+  commitReadingStatusDelta,
+  commitRecommendationDismissal,
+  invalidateReadingStatusQueries,
+  removeBookFromReadingCaches,
+} from './deltaCommitters';
+import {
+  applyOptimisticBookEditPatch,
+  applyOptimisticReadingStatusPatch,
+} from './optimisticPatches';
+import {
   buildBookSnapshotHint,
   cancelSlotIfWarm,
+  doesBookMatchListFilters,
+  markRecommendationQueriesStale,
   normalizeReadingStatus,
+  normalizeRecommendationTitleKey,
+  patchAllBookListQueriesForLibrary,
+  patchAllLibraryListQueries,
+  patchAllRecommendationQueries,
+  patchAllWarmBookGetQueriesForLibrary,
   patchBookInListCache,
   recalculateShelfCounts,
   setLibraryPendingStagedCountInCaches,
 } from './snapshotHelpers';
-
-export {
-  commitBookDeleteDelta,
-  commitBookReviewDelta,
-  commitBookUpsertDelta,
-  commitReadingStatusDelta,
-  invalidateReadingStatusQueries,
-  removeBookFromReadingCaches,
-} from './deltaCommitters';
-
-export {
-  applyOptimisticBookEditPatch,
-  applyOptimisticReadingStatusPatch,
-} from './optimisticPatches';
-
-export {
+import {
   applySyncChangesDeltaDetailed,
   applySyncChangesDeltaToCaches,
   commitLibraryMetadataDelta,
@@ -44,3 +42,94 @@ export {
   type SyncChangesDeltaPayload,
   type SyncReadingStateOverlay,
 } from './syncChangesDelta';
+import type {
+  CanonicalReadingStatus,
+  CommitAuthorMergeDeltaParams,
+  CommitBookDeleteDeltaParams,
+  CommitBookReviewDeltaParams,
+  CommitBookUpsertDeltaParams,
+  CommitLibraryMetadataResetDeltaParams,
+  CommitLibraryRenamedDeltaParams,
+  CommitPlaceholderCoversClearedDeltaParams,
+  CommitReadingStatusDeltaParams,
+  CommitRecommendationDismissalTarget,
+  OptimisticBookEditParams,
+  OptimisticReadingStatusParams,
+  ReadingStatusCacheUtils,
+  TrpcCacheSlot,
+} from './types';
+
+export type {
+  ApplySyncChangesDeltaResult,
+  CanonicalReadingStatus,
+  CommitAuthorMergeDeltaParams,
+  CommitBookDeleteDeltaParams,
+  CommitBookReviewDeltaParams,
+  CommitBookUpsertDeltaParams,
+  CommitLibraryMetadataResetDeltaParams,
+  CommitLibraryRenamedDeltaParams,
+  CommitPlaceholderCoversClearedDeltaParams,
+  CommitReadingStatusDeltaParams,
+  CommitRecommendationDismissalTarget,
+  OptimisticBookEditParams,
+  OptimisticReadingStatusParams,
+  ReadingStatusCacheUtils,
+  SyncChangesDeltaPayload,
+  SyncReadingStateOverlay,
+  TrpcCacheSlot,
+};
+
+export {
+  applyOptimisticBookEditPatch,
+  applyOptimisticReadingStatusPatch,
+  applySyncChangesDeltaDetailed,
+  applySyncChangesDeltaToCaches,
+  buildBookSnapshotHint,
+  cancelSlotIfWarm,
+  commitAuthorMergeDelta,
+  commitBookDeleteDelta,
+  commitBookReviewDelta,
+  commitBookUpsertDelta,
+  commitLibraryCreatedDelta,
+  commitLibraryMetadataDelta,
+  commitLibraryMetadataResetDelta,
+  commitLibraryRenamedDelta,
+  commitPlaceholderCoversClearedDelta,
+  commitReadingStatusDelta,
+  commitRecommendationDismissal,
+  doesBookMatchListFilters,
+  invalidateReadingStatusQueries,
+  markRecommendationQueriesStale,
+  normalizeReadingStatus,
+  normalizeRecommendationTitleKey,
+  patchAllBookListQueriesForLibrary,
+  patchAllLibraryListQueries,
+  patchAllRecommendationQueries,
+  patchAllWarmBookGetQueriesForLibrary,
+  patchBookInListCache,
+  recalculateShelfCounts,
+  reconcileLibraryHeroDelta,
+  removeBookFromReadingCaches,
+  resetHeroReconciliationsForTests,
+  setLibraryPendingStagedCountInCaches,
+  shouldReconcileLibraryHero,
+};
+
+export const clientCacheReconciler = {
+  applyOptimisticReadingStatusPatch,
+  applyOptimisticBookEditPatch,
+  commitReadingStatusDelta,
+  commitBookUpsertDelta,
+  commitBookDeleteDelta,
+  commitBookReviewDelta,
+  removeBookFromReadingCaches,
+  commitRecommendationDismissal,
+  commitLibraryCreatedDelta,
+  commitLibraryRenamedDelta,
+  commitLibraryMetadataDelta,
+  commitAuthorMergeDelta,
+  commitLibraryMetadataResetDelta,
+  commitPlaceholderCoversClearedDelta,
+  applySyncChangesDeltaDetailed,
+  invalidateReadingStatusQueries,
+} as const;

@@ -1,5 +1,6 @@
 import {useState, useEffect, useMemo, useCallback} from 'react';
 import {uploadBase64Image} from '../../lib/storage';
+import type {BookEditableFields} from '../../schemas/book';
 import type {Book, BookDetailsPayload, FirestoreDate} from '../../types';
 import {useAuth} from '../../stores/authStore';
 import {useMutation} from '@tanstack/react-query';
@@ -63,6 +64,42 @@ function serializeFirestoreDateForWire(
   };
 }
 
+const EDITABLE_BOOK_KEYS: ReadonlyArray<keyof BookEditableFields> = [
+  'title',
+  'author',
+  'isbn',
+  'coverUrl',
+  'coverUrlRaw',
+  'spineImageUrl',
+  'pageCount',
+  'publishedDate',
+  'primaryGenre',
+  'subgenres',
+  'isCustomPrimary',
+  'series',
+  'format',
+  'ownershipStatus',
+  'synopsis',
+  'authorBio',
+  'geoMetadata',
+  'temporalMetadata',
+  'coverCandidates',
+  'sources',
+  'fieldSources',
+  'skippedProviders',
+];
+
+function pickEditableBookFields(source: Partial<Book>): BookEditableFields {
+  const editable: Record<string, unknown> = {};
+  const record = source as Record<string, unknown>;
+  for (const key of EDITABLE_BOOK_KEYS) {
+    if (record[key] !== undefined) {
+      editable[key] = record[key];
+    }
+  }
+  return editable;
+}
+
 function extractBookList(cachedData: unknown): FullBookRecord[] | undefined {
   if (Array.isArray(cachedData)) {
     return cachedData as FullBookRecord[];
@@ -92,7 +129,7 @@ export function useBook(
   const canEdit = passedCanEdit !== undefined ? passedCanEdit : canEditLocal;
 
   // 1. Library query for permissions
-  const libraryQuery = trpc.library.get.useQuery(
+  const libraryQuery = trpc.libraries.get.useQuery(
     {libraryId: libraryId || ''},
     {
       enabled: Boolean(
@@ -124,7 +161,7 @@ export function useBook(
     if (!libraryId || !bookId) {
       return undefined;
     }
-    const cachedDetail = utils.book?.get?.getData?.({
+    const cachedDetail = utils.books?.get?.getData?.({
       libraryId,
       bookId,
     }) as FullBookRecord | undefined;
@@ -150,30 +187,25 @@ export function useBook(
     if (fromEntityStore) {
       return fromEntityStore;
     }
-    const cachedData = utils.book?.list?.getData?.({libraryId});
+    const cachedData = utils.books?.list?.getData?.({libraryId});
     const cachedBooks = extractBookList(cachedData);
     const fromLibraryList = cachedBooks?.find(b => b.id === bookId);
     if (fromLibraryList) {
       return fromLibraryList;
     }
-    const readingTrackerUtils = (
-      utils as {
-        readingTracker?: {
-          getShelf?: {getData?: (input?: {shelf?: string}) => unknown};
-          getUnreadLibraryBooks?: {getData?: () => unknown};
-        };
-      }
-    ).readingTracker;
     const shelfData =
-      readingTrackerUtils?.getShelf?.getData?.({shelf: 'all'}) ??
-      readingTrackerUtils?.getShelf?.getData?.();
+      utils.readingStates?.list?.getData?.({status: 'all'}) ??
+      utils.readingStates?.list?.getData?.();
     const shelfBooks = extractBookList(shelfData);
     const fromShelf = shelfBooks?.find(b => b.id === bookId);
     if (fromShelf) {
       return fromShelf;
     }
 
-    const unreadData = readingTrackerUtils?.getUnreadLibraryBooks?.getData?.();
+    const unreadData = utils.books?.list?.getData?.({
+      libraryId: '-',
+      filter: {status: 'unread'},
+    });
     const unreadBooks = extractBookList(unreadData);
     const fromUnread = unreadBooks?.find(b => b.id === bookId);
     if (fromUnread) {
@@ -216,13 +248,13 @@ export function useBook(
   const hasFullCachedDetail = Boolean(
     libraryId &&
     bookId &&
-    utils.book?.get?.getData?.({
+    utils.books?.get?.getData?.({
       libraryId,
       bookId,
     }),
   );
 
-  const trpcBookQuery = trpc.book.get.useQuery(
+  const trpcBookQuery = trpc.books.get.useQuery(
     {libraryId: libraryId || '', bookId: bookId || ''},
     {
       enabled: Boolean(libraryId && bookId && canFetchLive),
@@ -254,7 +286,7 @@ export function useBook(
   );
 
   // 3. Reviews query via tRPC (only active on the settled center slide)
-  const trpcReviewsQuery = trpc.book.listReviews.useQuery(
+  const trpcReviewsQuery = trpc.reviews.list.useQuery(
     {libraryId: libraryId || '', bookId: bookId || ''},
     {
       enabled: Boolean(libraryId && bookId && canFetchLive),
@@ -327,7 +359,7 @@ export function useBook(
     if (typeof queryName === 'string' && queryName.trim()) {
       return queryName.trim();
     }
-    const cachedSingle = utils.library?.get?.getData?.({libraryId}) as
+    const cachedSingle = utils.libraries?.get?.getData?.({libraryId}) as
       {name?: unknown} | undefined;
     if (typeof cachedSingle?.name === 'string' && cachedSingle.name.trim()) {
       return cachedSingle.name.trim();
@@ -336,7 +368,7 @@ export function useBook(
     if (typeof entityLib?.name === 'string' && entityLib.name.trim()) {
       return entityLib.name.trim();
     }
-    const cachedList = utils.library?.list?.getData?.() as
+    const cachedList = utils.libraries?.list?.getData?.() as
       | Array<{id?: string; name?: string}>
       | {libraries?: Array<{id?: string; name?: string}>}
       | undefined;
@@ -360,6 +392,21 @@ export function useBook(
     (trpcBookQuery.isLoading ||
       Boolean(libraryId && bookId && isLive && isOptimisticShell)) &&
     !book;
+
+  const isFetchingDetails = Boolean(
+    !hasFullCachedDetail &&
+    (trpcBookQuery.isFetching ||
+      Boolean(libraryId && bookId && isLive && isOptimisticShell)),
+  );
+
+  const isLoadingReviews = Boolean(
+    trpcReviewsQuery.isLoading ||
+    (libraryId &&
+      bookId &&
+      isLive &&
+      isOptimisticShell &&
+      trpcReviewsQuery.data === undefined),
+  );
 
   const applyOptimisticBookPatch = useCallback(
     (partialBook: OptimisticBookPatch): (() => void) => {
@@ -423,7 +470,7 @@ export function useBook(
         libraryId,
         bookId,
       });
-      return trpcVanilla.book.updateStatus.mutate({
+      return trpcVanilla.readingStates.upsert.mutate({
         libraryId,
         bookId,
         status,
@@ -474,7 +521,7 @@ export function useBook(
       if (!libraryId || !bookId || !user) {
         return undefined;
       }
-      return trpcVanilla.book.addReview.mutate({
+      return trpcVanilla.reviews.upsert.mutate({
         libraryId,
         bookId,
         rating,
@@ -485,14 +532,14 @@ export function useBook(
       if (!user || !libraryId || !bookId) {
         return {};
       }
-      const prevReviews = utils.book?.listReviews?.getData?.({
+      const prevReviews = utils.reviews?.list?.getData?.({
         libraryId,
         bookId,
       });
-      const prevBookGet = utils.book?.get?.getData?.({libraryId, bookId});
+      const prevBookGet = utils.books?.get?.getData?.({libraryId, bookId});
       const nowIso = new Date().toISOString();
 
-      utils.book?.listReviews?.setData?.({libraryId, bookId}, old => {
+      utils.reviews?.list?.setData?.({libraryId, bookId}, old => {
         const existingList = Array.isArray(old?.reviews) ? old.reviews : [];
         const existingOwn = existingList.find(r => r.userId === user.uid);
         const optimisticEntry = {
@@ -514,7 +561,7 @@ export function useBook(
           reviews: [optimisticEntry, ...remaining],
         };
       });
-      utils.book?.get?.setData?.({libraryId, bookId}, old =>
+      utils.books?.get?.setData?.({libraryId, bookId}, old =>
         old ? {...old, userRating: newReview.rating} : old,
       );
       return {prevReviews, prevBookGet};
@@ -524,13 +571,13 @@ export function useBook(
         return;
       }
       if (context?.prevReviews !== undefined) {
-        utils.book?.listReviews?.setData?.(
+        utils.reviews?.list?.setData?.(
           {libraryId, bookId},
           context.prevReviews,
         );
       }
       if (context?.prevBookGet !== undefined) {
-        utils.book?.get?.setData?.({libraryId, bookId}, context.prevBookGet);
+        utils.books?.get?.setData?.({libraryId, bookId}, context.prevBookGet);
       }
     },
     onSuccess: (result, submitted) => {
@@ -549,8 +596,8 @@ export function useBook(
             user.email ||
             'Unknown User',
           rating: result?.rating ?? submitted.rating,
-          text: result?.reviewText ?? submitted.text,
-          createdAt: result?.reviewedAt || new Date().toISOString(),
+          text: result?.text ?? submitted.text,
+          createdAt: result?.createdAt || new Date().toISOString(),
         },
       });
     },
@@ -595,10 +642,11 @@ export function useBook(
         );
       }
 
-      const result = await trpcVanilla.book.update.mutate({
+      const editablePatch = pickEditableBookFields(cargo);
+      const result = await trpcVanilla.books.update.mutate({
         libraryId,
         bookId,
-        updates: cargo,
+        book: editablePatch,
       });
       return {result, cargo};
     },
@@ -640,6 +688,8 @@ export function useBook(
     libraryName,
     reviews,
     isLoading,
+    isFetchingDetails,
+    isLoadingReviews,
     canEdit,
     deleteBook: async (): Promise<void> => {
       await deleteBookMutation.mutateAsync();

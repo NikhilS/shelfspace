@@ -11,7 +11,6 @@ import type {
 import type {
   EntityCacheState,
   EntityRollbackSnapshot,
-  LocalReadingMutationEntry,
   NormalizedEntityReadingStatus,
   NormalizedReadingStateEntry,
 } from './entityCacheStore';
@@ -23,7 +22,6 @@ export function applyEntityRollbackState(
   const nextBooksByKey = {...state.booksByKey};
   const nextBookIdsByLibrary = {...state.bookIdsByLibrary};
   const nextReadingStates = {...state.readingStatesByBookKey};
-  const nextLocalMutations = {...state.localReadingMutationsByEntityKey};
   const nextIsbnIndex = {...state.isbnReadingStateIndex};
 
   if (snapshot.previousBook) {
@@ -42,11 +40,13 @@ export function applyEntityRollbackState(
     delete nextReadingStates[snapshot.stateKey];
   }
 
-  if (snapshot.previousLocalReadingMutation) {
-    nextLocalMutations[snapshot.entityKey] =
-      snapshot.previousLocalReadingMutation;
-  } else {
-    delete nextLocalMutations[snapshot.entityKey];
+  if (snapshot.migratedFromStateKey) {
+    if (snapshot.migratedPreviousEntry) {
+      nextReadingStates[snapshot.migratedFromStateKey] =
+        snapshot.migratedPreviousEntry;
+    } else {
+      delete nextReadingStates[snapshot.migratedFromStateKey];
+    }
   }
 
   if (snapshot.previousIsbnStateKey) {
@@ -62,7 +62,6 @@ export function applyEntityRollbackState(
     booksByKey: nextBooksByKey,
     bookIdsByLibrary: nextBookIdsByLibrary,
     readingStatesByBookKey: nextReadingStates,
-    localReadingMutationsByEntityKey: nextLocalMutations,
     isbnReadingStateIndex: nextIsbnIndex,
   };
 }
@@ -102,6 +101,7 @@ export function applyTrackedShelfItemsHydration(
     }
     nextReadingStates[stateKey] = {
       stateKey,
+      entityKey,
       libraryId: item.libraryId,
       bookId: item.id,
       ...(cleanIsbn ? {cleanIsbn} : {}),
@@ -382,7 +382,7 @@ export function clearBookEnrichmentFieldOnEntity(
   return nextBook;
 }
 
-export function hydrateEntityStoreFromPersistedQuery(
+export function syncEntityIndexFromQueryData(
   store: EntityCacheState,
   procedure: string,
   input: Record<string, unknown> | undefined,
@@ -392,7 +392,7 @@ export function hydrateEntityStoreFromPersistedQuery(
     return;
   }
 
-  if (procedure === 'library.list') {
+  if (procedure === 'libraries.list') {
     const libraries: Library[] | undefined = Array.isArray(data)
       ? (data as Library[])
       : Array.isArray((data as {libraries?: unknown}).libraries)
@@ -400,15 +400,27 @@ export function hydrateEntityStoreFromPersistedQuery(
         : undefined;
     if (libraries) {
       for (const lib of libraries) {
-        if (lib?.id && !store.librariesById[lib.id]) {
-          store.upsertLibrary(lib);
+        if (lib?.id) {
+          const existing = store.librariesById[lib.id];
+          if (!existing) {
+            store.upsertLibrary(lib);
+          } else {
+            store.upsertLibrary({
+              ...existing,
+              ...lib,
+              isOwner: existing.isOwner ?? lib.isOwner,
+              canEdit: existing.canEdit ?? lib.canEdit,
+              activeJobId: lib.activeJobId ?? existing.activeJobId,
+              access: lib.access ?? existing.access,
+            });
+          }
         }
       }
     }
     return;
   }
 
-  if (procedure === 'library.get') {
+  if (procedure === 'libraries.get') {
     const lib = data as Library;
     if (lib?.id) {
       const existing = store.librariesById[lib.id];
@@ -416,20 +428,63 @@ export function hydrateEntityStoreFromPersistedQuery(
         store.upsertLibrary(lib);
       } else {
         store.upsertLibrary({
-          ...lib,
           ...existing,
-          heroConfig: existing.heroConfig ?? lib.heroConfig,
-          access: existing.access ?? lib.access,
+          ...lib,
+          heroConfig: lib.heroConfig ?? existing.heroConfig,
+          access: lib.access ?? existing.access,
         });
       }
     }
     return;
   }
 
-  if (procedure === 'book.list') {
+  if (procedure === 'books.list' && input?.libraryId === '-') {
+    const unreadItems: UnreadLibraryBookItem[] = Array.isArray(data)
+      ? (data as UnreadLibraryBookItem[])
+      : Array.isArray((data as {books?: unknown}).books)
+        ? ((data as {books: UnreadLibraryBookItem[]}).books ?? [])
+        : [];
+    if (unreadItems.length > 0) {
+      const indexableBooks = unreadItems
+        .filter(
+          item =>
+            Boolean(item?.id && item?.libraryId && item?.title) &&
+            !store.mutationVersionByEntityKey[
+              makeEntityBookKey(item.libraryId, item.id)
+            ],
+        )
+        .map(item => ({
+          id: item.id,
+          libraryId: item.libraryId,
+          libraryName: item.libraryName,
+          title: item.title,
+          author: item.author || 'Unknown Author',
+          coverUrl: item.coverUrl,
+          coverUrlRaw: item.coverUrlRaw,
+          isbn: item.isbn,
+          ...(item.isbn
+            ? {cleanIsbn: normalizeCleanIsbn(item.isbn) || undefined}
+            : {}),
+          publishedDate: item.publishedDate,
+          primaryGenre: item.primaryGenre,
+          subgenres: item.subgenres,
+          series: item.series,
+          synopsis: item.synopsis,
+          format: item.format ?? 'physical',
+          addedAt: item.addedAt ?? new Date().toISOString(),
+          readingStatus: item.readingStatus,
+        }));
+      if (indexableBooks.length > 0) {
+        store.indexBooksIntoCache(indexableBooks);
+      }
+    }
+    return;
+  }
+
+  if (procedure === 'books.list') {
     const libraryId =
       typeof input?.libraryId === 'string' ? input.libraryId : '';
-    if (!libraryId) {
+    if (!libraryId || libraryId === '-') {
       return;
     }
     const books: Book[] | undefined = Array.isArray(data)
@@ -440,6 +495,10 @@ export function hydrateEntityStoreFromPersistedQuery(
     if (!books || books.length === 0) {
       return;
     }
+    const isCanonicalUnfilteredList =
+      input?.filter === undefined &&
+      input?.pageToken === undefined &&
+      input?.pageSize === undefined;
     const unmutatedBooks = books.filter(book => {
       if (!book?.id) {
         return false;
@@ -448,12 +507,21 @@ export function hydrateEntityStoreFromPersistedQuery(
       return !store.mutationVersionByEntityKey[entityKey];
     });
     if (unmutatedBooks.length > 0) {
-      store.hydrateLibraryBooks(libraryId, unmutatedBooks, {replace: false});
+      if (isCanonicalUnfilteredList) {
+        store.hydrateLibraryBooks(libraryId, unmutatedBooks, {replace: false});
+      } else {
+        store.indexBooksIntoCache(
+          unmutatedBooks.map(book => ({
+            ...book,
+            libraryId,
+          })),
+        );
+      }
     }
     return;
   }
 
-  if (procedure === 'book.get') {
+  if (procedure === 'books.get') {
     const libraryId =
       typeof input?.libraryId === 'string' ? input.libraryId : '';
     const bookId = typeof input?.bookId === 'string' ? input.bookId : '';
@@ -463,12 +531,12 @@ export function hydrateEntityStoreFromPersistedQuery(
     }
     const entityKey = makeEntityBookKey(libraryId, bookId);
     if (!store.mutationVersionByEntityKey[entityKey]) {
-      store.hydrateLibraryBooks(libraryId, [book], {replace: false});
+      store.indexBooksIntoCache([{...book, libraryId}]);
     }
     return;
   }
 
-  if (procedure === 'staging.list') {
+  if (procedure === 'stagedBooks.list') {
     const libraryId =
       typeof input?.libraryId === 'string' ? input.libraryId : '';
     if (!libraryId) {
@@ -476,14 +544,15 @@ export function hydrateEntityStoreFromPersistedQuery(
     }
     const payload = data as {
       pendingStagedCount?: unknown;
-      items?: Array<{status?: unknown}>;
+      stagedBooks?: Array<{status?: unknown}>;
     };
     const pendingCount =
       typeof payload.pendingStagedCount === 'number' &&
       Number.isFinite(payload.pendingStagedCount)
         ? payload.pendingStagedCount
-        : Array.isArray(payload.items)
-          ? payload.items.filter(item => item?.status === 'pending').length
+        : Array.isArray(payload.stagedBooks)
+          ? payload.stagedBooks.filter(item => item?.status === 'pending')
+              .length
           : undefined;
     if (pendingCount !== undefined) {
       store.setLibraryPendingStagedCount(libraryId, pendingCount);
@@ -491,22 +560,72 @@ export function hydrateEntityStoreFromPersistedQuery(
     return;
   }
 
-  if (procedure === 'readingTracker.getShelf') {
+  if (procedure === 'readingStates.list') {
     const items = Array.isArray((data as {items?: unknown}).items)
       ? ((data as {items: TrackedBookItem[]}).items ?? [])
       : [];
     if (items.length > 0) {
-      store.hydrateTrackedShelfItems(
-        items.filter(
-          (
-            item,
-          ): item is TrackedBookItem & {readingStatus: TrackedShelfStatus} =>
-            Boolean(item?.id && item?.libraryId && item?.readingStatus),
-        ),
+      const validItems = items.filter(
+        (item): item is TrackedBookItem & {readingStatus: TrackedShelfStatus} =>
+          Boolean(item?.id && item?.libraryId && item?.readingStatus),
       );
+      if (validItems.length > 0) {
+        store.hydrateTrackedShelfItems(validItems);
+        const indexableBooks = validItems
+          .filter(
+            item =>
+              Boolean(item.title) &&
+              !store.mutationVersionByEntityKey[
+                makeEntityBookKey(item.libraryId, item.id)
+              ],
+          )
+          .map(item => ({
+            id: item.id,
+            libraryId: item.libraryId,
+            libraryName: item.libraryName,
+            title: item.title,
+            author: item.author || 'Unknown Author',
+            coverUrl: item.coverUrl,
+            coverUrlRaw: item.coverUrlRaw,
+            isbn: item.isbn,
+            ...(item.isbn
+              ? {cleanIsbn: normalizeCleanIsbn(item.isbn) || undefined}
+              : {}),
+            publishedDate: item.publishedDate,
+            primaryGenre: item.primaryGenre,
+            subgenres: item.subgenres,
+            series: item.series,
+            synopsis: item.synopsis,
+            format: item.format ?? 'physical',
+            ownershipStatus: item.ownershipStatus,
+            addedAt: item.addedAt ?? new Date().toISOString(),
+            readingStatus: item.readingStatus,
+            ...(item.userRating !== undefined
+              ? {userRating: item.userRating}
+              : {}),
+            ...(item.readStatusReviewedAt !== undefined
+              ? {readStatusReviewedAt: item.readStatusReviewedAt}
+              : {}),
+            ...(item.startedAt !== undefined
+              ? {startedAt: item.startedAt}
+              : {}),
+            ...(item.finishedAt !== undefined
+              ? {finishedAt: item.finishedAt}
+              : {}),
+            ...(item.readMarker !== undefined
+              ? {readMarker: item.readMarker}
+              : {}),
+          }));
+        if (indexableBooks.length > 0) {
+          store.indexBooksIntoCache(indexableBooks);
+        }
+      }
     }
   }
 }
+
+export const hydrateEntityStoreFromPersistedQuery =
+  syncEntityIndexFromQueryData;
 
 function computeTrackedShelfCounts(
   items: TrackedBookItem[],
@@ -550,19 +669,19 @@ export function reconcileShelfSummaryWithLocalMutations(
     | 'librariesById'
     | 'readingStatesByBookKey'
     | 'isbnReadingStateIndex'
-    | 'localReadingMutationsByEntityKey'
   >,
   dataOriginStartedAtMs: number,
 ): ReconciledReadingShelfResult {
-  const mutationEntries = Object.values(
-    entityState.localReadingMutationsByEntityKey,
-  );
-  if (mutationEntries.length === 0) {
+  const stateEntries = Object.values(entityState.readingStatesByBookKey);
+  if (stateEntries.length === 0) {
     return {summary, hasCommittedDrift: false};
   }
 
-  const activeOverrides = mutationEntries.filter(
-    entry => entry.isOptimistic || entry.updatedAtMs >= dataOriginStartedAtMs,
+  const activeOverrides = stateEntries.filter(
+    entry =>
+      Boolean(entry.isLocalMutation) &&
+      (Boolean(entry.isOptimistic) ||
+        entry.updatedAtMs >= dataOriginStartedAtMs),
   );
   if (activeOverrides.length === 0) {
     return {summary, hasCommittedDrift: false};
@@ -721,14 +840,17 @@ export function reconcileShelfSummaryWithLocalMutations(
  */
 export function reconcileUnreadBooksWithLocalMutations(
   unreadBooks: UnreadLibraryBookItem[],
-  localMutations: Record<string, LocalReadingMutationEntry>,
+  readingStatesByBookKey: Record<string, NormalizedReadingStateEntry>,
   dataOriginStartedAtMs: number,
 ): UnreadLibraryBookItem[] {
   if (unreadBooks.length === 0) {
     return unreadBooks;
   }
-  const activeOverrides = Object.values(localMutations).filter(
-    entry => entry.isOptimistic || entry.updatedAtMs >= dataOriginStartedAtMs,
+  const activeOverrides = Object.values(readingStatesByBookKey).filter(
+    entry =>
+      Boolean(entry.isLocalMutation) &&
+      (Boolean(entry.isOptimistic) ||
+        entry.updatedAtMs >= dataOriginStartedAtMs),
   );
   if (activeOverrides.length === 0) {
     return unreadBooks;

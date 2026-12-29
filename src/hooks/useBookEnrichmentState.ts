@@ -1,10 +1,11 @@
-import {useCallback, useEffect, useSyncExternalStore} from 'react';
+import {useCallback, useEffect, useRef, useSyncExternalStore} from 'react';
 import {trpc} from '../lib/trpc';
 import {
   type BookLiveEnrichmentState,
   enrichmentLiveStore,
   type EnrichmentLiveStore,
 } from '../stores/enrichmentLiveStore';
+import {useEntityCacheStore} from '../stores/entityCacheStore';
 import type {EnrichmentKind} from '../types';
 
 export interface UseBookEnrichmentStateOptions {
@@ -54,6 +55,38 @@ export function useBookDetailsEnrichment(
   const targetLibraryId = libraryId?.trim() || '';
   const targetBookId = bookId?.trim() || '';
   const utils = trpc.useUtils();
+  const utilsRef = useRef(utils);
+  utilsRef.current = utils;
+
+  const hasEntityActiveJobField = useEntityCacheStore(state =>
+    Boolean(
+      targetLibraryId &&
+      state.librariesById[targetLibraryId] &&
+      'activeJobId' in state.librariesById[targetLibraryId],
+    ),
+  );
+  const entityActiveJobId = useEntityCacheStore(state =>
+    targetLibraryId
+      ? state.librariesById[targetLibraryId]?.activeJobId
+      : undefined,
+  );
+  const cachedFromQuery =
+    !hasEntityActiveJobField && targetLibraryId
+      ? utilsRef.current?.libraries?.get?.getData?.({
+          libraryId: targetLibraryId,
+        })
+      : undefined;
+  const hasQueryActiveJobField = Boolean(
+    cachedFromQuery && 'activeJobId' in cachedFromQuery,
+  );
+  const hasKnownActiveJobField =
+    hasEntityActiveJobField || hasQueryActiveJobField;
+  const knownActiveJobId = hasEntityActiveJobField
+    ? (entityActiveJobId ?? null)
+    : hasQueryActiveJobField
+      ? (cachedFromQuery?.activeJobId ?? null)
+      : undefined;
+  const isVirtualShelf = targetLibraryId.startsWith('virtual_');
   const bookState = useBookEnrichmentState(targetLibraryId, targetBookId, {
     store,
   });
@@ -62,17 +95,27 @@ export function useBookDetailsEnrichment(
     if (!targetLibraryId || !targetBookId) {
       return;
     }
-    const releaseLib = store.retainLibrary(targetLibraryId, utils);
+    const releaseLib = store.retainLibrary(targetLibraryId, utilsRef.current, {
+      ...(hasKnownActiveJobField ? {knownActiveJobId} : {}),
+      skipIdleBootstrap: isVirtualShelf || !hasKnownActiveJobField,
+    });
     const releaseViewed = store.registerViewedBookDetails(
       targetLibraryId,
       targetBookId,
-      utils,
+      utilsRef.current,
     );
     return () => {
       releaseViewed();
       releaseLib();
     };
-  }, [store, targetBookId, targetLibraryId, utils]);
+  }, [
+    hasKnownActiveJobField,
+    isVirtualShelf,
+    knownActiveJobId,
+    store,
+    targetBookId,
+    targetLibraryId,
+  ]);
 
   const triggerBookEnrichment = useCallback(
     async (params: {

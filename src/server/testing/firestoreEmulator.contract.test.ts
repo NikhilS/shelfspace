@@ -680,5 +680,84 @@ describe.runIf(HAS_EMULATOR)(
           ?.authorBio,
       ).toContain('English comic novelist');
     });
+
+    it('piggybacks pendingInvites onto getUserLibraries(["owned", "shared"]) without leaking pending shelves into libraries', async () => {
+      const {getUserLibraries, upsertCollaborator, acceptLibraryInvite} =
+        await import('../services/library');
+
+      const activeSharedId = `${runNamespace}_shared_active`;
+      const pendingSharedId = `${runNamespace}_shared_pending`;
+      const inviteeEmail = 'invitee@bookish.test';
+
+      await Promise.all([
+        db
+          .collection('libraries')
+          .doc(activeSharedId)
+          .set({
+            name: 'Accepted Family Shelf',
+            ownerId: 'u-owner-1',
+            ownerName: 'Ada Owner',
+            access: {
+              'ada@bookish.test': 'owner',
+              [inviteeEmail]: 'viewer',
+            },
+            collaboratorEmails: ['ada@bookish.test', inviteeEmail],
+            collaboratorInvites: {
+              [inviteeEmail]: {
+                status: 'active',
+                invitedAt: '2026-12-01T00:00:00.000Z',
+              },
+            },
+            bookCount: 12,
+          }),
+        db
+          .collection('libraries')
+          .doc(pendingSharedId)
+          .set({
+            name: 'Pending Salon Shelf',
+            ownerId: 'u-owner-2',
+            ownerName: 'Bertram Host',
+            access: {'bertram@bookish.test': 'owner'},
+            collaboratorEmails: ['bertram@bookish.test'],
+            bookCount: 42,
+          }),
+      ]);
+
+      await upsertCollaborator(
+        'u-owner-2',
+        'bertram@bookish.test',
+        pendingSharedId,
+        inviteeEmail,
+        'editor',
+        {
+          skipAccessCheck: true,
+          callerIsAdmin: true,
+          callerDisplayName: 'Bertram',
+        },
+      );
+
+      const initialList = await getUserLibraries(
+        'u-invitee-1',
+        inviteeEmail,
+        ['owned', 'shared'],
+        false,
+      );
+      expect(initialList.libraries.map(l => l.id)).toEqual([activeSharedId]);
+      expect(initialList.pendingInvites?.map(l => l.id)).toEqual([
+        pendingSharedId,
+      ]);
+
+      await acceptLibraryInvite('u-invitee-1', inviteeEmail, pendingSharedId);
+      const afterAccept = await getUserLibraries(
+        'u-invitee-1',
+        inviteeEmail,
+        ['owned', 'shared'],
+        false,
+      );
+      expect(afterAccept.libraries.map(l => l.id).sort()).toEqual(
+        [activeSharedId, pendingSharedId].sort(),
+      );
+      expect(afterAccept.pendingInvites).toEqual([]);
+    });
   },
 );

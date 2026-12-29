@@ -108,13 +108,13 @@ const STATUS_ROWS = [
     code: '200',
     meaning: 'OK',
     detail:
-      'GET /api/v1/libraries returns { libraries: [{ id, name, role, pendingStagedCount }] } for libraries where you are Owner or Editor.',
+      'GET /api/v1/libraries returns { libraries: [{ name, id, displayName, role, pendingStagedCount }] } for libraries where you are Owner or Editor.',
   },
   {
     code: '201',
     meaning: 'Created',
     detail:
-      'POST .../staged-books returns { staged, deduplicatedCount, pendingStagedCount }. Idempotent hits still return 201 with deduplicatedCount incremented.',
+      'POST .../stagedBooks:batchCreate returns { stagedBooks, deduplicatedCount, pendingStagedCount }. Idempotent hits still return 201 with deduplicatedCount incremented.',
   },
   {
     code: '400',
@@ -149,13 +149,13 @@ const STATUS_ROWS = [
 ];
 
 const SAMPLE_RESPONSE_JSON = `{
-  "staged": [
+  "stagedBooks": [
     {
+      "name": "libraries/lib_home_shelf/stagedBooks/stg_01j8k2m4v9x3p7r",
       "id": "stg_01j8k2m4v9x3p7r",
       "title": "Piranesi",
       "author": "Susanna Clarke",
       "isbn": "9781635575637",
-      "cleanIsbn": "9781635575637",
       "format": "physical",
       "targetReadingStatus": "want_to_read",
       "status": "pending",
@@ -202,7 +202,7 @@ export function ApiSchemaAndExamplesSection({
             Contract &amp; Idempotency
           </span>
           <h2 className="font-display text-2xl sm:text-3xl font-bold text-on-surface tracking-tight mt-2 [text-wrap:balance]">
-            Two-endpoint JSON contract
+            Google AIP REST v1 contract
           </h2>
           <p className="font-sans text-sm sm:text-base text-on-surface-variant leading-relaxed mt-2.5">
             Discover editable destination shelves via{' '}
@@ -211,7 +211,8 @@ export function ApiSchemaAndExamplesSection({
             </code>{' '}
             and submit draft books via{' '}
             <code className="font-mono text-xs sm:text-sm text-on-surface">
-              POST /api/v1/libraries/&#123;libraryId&#125;/staged-books
+              POST
+              /api/v1/libraries/&#123;libraryId&#125;/stagedBooks:batchCreate
             </code>
             —validated by the same Zod v4 schemas that generate{' '}
             <a
@@ -250,18 +251,19 @@ export function ApiSchemaAndExamplesSection({
               exposed.
             </p>
             <code className="font-mono tabular-nums text-xs text-on-surface whitespace-nowrap">
-              &#123; libraries: [&#123; id, name, role, pendingStagedCount
-              &#125;] &#125;
+              &#123; libraries: [&#123; name, id, displayName, role,
+              pendingStagedCount &#125;] &#125;
             </code>
           </div>
         </div>
 
-        {/* Endpoint 2: POST /api/v1/libraries/{libraryId}/staged-books */}
+        {/* Endpoint 2: POST /api/v1/libraries/{libraryId}/stagedBooks:batchCreate */}
         <div className="mt-6 bento-card rounded-2xl overflow-hidden">
           <div className="px-5 sm:px-6 py-4 border-b border-outline-variant/60 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 text-xs font-sans text-on-surface-variant">
               <span className="font-mono font-semibold text-on-surface">
-                POST /api/v1/libraries/&#123;libraryId&#125;/staged-books
+                POST
+                /api/v1/libraries/&#123;libraryId&#125;/stagedBooks:batchCreate
               </span>
               <span aria-hidden="true">·</span>
               <span>Authorization: Bearer bk_at_…</span>

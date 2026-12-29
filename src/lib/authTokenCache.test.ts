@@ -2,6 +2,7 @@ import {describe, it, expect, beforeEach, vi} from 'vitest';
 import type {User} from 'firebase/auth';
 import {
   AUTH_SHELL_STORAGE_KEY,
+  clearAuthShellPermissions,
   clearAuthShellSnapshot,
   clearCachedIdToken,
   createOptimisticShellUser,
@@ -13,6 +14,7 @@ import {
   readAuthShellSnapshot,
   resetLiveAuthGateForTests,
   waitForLiveAuthResolution,
+  writeAuthShellPermissions,
   writeAuthShellSnapshot,
 } from './authTokenCache';
 
@@ -74,6 +76,35 @@ describe('authTokenCache', () => {
     const shellUser = createOptimisticShellUser(snapshot!);
     expect(shellUser.uid).toBe('u-archivist');
     expect(shellUser.emailVerified).toBe(true);
+
+    // Permissions hints fold into AuthShellSnapshot and survive same-UID shell refreshes
+    writeAuthShellPermissions(
+      {uid: 'u-archivist', email: 'reader@example.com'},
+      {
+        isAppAllowed: true,
+        isAdmin: false,
+        hasAiPlan: true,
+        updatedAtMs: 1_700_000_000_000,
+      },
+    );
+    expect(readAuthShellSnapshot()?.permissions).toEqual({
+      isAppAllowed: true,
+      isAdmin: false,
+      hasAiPlan: true,
+      updatedAtMs: 1_700_000_000_000,
+    });
+
+    writeAuthShellSnapshot({
+      uid: 'u-archivist',
+      email: 'reader@example.com',
+      displayName: 'Archivist Updated',
+      photoURL: 'https://example.com/avatar2.png',
+      emailVerified: true,
+    });
+    expect(readAuthShellSnapshot()?.permissions?.hasAiPlan).toBe(true);
+
+    clearAuthShellPermissions();
+    expect(readAuthShellSnapshot()?.permissions).toBeUndefined();
 
     // Stale snapshots older than 14 days are evicted automatically
     window.localStorage.setItem(

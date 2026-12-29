@@ -48,30 +48,23 @@ export function AdminView() {
   const [togglingAiEmail, setTogglingAiEmail] = useState<string | null>(null);
 
   const utils = trpc.useUtils();
-  const {data, isLoading: loading} = trpc.auth.listAllowlist.useQuery(
-    undefined,
-    {
-      enabled: Boolean(isAdmin && activeTab === 'access'),
-    },
-  );
+  const {data, isLoading: loading} = trpc.allowlist.list.useQuery(undefined, {
+    enabled: Boolean(isAdmin && activeTab === 'access'),
+  });
 
-  const users = data?.users || [];
+  const users = data?.entries || [];
 
-  const addMutation = trpc.auth.addAllowlistUser.useMutation({
+  const upsertMutation = trpc.allowlist.upsert.useMutation({
     onSuccess: () => {
-      void utils.auth.listAllowlist.invalidate();
+      void utils.allowlist.list.invalidate();
+      void utils.users.getMe?.invalidate?.();
     },
   });
 
-  const removeMutation = trpc.auth.removeAllowlistUser.useMutation({
+  const removeMutation = trpc.allowlist.delete.useMutation({
     onSuccess: () => {
-      void utils.auth.listAllowlist.invalidate();
-    },
-  });
-
-  const updateAiPlanMutation = trpc.auth.updateAllowlistAiPlan.useMutation({
-    onSuccess: () => {
-      void utils.auth.listAllowlist.invalidate();
+      void utils.allowlist.list.invalidate();
+      void utils.users.getMe?.invalidate?.();
     },
   });
 
@@ -107,7 +100,7 @@ export function AdminView() {
     const email = newEmail.trim().toLowerCase();
 
     try {
-      await addMutation.mutateAsync({
+      await upsertMutation.mutateAsync({
         email,
         role: 'user',
         hasAiPlan: newUserAiPlan,
@@ -128,9 +121,10 @@ export function AdminView() {
   const handleToggleAiPlan = async (email: string, nextAiPlan: boolean) => {
     setTogglingAiEmail(email);
     try {
-      await updateAiPlanMutation.mutateAsync({
+      await upsertMutation.mutateAsync({
         email,
         hasAiPlan: nextAiPlan,
+        updateMask: ['hasAiPlan'],
       });
       toast.success(
         nextAiPlan

@@ -38,23 +38,24 @@ vi.mock('../../lib/reading-status-cache', () => ({
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         list: {setData: mockBookListSetData},
-        get: {setData: mockBookGetSetData},
+        get: {setData: mockBookGetSetData, getData: vi.fn()},
       },
     }),
   },
   trpcVanilla: {
-    book: {
-      updateStatus: {
-        mutate: (...args: unknown[]) => mockUpdateStatusMutate(...args),
+    readingStates: {
+      upsert: {
+        mutate: (input: {status?: unknown}) =>
+          input.status !== undefined
+            ? mockUpdateStatusMutate(input)
+            : mockRecordReadSwipeReviewMutate(input),
       },
-      recordReadSwipeReview: {
-        mutate: (...args: unknown[]) =>
-          mockRecordReadSwipeReviewMutate(...args),
-      },
-      getBookDetailsChunk: {
-        mutate: (...args: unknown[]) => mockGetBookDetailsChunkMutate(...args),
+    },
+    books: {
+      batchGetDetails: {
+        query: (...args: unknown[]) => mockGetBookDetailsChunkMutate(...args),
       },
     },
   },
@@ -134,7 +135,7 @@ describe('useReadSwipeSession', () => {
           libraryId: 'lib-1',
           bookId: firstBookId,
           status: 'finished',
-          recordReadStatusReview: true,
+          recordSwipeReview: true,
         }),
       );
       expect(mockCommitReadingStatusDelta).toHaveBeenCalledTimes(1);
@@ -155,7 +156,7 @@ describe('useReadSwipeSession', () => {
           libraryId: 'lib-1',
           bookId: firstBookId,
           status: 'unset',
-          reviewedAtOverride: null,
+          swipeReviewedAt: null,
         }),
       );
     });

@@ -6,6 +6,7 @@ import {
   type BookDeleteInput,
   type BookUpdateInput,
 } from '../../../schemas/book';
+import type {BatchUpdateReadingStatesInput} from '../../../schemas/readingState';
 import {
   isFirestoreFieldValueSentinel,
   safeIdSchema,
@@ -803,6 +804,151 @@ export async function recordReadSwipeReview(
     id: resolvedBookId,
     stateKey,
     reviewedAt: resolvedReviewedAt,
+  };
+}
+
+export interface BatchUpdatedReadingStateEntry {
+  id: string;
+  stateKey: string;
+  status: 'unset' | 'want_to_read' | 'reading' | 'finished' | 'abandoned';
+  readMarker: ReadMarker | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  reviewedAt?: string | null;
+}
+
+/**
+ * AIP-234 batch update for a caller's personal reading states (`/users/{userId}/readingStates/{stateKey}`).
+ * Accessible to any library `viewer` without touching shared `/books` catalog documents.
+ */
+export async function batchUpdateReadingStates(
+  userId: string,
+  input: BatchUpdateReadingStatesInput,
+): Promise<{updatedCount: number; states: BatchUpdatedReadingStateEntry[]}> {
+  const libraryId = assertSafeDocId(input.libraryId, 'libraryId');
+  const db = getAdminDb();
+  const readingStatesCol = getReadingStatesCollection(db, userId);
+  if (!readingStatesCol) {
+    throw new TRPCError({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Could not resolve user readingStates collection.',
+    });
+  }
+
+  const booksCol = db
+    .collection('libraries')
+    .doc(libraryId)
+    .collection('books');
+  const missingSnapshotDocIds: string[] = [];
+  for (const rawBookId of input.bookIds) {
+    if (!rawBookId.startsWith('ext:')) {
+      const {cleanBookId} = parseBookOrStateIdentifier(rawBookId);
+      if (safeIdSchema.safeParse(cleanBookId).success) {
+        missingSnapshotDocIds.push(cleanBookId);
+      }
+    }
+  }
+
+  const bookDataByDocId = new Map<string, Record<string, unknown>>();
+  if (missingSnapshotDocIds.length > 0) {
+    const uniqueIds = Array.from(new Set(missingSnapshotDocIds));
+    const SNAPSHOT_CHUNK = 250;
+    for (let i = 0; i < uniqueIds.length; i += SNAPSHOT_CHUNK) {
+      const slice = uniqueIds.slice(i, i + SNAPSHOT_CHUNK);
+      const refs = slice.map(id => booksCol.doc(id));
+      const snaps = await db.getAll(...refs);
+      for (const snap of snaps) {
+        if (snap?.exists) {
+          bookDataByDocId.set(snap.id, {id: snap.id, ...(snap.data() || {})});
+        }
+      }
+    }
+  }
+
+  const reviewedAtIso = new Date().toISOString();
+  const BATCH_LIMIT = 400;
+  let batch = db.batch();
+  let opCount = 0;
+  const states: BatchUpdatedReadingStateEntry[] = [];
+
+  try {
+    for (const rawBookId of input.bookIds) {
+      const bookIdParam = assertSafeBookOrStateId(rawBookId, 'bookId');
+      const {cleanBookId, isbnFromId} = parseBookOrStateIdentifier(bookIdParam);
+      const bookData = bookDataByDocId.get(cleanBookId);
+
+      const resolvedBookId =
+        typeof bookData?.id === 'string' &&
+        safeIdSchema.safeParse(bookData.id).success
+          ? bookData.id
+          : cleanBookId;
+      const shouldRecordReview = input.status === 'finished';
+      const effectiveReadMarker: ReadMarker | undefined =
+        input.readMarker ?? (input.status === 'finished' ? 'bulk' : undefined);
+
+      const {stateKey, payload} = buildReadingStateUpsertPayload({
+        userId,
+        bookId: resolvedBookId,
+        libraryId,
+        isbn:
+          typeof bookData?.isbn === 'string'
+            ? bookData.isbn
+            : isbnFromId || undefined,
+        cleanIsbn:
+          typeof bookData?.cleanIsbn === 'string'
+            ? bookData.cleanIsbn
+            : isbnFromId || undefined,
+        status: input.status,
+        readMarker: effectiveReadMarker,
+        readStatusReviewedAt: shouldRecordReview ? reviewedAtIso : undefined,
+        bookData,
+      });
+
+      batch.set(readingStatesCol.doc(stateKey), payload, {merge: true});
+      opCount++;
+      if (opCount >= BATCH_LIMIT) {
+        await batch.commit();
+        batch = db.batch();
+        opCount = 0;
+      }
+
+      states.push({
+        id: resolvedBookId,
+        stateKey,
+        status: input.status,
+        readMarker:
+          payload.readMarker === 'manual' || payload.readMarker === 'bulk'
+            ? payload.readMarker
+            : null,
+        ...(typeof payload.startedAt === 'string'
+          ? {startedAt: payload.startedAt}
+          : {}),
+        ...(typeof payload.finishedAt === 'string' ||
+        payload.finishedAt === null
+          ? {finishedAt: payload.finishedAt}
+          : {}),
+        ...(shouldRecordReview ? {reviewedAt: reviewedAtIso} : {}),
+      });
+    }
+
+    if (opCount > 0) {
+      await batch.commit();
+    }
+  } catch (err: unknown) {
+    const errMsg = formatFirestoreAdminError(err);
+    serverLogger.error(
+      {err: errMsg},
+      '[BookService.batchUpdateReadingStates] Error batch-updating reading states:',
+    );
+    throw new TRPCError({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: `Failed to batch-update reading states: ${errMsg}`,
+    });
+  }
+
+  return {
+    updatedCount: states.length,
+    states,
   };
 }
 

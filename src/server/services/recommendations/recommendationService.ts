@@ -9,6 +9,7 @@ import {
 } from '../../../schemas/recommendation';
 import type {RequestScopedLoaders} from '../../auth';
 import {rerankCandidatesWithDecisions} from '../gemini';
+import {getUserLibraries} from '../library';
 import {
   getPersonalReadingShelf,
   getUnreadLibraryBooks,
@@ -98,7 +99,11 @@ export async function getRecommendationsForUser(
   const includeAi = options?.includeAi ?? true;
   const refreshSeed = options?.refreshSeed ?? 0;
 
-  const [shelfSummary, unreadBooks, dismissedEntries] = await Promise.all([
+  const loadAccessibleLibraries = options?.requestLoaders
+    ? options.requestLoaders.getUserLibraries(userId, userEmail)
+    : getUserLibraries(userId, userEmail, ['owned', 'shared'], false);
+
+  const [shelfSummary, librariesResult, dismissedEntries] = await Promise.all([
     getPersonalReadingShelf(userId, userEmail, {
       shelf: 'all',
       includeReviewText: true,
@@ -106,21 +111,27 @@ export async function getRecommendationsForUser(
         ? {requestLoaders: options.requestLoaders}
         : {}),
     }),
-    getUnreadLibraryBooks(userId, userEmail, {
-      limit: RECOMMENDATION_UNREAD_POOL_LIMIT,
-      ...(options?.requestLoaders
-        ? {requestLoaders: options.requestLoaders}
-        : {}),
-    }),
+    loadAccessibleLibraries.catch(() => ({libraries: []})),
     getDismissedRecommendations(userId).catch(() => []),
   ]);
 
-  const profile = buildReaderTasteProfile(shelfSummary, unreadBooks, {
+  const totalCatalogBookCount = librariesResult.libraries.reduce(
+    (sum, lib) =>
+      sum +
+      (typeof lib.bookCount === 'number' && lib.bookCount > 0
+        ? lib.bookCount
+        : 0),
+    0,
+  );
+
+  // Fast-path cache probe BEFORE scanning up to 350 unread books across Firestore:
+  // `positiveAnchors` depends solely on `shelfSummary`, and `totalCatalogBookCount`
+  // busts the cache key whenever books are added to or removed from accessible shelves.
+  const preliminaryProfile = buildReaderTasteProfile(shelfSummary, [], {
     dismissedEntries,
   });
-
   const anchorFingerprint = computeRecommendationFingerprint(
-    profile.positiveAnchors
+    preliminaryProfile.positiveAnchors
       .slice(0, 12)
       .map(a => `${a.bookKey ?? a.title}:${a.rating ?? 0}`),
   );
@@ -130,7 +141,7 @@ export async function getRecommendationsForUser(
     limit,
     includeAi,
     shelfCount: shelfSummary.items.length,
-    unreadCount: unreadBooks.length,
+    unreadCount: totalCatalogBookCount,
     dismissedCount: dismissedEntries.length,
     anchorFingerprint,
   });
@@ -141,6 +152,20 @@ export async function getRecommendationsForUser(
       return cached;
     }
   }
+
+  const unreadBooks = await getUnreadLibraryBooks(userId, userEmail, {
+    limit: RECOMMENDATION_UNREAD_POOL_LIMIT,
+    ...(options?.requestLoaders
+      ? {requestLoaders: options.requestLoaders}
+      : {}),
+  });
+
+  const profile =
+    unreadBooks.length > 0
+      ? buildReaderTasteProfile(shelfSummary, unreadBooks, {
+          dismissedEntries,
+        })
+      : preliminaryProfile;
 
   const shouldRunShelf =
     filter === 'all' ||

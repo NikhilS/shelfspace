@@ -41,7 +41,7 @@ export type StagingFilterTab = 'pending' | 'duplicates' | 'resolved';
 const STAGING_TAB_PREFIX = 'staging-filter';
 
 interface CachedStagedListData {
-  items: StoredStagedBookDoc[];
+  stagedBooks: StoredStagedBookDoc[];
   counts: {
     pending: number;
     duplicates: number;
@@ -49,15 +49,18 @@ interface CachedStagedListData {
     rejected: number;
   };
   pendingStagedCount: number;
+  nextPageToken?: string;
 }
 
-function buildListSnapshot(items: StoredStagedBookDoc[]): CachedStagedListData {
+function buildListSnapshot(
+  stagedBooks: StoredStagedBookDoc[],
+): CachedStagedListData {
   let pending = 0;
   let duplicates = 0;
   let approved = 0;
   let rejected = 0;
 
-  for (const item of items) {
+  for (const item of stagedBooks) {
     if (item.status === 'pending') {
       pending += 1;
       if (item.duplicateMatch) {
@@ -71,7 +74,7 @@ function buildListSnapshot(items: StoredStagedBookDoc[]): CachedStagedListData {
   }
 
   return {
-    items,
+    stagedBooks,
     counts: {pending, duplicates, approved, rejected},
     pendingStagedCount: pending,
   };
@@ -102,7 +105,7 @@ export function StagingView() {
 
   const {library, books} = useLibraryData(libraryId, user?.uid);
 
-  const stagedQuery = trpc.staging.list.useQuery(
+  const stagedQuery = trpc.stagedBooks.list.useQuery(
     {libraryId: libraryId || '', status: 'all'},
     {enabled: Boolean(libraryId)},
   );
@@ -123,8 +126,8 @@ export function StagingView() {
   }, [libraryId, stagedQuery.data, utils]);
 
   const allItems = useMemo(
-    () => stagedQuery.data?.items ?? [],
-    [stagedQuery.data?.items],
+    () => stagedQuery.data?.stagedBooks ?? [],
+    [stagedQuery.data?.stagedBooks],
   );
 
   const counts = useMemo(() => {
@@ -246,14 +249,15 @@ export function StagingView() {
       return;
     }
     let computedPending = authoritativePendingCount;
-    utils.staging.list.setData({libraryId, status: 'all'}, old => {
-      const nextItems = updater(old?.items ?? []);
+    utils.stagedBooks.list.setData({libraryId, status: 'all'}, old => {
+      const nextItems = updater(old?.stagedBooks ?? []);
       const snap = buildListSnapshot(nextItems);
       if (computedPending === undefined) {
         computedPending = snap.pendingStagedCount;
       }
       return {
         ...snap,
+        ...(old?.nextPageToken ? {nextPageToken: old.nextPageToken} : {}),
         pendingStagedCount: computedPending,
       };
     });
@@ -303,7 +307,7 @@ export function StagingView() {
     }
     setIsMutating(true);
     try {
-      const res = await trpcVanilla.staging.stageBooks.mutate({
+      const res = await trpcVanilla.stagedBooks.batchCreate.mutate({
         libraryId,
         books: candidates,
         source: 'ui',
@@ -313,7 +317,7 @@ export function StagingView() {
 
       commitStagedListTransform(prev => {
         const byId = new Map(prev.map(item => [item.id, item]));
-        for (const doc of res.staged) {
+        for (const doc of res.stagedBooks) {
           byId.set(doc.id, doc);
         }
         return Array.from(byId.values());
@@ -323,10 +327,10 @@ export function StagingView() {
         handleSetTab('pending');
       }
 
-      if (res.staged.length === 1) {
-        toast.success(`Staged "${res.staged[0].title}" for review`);
+      if (res.stagedBooks.length === 1) {
+        toast.success(`Staged "${res.stagedBooks[0].title}" for review`);
       } else {
-        toast.success(`Staged ${res.staged.length} books for review`);
+        toast.success(`Staged ${res.stagedBooks.length} books for review`);
       }
     } catch (err) {
       console.error('Failed to stage books:', err);
@@ -346,14 +350,18 @@ export function StagingView() {
     }
     setIsMutating(true);
     try {
-      const res = await trpcVanilla.staging.update.mutate({
+      const res = await trpcVanilla.stagedBooks.batchUpdate.mutate({
         libraryId,
-        stagedBookId,
-        updates,
+        items: [{stagedBookId, updates}],
       });
-      commitStagedListTransform(prev =>
-        prev.map(item => (item.id === stagedBookId ? res.stagedBook : item)),
-      );
+      const updatedDoc = res.stagedBooks.find(doc => doc.id === stagedBookId);
+      if (updatedDoc) {
+        commitStagedListTransform(
+          prev =>
+            prev.map(item => (item.id === stagedBookId ? updatedDoc : item)),
+          res.pendingStagedCount,
+        );
+      }
       setEditingItem(null);
       toast.success('Updated staged draft');
     } catch (err) {
@@ -373,7 +381,7 @@ export function StagingView() {
     }
     setIsMutating(true);
     try {
-      const res = await trpcVanilla.staging.approve.mutate({
+      const res = await trpcVanilla.stagedBooks.batchApprove.mutate({
         libraryId,
         stagedBookIds: ids,
         ...(overridesById ? {overridesById} : {}),
@@ -484,41 +492,58 @@ export function StagingView() {
     }
     setIsMutating(true);
     try {
-      const res = await trpcVanilla.staging.reject.mutate({
+      const res = await trpcVanilla.stagedBooks.batchUpdate.mutate({
         libraryId,
-        stagedBookIds: ids,
+        items: ids.map(stagedBookId => ({
+          stagedBookId,
+          status: 'rejected' as const,
+        })),
       });
 
-      const rejectedSet = new Set(res.rejectedIds);
+      const updatedById = new Map(res.stagedBooks.map(doc => [doc.id, doc]));
+      const rejectedSet = new Set(
+        res.stagedBooks
+          .filter(doc => doc.status === 'rejected')
+          .map(doc => doc.id),
+      );
+      if (rejectedSet.size === 0) {
+        for (const id of ids) {
+          rejectedSet.add(id);
+        }
+      }
       const nowIso = new Date().toISOString();
 
       commitStagedListTransform(
         prev =>
-          prev.map(item =>
-            rejectedSet.has(item.id)
+          prev.map(item => {
+            const serverDoc = updatedById.get(item.id);
+            if (serverDoc) {
+              return serverDoc;
+            }
+            return rejectedSet.has(item.id)
               ? {
                   ...item,
                   status: 'rejected',
                   resolvedAt: nowIso,
                   updatedAt: nowIso,
                 }
-              : item,
-          ),
+              : item;
+          }),
         res.pendingStagedCount,
       );
 
       setSelectedIds(prev => {
         const next = new Set(prev);
-        for (const id of res.rejectedIds) {
+        for (const id of rejectedSet) {
           next.delete(id);
         }
         return next;
       });
 
       toast.success(
-        res.rejectedIds.length === 1
+        rejectedSet.size === 1
           ? 'Dismissed staged draft'
-          : `Dismissed ${res.rejectedIds.length} staged drafts`,
+          : `Dismissed ${rejectedSet.size} staged drafts`,
       );
     } catch (err) {
       console.error('Failed to reject staged books:', err);
@@ -534,27 +559,31 @@ export function StagingView() {
     }
     setIsMutating(true);
     try {
-      const res = await trpcVanilla.staging.restore.mutate({
+      const res = await trpcVanilla.stagedBooks.batchUpdate.mutate({
         libraryId,
-        stagedBookIds: [id],
+        items: [{stagedBookId: id, status: 'pending'}],
       });
 
-      const restoredSet = new Set(res.restoredIds);
+      const updatedDoc = res.stagedBooks.find(doc => doc.id === id);
       const nowIso = new Date().toISOString();
 
       commitStagedListTransform(
         prev =>
-          prev.map(item =>
-            restoredSet.has(item.id)
-              ? {
-                  ...item,
-                  status: 'pending',
-                  resolvedAt: undefined,
-                  resolvedByUid: undefined,
-                  updatedAt: nowIso,
-                }
-              : item,
-          ),
+          prev.map(item => {
+            if (item.id !== id) {
+              return item;
+            }
+            if (updatedDoc) {
+              return updatedDoc;
+            }
+            return {
+              ...item,
+              status: 'pending',
+              resolvedAt: undefined,
+              resolvedByUid: undefined,
+              updatedAt: nowIso,
+            };
+          }),
         res.pendingStagedCount,
       );
 
@@ -573,12 +602,13 @@ export function StagingView() {
     }
     setIsMutating(true);
     try {
-      const res = await trpcVanilla.staging.clearResolved.mutate({libraryId});
-      commitStagedListTransform(prev =>
-        prev.filter(item => item.status === 'pending'),
+      const res = await trpcVanilla.stagedBooks.purge.mutate({libraryId});
+      commitStagedListTransform(
+        prev => prev.filter(item => item.status === 'pending'),
+        res.pendingStagedCount,
       );
       toast.success(
-        `Cleared ${res.deletedCount} resolved ${res.deletedCount === 1 ? 'item' : 'items'}`,
+        `Cleared ${res.purgedCount} resolved ${res.purgedCount === 1 ? 'item' : 'items'}`,
       );
     } catch (err) {
       console.error('Failed to clear resolved staged books:', err);

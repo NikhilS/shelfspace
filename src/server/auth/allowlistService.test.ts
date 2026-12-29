@@ -252,4 +252,36 @@ describe('AllowlistService', () => {
     expect(mockDocSet).not.toHaveBeenCalled();
     expect(mockDocUpdate).not.toHaveBeenCalled();
   });
+
+  it('coalesces concurrent cold getAllowlistPermissions calls for the same email into 1 Firestore read', async () => {
+    clearAllowlistCache();
+    mockDocGet.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          setTimeout(
+            () =>
+              resolve({
+                exists: true,
+                data: () => ({role: 'user', hasAiPlan: true}),
+              }),
+            15,
+          );
+        }),
+    );
+
+    const results = await Promise.all(
+      Array.from({length: 6}, () =>
+        getAllowlistPermissions('BurstReader@Example.com'),
+      ),
+    );
+
+    expect(mockDocGet).toHaveBeenCalledTimes(1);
+    for (const perm of results) {
+      expect(perm).toEqual({
+        isAppAllowed: true,
+        isAdmin: false,
+        hasAiPlan: true,
+      });
+    }
+  });
 });

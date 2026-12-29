@@ -64,12 +64,15 @@ export function OauthAuthorizeView({
         codeChallengeMethod: 'S256' as const,
       };
 
-  const contextQuery = trpc.oauth.getAuthorizeContext.useQuery(validInput, {
-    enabled: canQueryAuthorizeContext,
-    retry: false,
-  });
+  const contextQuery = trpc.oauthClients.getAuthorizeContext.useQuery(
+    validInput,
+    {
+      enabled: canQueryAuthorizeContext,
+      retry: false,
+    },
+  );
 
-  const approveMutation = trpc.oauth.approveAuthorization.useMutation();
+  const approveMutation = trpc.oauthClients.approveAuthorization.useMutation();
 
   const handleApprove = async () => {
     if (!parsedParams.success) {

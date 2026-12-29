@@ -82,9 +82,11 @@ export function getCloudTasksConfig(
     );
   }
 
-  const targetUrl = baseTarget.endsWith('/api/internal/enrichment/worker')
+  const targetUrl = baseTarget.endsWith(
+    '/api/internal/enrichmentJobs:runWorker',
+  )
     ? baseTarget
-    : `${baseTarget}/api/internal/enrichment/worker`;
+    : `${baseTarget}/api/internal/enrichmentJobs:runWorker`;
   const audience = (
     env.ENRICHMENT_WORKER_AUDIENCE?.trim() ||
     env.CLOUD_TASKS_TARGET_URL?.trim() ||
@@ -133,10 +135,8 @@ function getOidcClient(): OAuth2Client {
   return cachedOidcClient;
 }
 
-/**
- * Default Cloud Tasks REST API v2 dispatcher using Application Default Credentials (ADC).
- * Enqueues an OIDC-authenticated HTTP POST task targeting `/api/internal/enrichment/worker`.
- */
+// Default Cloud Tasks REST API v2 dispatcher using Application Default Credentials (ADC).
+// Enqueues an OIDC-authenticated HTTP POST task targeting `/api/internal/enrichmentJobs:runWorker`.
 export const defaultCloudTasksDispatcher: CloudTasksDispatcher = {
   async dispatchEnrichmentTask(
     payload: EnrichmentWorkerTaskPayload,
@@ -201,11 +201,9 @@ export const defaultCloudTasksDispatcher: CloudTasksDispatcher = {
   },
 };
 
-/**
- * Verifies inbound Google-signed OIDC Bearer JWTs sent by Cloud Tasks to
- * `POST /api/internal/enrichment/worker`, asserting signature, audience,
- * `email_verified === true`, and exact expected service account email.
- */
+// Verifies inbound Google-signed OIDC Bearer JWTs sent by Cloud Tasks to
+// `POST /api/internal/enrichmentJobs:runWorker`, asserting signature, audience,
+// `email_verified === true`, and exact expected service account email.
 export async function verifyCloudTasksOidcToken(
   authHeader: string | undefined,
   env: NodeJS.ProcessEnv = process.env,

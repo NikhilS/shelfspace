@@ -10,7 +10,7 @@ import {
 import {getAdminDb} from '../firebaseAdmin';
 import {normalizeFirestoreTimestamp} from '../book';
 
-const RECOMMENDATION_CACHE_TTL_MS = 15 * 60 * 1000;
+const RECOMMENDATION_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const MAX_L1_RECOMMENDATION_ENTRIES = 250;
 
 interface CachedRecommendationEntry {

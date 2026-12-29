@@ -7,48 +7,62 @@ import {purgeRevokedLibraryCache} from '../../lib/libraryCacheEviction';
 import {toTitleCase} from '../../lib/utils';
 import {toast} from 'sonner';
 
+import type {Library} from '../../types';
+
 export interface PendingLibraryInvitesBannerProps {
   enabled?: boolean;
+  /**
+   * Optional pre-fetched pending invitations piggybacked on `useLibraries()` (`library.list`),
+   * avoiding a redundant standalone `library.list({scopes: ['pending_invites']})` network call.
+   */
+  invites?: Library[];
 }
 
 export function PendingLibraryInvitesBanner({
   enabled = true,
+  invites: providedInvites,
 }: PendingLibraryInvitesBannerProps) {
   const utils = trpc.useUtils();
   const [processingId, setProcessingId] = useState<string | null>(null);
 
-  const pendingQuery = trpc.library?.list?.useQuery
-    ? trpc.library.list.useQuery(
+  const shouldRunStandaloneQuery = enabled && providedInvites === undefined;
+  const pendingQuery = trpc.libraries?.list?.useQuery
+    ? trpc.libraries.list.useQuery(
         {scopes: ['pending_invites']},
         {
-          enabled,
+          enabled: shouldRunStandaloneQuery,
           staleTime: 30_000,
         },
       )
     : undefined;
 
-  const invites = pendingQuery?.data?.libraries ?? [];
+  const invites = providedInvites ?? pendingQuery?.data?.libraries ?? [];
   if (!enabled || invites.length === 0) {
     return null;
   }
 
   const refreshWorkspaceAfterDecision = async () => {
     await Promise.all([
-      Promise.resolve(pendingQuery?.refetch?.()),
-      Promise.resolve(utils.library?.list?.invalidate?.()),
+      shouldRunStandaloneQuery
+        ? Promise.resolve(pendingQuery?.refetch?.())
+        : Promise.resolve(),
+      Promise.resolve(utils.libraries?.list?.invalidate?.()),
       Promise.resolve(
-        utils.readingTracker?.getUnreadLibraryBooks?.invalidate?.(),
+        utils.books?.list?.invalidate?.({
+          libraryId: '-',
+          filter: {status: 'unread'},
+        }),
       ),
-      Promise.resolve(utils.readingTracker?.getRecommendations?.invalidate?.()),
-      Promise.resolve(utils.readingTracker?.getShelf?.invalidate?.()),
+      Promise.resolve(utils.recommendations?.list?.invalidate?.()),
+      Promise.resolve(utils.readingStates?.list?.invalidate?.()),
     ]);
   };
 
   const handleAccept = async (libraryId: string, libraryName: string) => {
     setProcessingId(libraryId);
     try {
-      await trpcVanilla.library.acceptInvite.mutate({libraryId});
-      void utils.library?.get?.invalidate?.({libraryId});
+      await trpcVanilla.collaborators.acceptInvite.mutate({libraryId});
+      void utils.libraries?.get?.invalidate?.({libraryId});
       await refreshWorkspaceAfterDecision();
       toast.success(`Added "${toTitleCase(libraryName)}" to your libraries`);
     } catch (err) {
@@ -62,7 +76,7 @@ export function PendingLibraryInvitesBanner({
   const handleDecline = async (libraryId: string, libraryName: string) => {
     setProcessingId(libraryId);
     try {
-      await trpcVanilla.library.leave.mutate({libraryId});
+      await trpcVanilla.collaborators.delete.mutate({libraryId, email: 'me'});
       purgeRevokedLibraryCache(libraryId, utils);
       await refreshWorkspaceAfterDecision();
       toast.info(`Declined invitation to "${toTitleCase(libraryName)}"`);

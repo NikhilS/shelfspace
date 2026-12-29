@@ -1,8 +1,11 @@
-import {render, screen, fireEvent, waitFor} from '@testing-library/react';
+import {act, render, screen, fireEvent, waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {CommandPaletteDialog} from './CommandPaletteDialog';
-import {useEntityCacheStore} from '../../stores/entityCacheStore';
+import {
+  syncEntityIndexFromQueryData,
+  useEntityCacheStore,
+} from '../../stores/entityCacheStore';
 import {useAppStore} from '../../stores/appStore';
 
 const mockNavigate = vi.fn();
@@ -18,8 +21,8 @@ vi.mock('react-router-dom', async () => {
 
 vi.mock('../../lib/trpc', () => ({
   trpcVanilla: {
-    readingTracker: {
-      searchUnified: {
+    catalog: {
+      search: {
         query: (...args: unknown[]): unknown => mockSearchUnifiedQuery(...args),
       },
     },
@@ -133,10 +136,10 @@ describe('CommandPaletteDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back to debounced readingTracker.searchUnified when online and local hits are sparse', async () => {
+  it('falls back to debounced catalog.search when online and local hits are sparse', async () => {
     mockSearchUnifiedQuery.mockResolvedValueOnce({
       libraryMatches: [],
-      externalMatches: [
+      books: [
         {
           title: 'The Left Hand of Darkness',
           author: 'Ursula K. Le Guin',
@@ -162,11 +165,65 @@ describe('CommandPaletteDialog', () => {
     await waitFor(() => {
       expect(mockSearchUnifiedQuery).toHaveBeenCalledWith({
         query: 'Left Hand',
+        includeLibraries: true,
       });
     });
 
     expect(
       await screen.findByText('The Left Hand of Darkness'),
     ).toBeInTheDocument();
+  });
+
+  it('finds Reading Room books on cold / load without visiting a library and updates status chips live from reading-state overlays', () => {
+    useEntityCacheStore.getState().clearAllEntities();
+
+    // Simulate cold / Reading Room query hydration (no books.list / hydrateLibraryBooks run yet)
+    syncEntityIndexFromQueryData(
+      useEntityCacheStore.getState(),
+      'readingStates.list',
+      undefined,
+      {
+        items: [
+          {
+            id: 'b-psmith',
+            libraryId: 'lib-sterling',
+            libraryName: 'Sterling Place',
+            isVirtual: false,
+            ownershipStatus: 'owned',
+            title: 'Psmith, Journalist',
+            author: 'P. G. Wodehouse',
+            addedAt: '2026-12-01T00:00:00.000Z',
+            readingStatus: 'reading',
+          },
+        ],
+      },
+    );
+
+    render(
+      <MemoryRouter>
+        <CommandPaletteDialog
+          isOpen={true}
+          onClose={onClose}
+          onOpenExport={onOpenExport}
+          onOpenProfile={onOpenProfile}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Psmith, Journalist')).toBeInTheDocument();
+    expect(screen.getByText('Reading')).toBeInTheDocument();
+
+    // Optimistically mark finished -> status chip updates to "Read" immediately via selectBookWithOverlay
+    act(() => {
+      useEntityCacheStore.getState().patchReadingState({
+        libraryId: 'lib-sterling',
+        bookId: 'b-psmith',
+        status: 'finished',
+        isOptimistic: true,
+      });
+    });
+
+    expect(screen.queryByText('Reading')).not.toBeInTheDocument();
+    expect(screen.getByText('Read')).toBeInTheDocument();
   });
 });

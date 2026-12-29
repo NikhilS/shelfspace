@@ -8,48 +8,55 @@ import {useEntityCacheStore} from '../../stores/entityCacheStore';
 
 const {
   mockNavigate,
-  mockBatchUpsertMutate,
+  mockBatchCreateMutate,
   mockStageBooksMutate,
-  mockSearchUnifiedQuery,
-  mockSearchByTitleMutate,
-  mockTrackBookMutate,
+  mockCatalogSearchQuery,
+  mockUpsertReadingStateMutate,
 } = vi.hoisted(() => ({
   mockNavigate: vi.fn(),
-  mockBatchUpsertMutate: vi.fn().mockResolvedValue({success: true}),
+  mockBatchCreateMutate: vi.fn().mockResolvedValue({books: [], count: 1}),
   mockStageBooksMutate: vi.fn().mockResolvedValue({
-    staged: [{id: 'st-1', title: 'Project Hail Mary'}],
+    stagedBooks: [{id: 'st-1', title: 'Project Hail Mary'}],
     deduplicatedCount: 0,
     pendingStagedCount: 1,
   }),
-  mockSearchUnifiedQuery: vi.fn().mockResolvedValue({
-    libraryMatches: [
-      {
-        bookId: 'existing-lib-book-1',
-        libraryId: 'lib123',
-        libraryName: 'Living Room Shelf',
-        isVirtual: false,
-        ownershipStatus: 'owned',
-        title: 'The Left Hand of Darkness',
-        author: 'Ursula K. Le Guin',
-        readingStatus: 'unset',
-      },
-    ],
-    externalMatches: [
-      {
-        title: 'Piranesi',
-        author: 'Susanna Clarke',
-        isbn: '9781635575637',
-      },
-    ],
-  }),
-  mockSearchByTitleMutate: vi.fn().mockResolvedValue([
-    {
-      title: 'Project Hail Mary',
-      author: 'Andy Weir',
-      isbn: '9780593135204',
+  mockCatalogSearchQuery: vi.fn(
+    async (input: {query?: string; includeLibraries?: boolean}) => {
+      if (input.includeLibraries) {
+        return {
+          libraryMatches: [
+            {
+              bookId: 'existing-lib-book-1',
+              libraryId: 'lib123',
+              libraryName: 'Living Room Shelf',
+              isVirtual: false,
+              ownershipStatus: 'owned',
+              title: 'The Left Hand of Darkness',
+              author: 'Ursula K. Le Guin',
+              readingStatus: 'unset',
+            },
+          ],
+          books: [
+            {
+              title: 'Piranesi',
+              author: 'Susanna Clarke',
+              isbn: '9781635575637',
+            },
+          ],
+        };
+      }
+      return {
+        books: [
+          {
+            title: 'Project Hail Mary',
+            author: 'Andy Weir',
+            isbn: '9780593135204',
+          },
+        ],
+      };
     },
-  ]),
-  mockTrackBookMutate: vi.fn().mockResolvedValue({success: true}),
+  ),
+  mockUpsertReadingStateMutate: vi.fn().mockResolvedValue({success: true}),
 }));
 
 vi.mock('../../stores/authStore', () => ({
@@ -67,26 +74,21 @@ vi.mock('react-router-dom', async () => {
 vi.mock('../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
-      book: {
+      books: {
         list: {invalidate: vi.fn(), getData: vi.fn(), setData: vi.fn()},
       },
-      library: {
+      libraries: {
         list: {invalidate: vi.fn(), setData: vi.fn()},
         get: {invalidate: vi.fn(), setData: vi.fn()},
       },
-      staging: {
+      stagedBooks: {
         list: {invalidate: vi.fn()},
       },
-      readingTracker: {
-        getShelf: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
-        getUnreadLibraryBooks: {
-          invalidate: vi.fn(),
-          setData: vi.fn(),
-          getData: vi.fn(),
-        },
+      readingStates: {
+        list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
     }),
-    book: {
+    books: {
       list: {
         useQuery: vi.fn(() => ({
           data: {books: []},
@@ -94,8 +96,8 @@ vi.mock('../../lib/trpc', () => ({
         })),
       },
     },
-    readingTracker: {
-      getShelf: {
+    readingStates: {
+      list: {
         useQuery: vi.fn(() => ({
           data: {
             items: [],
@@ -110,39 +112,27 @@ vi.mock('../../lib/trpc', () => ({
           isLoading: false,
         })),
       },
-      getUnreadLibraryBooks: {
-        useQuery: vi.fn(() => ({
-          data: [],
-          isLoading: false,
-        })),
-      },
     },
   },
   trpcVanilla: {
-    book: {
-      batchUpsert: {
-        mutate: mockBatchUpsertMutate,
+    books: {
+      batchCreate: {
+        mutate: mockBatchCreateMutate,
       },
     },
-    staging: {
-      stageBooks: {
+    stagedBooks: {
+      batchCreate: {
         mutate: mockStageBooksMutate,
       },
     },
-    readingTracker: {
-      searchUnified: {
-        query: mockSearchUnifiedQuery,
-      },
-      trackBook: {
-        mutate: mockTrackBookMutate,
+    readingStates: {
+      upsert: {
+        mutate: mockUpsertReadingStateMutate,
       },
     },
     catalog: {
-      searchByIsbn: {
-        mutate: vi.fn().mockResolvedValue(null),
-      },
-      searchByTitle: {
-        mutate: mockSearchByTitleMutate,
+      search: {
+        query: mockCatalogSearchQuery,
       },
     },
   },
@@ -201,17 +191,14 @@ describe('QuickAddBookDialog', () => {
     fireEvent.click(addButtons[0]);
 
     await waitFor(() => {
-      expect(mockBatchUpsertMutate).toHaveBeenCalledWith(
+      expect(mockBatchCreateMutate).toHaveBeenCalledWith(
         expect.objectContaining({
           libraryId: 'virtual_user1',
-          operations: [
+          books: [
             expect.objectContaining({
-              type: 'create',
-              data: expect.objectContaining({
-                title: 'Piranesi',
-                ownershipStatus: 'unowned',
-                readingStatus: 'reading',
-              }) as unknown,
+              title: 'Piranesi',
+              ownershipStatus: 'unowned',
+              readingStatus: 'reading',
             }),
           ],
         }),
@@ -280,7 +267,7 @@ describe('QuickAddBookDialog', () => {
     expect(
       await screen.findByTestId('book-search-in-library-badge'),
     ).toBeInTheDocument();
-    expect(mockBatchUpsertMutate).not.toHaveBeenCalled();
+    expect(mockBatchCreateMutate).not.toHaveBeenCalled();
 
     // Opting in to "Allow duplicates" unlocks "Add Copy"
     fireEvent.click(screen.getByTestId('quick-add-allow-duplicates'));
@@ -288,7 +275,7 @@ describe('QuickAddBookDialog', () => {
     fireEvent.click(addCopyBtn);
 
     await waitFor(() => {
-      expect(mockBatchUpsertMutate).toHaveBeenCalledTimes(1);
+      expect(mockBatchCreateMutate).toHaveBeenCalledTimes(1);
     });
   });
 
