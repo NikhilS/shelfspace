@@ -223,9 +223,13 @@ export async function verifyCatalogCoverUrl(
 
 export function canonicalBookGroupKey(hit: ProviderBookHit): string {
   const cleanTitle = normalizeTitle(hit.title)
+    .normalize('NFKC')
     .toLowerCase()
     .replace(/\s*\([^)]*\)\s*$/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim();
   const primaryAuthorLastName =
     normalizeName(hit.author)

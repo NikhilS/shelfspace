@@ -6,6 +6,7 @@ import {
   type AuthShellPermissions,
 } from '../lib/authTokenCache';
 import {useAuth} from '../stores/authStore';
+import {useAppStore} from '../stores/appStore';
 import {trpc} from '../lib/trpc';
 
 const LEGACY_PERMISSIONS_CACHE_PREFIX = 'bookish_app_permissions_';
@@ -35,6 +36,7 @@ export function clearCachedAppPermissions(): void {
   hydratedServerProfileUids.clear();
   clearAuthShellPermissions();
   purgeLegacyPermissionsStorageKeys();
+  useAppStore.getState().setClaimedUsername(null);
 }
 
 function readCachedPermissions(
@@ -79,6 +81,9 @@ export function useAppPermissions() {
             isAdmin: cached.isAdmin,
             hasAiPlan: Boolean(cached.isAdmin || cached.hasAiPlan),
             displayName: user.displayName || '',
+            username: cached.username ?? null,
+            usernameKey: cached.usernameKey ?? null,
+            usernameClaimedAt: null,
             onboardingCompletedAt: null,
             user: {
               uid: user.uid,
@@ -130,6 +135,9 @@ export function useAppPermissions() {
           isAppAllowed: data.isAppAllowed,
           isAdmin: Boolean(data.isAdmin),
           hasAiPlan: Boolean(data.isAdmin || data.hasAiPlan),
+          username: 'username' in data ? (data.username ?? null) : null,
+          usernameKey:
+            'usernameKey' in data ? (data.usernameKey ?? null) : null,
           updatedAtMs: dataUpdatedAt > 0 ? dataUpdatedAt : Date.now(),
         },
       );
@@ -149,6 +157,18 @@ export function useAppPermissions() {
       typeof data.onboardingCompletedAt === 'string'),
   );
 
+  const resolvedUsername =
+    data && 'username' in data
+      ? (data.username ?? null)
+      : (cached?.username ?? null);
+
+  useEffect(() => {
+    const nextUsername = uid ? resolvedUsername : null;
+    if (useAppStore.getState().claimedUsername !== nextUsername) {
+      useAppStore.getState().setClaimedUsername(nextUsername);
+    }
+  }, [uid, resolvedUsername]);
+
   return {
     isAppAllowed: effectiveData?.isAppAllowed ?? false,
     isAdmin: resolvedIsAdmin,
@@ -157,6 +177,15 @@ export function useAppPermissions() {
       data && 'displayName' in data
         ? data.displayName
         : (user?.displayName ?? ''),
+    username: resolvedUsername,
+    usernameKey:
+      data && 'usernameKey' in data
+        ? (data.usernameKey ?? null)
+        : (cached?.usernameKey ?? null),
+    usernameClaimedAt:
+      data && 'usernameClaimedAt' in data
+        ? (data.usernameClaimedAt ?? null)
+        : null,
     onboardingCompletedAt: hasServerProfile
       ? (data?.onboardingCompletedAt ?? null)
       : undefined,

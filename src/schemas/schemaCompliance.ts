@@ -37,7 +37,12 @@ import {
   storedEnrichmentJobDocSchema,
   type StoredEnrichmentJobDoc,
 } from './enrichmentJob';
-import {storedUserProfileDocSchema, type StoredUserProfileDoc} from './user';
+import {
+  storedUsernameDocSchema,
+  storedUserProfileDocSchema,
+  type StoredUsernameDoc,
+  type StoredUserProfileDoc,
+} from './user';
 import {
   storedRecommendationsCacheDocSchema,
   type StoredRecommendationsCacheDoc,
@@ -63,11 +68,12 @@ import {
 } from './oauth';
 
 /**
- * Registry of all 19 persisted Firestore stores and their corresponding
+ * Registry of all 20 persisted Firestore stores and their corresponding
  * strict Zod schemas.
  */
 export const STORED_DOCUMENT_SCHEMAS = {
   users: storedUserProfileDocSchema,
+  usernames: storedUsernameDocSchema,
   readingStates: storedUserReadingStateDocSchema,
   libraries: storedLibraryDocSchema,
   books: storedBookDocSchema,
@@ -107,6 +113,26 @@ export function buildValidStoredUserProfileFixture(
   return validateFirestoreReadPayload(storedUserProfileDocSchema, candidate, {
     entity: 'StoredUserProfileDoc',
     documentPath: 'users/user-1',
+    operation: 'read',
+  });
+}
+
+/**
+ * Builds a schema-validated `StoredUsernameDoc` fixture for tests.
+ */
+export function buildValidStoredUsernameFixture(
+  overrides: Partial<StoredUsernameDoc> = {},
+): StoredUsernameDoc {
+  const candidate: StoredUsernameDoc = {
+    usernameKey: 'jose',
+    username: 'josé',
+    uid: 'user-1',
+    claimedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+  return validateFirestoreReadPayload(storedUsernameDocSchema, candidate, {
+    entity: 'StoredUsernameDoc',
+    documentPath: 'usernames/jose',
     operation: 'read',
   });
 }

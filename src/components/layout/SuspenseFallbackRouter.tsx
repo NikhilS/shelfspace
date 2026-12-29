@@ -3,6 +3,7 @@ import {useLocation} from 'react-router-dom';
 import {useQueryClient, type QueryClient} from '@tanstack/react-query';
 import {useAuthStore} from '../../stores/authStore';
 import {registerClientCacheResetHandler} from '../../lib/queryClient';
+import {stripHandlePrefix} from '../../lib/routes';
 import {
   selectLibraryBooks,
   useEntityCacheStore,
@@ -37,11 +38,16 @@ export function markRouteVisited(pathname: string): void {
   if (pathname) {
     visitedRoutePaths.add(pathname);
   }
-  const libMatch = pathname.match(/^\/library\/([^/]+)/);
+  const {handle, restPath} = stripHandlePrefix(pathname);
+  const libMatch = restPath.match(/^\/library\/([^/]+)/);
   if (libMatch?.[1]) {
     visitedLibraryIds.add(libMatch[1]);
   }
-  if (pathname === '/' || pathname.startsWith('/reading')) {
+  if (
+    restPath === '/' ||
+    restPath.startsWith('/reading') ||
+    (Boolean(handle) && !restPath.startsWith('/library/'))
+  ) {
     hasVisitedReadingShelf = true;
   }
 }
@@ -67,12 +73,14 @@ export function parseRouteForFallback(
   pathname: string,
   search = '',
 ): RouteFallbackDescriptor {
-  if (pathname === '/') {
+  const {handle, restPath} = stripHandlePrefix(pathname);
+  const normalizedPath = restPath;
+  if (normalizedPath === '/') {
     return {routeCategory: 'dashboard'};
   }
 
-  // Match /library/:id and sub-routes
-  const libMatch = pathname.match(/^\/library\/([^/]+)(?:\/(.*))?$/);
+  // Match /library/:id and sub-routes (including /@handle/library/:id)
+  const libMatch = normalizedPath.match(/^\/library\/([^/]+)(?:\/(.*))?$/);
   if (libMatch) {
     const libraryId = libMatch[1];
     const subPath = (libMatch[2] || '').replace(/\/+$/, '');
@@ -170,10 +178,14 @@ export function parseRouteForFallback(
     };
   }
 
-  // Match /reading/* routes
-  const readingMatch = pathname.match(/^\/reading(?:\/(.*))?$/);
-  if (readingMatch) {
-    const subPath = (readingMatch[1] || '').replace(/\/+$/, '');
+  // Match /reading/* routes and /@handle/<reading-subroute>
+  const readingMatch = normalizedPath.match(/^\/reading(?:\/(.*))?$/);
+  const handleSubPath =
+    !readingMatch && handle ? normalizedPath.replace(/^\/+/, '') : null;
+  if (readingMatch || handleSubPath !== null) {
+    const subPath = (
+      readingMatch ? readingMatch[1] || '' : handleSubPath || ''
+    ).replace(/\/+$/, '');
     if (subPath === 'constellation') {
       return {routeCategory: 'reading', viewType: 'constellation'};
     }
@@ -189,7 +201,9 @@ export function parseRouteForFallback(
     if (subPath.startsWith('book/')) {
       return {routeCategory: 'reading', viewType: 'book-details'};
     }
-    return {routeCategory: 'reading', viewType: 'overview'};
+    if (readingMatch) {
+      return {routeCategory: 'reading', viewType: 'overview'};
+    }
   }
 
   return {routeCategory: 'other'};

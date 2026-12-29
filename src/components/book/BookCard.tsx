@@ -2,7 +2,11 @@ import type React from 'react';
 import {memo, useCallback} from 'react';
 import {Link, useInRouterContext} from 'react-router-dom';
 import {preloadRouteChunk} from '../../lib/routePreload';
+import {getBookDetailPath} from '../../lib/routes';
 import {toTitleCase} from '../../lib/utils';
+import {useAppStore} from '../../stores/appStore';
+import {useAuth} from '../../stores/authStore';
+import {useEntityCacheStore} from '../../stores/entityCacheStore';
 import {type Book, type FirestoreDate} from '../../types';
 import {BookEnrichmentIndicator} from '../enrichment';
 import {Button} from '../ui/button';
@@ -44,11 +48,23 @@ function BookCardComponent({
       ? book.publishedDate.slice(0, 4)
       : null;
 
+  const {user} = useAuth() ?? {};
+  const claimedUsername = useAppStore(state => state.claimedUsername);
   const hasSelectHandler = Boolean(onSelect || onSelectBook);
   const resolvedLibraryId = book.libraryId || fallbackLibraryId;
+  const cachedLibrary = useEntityCacheStore(state =>
+    resolvedLibraryId ? state.librariesById[resolvedLibraryId] : undefined,
+  );
+  const isOwnedLib = Boolean(
+    cachedLibrary?.isOwner ||
+    (user?.uid && cachedLibrary?.ownerId === user.uid),
+  );
   const inRouter = useInRouterContext();
   const bookHref = resolvedLibraryId
-    ? `/library/${encodeURIComponent(resolvedLibraryId)}/book/${encodeURIComponent(book.id)}`
+    ? getBookDetailPath(resolvedLibraryId, book.id, {
+        username: claimedUsername,
+        isOwned: isOwnedLib,
+      })
     : undefined;
 
   const readingStatusCue =

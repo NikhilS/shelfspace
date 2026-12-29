@@ -37,6 +37,12 @@ import {trpcVanilla} from '../../lib/trpc';
 import {cn, toTitleCase} from '../../lib/utils';
 import {navigateWithViewTransition} from '../../lib/viewTransitions';
 import {preloadRouteByPathname} from '../../lib/routePreload';
+import {
+  getBookDetailPath,
+  getLibraryPath,
+  getReadingRoomPath,
+  getReadingVisualizerPath,
+} from '../../lib/routes';
 import {buildResponsiveCoverUrl} from '../../lib/coverProxy';
 import type {Book, Library} from '../../types';
 
@@ -240,6 +246,7 @@ export function CommandPaletteDialog({
   );
   const theme = useAppStore(state => state.theme);
   const setTheme = useAppStore(state => state.setTheme);
+  const claimedUsername = useAppStore(state => state.claimedUsername);
 
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -356,7 +363,10 @@ export function CommandPaletteDialog({
         (librariesById[libId]?.name
           ? toTitleCase(librariesById[libId].name)
           : undefined);
-      const targetPath = `/library/${encodeURIComponent(libId)}/book/${encodeURIComponent(book.id)}`;
+      const targetPath = getBookDetailPath(libId, book.id, {
+        username: claimedUsername,
+        isOwned: Boolean(librariesById[libId]?.isOwner),
+      });
       return {
         id: `book:${libId}:${book.id}`,
         group: 'books',
@@ -371,6 +381,7 @@ export function CommandPaletteDialog({
     });
   }, [
     booksByKey,
+    claimedUsername,
     currentLibraryId,
     goTo,
     isbnReadingStateIndex,
@@ -461,6 +472,7 @@ export function CommandPaletteDialog({
   ]);
 
   const shelfItems = useMemo<CommandItem[]>(() => {
+    const readingRoomPath = getReadingRoomPath(claimedUsername);
     const items: CommandItem[] = [
       {
         id: 'dest:reading-room',
@@ -468,13 +480,16 @@ export function CommandPaletteDialog({
         title: 'Personal Reading Room',
         subtitle: 'Home dashboard, active reads & shelves',
         icon: 'reading',
-        routeToPreload: '/',
-        onSelect: () => goTo('/'),
+        routeToPreload: readingRoomPath,
+        onSelect: () => goTo(readingRoomPath),
       },
     ];
 
     for (const lib of localLibraries) {
-      const targetPath = `/library/${encodeURIComponent(lib.id)}`;
+      const targetPath = getLibraryPath(lib.id, {
+        username: claimedUsername,
+        isOwned: Boolean(lib.isOwner),
+      });
       items.push({
         id: `shelf:${lib.id}`,
         group: 'shelves',
@@ -490,9 +505,18 @@ export function CommandPaletteDialog({
       });
     }
 
-    const scopePrefix = currentLibraryId
-      ? `/library/${encodeURIComponent(currentLibraryId)}`
-      : '/reading';
+    const isCurrentLibOwned = Boolean(
+      currentLibraryId && librariesById[currentLibraryId]?.isOwner,
+    );
+    const constellationPath = currentLibraryId
+      ? `${getLibraryPath(currentLibraryId, {username: claimedUsername, isOwned: isCurrentLibOwned})}/constellation`
+      : getReadingVisualizerPath('constellation', claimedUsername);
+    const timelinePath = currentLibraryId
+      ? `${getLibraryPath(currentLibraryId, {username: claimedUsername, isOwned: isCurrentLibOwned})}/timeline`
+      : getReadingVisualizerPath('timeline', claimedUsername);
+    const mapPath = currentLibraryId
+      ? `${getLibraryPath(currentLibraryId, {username: claimedUsername, isOwned: isCurrentLibOwned})}/map`
+      : getReadingVisualizerPath('map', claimedUsername);
     const scopeLabel =
       currentLibraryId && librariesById[currentLibraryId]?.name
         ? toTitleCase(librariesById[currentLibraryId].name)
@@ -505,8 +529,8 @@ export function CommandPaletteDialog({
         title: 'Thematic Constellations',
         subtitle: `Explore theme clusters in ${scopeLabel}`,
         icon: 'constellation',
-        routeToPreload: `${scopePrefix}/constellation`,
-        onSelect: () => goTo(`${scopePrefix}/constellation`),
+        routeToPreload: constellationPath,
+        onSelect: () => goTo(constellationPath),
       },
       {
         id: 'dest:timeline',
@@ -514,8 +538,8 @@ export function CommandPaletteDialog({
         title: 'Historical Timeline',
         subtitle: `Eras & publication years in ${scopeLabel}`,
         icon: 'timeline',
-        routeToPreload: `${scopePrefix}/timeline`,
-        onSelect: () => goTo(`${scopePrefix}/timeline`),
+        routeToPreload: timelinePath,
+        onSelect: () => goTo(timelinePath),
       },
       {
         id: 'dest:map',
@@ -523,20 +547,24 @@ export function CommandPaletteDialog({
         title: 'Literary World Map',
         subtitle: `Story settings across ${scopeLabel}`,
         icon: 'map',
-        routeToPreload: `${scopePrefix}/map`,
-        onSelect: () => goTo(`${scopePrefix}/map`),
+        routeToPreload: mapPath,
+        onSelect: () => goTo(mapPath),
       },
     );
 
     if (currentLibraryId) {
+      const swipePath = `${getLibraryPath(currentLibraryId, {
+        username: claimedUsername,
+        isOwned: isCurrentLibOwned,
+      })}/swipe`;
       items.push({
         id: 'dest:swipe',
         group: 'shelves',
         title: 'Have You Read It?',
         subtitle: `Swipe unread books in ${scopeLabel}`,
         icon: 'swipe',
-        routeToPreload: `${scopePrefix}/swipe`,
-        onSelect: () => goTo(`${scopePrefix}/swipe`),
+        routeToPreload: swipePath,
+        onSelect: () => goTo(swipePath),
       });
     }
 
@@ -552,7 +580,14 @@ export function CommandPaletteDialog({
       .filter(entry => entry.score > 0)
       .sort((a, b) => b.score - a.score)
       .map(entry => entry.item);
-  }, [currentLibraryId, goTo, librariesById, localLibraries, normalizedQuery]);
+  }, [
+    claimedUsername,
+    currentLibraryId,
+    goTo,
+    librariesById,
+    localLibraries,
+    normalizedQuery,
+  ]);
 
   const actionItems = useMemo<CommandItem[]>(() => {
     const addTarget = currentLibraryId
@@ -641,7 +676,10 @@ export function CommandPaletteDialog({
     return remoteResults.map(item => {
       if (item.source === 'library' && item.libraryId) {
         const bookId = item.id.split(':').slice(2).join(':');
-        const targetPath = `/library/${encodeURIComponent(item.libraryId)}/book/${encodeURIComponent(bookId)}`;
+        const targetPath = getBookDetailPath(item.libraryId, bookId, {
+          username: claimedUsername,
+          isOwned: Boolean(librariesById[item.libraryId]?.isOwner),
+        });
         return {
           id: item.id,
           group: 'catalog',
@@ -672,7 +710,7 @@ export function CommandPaletteDialog({
         onSelect: () => goTo(addUrl),
       };
     });
-  }, [goTo, remoteResults]);
+  }, [claimedUsername, goTo, librariesById, remoteResults]);
 
   const groupedSections = useMemo(() => {
     const byGroup: Record<CommandGroup, CommandItem[]> = {

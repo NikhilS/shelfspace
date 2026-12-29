@@ -35,6 +35,7 @@ import {
   buildValidStoredRecommendationsCacheFixture,
   buildValidStoredReviewFixture,
   buildValidStoredStagedBookFixture,
+  buildValidStoredUsernameFixture,
   buildValidStoredUserProfileFixture,
   buildValidStoredWaitlistFixture,
 } from './schemaCompliance';
@@ -58,9 +59,10 @@ function collectServerSourceFiles(dir: string): string[] {
 }
 
 describe('Schema Compliance & Strict Converter Enforcement', () => {
-  it('validates all 19 canonical collection fixtures and strictly rejects unknown fields', () => {
+  it('validates all 20 canonical collection fixtures and strictly rejects unknown fields', () => {
     const fixtures = {
       users: buildValidStoredUserProfileFixture(),
+      usernames: buildValidStoredUsernameFixture(),
       readingStates: buildValidStoredReadingStateFixture(),
       libraries: buildValidStoredLibraryFixture(),
       books: buildValidStoredBookFixture(),

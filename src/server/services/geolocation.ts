@@ -146,10 +146,14 @@ function isPermissionOrUnavailableError(err: unknown): boolean {
 
 function toSlug(name: string): string {
   return name
+    .normalize('NFKC')
     .toLowerCase()
     .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '')
     .slice(0, 100);
 }
 

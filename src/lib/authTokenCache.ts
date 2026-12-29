@@ -10,6 +10,8 @@ export interface AuthShellPermissions {
   isAppAllowed: boolean;
   isAdmin: boolean;
   hasAiPlan: boolean;
+  username?: string | null;
+  usernameKey?: string | null;
   updatedAtMs: number;
 }
 
@@ -338,6 +340,18 @@ export function readAuthShellSnapshot(): AuthShellSnapshot | null {
             typeof rawPerms.hasAiPlan === 'boolean'
               ? rawPerms.hasAiPlan
               : rawPerms.isAdmin,
+          ...(typeof rawPerms.username === 'string' &&
+          rawPerms.username.trim().length > 0
+            ? {username: rawPerms.username.trim()}
+            : rawPerms.username === null
+              ? {username: null}
+              : {}),
+          ...(typeof rawPerms.usernameKey === 'string' &&
+          rawPerms.usernameKey.trim().length > 0
+            ? {usernameKey: rawPerms.usernameKey.trim()}
+            : rawPerms.usernameKey === null
+              ? {usernameKey: null}
+              : {}),
           updatedAtMs:
             typeof rawPerms.updatedAtMs === 'number' &&
             Number.isFinite(rawPerms.updatedAtMs)
@@ -433,6 +447,37 @@ export function writeAuthShellPermissions(
         permissions,
       };
 
+  try {
+    window.localStorage.setItem(
+      AUTH_SHELL_STORAGE_KEY,
+      JSON.stringify(nextSnapshot),
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function patchAuthShellUsername(
+  uid: string | undefined,
+  username: string,
+  usernameKey: string,
+): void {
+  if (typeof window === 'undefined' || !window.localStorage || !uid) {
+    return;
+  }
+  const existing = readAuthShellSnapshot();
+  if (!existing || existing.uid !== uid || !existing.permissions) {
+    return;
+  }
+  const nextSnapshot: AuthShellSnapshot = {
+    ...existing,
+    permissions: {
+      ...existing.permissions,
+      username,
+      usernameKey,
+      updatedAtMs: Date.now(),
+    },
+  };
   try {
     window.localStorage.setItem(
       AUTH_SHELL_STORAGE_KEY,

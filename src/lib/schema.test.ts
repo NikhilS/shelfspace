@@ -38,6 +38,7 @@ import {
   buildValidStoredRecommendationsCacheFixture,
   buildValidStoredReviewFixture,
   buildValidStoredStagedBookFixture,
+  buildValidStoredUsernameFixture,
   buildValidStoredUserProfileFixture,
   buildValidStoredWaitlistFixture,
   type StoredCollectionName,
@@ -67,7 +68,10 @@ import {
   oauthClientDocConverter,
   oauthTokenDocConverter,
 } from '../server/services/oauth';
-import {userProfileConverter} from '../server/services/userService';
+import {
+  userProfileConverter,
+  usernameReservationConverter,
+} from '../server/services/userService';
 
 interface SimulatedFirestoreDocSnapshot {
   id: string;
@@ -640,6 +644,26 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
           buildValidStoredRecommendationsCacheFixture({updatedAt: fixedIso}),
         ),
     },
+    {
+      collection: 'usernames',
+      firestorePathPattern: '/usernames/{usernameKey}',
+      snapshots: [
+        {
+          id: 'jose',
+          documentPath: '/usernames/jose',
+          data: () => ({
+            ...buildValidStoredUsernameFixture(),
+            claimedAt: fakeTimestamp,
+          }),
+        },
+      ],
+      parseWithConverter: snap =>
+        usernameReservationConverter.fromFirestore(snap.id, snap.data()),
+      createWritePayload: () =>
+        usernameReservationConverter.toCreatePayload(
+          buildValidStoredUsernameFixture({claimedAt: fixedIso}),
+        ),
+    },
   ];
 
   it('covers 100% of registered collections in STORED_DOCUMENT_SCHEMAS', () => {
@@ -647,7 +671,7 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
     const specCollections = collectionSpecs.map(s => s.collection).sort();
 
     expect(specCollections).toEqual(registeredCollections);
-    expect(registeredCollections.length).toBe(19);
+    expect(registeredCollections.length).toBe(20);
   });
 
   it('iterates through every Firestore collection snapshot and verifies converter output matches its strict Zod schema', () => {

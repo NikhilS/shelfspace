@@ -62,9 +62,10 @@ function buildDownloadFilename(
 ): string {
   const slug =
     libraryName
+      .normalize('NFKC')
       .trim()
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
       .replace(/^-+|-+$/g, '') || 'library';
   return `${slug}-${style.replace(/_/g, '-')}.webp`;
 }

@@ -18,6 +18,7 @@ import {
   Smartphone,
   Bell,
   Compass,
+  AtSign,
 } from 'lucide-react';
 import {
   Dialog,
@@ -36,6 +37,17 @@ import {useEntityCacheStore} from '../../stores/entityCacheStore';
 import {getAccessFromLibrary} from '../../lib/permissions';
 import {toTitleCase} from '../../lib/utils';
 import {usePwaInstall} from '../../hooks/usePwaInstall';
+import {useOnlineStatus} from '../../hooks/useOnlineStatus';
+import {
+  buildShareableHandleUrl,
+  getLibraryPath,
+  getReadingRoomPath,
+  stripHandlePrefix,
+} from '../../lib/routes';
+import {
+  UsernameClaimFlow,
+  type ClaimedUsernameResult,
+} from './UsernameClaimFlow';
 import {
   enableEnrichmentNotifications,
   getEnrichmentNotificationPermission,
@@ -72,7 +84,8 @@ export function UserProfileDialog({
   onOpenTour,
 }: UserProfileDialogProps) {
   const {user, logOut} = useAuth();
-  const {isAdmin} = useAppPermissions();
+  const {isAdmin, username} = useAppPermissions();
+  const isOnline = useOnlineStatus();
   const {theme, setTheme} = useAppStore();
   const {isDebugMode, toggleDebugMode} = useDebug();
   const hasDebugAccess = isAdmin || isDebugMode;
@@ -80,6 +93,12 @@ export function UserProfileDialog({
   const location = useLocation();
   const [copiedAppLink, setCopiedAppLink] = useState(false);
   const [copiedLibraryLink, setCopiedLibraryLink] = useState(false);
+  const [copiedHandleLink, setCopiedHandleLink] = useState(false);
+  const [isClaimingUsername, setIsClaimingUsername] = useState(false);
+  const [localClaimedUsername, setLocalClaimedUsername] = useState<
+    string | null
+  >(null);
+  const resolvedUsername = username || localClaimedUsername;
   const {isInstallable, isInstalled, isIos, install} = usePwaInstall();
   const [showIosInstallSteps, setShowIosInstallSteps] = useState(false);
   const notificationsSupported = isEnrichmentNotificationSupported();
@@ -91,6 +110,9 @@ export function UserProfileDialog({
   );
 
   useEffect(() => {
+    if (!isOpen) {
+      setIsClaimingUsername(false);
+    }
     setNotificationsEnabled(isEnrichmentNotificationEnabled());
     setNotificationPermission(getEnrichmentNotificationPermission());
     return subscribeEnrichmentNotificationPref(() => {
@@ -137,12 +159,43 @@ export function UserProfileDialog({
     }
   };
 
+  const handleCopyHandleLink = async () => {
+    if (!resolvedUsername) {
+      return;
+    }
+    try {
+      const handleUrl = buildShareableHandleUrl(resolvedUsername);
+      await navigator.clipboard.writeText(handleUrl);
+      setCopiedHandleLink(true);
+      toast.success('Personal URL copied to clipboard');
+      setTimeout(() => setCopiedHandleLink(false), 2000);
+    } catch {
+      toast.error('Could not copy personal URL');
+    }
+  };
+
+  const handleUsernameClaimed = (result: ClaimedUsernameResult) => {
+    setLocalClaimedUsername(result.username);
+    setIsClaimingUsername(false);
+    const {restPath} = stripHandlePrefix(location.pathname);
+    if (restPath === '/') {
+      void navigate(
+        `${getReadingRoomPath(result.username)}${location.search}${location.hash}`,
+        {replace: true},
+      );
+    }
+  };
+
   const handleCopyLibraryLink = async () => {
     if (!currentLibraryId) {
       return;
     }
     try {
-      const libraryUrl = `${window.location.origin}/library/${currentLibraryId}`;
+      const libraryPath = getLibraryPath(currentLibraryId, {
+        username: resolvedUsername,
+        isOwned: libraryAccess.isOwner,
+      });
+      const libraryUrl = `${window.location.origin}${libraryPath}`;
       await navigator.clipboard.writeText(libraryUrl);
       setCopiedLibraryLink(true);
       toast.success('Library link copied to clipboard');
@@ -269,11 +322,70 @@ export function UserProfileDialog({
                 </span>
                 <span className="truncate">{user?.email || 'Signed in'}</span>
               </DialogDescription>
+              {resolvedUsername && (
+                <div className="mt-1 flex items-center gap-1.5 min-w-0">
+                  <span
+                    data-testid="profile-claimed-username"
+                    className="font-mono text-xs font-semibold text-primary truncate"
+                  >
+                    @{resolvedUsername}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="profile-copy-handle-btn"
+                    onClick={() => void handleCopyHandleLink()}
+                    aria-label={`Copy personal URL for @${resolvedUsername}`}
+                    className="inline-flex items-center justify-center w-6 h-6 rounded-md text-on-surface-variant hover:text-primary hover:bg-surface-container transition-colors shrink-0 cursor-pointer"
+                  >
+                    {copiedHandleLink ? (
+                      <Check className="w-3.5 h-3.5 text-success" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </DialogHeader>
 
         <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-5 space-y-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]">
+          {/* Optional One-Time Public Username Claim (only when unclaimed) */}
+          {!resolvedUsername && (
+            <section aria-label="Personal Username">
+              {isClaimingUsername ? (
+                <UsernameClaimFlow
+                  compact
+                  onClaimed={handleUsernameClaimed}
+                  onCancel={() => setIsClaimingUsername(false)}
+                />
+              ) : (
+                <button
+                  type="button"
+                  data-testid="profile-claim-username-trigger"
+                  disabled={!isOnline}
+                  onClick={() => setIsClaimingUsername(true)}
+                  className="w-full flex items-center justify-between p-2.5 rounded-lg text-left bg-surface-container-low/75 hover:bg-surface-container border border-outline-variant/50 text-on-surface transition-colors min-h-[44px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-surface border border-outline-variant/60 flex items-center justify-center text-primary shrink-0">
+                      <AtSign className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-sans font-medium text-on-surface">
+                        Claim your @username
+                      </div>
+                      <div className="text-xs text-on-surface-variant truncate">
+                        {isOnline
+                          ? 'Set a one-time bookish.ai.studio/@you URL'
+                          : 'Connect to the internet to claim a username'}
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              )}
+            </section>
+          )}
           {/* Section 1: Contextual Current Library Actions (only when viewing a shelf) */}
           {currentLibraryId && (
             <section aria-label="Current Library">

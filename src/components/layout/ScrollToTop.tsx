@@ -1,20 +1,37 @@
 import {useLayoutEffect, useRef} from 'react';
 import {useLocation} from 'react-router-dom';
+import {stripHandlePrefix} from '../../lib/routes';
 import {useCoverTransitionStore} from '../../stores/coverTransitionStore';
 
-const BOOK_ROUTE_REGEX = /^(\/library\/[^/]+\/book)\/[^/]+/;
+const LIBRARY_BOOK_ROUTE_REGEX = /^(\/library\/[^/]+\/book)\/[^/]+/;
+const HANDLE_BOOK_ROUTE_REGEX = /^(\/book)\/[^/]+/;
 const LIBRARY_SCOPE_REGEX = /^\/library\/([^/]+)(?:\/(?!book\/).*)?$/;
 
+function isBookDetailPath(pathname: string): boolean {
+  const {handle, restPath} = stripHandlePrefix(pathname);
+  if (LIBRARY_BOOK_ROUTE_REGEX.test(restPath)) {
+    return true;
+  }
+  return Boolean(handle && HANDLE_BOOK_ROUTE_REGEX.test(restPath));
+}
+
 export function getRouteBoundaryKey(pathname: string): string {
-  const bookDetailMatch = pathname.match(BOOK_ROUTE_REGEX);
-  if (bookDetailMatch) {
-    return bookDetailMatch[1];
+  const {handle, restPath} = stripHandlePrefix(pathname);
+  const libBookMatch = restPath.match(LIBRARY_BOOK_ROUTE_REGEX);
+  if (libBookMatch) {
+    return handle
+      ? `/@${encodeURIComponent(handle)}${libBookMatch[1]}`
+      : libBookMatch[1];
+  }
+  if (handle && HANDLE_BOOK_ROUTE_REGEX.test(restPath)) {
+    return `/@${encodeURIComponent(handle)}/book`;
   }
   return pathname;
 }
 
 function extractLibraryScopeId(pathname: string): string | undefined {
-  const match = pathname.match(LIBRARY_SCOPE_REGEX);
+  const {restPath} = stripHandlePrefix(pathname);
+  const match = restPath.match(LIBRARY_SCOPE_REGEX);
   return match?.[1] ? decodeURIComponent(match[1]) : undefined;
 }
 
@@ -35,8 +52,8 @@ export function ScrollToTop() {
     prevPathnameRef.current = pathname;
     prevFullRouteKeyRef.current = fullRouteKey;
 
-    const prevWasBookRoute = BOOK_ROUTE_REGEX.test(prevPathname);
-    const nextIsBookRoute = BOOK_ROUTE_REGEX.test(pathname);
+    const prevWasBookRoute = isBookDetailPath(prevPathname);
+    const nextIsBookRoute = isBookDetailPath(pathname);
     const prevLibraryId = extractLibraryScopeId(prevPathname);
     const nextLibraryId = extractLibraryScopeId(pathname);
 

@@ -1,5 +1,9 @@
 import {Link} from 'react-router-dom';
 import {ArrowLeft} from 'lucide-react';
+import {useAppStore} from '../../stores/appStore';
+import {useEntityCacheStore} from '../../stores/entityCacheStore';
+import {useAuth} from '../../stores/authStore';
+import {getLibraryPath, getReadingRoomPath} from '../../lib/routes';
 import {Button} from '../ui/button';
 
 export interface BackToLibraryProps {
@@ -26,13 +30,27 @@ export function BackToLibrary({
   onClick,
   'aria-label': ariaLabel,
 }: BackToLibraryProps) {
+  const {user} = useAuth() ?? {};
+  const username = useAppStore(state => state.claimedUsername);
+  const cachedLibrary = useEntityCacheStore(state =>
+    libraryId ? state.librariesById[libraryId] : undefined,
+  );
+  const isOwnedLib = Boolean(
+    cachedLibrary?.isOwner ||
+    (user?.uid && cachedLibrary?.ownerId === user.uid),
+  );
   const isVirtual =
     mode === 'reading' || Boolean(libraryId?.startsWith('virtual_'));
   const targetUrl =
-    customTo || (libraryId && !isVirtual ? `/library/${libraryId}` : '/');
+    customTo ||
+    (libraryId && !isVirtual
+      ? getLibraryPath(libraryId, {username, isOwned: isOwnedLib})
+      : getReadingRoomPath(username));
   const resolvedLabel =
     label ||
-    (targetUrl === '/' || isVirtual
+    (targetUrl === '/' ||
+    targetUrl === getReadingRoomPath(username) ||
+    isVirtual
       ? 'Back to Reading Room'
       : 'Back to Library');
 

@@ -10,6 +10,12 @@ import {BackToLibrary} from '../components/layout/BackToLibrary';
 import {Button} from '../components/ui/button';
 import {MagnifyingBookmarkIllustration} from '../components/ui/empty-state-illustrations';
 import {useLibraryPermissions} from '../hooks/useLibraryPermissions';
+import {useAppStore} from '../stores/appStore';
+import {
+  getBookDetailPath,
+  getLibraryPath,
+  getReadingRoomPath,
+} from '../lib/routes';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {prepareReturnWithCoverTransition} from '../lib/bookCoverTransition';
 import {shouldSkipBackgroundPreload} from '../lib/routePreload';
@@ -69,7 +75,11 @@ function useIsDesktopMonograph(): boolean {
 }
 
 export function BookDetailsView() {
-  const {libraryId, bookId} = useParams<{libraryId: string; bookId: string}>();
+  const {libraryId: routeLibraryId, bookId} = useParams<{
+    handle?: string;
+    libraryId?: string;
+    bookId: string;
+  }>();
   const navigate = useNavigate();
   const location = useLocation();
   const locationState =
@@ -80,14 +90,19 @@ export function BookDetailsView() {
   const utilsRef = useRef(utils);
   utilsRef.current = utils;
   const {user, isOptimisticShell = false} = useAuth();
+  const username = useAppStore(state => state.claimedUsername);
+  const libraryId =
+    routeLibraryId || (user?.uid ? `virtual_${user.uid}` : undefined);
   const isOnline = useOnlineStatus();
   const isDesktopMonograph = useIsDesktopMonograph();
 
+  const {canEdit, isOwner} = useLibraryPermissions(libraryId, user?.uid);
+
   const backUrl =
     (typeof locationState?.from === 'string' && locationState.from) ||
-    (libraryId?.startsWith('virtual_') ? '/' : `/library/${libraryId}`);
-
-  const {canEdit} = useLibraryPermissions(libraryId, user?.uid);
+    (libraryId?.startsWith('virtual_')
+      ? getReadingRoomPath(username)
+      : getLibraryPath(libraryId ?? '', {username, isOwned: isOwner}));
 
   const entityBookIds = useEntityCacheStore(state =>
     libraryId ? state.bookIdsByLibrary[libraryId] : undefined,
@@ -317,15 +332,30 @@ export function BookDetailsView() {
               : undefined,
           );
         }
-        if (nextBookId && nextBookId !== bookId) {
-          void navigate(`/library/${libraryId}/book/${nextBookId}`, {
-            state: {from: backUrl, bookList},
-            replace: true,
-          });
+        if (nextBookId && nextBookId !== bookId && libraryId) {
+          void navigate(
+            getBookDetailPath(libraryId, nextBookId, {
+              username,
+              isOwned: isOwner,
+            }),
+            {
+              state: {from: backUrl, bookList},
+              replace: true,
+            },
+          );
         }
       }
     },
-    [backUrl, bookId, bookList, libraryId, navigate, resolveBookSummary],
+    [
+      backUrl,
+      bookId,
+      bookList,
+      isOwner,
+      libraryId,
+      navigate,
+      resolveBookSummary,
+      username,
+    ],
   );
 
   const stepBy = useCallback(

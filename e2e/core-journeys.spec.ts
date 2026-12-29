@@ -654,4 +654,78 @@ test.describe('Core reader journeys & non-admin Shelf Care', () => {
       ),
     ).toBeVisible();
   });
+
+  test('claims a one-time Unicode @username from profile dialog, routes /@handle canonically, and passes axe-core', async ({
+    page,
+  }) => {
+    await seedEmulatorUser({
+      uid: 'u-handle-e2e',
+      email: 'jose@bookish.test',
+      password: 'Password123!',
+      displayName: 'José Archivist',
+      role: 'user',
+      hasAiPlan: false,
+    });
+    await seedLibrary({
+      libraryId: 'lib-handle-e2e',
+      name: '東京の本棚',
+      ownerId: 'u-handle-e2e',
+      ownerEmail: 'jose@bookish.test',
+      ownerName: 'José Archivist',
+    });
+
+    await signInViaEmulator(page, 'jose@bookish.test', 'Password123!');
+
+    // Dismiss first-time onboarding if shown
+    const skipBtn = page.getByTestId('welcome-skip-btn');
+    if (await skipBtn.isVisible().catch(() => false)) {
+      await skipBtn.click();
+    }
+
+    // Open Profile Photo dialog and trigger Claim your @username
+    await page
+      .getByRole('button', {name: /Open profile and settings/i})
+      .click();
+    await page.getByTestId('profile-claim-username-trigger').click();
+
+    const input = page.getByTestId('username-claim-input');
+    await expect(input).toBeVisible();
+    await input.fill('José');
+    await expect(page.getByTestId('username-available-status')).toContainText(
+      '@josé is available',
+    );
+
+    // WCAG 2.1 AA check on the claim form inside UserProfileDialog
+    await page.emulateMedia({reducedMotion: 'reduce'});
+    const claimAxe = await new AxeBuilder({page})
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(
+      claimAxe.violations.filter(
+        v => v.impact === 'critical' || v.impact === 'serious',
+      ),
+    ).toEqual([]);
+
+    // Confirm permanent one-time claim
+    await page.getByTestId('username-continue-btn').click();
+    await expect(page.getByTestId('username-confirm-panel')).toBeVisible();
+    await page.getByTestId('username-confirm-submit').click();
+
+    // Profile header now shows claimed handle and hides claim trigger
+    await expect(page.getByTestId('profile-claimed-username')).toHaveText(
+      '@josé',
+    );
+    await expect(
+      page.getByTestId('profile-claim-username-trigger'),
+    ).toHaveCount(0);
+
+    // Address bar updated to /@josé (percent-encoded over HTTP)
+    await expect(page).toHaveURL(/\/@jos%C3%A9$/);
+
+    // Close profile dialog and verify accent-folded /@jose redirects canonically to /@josé
+    await page.keyboard.press('Escape');
+    await page.goto('/@jose');
+    await expect(page).toHaveURL(/\/@jos%C3%A9$/);
+    await expect(page.getByText('東京の本棚')).toBeVisible();
+  });
 });

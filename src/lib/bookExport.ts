@@ -664,9 +664,10 @@ export function buildExportFilename(input: BuildExportFilenameInput): string {
   let baseSlug = 'reading_room';
   if (input.scope === 'library') {
     const cleaned = (input.libraryName || 'library')
+      .normalize('NFKC')
       .trim()
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, '_')
       .replace(/^_+|_+$/g, '')
       .slice(0, 48);
     baseSlug = cleaned || 'library';

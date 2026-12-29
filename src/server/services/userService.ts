@@ -1,3 +1,4 @@
+import {TRPCError} from '@trpc/server';
 import {getAdminDb, formatFirestoreAdminError} from './firebaseAdmin';
 import {FieldValue} from 'firebase-admin/firestore';
 import {
@@ -6,10 +7,16 @@ import {
   validateFirestoreWritePayload,
 } from '../../schemas/common';
 import {
+  storedUsernameDocSchema,
   storedUserProfileDocSchema,
   type DismissedRecommendationEntry,
+  type StoredUsernameDoc,
   type UserProfile,
 } from '../../schemas/user';
+import {
+  validateUsername,
+  type UsernameValidationReason,
+} from '../../lib/username';
 import {normalizeFirestoreTimestamp} from './book';
 import {serverLogger} from '../logging/logger';
 
@@ -20,6 +27,9 @@ export interface StoredUserProfileWritePayload {
   email?: string;
   displayName?: string;
   photoURL?: string;
+  username?: string;
+  usernameKey?: string;
+  usernameClaimedAt?: string;
   dismissedRecommendations?: DismissedRecommendationEntry[];
   onboardingCompletedAt?: string | null;
   createdAt?: unknown;
@@ -27,12 +37,63 @@ export interface StoredUserProfileWritePayload {
   [key: string]: unknown;
 }
 
+export interface StoredUsernameWritePayload {
+  usernameKey: string;
+  username: string;
+  uid: string;
+  claimedAt: string;
+  [key: string]: unknown;
+}
+
+export const usernameReservationConverter = {
+  toCreatePayload(entry: {
+    usernameKey: string;
+    username: string;
+    uid: string;
+    claimedAt: string;
+  }): StoredUsernameWritePayload {
+    const payload: StoredUsernameWritePayload = {
+      usernameKey: entry.usernameKey,
+      username: entry.username,
+      uid: entry.uid,
+      claimedAt: entry.claimedAt,
+    };
+    validateFirestoreWritePayload(storedUsernameDocSchema, payload, {
+      entity: 'StoredUsernameDoc',
+      documentPath: `/usernames/${entry.usernameKey}`,
+      operation: 'create',
+    });
+    return payload;
+  },
+
+  fromFirestore(
+    usernameKey: string,
+    raw: Record<string, unknown>,
+  ): StoredUsernameDoc {
+    const claimedAt = normalizeFirestoreTimestamp(raw.claimedAt);
+    const candidate: Record<string, unknown> = {
+      ...raw,
+      usernameKey:
+        typeof raw.usernameKey === 'string' ? raw.usernameKey : usernameKey,
+      ...(claimedAt !== undefined ? {claimedAt} : {}),
+    };
+    return validateFirestoreReadPayload(storedUsernameDocSchema, candidate, {
+      entity: 'StoredUsernameDoc',
+      documentPath: `/usernames/${usernameKey}`,
+      operation: 'read',
+    });
+  },
+};
+
 export const userProfileConverter = {
   toCreatePayload(user: {
     uid: string;
     email?: string;
     displayName?: string;
     photoURL?: string;
+    username?: string;
+    usernameKey?: string;
+    usernameClaimedAt?: string;
     dismissedRecommendations?: DismissedRecommendationEntry[];
     onboardingCompletedAt?: string | null;
   }): StoredUserProfileWritePayload {
@@ -41,6 +102,11 @@ export const userProfileConverter = {
       email: user.email || '',
       displayName: user.displayName || '',
       photoURL: user.photoURL || '',
+      ...(user.username ? {username: user.username} : {}),
+      ...(user.usernameKey ? {usernameKey: user.usernameKey} : {}),
+      ...(user.usernameClaimedAt
+        ? {usernameClaimedAt: user.usernameClaimedAt}
+        : {}),
       ...(user.dismissedRecommendations
         ? {dismissedRecommendations: user.dismissedRecommendations}
         : {}),
@@ -120,6 +186,32 @@ export const userProfileConverter = {
     return payload;
   },
 
+  toUsernameClaimUpdatePayload(
+    uid: string,
+    claim: {
+      username: string;
+      usernameKey: string;
+      usernameClaimedAt: string;
+    },
+  ): StoredUserProfileWritePayload {
+    const payload: StoredUserProfileWritePayload = {
+      username: claim.username,
+      usernameKey: claim.usernameKey,
+      usernameClaimedAt: claim.usernameClaimedAt,
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+    validateFirestoreWritePayload(
+      storedUserProfileDocSchema.partial(),
+      payload,
+      {
+        entity: 'StoredUserProfileDoc',
+        documentPath: `/users/${uid}`,
+        operation: 'update',
+      },
+    );
+    return payload;
+  },
+
   fromFirestore(uid: string, raw: Record<string, unknown>): UserProfile {
     const createdAt = normalizeFirestoreTimestamp(raw.createdAt);
     const updatedAt = normalizeFirestoreTimestamp(raw.updatedAt);
@@ -142,6 +234,27 @@ export const userProfileConverter = {
       candidate.photoURL = raw.photoURL;
     } else {
       delete candidate.photoURL;
+    }
+    if (typeof raw.username === 'string' && raw.username.trim().length > 0) {
+      candidate.username = raw.username;
+    } else {
+      delete candidate.username;
+    }
+    if (
+      typeof raw.usernameKey === 'string' &&
+      raw.usernameKey.trim().length > 0
+    ) {
+      candidate.usernameKey = raw.usernameKey;
+    } else {
+      delete candidate.usernameKey;
+    }
+    const normalizedUsernameClaimedAt = normalizeFirestoreTimestamp(
+      raw.usernameClaimedAt,
+    );
+    if (normalizedUsernameClaimedAt !== undefined) {
+      candidate.usernameClaimedAt = normalizedUsernameClaimedAt;
+    } else {
+      delete candidate.usernameClaimedAt;
     }
     if (Array.isArray(raw.dismissedRecommendations)) {
       candidate.dismissedRecommendations = raw.dismissedRecommendations;
@@ -354,4 +467,184 @@ export async function completeUserOnboarding(user: {
   }
 
   return {success: true, onboardingCompletedAt: completedAt};
+}
+
+export interface UsernameAvailabilityResult {
+  available: boolean;
+  username?: string;
+  usernameKey?: string;
+  reason?: UsernameValidationReason | 'taken';
+  message?: string;
+}
+
+/**
+ * Checks whether a candidate Unicode username is valid, not reserved, and not
+ * already claimed under its accent-folded reservation key in `/usernames/{usernameKey}`.
+ */
+export async function checkUsernameAvailability(
+  rawUsername: string,
+): Promise<UsernameAvailabilityResult> {
+  const parsed = validateUsername(rawUsername);
+  if (!parsed.valid) {
+    return {
+      available: false,
+      reason: parsed.reason,
+      message: parsed.message,
+    };
+  }
+
+  const db = getAdminDb();
+  const handleSnap = await db
+    .collection('usernames')
+    .doc(parsed.usernameKey)
+    .get();
+
+  if (handleSnap.exists) {
+    return {
+      available: false,
+      username: parsed.username,
+      usernameKey: parsed.usernameKey,
+      reason: 'taken',
+      message: 'That username is already taken.',
+    };
+  }
+
+  return {
+    available: true,
+    username: parsed.username,
+    usernameKey: parsed.usernameKey,
+  };
+}
+
+function isFirestoreAlreadyExistsError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') {
+    return false;
+  }
+  const code = (err as {code?: unknown}).code;
+  const rawMessage = (err as {message?: unknown}).message;
+  const message = typeof rawMessage === 'string' ? rawMessage : '';
+  return (
+    code === 6 ||
+    code === 'already-exists' ||
+    message.includes('ALREADY_EXISTS')
+  );
+}
+
+/**
+ * Atomically claims a permanent, one-time Unicode username for `/users/{uid}`
+ * by reserving its accent-folded key in `/usernames/{usernameKey}` inside a
+ * single Firestore transaction.
+ */
+export async function claimUsername(user: {
+  uid: string;
+  email?: string;
+  displayName?: string;
+  photoURL?: string;
+  username: string;
+}): Promise<{
+  username: string;
+  usernameKey: string;
+  usernameClaimedAt: string;
+}> {
+  const parsed = validateUsername(user.username);
+  if (!parsed.valid) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: parsed.message,
+    });
+  }
+
+  const db = getAdminDb();
+  const userRef = db.collection('users').doc(user.uid);
+  const handleRef = db.collection('usernames').doc(parsed.usernameKey);
+  const claimedAt = new Date().toISOString();
+
+  try {
+    return await db.runTransaction(async tx => {
+      const [userSnap, handleSnap] = await Promise.all([
+        tx.get(userRef),
+        tx.get(handleRef),
+      ]);
+
+      if (userSnap.exists) {
+        const rawUser = (userSnap.data() || {}) as Record<string, unknown>;
+        const existingProfile = userProfileConverter.fromFirestore(
+          userSnap.id || user.uid,
+          rawUser,
+        );
+        if (existingProfile.username || existingProfile.usernameKey) {
+          throw new TRPCError({
+            code: 'PRECONDITION_FAILED',
+            message:
+              'You have already claimed a username and it cannot be changed.',
+          });
+        }
+      }
+
+      if (handleSnap.exists) {
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: 'That username is already taken.',
+        });
+      }
+
+      tx.create(
+        handleRef,
+        usernameReservationConverter.toCreatePayload({
+          usernameKey: parsed.usernameKey,
+          username: parsed.username,
+          uid: user.uid,
+          claimedAt,
+        }),
+      );
+
+      if (userSnap.exists) {
+        tx.update(
+          userRef,
+          userProfileConverter.toUsernameClaimUpdatePayload(user.uid, {
+            username: parsed.username,
+            usernameKey: parsed.usernameKey,
+            usernameClaimedAt: claimedAt,
+          }),
+        );
+      } else {
+        tx.create(
+          userRef,
+          userProfileConverter.toCreatePayload({
+            uid: user.uid,
+            email: user.email,
+            displayName: user.displayName,
+            photoURL: user.photoURL,
+            username: parsed.username,
+            usernameKey: parsed.usernameKey,
+            usernameClaimedAt: claimedAt,
+          }),
+        );
+      }
+
+      return {
+        username: parsed.username,
+        usernameKey: parsed.usernameKey,
+        usernameClaimedAt: claimedAt,
+      };
+    });
+  } catch (err: unknown) {
+    if (err instanceof TRPCError || err instanceof SchemaValidationError) {
+      throw err;
+    }
+    if (isFirestoreAlreadyExistsError(err)) {
+      throw new TRPCError({
+        code: 'CONFLICT',
+        message: 'That username is already taken.',
+      });
+    }
+    serverLogger.error(
+      {err: formatFirestoreAdminError(err), uid: user.uid},
+      '[UserService] claimUsername transaction failed:',
+    );
+    throw new TRPCError({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Unable to claim username right now. Please try again.',
+    });
+  }
 }

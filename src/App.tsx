@@ -28,6 +28,8 @@ import {
   getRouteBoundaryKey,
 } from './components/layout/ScrollToTop';
 import {RequireLibraryPermission} from './components/layout/RequireLibraryPermission';
+import {RequireOwnUsername} from './components/layout/RequireOwnUsername';
+import {getReadingRoomPath} from './lib/routes';
 import {
   SuspenseFallbackRouter,
   useTrackNavigationWarmth,
@@ -286,12 +288,25 @@ function PrivateRouteShell() {
 }
 
 function LegacyShelfCareRedirect() {
-  const {id} = useParams<{id: string}>();
+  const {id, handle} = useParams<{id: string; handle?: string}>();
   const location = useLocation();
+  const prefix = handle?.startsWith('@')
+    ? `/@${encodeURIComponent(handle.slice(1))}`
+    : '';
   const target = id
-    ? `/library/${encodeURIComponent(id)}/shelf-care${location.search}${location.hash}`
-    : '/';
+    ? `${prefix}/library/${encodeURIComponent(id)}/shelf-care${location.search}${location.hash}`
+    : prefix || '/';
   return <Navigate to={target} replace />;
+}
+
+function RootReadingRoomEntry() {
+  const {username} = useAppPermissions();
+  const location = useLocation();
+  if (username) {
+    const target = `${getReadingRoomPath(username)}${location.search}${location.hash}`;
+    return <Navigate to={target} replace />;
+  }
+  return <ReadingRoomView />;
 }
 
 function AnimatedRoutes() {
@@ -333,8 +348,105 @@ function AnimatedRoutes() {
         />
 
         <Route element={<PrivateRouteShell />}>
-          <Route path="/" element={<ReadingRoomView />} />
+          <Route path="/" element={<RootReadingRoomEntry />} />
           <Route path="/admin" element={<AdminView />} />
+
+          {/* Claimed handle routes (/@username, /@username/book/:bookId, /@username/library/:id, etc.) */}
+          <Route path="/:handle" element={<RequireOwnUsername />}>
+            <Route index element={<ReadingRoomView />} />
+            <Route path="add" element={<AddBookView />} />
+            <Route path="book/:bookId" element={<BookDetailsView />} />
+            {VISUALIZER_DESCRIPTORS.filter(d =>
+              Boolean(d.readingRoutePath),
+            ).map(descriptor => {
+              const ViewComponent = LAZY_VISUALIZER_VIEWS.get(descriptor.id);
+              if (!ViewComponent || !descriptor.readingRoutePath) {
+                return null;
+              }
+              const subPath = descriptor.readingRoutePath.replace(
+                /^\/reading\//,
+                '',
+              );
+              return (
+                <Route
+                  key={`handle-reading-vis-${descriptor.id}`}
+                  path={subPath}
+                  element={<ViewComponent />}
+                />
+              );
+            })}
+            <Route
+              path="library/:id"
+              element={
+                <RequireLibraryPermission requires="viewer">
+                  <LibraryView />
+                </RequireLibraryPermission>
+              }
+            />
+            <Route
+              path="library/:id/collection"
+              element={
+                <RequireLibraryPermission requires="viewer">
+                  <LibraryView />
+                </RequireLibraryPermission>
+              }
+            />
+            <Route
+              path="library/:id/add"
+              element={
+                <RequireLibraryPermission requires="editor">
+                  <AddBookView />
+                </RequireLibraryPermission>
+              }
+            />
+            <Route
+              path="library/:id/shelf-care"
+              element={
+                <RequireLibraryPermission requires="editor">
+                  <ShelfCareView />
+                </RequireLibraryPermission>
+              }
+            />
+            <Route
+              path="library/:id/staging"
+              element={
+                <RequireLibraryPermission requires="editor">
+                  <StagingView />
+                </RequireLibraryPermission>
+              }
+            />
+            {VISUALIZER_DESCRIPTORS.map(descriptor => {
+              const ViewComponent = LAZY_VISUALIZER_VIEWS.get(descriptor.id);
+              if (!ViewComponent) {
+                return null;
+              }
+              const relativeLibraryPath = descriptor.libraryRoutePath.replace(
+                /^\//,
+                '',
+              );
+              return (
+                <Route
+                  key={`handle-lib-vis-${descriptor.id}`}
+                  path={relativeLibraryPath}
+                  element={
+                    <RequireLibraryPermission
+                      requires={descriptor.requiredPermission}
+                    >
+                      <ViewComponent />
+                    </RequireLibraryPermission>
+                  }
+                />
+              );
+            })}
+            <Route
+              path="library/:libraryId/book/:bookId"
+              element={
+                <RequireLibraryPermission requires="viewer">
+                  <BookDetailsView />
+                </RequireLibraryPermission>
+              }
+            />
+          </Route>
 
           <Route
             path="/library/:id"

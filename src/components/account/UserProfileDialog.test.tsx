@@ -201,4 +201,49 @@ describe('UserProfileDialog', () => {
       screen.getByRole('button', {name: /Library Settings/i}),
     ).toBeInTheDocument();
   });
+
+  it('shows Claim your @username trigger when unclaimed and displays claimed Unicode handle with copy action once set', () => {
+    (useAppPermissions as unknown as Mock).mockReturnValue({
+      isAdmin: false,
+      isAppAllowed: true,
+      username: null,
+    });
+    (useDebug as unknown as Mock).mockReturnValue({
+      isDebugMode: false,
+      toggleDebugMode: mockToggleDebugMode,
+    });
+
+    const {rerender} = render(
+      <BrowserRouter>
+        <UserProfileDialog isOpen={true} onClose={mockClose} />
+      </BrowserRouter>,
+    );
+
+    expect(
+      screen.getByTestId('profile-claim-username-trigger'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('profile-claimed-username'),
+    ).not.toBeInTheDocument();
+
+    (useAppPermissions as unknown as Mock).mockReturnValue({
+      isAdmin: false,
+      isAppAllowed: true,
+      username: 'निखिल',
+    });
+
+    rerender(
+      <BrowserRouter>
+        <UserProfileDialog isOpen={true} onClose={mockClose} />
+      </BrowserRouter>,
+    );
+
+    expect(
+      screen.queryByTestId('profile-claim-username-trigger'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('profile-claimed-username')).toHaveTextContent(
+      '@निखिल',
+    );
+    expect(screen.getByTestId('profile-copy-handle-btn')).toBeInTheDocument();
+  });
 });

@@ -342,4 +342,29 @@ describe('bookExport', () => {
     expect(parsed.books[0].readingState.finishedAt).toBeNull();
     expect(parsed.books[0].readingState.readMarker).toBe('bulk');
   });
+
+  it('preserves Unicode library names in export filenames and Unicode book metadata in CSV/JSON', () => {
+    expect(
+      buildExportFilename({
+        scope: 'library',
+        libraryName: '東京の本棚 · Tokyo Shelf',
+        format: 'csv',
+        dateIso: '2026-12-29T00:00:00.000Z',
+      }),
+    ).toBe('東京の本棚_tokyo_shelf_2026-12-29.csv');
+
+    const unicodeBook: Book = {
+      ...sampleBooks[0],
+      id: 'b-unicode-1',
+      title: 'ノルウェイの森',
+      author: '村上春樹',
+    };
+    const csv = buildBooksCsv([unicodeBook], {
+      scope: 'library',
+      libraryId: 'lib-jp',
+      libraryName: '東京の本棚',
+    });
+    expect(csv).toContain('ノルウェイの森');
+    expect(csv).toContain('村上春樹');
+  });
 });

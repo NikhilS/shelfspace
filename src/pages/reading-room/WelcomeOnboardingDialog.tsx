@@ -3,8 +3,10 @@ import {AnimatePresence, m} from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
+  AtSign,
   BookOpen,
   Camera,
+  Check,
   Compass,
   Globe,
   Library,
@@ -27,11 +29,17 @@ import {
   ShelfCameraScanPlateIllustration,
 } from '../../components/ui/onboarding-spot-illustrations';
 import {EDITORIAL_EASE, usePrefersReducedMotion} from '../../lib/motion';
+import {
+  UsernameClaimFlow,
+  type ClaimedUsernameResult,
+} from '../../components/account/UsernameClaimFlow';
 
 export interface WelcomeOnboardingDialogProps {
   isOpen: boolean;
   readerName?: string;
   isOnline?: boolean;
+  claimedUsername?: string | null;
+  onUsernameClaimed?: (result: ClaimedUsernameResult) => void;
   onDismiss: () => void;
   onCreateLibrary: () => void;
   onTrackBook: (defaultShelf: 'want_to_read' | 'reading' | 'finished') => void;
@@ -123,18 +131,26 @@ export function WelcomeOnboardingDialog({
   isOpen,
   readerName = 'Reader',
   isOnline = true,
+  claimedUsername = null,
+  onUsernameClaimed,
   onDismiss,
   onCreateLibrary,
   onTrackBook,
 }: WelcomeOnboardingDialogProps) {
   const [slideIndex, setSlideIndex] = useState(0);
+  const [isClaimingUsername, setIsClaimingUsername] = useState(false);
+  const [localClaimedUsername, setLocalClaimedUsername] = useState<
+    string | null
+  >(null);
   const reducedMotion = usePrefersReducedMotion();
   const totalSlides = 4;
   const isFinalSlide = slideIndex === totalSlides - 1;
+  const activeUsername = claimedUsername || localClaimedUsername;
 
   useEffect(() => {
     if (isOpen) {
       setSlideIndex(0);
+      setIsClaimingUsername(false);
     }
   }, [isOpen]);
 
@@ -320,6 +336,66 @@ export function WelcomeOnboardingDialog({
                     </DialogHeader>
 
                     <div className="grid grid-cols-1 gap-2.5 pt-0.5">
+                      {/* Optional One-Time Public Username Claim */}
+                      {activeUsername ? (
+                        <div
+                          data-testid="welcome-claimed-username-badge"
+                          className="flex items-center gap-2.5 p-3 rounded-xl bg-surface-container-low/80 border border-outline-variant/55"
+                        >
+                          <div className="w-8 h-8 rounded-lg bg-surface border border-outline-variant/60 text-success flex items-center justify-center shrink-0">
+                            <Check className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="font-display text-xs font-semibold text-on-surface block">
+                              Personal URL ready
+                            </span>
+                            <span className="font-mono text-xs text-primary truncate block">
+                              bookish.ai.studio/@{activeUsername}
+                            </span>
+                          </div>
+                        </div>
+                      ) : isClaimingUsername ? (
+                        <UsernameClaimFlow
+                          compact
+                          onClaimed={result => {
+                            setLocalClaimedUsername(result.username);
+                            setIsClaimingUsername(false);
+                            onUsernameClaimed?.(result);
+                          }}
+                          onCancel={() => setIsClaimingUsername(false)}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid="welcome-claim-username-trigger"
+                          disabled={!isOnline}
+                          onClick={() => setIsClaimingUsername(true)}
+                          className="group w-full text-left p-3 rounded-xl bg-surface-container-low/65 hover:bg-surface-container border border-dashed border-outline-variant/80 hover:border-primary/50 transition-all flex items-center justify-between gap-3 cursor-pointer disabled:opacity-50"
+                        >
+                          <div className="flex items-start gap-3 min-w-0">
+                            <div className="w-8 h-8 rounded-lg bg-surface border border-outline-variant/70 text-primary flex items-center justify-center shrink-0 mt-0.5">
+                              <AtSign className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <span className="font-display text-xs sm:text-sm font-semibold text-on-surface block group-hover:text-primary transition-colors">
+                                Claim Your @username{' '}
+                                <span className="font-sans font-normal text-on-surface-variant">
+                                  (optional)
+                                </span>
+                              </span>
+                              <span className="font-sans text-xs text-on-surface-variant leading-snug block mt-0.5">
+                                Choose a one-time personal URL like{' '}
+                                <span className="font-mono text-on-surface">
+                                  /@you
+                                </span>{' '}
+                                — or set it later in your profile.
+                              </span>
+                            </div>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-on-surface-variant group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0" />
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         data-testid="welcome-action-create-library"

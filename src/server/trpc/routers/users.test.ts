@@ -1,6 +1,8 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import type {SecurityContext} from '../../auth';
 import {
+  checkUsernameAvailability,
+  claimUsername,
   completeUserOnboarding,
   getUserProfile,
   syncUserProfile,
@@ -11,6 +13,8 @@ vi.mock('../../services/userService', () => ({
   getUserProfile: vi.fn(),
   syncUserProfile: vi.fn(),
   completeUserOnboarding: vi.fn(),
+  checkUsernameAvailability: vi.fn(),
+  claimUsername: vi.fn(),
 }));
 
 describe('usersRouter (AIP-156 /users/me singleton)', () => {
@@ -41,16 +45,22 @@ describe('usersRouter (AIP-156 /users/me singleton)', () => {
       isAdmin: false,
       hasAiPlan: false,
       displayName: 'Waiter',
+      username: null,
+      usernameKey: null,
+      usernameClaimedAt: null,
       onboardingCompletedAt: null,
     });
     expect(getUserProfile).not.toHaveBeenCalled();
   });
 
-  it('hydrates permissions + onboarding profile in one getMe round-trip and supports masked updateMe', async () => {
+  it('hydrates permissions + onboarding + username profile in one getMe round-trip and supports masked updateMe', async () => {
     vi.mocked(getUserProfile).mockResolvedValue({
       uid: 'u-1',
       email: 'reader@example.com',
       displayName: 'Curator Ada',
+      username: 'josé',
+      usernameKey: 'jose',
+      usernameClaimedAt: '2026-12-29T00:00:00.000Z',
       onboardingCompletedAt: '2026-12-29T00:00:00.000Z',
     });
 
@@ -68,6 +78,9 @@ describe('usersRouter (AIP-156 /users/me singleton)', () => {
       isAdmin: false,
       hasAiPlan: true,
       displayName: 'Curator Ada',
+      username: 'josé',
+      usernameKey: 'jose',
+      usernameClaimedAt: '2026-12-29T00:00:00.000Z',
       onboardingCompletedAt: '2026-12-29T00:00:00.000Z',
     });
 
@@ -84,5 +97,49 @@ describe('usersRouter (AIP-156 /users/me singleton)', () => {
     expect(completeUserOnboarding).toHaveBeenCalledWith(
       expect.objectContaining({uid: 'u-1', displayName: 'Ada'}),
     );
+  });
+
+  it('delegates checkUsernameAvailability and claimUsername for authenticated allowed users', async () => {
+    const authed = createCaller({
+      user: {
+        uid: 'u-unicode',
+        email: 'reader@example.com',
+        displayName: 'Nikhil',
+      },
+      isAppAllowed: true,
+      isAdmin: false,
+      hasAiPlan: false,
+    });
+
+    vi.mocked(checkUsernameAvailability).mockResolvedValueOnce({
+      available: true,
+      username: 'निखिल',
+      usernameKey: 'निखिल',
+    });
+    const avail = await authed.checkUsernameAvailability({username: 'निखिल'});
+    expect(avail).toEqual({
+      available: true,
+      username: 'निखिल',
+      usernameKey: 'निखिल',
+    });
+
+    vi.mocked(claimUsername).mockResolvedValueOnce({
+      username: 'निखिल',
+      usernameKey: 'निखिल',
+      usernameClaimedAt: '2026-12-29T17:00:00.000Z',
+    });
+    const claimed = await authed.claimUsername({username: 'निखिल'});
+    expect(claimed).toEqual({
+      username: 'निखिल',
+      usernameKey: 'निखिल',
+      usernameClaimedAt: '2026-12-29T17:00:00.000Z',
+    });
+    expect(claimUsername).toHaveBeenCalledWith({
+      uid: 'u-unicode',
+      email: 'reader@example.com',
+      displayName: 'Nikhil',
+      photoURL: undefined,
+      username: 'निखिल',
+    });
   });
 });

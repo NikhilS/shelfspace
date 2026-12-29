@@ -114,7 +114,7 @@ export function ReadingRoomView() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const utils = trpc.useUtils();
-  const {isAdmin, onboardingCompletedAt} = useAppPermissions();
+  const {isAdmin, onboardingCompletedAt, username} = useAppPermissions();
   const isOnline = useOnlineStatus();
   const isReturningFromLibrary = useCoverTransitionStore(
     state => state.activeLibraryTransition?.phase === 'to-home',
@@ -954,6 +954,12 @@ export function ReadingRoomView() {
                   isOpen={isTourOpen}
                   readerName={readerName}
                   isOnline={isOnline}
+                  claimedUsername={username}
+                  onUsernameClaimed={result => {
+                    void navigate(`/@${encodeURIComponent(result.username)}`, {
+                      replace: true,
+                    });
+                  }}
                   onDismiss={() => {
                     markOnboardingComplete();
                     setIsTourOpen(false);

@@ -9,6 +9,8 @@ interface AppUiState {
   setTheme: (theme: ThemeMode) => void;
   readingRoomFilteredBooks: Book[] | null;
   setReadingRoomFilteredBooks: (books: Book[] | null) => void;
+  claimedUsername: string | null;
+  setClaimedUsername: (username: string | null) => void;
 }
 
 export const useAppStore = create<AppUiState>()(
@@ -19,6 +21,8 @@ export const useAppStore = create<AppUiState>()(
       readingRoomFilteredBooks: null,
       setReadingRoomFilteredBooks: books =>
         set({readingRoomFilteredBooks: books}),
+      claimedUsername: null,
+      setClaimedUsername: claimedUsername => set({claimedUsername}),
     }),
     {
       name: 'app-ui-state',

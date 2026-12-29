@@ -1,5 +1,7 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {
+  checkUsernameAvailability,
+  claimUsername,
   completeUserOnboarding,
   syncUserProfile,
   getUserProfile,
@@ -147,5 +149,109 @@ describe('UserService unit suite', () => {
       email: 'existing@example.com',
       onboardingCompletedAt: '2026-12-01T10:00:00.000Z',
     });
+  });
+
+  it('checks Unicode username availability using the accent-folded reservation key', async () => {
+    // Reserved accent-obfuscated word rejected without hitting Firestore
+    const reserved = await checkUsernameAvailability('ádmín');
+    expect(reserved).toMatchObject({available: false, reason: 'reserved'});
+    expect(getMock).not.toHaveBeenCalled();
+
+    // Available accented Unicode handle
+    getMock.mockResolvedValueOnce({exists: false});
+    const free = await checkUsernameAvailability('José');
+    expect(free).toEqual({
+      available: true,
+      username: 'josé',
+      usernameKey: 'jose',
+    });
+
+    // Taken under shared accent-folded key
+    getMock.mockResolvedValueOnce({exists: true});
+    const taken = await checkUsernameAvailability('jose');
+    expect(taken).toMatchObject({
+      available: false,
+      username: 'jose',
+      usernameKey: 'jose',
+      reason: 'taken',
+    });
+  });
+
+  it('claims a one-time Unicode username transactionally and rejects duplicates or re-claims', async () => {
+    const txCreate = vi.fn();
+    const txUpdate = vi.fn();
+    const txGet = vi.fn();
+
+    vi.mocked(getAdminDb).mockReturnValue({
+      collection: vi.fn((name: string) => ({
+        doc: vi.fn((id: string) => ({path: `${name}/${id}`})),
+      })),
+      runTransaction: vi.fn(
+        async (fn: (tx: unknown) => Promise<unknown>) =>
+          await fn({
+            get: txGet,
+            create: txCreate,
+            update: txUpdate,
+          }),
+      ),
+    } as unknown as ReturnType<typeof getAdminDb>);
+
+    // 1. Fresh claim for accented handle reserves /usernames/jose and updates /users/u-1
+    txGet
+      .mockResolvedValueOnce({
+        exists: true,
+        id: 'u-1',
+        data: () => ({email: 'u1@example.com'}),
+      })
+      .mockResolvedValueOnce({exists: false});
+
+    const claimed = await claimUsername({
+      uid: 'u-1',
+      email: 'u1@example.com',
+      username: 'José',
+    });
+    expect(claimed.username).toBe('josé');
+    expect(claimed.usernameKey).toBe('jose');
+    expect(txCreate).toHaveBeenCalledWith(
+      {path: 'usernames/jose'},
+      expect.objectContaining({
+        usernameKey: 'jose',
+        username: 'josé',
+        uid: 'u-1',
+      }),
+    );
+    expect(txUpdate).toHaveBeenCalledWith(
+      {path: 'users/u-1'},
+      expect.objectContaining({
+        username: 'josé',
+        usernameKey: 'jose',
+      }),
+    );
+
+    // 2. Second claim by same user -> PRECONDITION_FAILED (immutable one-time)
+    txGet
+      .mockResolvedValueOnce({
+        exists: true,
+        id: 'u-1',
+        data: () => ({
+          email: 'u1@example.com',
+          username: 'josé',
+          usernameKey: 'jose',
+        }),
+      })
+      .mockResolvedValueOnce({exists: false});
+
+    await expect(
+      claimUsername({uid: 'u-1', username: 'othername'}),
+    ).rejects.toMatchObject({code: 'PRECONDITION_FAILED'});
+
+    // 3. Another user trying to claim accent-folded collision -> CONFLICT
+    txGet
+      .mockResolvedValueOnce({exists: false})
+      .mockResolvedValueOnce({exists: true});
+
+    await expect(
+      claimUsername({uid: 'u-2', username: 'jose'}),
+    ).rejects.toMatchObject({code: 'CONFLICT'});
   });
 });

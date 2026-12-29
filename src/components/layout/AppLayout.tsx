@@ -17,7 +17,13 @@ import {
   Search,
 } from 'lucide-react';
 import {useAuth} from '../../stores/authStore';
+import {useAppStore} from '../../stores/appStore';
 import {useEntityCacheStore} from '../../stores/entityCacheStore';
+import {
+  getLibraryPath,
+  getReadingRoomPath,
+  stripHandlePrefix,
+} from '../../lib/routes';
 import {ConnectivityBanner} from './ConnectivityBanner';
 import {SkipToContentLink} from './SkipToContentLink';
 import {Button} from '../ui/button';
@@ -54,34 +60,35 @@ const LazyWelcomeOnboardingDialog = lazy(() =>
 );
 
 function resolveSubRouteLabel(pathname: string): string | null {
-  if (pathname.includes('/book/')) {
+  const {restPath} = stripHandlePrefix(pathname);
+  if (restPath.includes('/book/')) {
     return 'Book Details';
   }
-  if (pathname.endsWith('/constellation')) {
+  if (restPath.endsWith('/constellation')) {
     return 'Constellations';
   }
-  if (pathname.endsWith('/timeline')) {
+  if (restPath.endsWith('/timeline')) {
     return 'Timeline';
   }
-  if (pathname.endsWith('/map')) {
+  if (restPath.endsWith('/map')) {
     return 'World Map';
   }
-  if (pathname.endsWith('/swipe')) {
+  if (restPath.endsWith('/swipe')) {
     return 'Have You Read It?';
   }
-  if (pathname.endsWith('/add')) {
+  if (restPath.endsWith('/add')) {
     return 'Add Books';
   }
-  if (pathname.endsWith('/shelf-care')) {
+  if (restPath.endsWith('/shelf-care')) {
     return 'Shelf Care';
   }
-  if (pathname.endsWith('/staging')) {
+  if (restPath.endsWith('/staging')) {
     return 'Staging Queue';
   }
-  if (pathname.startsWith('/admin')) {
+  if (restPath.startsWith('/admin')) {
     return 'Admin';
   }
-  if (pathname.startsWith('/share-target')) {
+  if (restPath.startsWith('/share-target')) {
     return 'Shared Item';
   }
   return null;
@@ -93,6 +100,7 @@ interface AppLayoutProps {
 
 export function AppLayout({children}: AppLayoutProps) {
   const {user} = useAuth();
+  const username = useAppStore(state => state.claimedUsername);
   const location = useLocation();
   const navigate = useNavigate();
   const librariesById = useEntityCacheStore(state => state.librariesById);
@@ -104,7 +112,10 @@ export function AppLayout({children}: AppLayoutProps) {
   const [isSwitcherOpen, setIsSwitcherOpen] = useState(false);
   const switcherContainerRef = useRef<HTMLDivElement>(null);
 
-  const libraryIdMatch = location.pathname.match(/^\/library\/([^/]+)/);
+  const {restPath: normalizedPathname} = stripHandlePrefix(location.pathname);
+  const readingRoomPath = getReadingRoomPath(username);
+  const isAtReadingRoom = normalizedPathname === '/';
+  const libraryIdMatch = normalizedPathname.match(/^\/library\/([^/]+)/);
   const currentLibraryId = libraryIdMatch ? libraryIdMatch[1] : undefined;
   const currentLibrary = currentLibraryId
     ? librariesById[currentLibraryId]
@@ -209,7 +220,7 @@ export function AppLayout({children}: AppLayoutProps) {
           {/* Zone 1: Brand / Logo */}
           <div className="flex items-center shrink-0">
             <Link
-              to="/"
+              to={readingRoomPath}
               onClick={event => {
                 if (
                   event.metaKey ||
@@ -223,9 +234,9 @@ export function AppLayout({children}: AppLayoutProps) {
                 if (currentLibraryId) {
                   prepareReturnFromLibraryTransition();
                 }
-                if (location.pathname !== '/') {
+                if (location.pathname !== readingRoomPath) {
                   event.preventDefault();
-                  navigateWithViewTransition(navigate, '/');
+                  navigateWithViewTransition(navigate, readingRoomPath);
                 }
               }}
               className="flex items-center gap-3 group transition-opacity hover:opacity-85 whitespace-nowrap shrink-0"
@@ -316,11 +327,11 @@ export function AppLayout({children}: AppLayoutProps) {
                     <ul className="space-y-0.5">
                       <li>
                         <Link
-                          to="/"
-                          aria-current={
-                            location.pathname === '/' ? 'page' : undefined
+                          to={readingRoomPath}
+                          aria-current={isAtReadingRoom ? 'page' : undefined}
+                          onMouseEnter={() =>
+                            preloadRouteByPathname(readingRoomPath)
                           }
-                          onMouseEnter={() => preloadRouteByPathname('/')}
                           onClick={event => {
                             if (
                               event.metaKey ||
@@ -332,11 +343,11 @@ export function AppLayout({children}: AppLayoutProps) {
                               return;
                             }
                             event.preventDefault();
-                            handleNavigateWayfinding('/');
+                            handleNavigateWayfinding(readingRoomPath);
                           }}
                           className={cn(
                             'flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-sans transition-colors',
-                            location.pathname === '/'
+                            isAtReadingRoom
                               ? 'bg-surface-container text-primary font-semibold'
                               : 'text-on-surface hover:bg-surface-container-low font-medium',
                           )}
@@ -361,7 +372,14 @@ export function AppLayout({children}: AppLayoutProps) {
                         </li>
                       )}
                       {cachedLibraries.map(lib => {
-                        const targetPath = `/library/${encodeURIComponent(lib.id)}`;
+                        const isOwnedLib = Boolean(
+                          lib.isOwner ||
+                          (user?.uid && lib.ownerId === user.uid),
+                        );
+                        const targetPath = getLibraryPath(lib.id, {
+                          username,
+                          isOwned: isOwnedLib,
+                        });
                         const isCurrentLib = lib.id === currentLibraryId;
                         return (
                           <li key={lib.id}>
@@ -534,14 +552,22 @@ export function AppLayout({children}: AppLayoutProps) {
               user?.email?.split('@')[0] ||
               'Reader'
             }
+            claimedUsername={username}
+            onUsernameClaimed={result => {
+              if (isAtReadingRoom) {
+                void navigate(getReadingRoomPath(result.username), {
+                  replace: true,
+                });
+              }
+            }}
             onDismiss={() => setIsTourOpen(false)}
             onCreateLibrary={() => {
               setIsTourOpen(false);
-              void navigate('/?action=create-library');
+              void navigate(`${readingRoomPath}?action=create-library`);
             }}
             onTrackBook={() => {
               setIsTourOpen(false);
-              void navigate('/?action=track-book');
+              void navigate(`${readingRoomPath}?action=track-book`);
             }}
           />
         </Suspense>

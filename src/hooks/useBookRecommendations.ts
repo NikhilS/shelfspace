@@ -31,9 +31,13 @@ const EMPTY_TASTE_SUMMARY: GetRecommendationsOutput['tasteSummary'] = {
 
 function normalizeClientKey(value?: string | null): string {
   return (value || '')
+    .normalize('NFKC')
     .toLowerCase()
     .replace(/\([^)]*\)/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim();
 }
 

@@ -3,6 +3,7 @@ import {
   VISUALIZER_DESCRIPTORS,
   type VisualizerId,
 } from '../constants/visualizerDescriptors';
+import {stripHandlePrefix} from './routes';
 
 export type VisualizerComponentLoader = () => Promise<{
   default: React.ComponentType;
@@ -97,49 +98,50 @@ export function preloadRouteChunk(key: PreloadableRouteKey): void {
 }
 
 export function preloadRouteByPathname(pathname: string): void {
-  if (pathname === '/' || pathname === '/reading') {
+  const {restPath} = stripHandlePrefix(pathname);
+  if (restPath === '/' || restPath === '/reading') {
     preloadRouteChunk('readingRoom');
     return;
   }
-  if (pathname.startsWith('/login')) {
+  if (restPath.startsWith('/login')) {
     preloadRouteChunk('login');
     return;
   }
-  if (pathname.startsWith('/developers')) {
+  if (restPath.startsWith('/developers')) {
     preloadRouteChunk('developers');
     return;
   }
-  if (pathname.startsWith('/admin')) {
+  if (restPath.startsWith('/admin')) {
     preloadRouteChunk('admin');
     return;
   }
-  if (pathname.startsWith('/oauth/authorize')) {
+  if (restPath.startsWith('/oauth/authorize')) {
     preloadRouteChunk('oauthAuthorize');
     return;
   }
-  if (pathname.includes('/book/')) {
+  if (restPath.includes('/book/')) {
     preloadRouteChunk('bookDetails');
     return;
   }
-  if (pathname.endsWith('/add')) {
+  if (restPath.endsWith('/add')) {
     preloadRouteChunk('addBook');
     return;
   }
-  if (pathname.endsWith('/shelf-care')) {
+  if (restPath.endsWith('/shelf-care')) {
     preloadRouteChunk('shelfCare');
     return;
   }
-  if (pathname.endsWith('/staging')) {
+  if (restPath.endsWith('/staging')) {
     preloadRouteChunk('staging');
     return;
   }
   for (const descriptor of VISUALIZER_DESCRIPTORS) {
-    if (pathname.endsWith(descriptor.routeSuffix)) {
+    if (restPath.endsWith(descriptor.routeSuffix)) {
       preloadRouteChunk(descriptor.preloadKey);
       return;
     }
   }
-  if (pathname.startsWith('/library/')) {
+  if (restPath.startsWith('/library/')) {
     preloadRouteChunk('library');
   }
 }

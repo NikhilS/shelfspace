@@ -77,4 +77,38 @@ describe('WelcomeOnboardingDialog', () => {
     fireEvent.click(screen.getByTestId('welcome-skip-btn'));
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
+
+  it('shows optional claim username trigger on final launchpad when unclaimed and displays handle badge when claimed', () => {
+    const {rerender} = render(
+      <WelcomeOnboardingDialog
+        isOpen={true}
+        isOnline={true}
+        claimedUsername={null}
+        onDismiss={vi.fn()}
+        onCreateLibrary={vi.fn()}
+        onTrackBook={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', {name: /Step 4 of 4: Ready to Begin/i}),
+    );
+    expect(
+      screen.getByTestId('welcome-claim-username-trigger'),
+    ).toBeInTheDocument();
+
+    rerender(
+      <WelcomeOnboardingDialog
+        isOpen={true}
+        isOnline={true}
+        claimedUsername="josé"
+        onDismiss={vi.fn()}
+        onCreateLibrary={vi.fn()}
+        onTrackBook={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByTestId('welcome-claimed-username-badge'),
+    ).toHaveTextContent('bookish.ai.studio/@josé');
+  });
 });

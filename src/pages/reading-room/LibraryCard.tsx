@@ -11,6 +11,8 @@ import {
 import {type Library} from '../../types';
 import {toTitleCase} from '../../lib/utils';
 import {useAuth} from '../../stores/authStore';
+import {useAppStore} from '../../stores/appStore';
+import {getLibraryPath} from '../../lib/routes';
 import {trpc} from '../../lib/trpc';
 import {seedLibraryDetailCache} from './useLibraries';
 import {Badge} from '../../components/ui/badge';
@@ -29,6 +31,7 @@ interface LibraryCardProps {
 
 export function LibraryCard({lib, index}: LibraryCardProps) {
   const {user} = useAuth();
+  const username = useAppStore(state => state.claimedUsername);
   const navigate = useNavigate();
   const location = useLocation();
   const utils = trpc.useUtils();
@@ -83,7 +86,13 @@ export function LibraryCard({lib, index}: LibraryCardProps) {
     clearHoverPrefetchTimer();
   }, [clearHoverPrefetchTimer]);
 
-  const targetPath = `/library/${encodeURIComponent(lib.id)}`;
+  const isOwnedLib = Boolean(
+    lib.isOwner || (user?.uid && lib.ownerId === user.uid),
+  );
+  const targetPath = getLibraryPath(lib.id, {
+    username,
+    isOwned: isOwnedLib,
+  });
 
   const handleCardClick = useCallback(
     (e: React.MouseEvent<HTMLAnchorElement>) => {

@@ -26,6 +26,11 @@ import {
   oauthAuthCodeDocConverter,
   oauthTokenDocConverter,
 } from '../services/oauth/oauthConverters';
+import {
+  checkUsernameAvailability,
+  claimUsername,
+  getUserProfile,
+} from '../services/userService';
 
 const HAS_EMULATOR = Boolean(process.env.FIRESTORE_EMULATOR_HOST?.trim());
 const EMULATOR_PROJECT_ID =
@@ -758,6 +763,71 @@ describe.runIf(HAS_EMULATOR)(
         [activeSharedId, pendingSharedId].sort(),
       );
       expect(afterAccept.pendingInvites).toEqual([]);
+    });
+
+    it('enforces atomic one-time Unicode username claims with shared accent-folded reservations', async () => {
+      const suffix = runNamespace.replace(/[^a-z0-9]/g, '').slice(-8);
+      const userA = `u_handle_a_${suffix}`;
+      const userB = `u_handle_b_${suffix}`;
+      const userC = `u_handle_c_${suffix}`;
+      const accentedHandle = `josé_${suffix}`;
+      const plainHandle = `jose_${suffix}`;
+      const devanagariHandle = `निखिल_${suffix}`;
+
+      // Concurrent race between accented and unaccented forms sharing the same reservation key
+      const [resA, resB] = await Promise.allSettled([
+        claimUsername({
+          uid: userA,
+          email: `${userA}@bookish.test`,
+          displayName: 'José Reader',
+          username: accentedHandle,
+        }),
+        claimUsername({
+          uid: userB,
+          email: `${userB}@bookish.test`,
+          displayName: 'Jose Reader',
+          username: plainHandle,
+        }),
+      ]);
+
+      const fulfilled = [resA, resB].filter(r => r.status === 'fulfilled');
+      const rejected = [resA, resB].filter(r => r.status === 'rejected');
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+
+      const winnerUid = resA.status === 'fulfilled' ? userA : userB;
+      const winnerExpectedHandle =
+        resA.status === 'fulfilled' ? accentedHandle : plainHandle;
+
+      // Availability now reports taken for both accented and plain variants
+      const availAccented = await checkUsernameAvailability(accentedHandle);
+      const availPlain = await checkUsernameAvailability(plainHandle);
+      expect(availAccented.available).toBe(false);
+      expect(availPlain.available).toBe(false);
+
+      // Winner cannot change their claimed username (one-time immutability)
+      await expect(
+        claimUsername({
+          uid: winnerUid,
+          username: `other_${suffix}`,
+        }),
+      ).rejects.toMatchObject({code: 'PRECONDITION_FAILED'});
+
+      // Persisted profile reflects claimed handle & accent-folded key
+      const winnerProfile = await getUserProfile(winnerUid);
+      expect(winnerProfile?.username).toBe(winnerExpectedHandle);
+      expect(winnerProfile?.usernameKey).toBe(plainHandle);
+
+      // Non-Latin Unicode (Devanagari) persists cleanly as a Firestore /usernames doc ID
+      const devanagariRes = await claimUsername({
+        uid: userC,
+        email: `${userC}@bookish.test`,
+        username: devanagariHandle,
+      });
+      expect(devanagariRes.username).toBe(devanagariHandle);
+      expect(devanagariRes.usernameKey).toBe(devanagariHandle);
+      const devProfile = await getUserProfile(userC);
+      expect(devProfile?.username).toBe(devanagariHandle);
     });
   },
 );

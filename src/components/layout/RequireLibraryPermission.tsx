@@ -11,6 +11,7 @@ import {BookshelfBookendsIllustration} from '../ui/empty-state-illustrations';
 import {SuspenseFallbackRouter} from './SuspenseFallbackRouter';
 import {trpc} from '../../lib/trpc';
 import {preloadRouteByPathname} from '../../lib/routePreload';
+import {getLibraryPath, stripHandlePrefix} from '../../lib/routes';
 
 interface RequireLibraryPermissionProps {
   children?: React.ReactNode;
@@ -19,7 +20,8 @@ interface RequireLibraryPermissionProps {
 }
 
 export function shouldPrefetchFullBookListForPath(pathname: string): boolean {
-  const clean = (pathname || '').split('?')[0]?.replace(/\/+$/, '') || '';
+  const {restPath} = stripHandlePrefix(pathname || '');
+  const clean = restPath.split('?')[0]?.replace(/\/+$/, '') || '';
   if (!clean.startsWith('/library/')) {
     return false;
   }
@@ -44,7 +46,7 @@ export function RequireLibraryPermission({
   const isOnline = useOnlineStatus();
   const libraryId = params.id || params.libraryId;
   const {user, logOut, isOptimisticShell = false} = useAuth() ?? {};
-  const {isAdmin, isLoadingPermissions} = useAppPermissions();
+  const {isAdmin, isLoadingPermissions, username} = useAppPermissions();
   const {canEdit, isOwner, canView, role, loading, isError} =
     useLibraryPermissions(libraryId, user?.uid);
 
@@ -74,7 +76,9 @@ export function RequireLibraryPermission({
 
   // When offline, block mutating editor/owner routes with a friendly read-only offline notice
   if (!isOnline && (requires === 'editor' || requires === 'owner')) {
-    const returnPath = libraryId ? `/library/${libraryId}` : '/';
+    const returnPath = libraryId
+      ? getLibraryPath(libraryId, {username, isOwned: isOwner})
+      : getLibraryPath('', {username});
     return (
       <div className="flex-1 bg-surface flex flex-col items-center justify-center p-6 text-center text-on-surface min-h-[60vh]">
         <div className="max-w-md w-full bg-surface-container-low border border-outline-variant/40 rounded-2xl p-8 space-y-5 shadow-elevation-1">

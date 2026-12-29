@@ -110,8 +110,22 @@ function extractDistinctiveSearchTokens(
   title?: string,
   author?: string,
 ): string[] {
-  const combined = `${title || ''} ${author || ''}`.toLowerCase();
-  const rawTokens = combined.split(/[^a-z0-9]+/).filter(t => t.length >= 4);
+  const combined = `${title || ''} ${author || ''}`
+    .normalize('NFKC')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC');
+  const rawTokens = combined.split(/[^\p{L}\p{M}\p{N}]+/u).filter(t => {
+    if (!t) {
+      return false;
+    }
+    const isIdeographic =
+      /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(
+        t,
+      );
+    return isIdeographic ? t.length >= 2 : t.length >= 4;
+  });
   const stopWords = new Set([
     'with',
     'from',
