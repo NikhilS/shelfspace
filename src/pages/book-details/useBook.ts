@@ -462,6 +462,7 @@ export function useBook(
         ...(user?.uid ? {userId: user.uid} : {}),
         startedAt: result?.startedAt,
         finishedAt: result?.finishedAt,
+        readMarker: result?.readMarker,
         bookSnapshot: result?.bookSnapshot,
         bookHint: book ?? undefined,
       });

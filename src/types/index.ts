@@ -17,6 +17,7 @@ import type {
   StoredReviewDoc,
   BookReviewRecord,
   StoredBookTombstoneDoc,
+  ReadMarker,
   ReadingStateKeyType,
   MinimalBookStub,
   UserReadingState,
@@ -122,6 +123,7 @@ export type {
   StoredReviewDoc,
   BookReviewRecord,
   StoredBookTombstoneDoc,
+  ReadMarker,
   ReadingStateKeyType,
   MinimalBookStub,
   UserReadingState,
@@ -216,6 +218,7 @@ export interface Book extends Omit<
   isVirtual?: boolean;
   canEnrichBook?: boolean;
   readingStatus?: ReadingStatusValue;
+  readMarker?: ReadMarker | null;
   userRating?: number;
   readStatusReviewedAt?: string | null;
   startedAt?: string | null;

@@ -112,6 +112,7 @@ export function applyTrackedShelfItemsHydration(
         : {}),
       ...(item.startedAt !== undefined ? {startedAt: item.startedAt} : {}),
       ...(item.finishedAt !== undefined ? {finishedAt: item.finishedAt} : {}),
+      ...(item.readMarker !== undefined ? {readMarker: item.readMarker} : {}),
       updatedAtMs: nowMs,
     };
     if (cleanIsbn && !nextIsbnIndex[cleanIsbn]) {
@@ -213,6 +214,9 @@ export function mergeBookPreservingHeavyDetails<
   if (incoming.finishedAt === undefined && existing.finishedAt !== undefined) {
     merged.finishedAt = existing.finishedAt;
   }
+  if (incoming.readMarker === undefined && existing.readMarker !== undefined) {
+    merged.readMarker = existing.readMarker;
+  }
   return merged;
 }
 
@@ -263,6 +267,9 @@ export function selectBookWithOverlay(
       : {}),
     ...(overlay.finishedAt !== undefined
       ? {finishedAt: overlay.finishedAt ?? undefined}
+      : {}),
+    ...(overlay.readMarker !== undefined
+      ? {readMarker: overlay.readMarker ?? undefined}
       : {}),
   };
 }
@@ -596,6 +603,10 @@ export function reconcileShelfSummaryWithLocalMutations(
         override.finishedAt !== undefined
           ? (override.finishedAt ?? undefined)
           : existing.finishedAt;
+      const expectedReadMarker =
+        override.readMarker !== undefined
+          ? (override.readMarker ?? undefined)
+          : existing.readMarker;
       const differs =
         existing.readingStatus !== override.status ||
         (override.rating !== undefined &&
@@ -603,7 +614,8 @@ export function reconcileShelfSummaryWithLocalMutations(
         (override.reviewedAt !== undefined &&
           existing.readStatusReviewedAt !== override.reviewedAt) ||
         existing.startedAt !== expectedStartedAt ||
-        existing.finishedAt !== expectedFinishedAt;
+        existing.finishedAt !== expectedFinishedAt ||
+        existing.readMarker !== expectedReadMarker;
 
       if (differs) {
         const updatedItem: TrackedBookItem = {
@@ -620,6 +632,9 @@ export function reconcileShelfSummaryWithLocalMutations(
             : {}),
           ...(override.finishedAt !== undefined
             ? {finishedAt: expectedFinishedAt}
+            : {}),
+          ...(override.readMarker !== undefined
+            ? {readMarker: expectedReadMarker}
             : {}),
         };
         nextItems = nextItems.map((item, idx) =>
@@ -675,6 +690,7 @@ export function reconcileShelfSummaryWithLocalMutations(
         ...(override.rating !== undefined ? {userRating: override.rating} : {}),
         ...(override.startedAt ? {startedAt: override.startedAt} : {}),
         ...(override.finishedAt ? {finishedAt: override.finishedAt} : {}),
+        ...(override.readMarker ? {readMarker: override.readMarker} : {}),
       };
       nextItems = [newItem, ...nextItems];
       mutated = true;

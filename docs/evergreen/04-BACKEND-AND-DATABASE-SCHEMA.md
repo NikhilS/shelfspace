@@ -29,7 +29,8 @@ The database follows a hierarchical subcollection structure designed to guarante
         ├── reviewText?: string
         ├── reviewedAt?: string (ISO-8601 timestamp)
         ├── startedAt?: string (ISO-8601 timestamp)
-        ├── finishedAt?: string (ISO-8601 timestamp)
+        ├── finishedAt?: string | null (ISO-8601 timestamp for manual reads; `null` for bulk-marked backlog reads)
+        ├── readMarker?: "manual" | "bulk" | null (Provenance of `finished` status; `"bulk"` reads are excluded from 90-day recency momentum, "Finished <date>" badges, and future recaps)
         ├── readStatusReviewedAt?: string (ISO-8601 timestamp when last triaged in Have You Read It)
         ├── bookSnapshot?: MinimalBookStub (< 2KB fallback stub: title, author, isbn?, cleanIsbn?, coverUrl?, publishedDate?, primaryGenre?, series?, format?, libraryId?, libraryName?, bookId?, ownershipStatus?)
         └── updatedAt: string (ISO-8601 timestamp)

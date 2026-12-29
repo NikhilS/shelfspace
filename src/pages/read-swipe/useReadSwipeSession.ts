@@ -8,7 +8,7 @@ import {
 } from '../../lib/reading-status-cache';
 import {trpc, trpcVanilla} from '../../lib/trpc';
 import {useAuth} from '../../stores/authStore';
-import type {Book, Library, ReadingStatusValue} from '../../types';
+import type {Book, Library, ReadMarker, ReadingStatusValue} from '../../types';
 import type {LastSwipeRecord} from './ReadSwipeCardDeck';
 import {
   formatFriendlyReturnTime,
@@ -23,6 +23,8 @@ const UNDO_BANNER_DURATION_MS = 4000;
 interface OptimisticBookPatch {
   nextStatus?: ReadingStatusValue;
   reviewedAtIso?: string | null;
+  readMarker?: ReadMarker | null;
+  finishedAt?: string | null;
 }
 
 function patchBookInCachedList(
@@ -43,6 +45,12 @@ function patchBookInCachedList(
     }
     if (patch.reviewedAtIso !== undefined) {
       nextBook.readStatusReviewedAt = patch.reviewedAtIso ?? null;
+    }
+    if (patch.readMarker !== undefined) {
+      nextBook.readMarker = patch.readMarker ?? undefined;
+    }
+    if (patch.finishedAt !== undefined) {
+      nextBook.finishedAt = patch.finishedAt ?? undefined;
     }
     return nextBook;
   };
@@ -304,6 +312,8 @@ export function useReadSwipeSession(
       options: {
         nextStatus?: string | null;
         reviewedAtIso?: string | null;
+        readMarker?: ReadMarker | null;
+        finishedAt?: string | null;
       },
     ) => {
       if (!libraryId) {
@@ -326,6 +336,12 @@ export function useReadSwipeSession(
         ...(options.reviewedAtIso !== undefined
           ? {reviewedAtIso: options.reviewedAtIso}
           : {}),
+        ...(options.readMarker !== undefined
+          ? {readMarker: options.readMarker}
+          : {}),
+        ...(options.finishedAt !== undefined
+          ? {finishedAt: options.finishedAt}
+          : {}),
       };
 
       utils.book?.list?.setData?.(
@@ -345,6 +361,12 @@ export function useReadSwipeSession(
         if (options.reviewedAtIso !== undefined) {
           nextBook.readStatusReviewedAt = options.reviewedAtIso ?? null;
         }
+        if (options.readMarker !== undefined) {
+          nextBook.readMarker = options.readMarker ?? undefined;
+        }
+        if (options.finishedAt !== undefined) {
+          nextBook.finishedAt = options.finishedAt ?? undefined;
+        }
         return nextBook;
       });
       if (normalizedStatus !== undefined) {
@@ -353,6 +375,12 @@ export function useReadSwipeSession(
           bookId,
           status: normalizedStatus,
           reviewedAtIso: options.reviewedAtIso,
+          ...(options.readMarker !== undefined
+            ? {readMarker: options.readMarker}
+            : {}),
+          ...(options.finishedAt !== undefined
+            ? {finishedAt: options.finishedAt}
+            : {}),
           bookHint: booksById.get(bookId),
         });
       }
@@ -368,6 +396,11 @@ export function useReadSwipeSession(
       fallbackStatus: string | null,
       fallbackReviewedAt: string | null,
       reviewedAtOverride?: string | null,
+      options?: {
+        readMarker?: ReadMarker;
+        fallbackReadMarker?: ReadMarker | null;
+        fallbackFinishedAt?: string | null;
+      },
     ) => {
       if (!libraryId) {
         return;
@@ -383,6 +416,7 @@ export function useReadSwipeSession(
           libraryId,
           bookId,
           status: statusToSave,
+          ...(options?.readMarker ? {readMarker: options.readMarker} : {}),
           ...(reviewedAtOverride !== undefined
             ? {reviewedAtOverride}
             : {recordReadStatusReview: true}),
@@ -418,7 +452,18 @@ export function useReadSwipeSession(
           reviewedAt: response?.reviewedAt ?? reviewedAtOverride,
           rating: response?.rating,
           startedAt: response?.startedAt,
-          finishedAt: response?.finishedAt,
+          finishedAt:
+            response?.finishedAt !== undefined
+              ? response.finishedAt
+              : options?.readMarker === 'bulk'
+                ? null
+                : undefined,
+          readMarker:
+            response?.readMarker !== undefined
+              ? response.readMarker
+              : statusToSave === 'finished'
+                ? (options?.readMarker ?? 'bulk')
+                : null,
           bookSnapshot: response?.bookSnapshot,
           bookHint: existingBook
             ? {...existingBook, libraryName: library?.name}
@@ -429,6 +474,8 @@ export function useReadSwipeSession(
         applyOptimisticBookPatch(bookId, {
           nextStatus: fallbackStatus,
           reviewedAtIso: fallbackReviewedAt,
+          readMarker: options?.fallbackReadMarker ?? null,
+          finishedAt: options?.fallbackFinishedAt ?? null,
         });
         setMutationError(
           'Could not save status change. Your last action was restored.',
@@ -519,6 +566,8 @@ export function useReadSwipeSession(
       const targetBook = currentBook;
       const previousStatus = getBookReadingStatusForUser(targetBook);
       const previousReviewedAt = targetBook.readStatusReviewedAt ?? null;
+      const previousReadMarker = targetBook.readMarker ?? null;
+      const previousFinishedAt = targetBook.finishedAt ?? null;
       const nowIso = new Date().toISOString();
 
       const direction = action === 'skip' ? 'left' : 'right';
@@ -537,22 +586,33 @@ export function useReadSwipeSession(
         action,
         previousStatus,
         previousReviewedAt,
+        previousReadMarker,
+        previousFinishedAt,
       });
 
       if (action === 'read' || action === 'want_to_read') {
         const nextStatus = action === 'read' ? 'finished' : 'want_to_read';
-        if (action === 'read') {
+        const isBulkRead = action === 'read';
+        if (isBulkRead) {
           setMarkedReadCount(count => count + 1);
         }
         applyOptimisticBookPatch(targetBook.id, {
           nextStatus,
           reviewedAtIso: nowIso,
+          readMarker: isBulkRead ? 'bulk' : null,
+          ...(isBulkRead ? {finishedAt: null} : {}),
         });
         void persistBookStatus(
           targetBook.id,
           nextStatus,
           previousStatus,
           previousReviewedAt,
+          undefined,
+          {
+            ...(isBulkRead ? {readMarker: 'bulk'} : {}),
+            fallbackReadMarker: previousReadMarker,
+            fallbackFinishedAt: previousFinishedAt,
+          },
         );
       } else {
         applyOptimisticBookPatch(targetBook.id, {
@@ -580,7 +640,14 @@ export function useReadSwipeSession(
       confirmationTimerRef.current = null;
     }
 
-    const {bookId, action, previousStatus, previousReviewedAt} = lastSwipe;
+    const {
+      bookId,
+      action,
+      previousStatus,
+      previousReviewedAt,
+      previousReadMarker = null,
+      previousFinishedAt = null,
+    } = lastSwipe;
     setLastSwipe(null);
     setTransitionMode('undo');
     setRewindFromDirection(action === 'skip' ? 'left' : 'right');
@@ -606,6 +673,8 @@ export function useReadSwipeSession(
       applyOptimisticBookPatch(bookId, {
         nextStatus: restoredStatus,
         reviewedAtIso: previousReviewedAt,
+        readMarker: previousReadMarker,
+        finishedAt: previousFinishedAt,
       });
       void persistBookStatus(
         bookId,
@@ -613,6 +682,13 @@ export function useReadSwipeSession(
         action === 'read' ? 'finished' : 'want_to_read',
         new Date().toISOString(),
         previousReviewedAt,
+        {
+          ...(restoredStatus === 'finished' && previousReadMarker
+            ? {readMarker: previousReadMarker}
+            : {}),
+          fallbackReadMarker: action === 'read' ? 'bulk' : null,
+          fallbackFinishedAt: null,
+        },
       );
     } else {
       applyOptimisticBookPatch(bookId, {

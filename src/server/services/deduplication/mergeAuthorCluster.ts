@@ -609,6 +609,7 @@ async function syncReadingStateAuthorSnapshots(params: {
       reviewedAt: entry.parsed.reviewedAt,
       startedAt: entry.parsed.startedAt,
       finishedAt: entry.parsed.finishedAt,
+      readMarker: entry.parsed.readMarker,
       readStatusReviewedAt: entry.parsed.readStatusReviewedAt,
       bookData: nextBookData,
     });

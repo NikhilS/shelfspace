@@ -9,7 +9,7 @@ import {
   validateFirestoreWritePayload,
 } from '../../../schemas/common';
 import {storedLibraryDocSchema} from '../../../schemas/library';
-import type {Book, ReadingStatusValue} from '../../../types';
+import type {Book, ReadMarker, ReadingStatusValue} from '../../../types';
 import {getAdminDb} from '../firebaseAdmin';
 import {
   deleteOwnedCoverBlobs,
@@ -50,6 +50,7 @@ interface NormalizedBatchOperation {
   heavyData?: Record<string, unknown>;
   rawData?: Record<string, unknown>;
   readingStatus?: ReadingStatusValue;
+  readMarker?: ReadMarker;
   merge?: boolean;
 }
 
@@ -163,6 +164,10 @@ export async function batchUpsert(
           (typeof rawData.readingStatus === 'string'
             ? (rawData.readingStatus as ReadingStatusValue)
             : undefined) ?? (isVirtualLib ? 'want_to_read' : undefined);
+        const readMarker: ReadMarker | undefined =
+          rawData.readMarker === 'manual' || rawData.readMarker === 'bulk'
+            ? rawData.readMarker
+            : undefined;
         const existingEnrichmentStatus =
           rawData.enrichmentStatus &&
           typeof rawData.enrichmentStatus === 'object'
@@ -196,6 +201,7 @@ export async function batchUpsert(
           heavyData:
             Object.keys(cleanHeavy).length > 0 ? cleanHeavy : undefined,
           ...(readingStatus ? {readingStatus} : {}),
+          ...(readMarker ? {readMarker} : {}),
           merge: op.merge,
         });
       } else {
@@ -207,6 +213,10 @@ export async function batchUpsert(
         const readingStatus =
           typeof rawData.readingStatus === 'string'
             ? (rawData.readingStatus as ReadingStatusValue)
+            : undefined;
+        const readMarker: ReadMarker | undefined =
+          rawData.readMarker === 'manual' || rawData.readMarker === 'bulk'
+            ? rawData.readMarker
             : undefined;
         const {coreUpdates, heavyUpdates} = partitionUpdatePayload(
           rawData,
@@ -221,6 +231,7 @@ export async function batchUpsert(
             Object.keys(heavyUpdates).length > 0 ? heavyUpdates : undefined,
           rawData,
           ...(readingStatus ? {readingStatus} : {}),
+          ...(readMarker ? {readMarker} : {}),
           merge: op.merge,
         });
       }
@@ -270,6 +281,7 @@ export async function batchUpsert(
     for (const {book: b, bookId} of resolvedBooks) {
       const action = b.action || b.operation || (b.id ? 'upsert' : 'create');
       const readingStatus = b.readingStatus;
+      const readMarker = b.readMarker;
       const uploadedSpine = uploadedSpinesByBookId.get(bookId);
       const effectiveBook = uploadedSpine
         ? {...b, spineImageUrl: uploadedSpine}
@@ -295,6 +307,7 @@ export async function batchUpsert(
           heavyData:
             Object.keys(heavyUpdates).length > 0 ? heavyUpdates : undefined,
           ...(readingStatus ? {readingStatus} : {}),
+          ...(readMarker ? {readMarker} : {}),
         });
       } else {
         const raw: Record<string, unknown> = {...effectiveBook};
@@ -316,6 +329,7 @@ export async function batchUpsert(
             Object.keys(cleanHeavy).length > 0 ? cleanHeavy : undefined,
           rawData: raw,
           ...(readingStatus ? {readingStatus} : {}),
+          ...(readMarker ? {readMarker} : {}),
           merge: action === 'upsert',
         });
       }
@@ -770,6 +784,7 @@ export async function batchUpsert(
               ? baseData.cleanIsbn
               : undefined,
           status: op.readingStatus,
+          ...(op.readMarker ? {readMarker: op.readMarker} : {}),
           bookData: typeof baseData.title === 'string' ? baseData : undefined,
         });
         currentBatch.set(readingStatesCol.doc(stateKey), payload, {

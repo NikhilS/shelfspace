@@ -3,6 +3,7 @@ import type {
   Book,
   ExportReviewEntry,
   FirestoreDate,
+  ReadMarker,
   ReadingStatusValue,
 } from '../types';
 import {getFirestoreTime, toTitleCase} from './utils';
@@ -26,6 +27,7 @@ export interface ExportBookReadingStateJson {
   rating: number | null;
   startedAt: string | null;
   finishedAt: string | null;
+  readMarker?: ReadMarker | null;
   reviewText?: string | null;
   reviewedAt?: string | null;
 }
@@ -454,7 +456,8 @@ export function buildBooksCsv(
     const coverUrl = book.coverUrl || book.coverUrlRaw || '';
     const addedDate = formatExportIsoDate(book.addedAt);
     const startedDate = formatExportIsoDate(book.startedAt);
-    const finishedDate = formatExportIsoDate(book.finishedAt);
+    const finishedDate =
+      book.readMarker === 'bulk' ? '' : formatExportIsoDate(book.finishedAt);
 
     const cells: string[] = [
       escapeCsvField(book.title),
@@ -534,7 +537,11 @@ export function buildBooksJson(
       status: statusValue,
       rating: typeof resolvedRating === 'number' ? resolvedRating : null,
       startedAt: formatExportIsoDate(book.startedAt) || null,
-      finishedAt: formatExportIsoDate(book.finishedAt) || null,
+      finishedAt:
+        book.readMarker === 'bulk'
+          ? null
+          : formatExportIsoDate(book.finishedAt) || null,
+      ...(book.readMarker ? {readMarker: book.readMarker} : {}),
       ...(effectiveIncludeReviews
         ? {
             reviewText: matchedReview?.reviewText ?? null,

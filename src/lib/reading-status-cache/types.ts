@@ -1,5 +1,5 @@
 import type {UserReadingStateBookSnapshot} from '../../schemas/readingState';
-import type {Book, Library, TrackedShelfStatus} from '../../types';
+import type {Book, Library, ReadMarker, TrackedShelfStatus} from '../../types';
 
 export type CanonicalReadingStatus = TrackedShelfStatus | 'unset';
 
@@ -43,6 +43,9 @@ export interface OptimisticReadingStatusParams {
   rating?: number;
   userId?: string;
   reviewedAtIso?: string | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  readMarker?: ReadMarker | null;
   bookHint?: Partial<Book> & {libraryName?: string};
 }
 
@@ -62,6 +65,7 @@ export interface CommitReadingStatusDeltaParams {
   userId?: string;
   startedAt?: string | null;
   finishedAt?: string | null;
+  readMarker?: ReadMarker | null;
   bookSnapshot?: Partial<UserReadingStateBookSnapshot>;
   bookHint?: Partial<Book> & {libraryName?: string};
 }

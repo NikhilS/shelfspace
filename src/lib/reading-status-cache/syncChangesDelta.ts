@@ -7,6 +7,7 @@ import {useEntityCacheStore} from '../../stores/entityCacheStore';
 import type {
   Book,
   Library,
+  ReadMarker,
   ReadingShelfSummary,
   UnreadLibraryBookItem,
 } from '../../types';
@@ -25,6 +26,7 @@ export interface SyncReadingStateOverlay {
   readStatusReviewedAt?: string | null;
   startedAt?: string | null;
   finishedAt?: string | null;
+  readMarker?: ReadMarker | null;
 }
 
 export interface SyncChangesDeltaPayload {
@@ -92,6 +94,9 @@ function applyReadingOverlayToBook(
       : {}),
     ...(overlay.finishedAt !== undefined
       ? {finishedAt: overlay.finishedAt ?? undefined}
+      : {}),
+    ...(overlay.readMarker !== undefined
+      ? {readMarker: overlay.readMarker ?? undefined}
       : {}),
   };
 }
@@ -381,7 +386,8 @@ export function applySyncChangesDeltaDetailed(
         patched.userRating !== existing.userRating ||
         patched.readStatusReviewedAt !== existing.readStatusReviewedAt ||
         patched.startedAt !== existing.startedAt ||
-        patched.finishedAt !== existing.finishedAt
+        patched.finishedAt !== existing.finishedAt ||
+        patched.readMarker !== existing.readMarker
       ) {
         readingOverlayPatches.push(patched);
       }

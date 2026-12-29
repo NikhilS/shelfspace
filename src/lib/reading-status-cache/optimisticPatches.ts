@@ -34,7 +34,17 @@ export function applyOptimisticReadingStatusPatch(
 
   triggerHaptics(15);
 
-  const {libraryId, bookId, rating, userId, reviewedAtIso, bookHint} = params;
+  const {
+    libraryId,
+    bookId,
+    rating,
+    userId,
+    reviewedAtIso,
+    startedAt,
+    finishedAt,
+    readMarker,
+    bookHint,
+  } = params;
   const normalizedStatus = normalizeReadingStatus(params.status);
 
   const prevBookGet = utils.book?.get?.getData?.({libraryId, bookId});
@@ -58,6 +68,9 @@ export function applyOptimisticReadingStatusPatch(
       ...(rating !== undefined ? {rating} : {}),
       ...(userId ? {userId} : {}),
       reviewedAt: reviewedAtIso,
+      ...(startedAt !== undefined ? {startedAt} : {}),
+      ...(finishedAt !== undefined ? {finishedAt} : {}),
+      ...(readMarker !== undefined ? {readMarker} : {}),
       bookHint,
     },
     {isOptimistic: true},

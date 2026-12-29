@@ -11,6 +11,7 @@ import {
   normalizeToTrackedBookItem,
 } from './CurrentlyReadingCard';
 import {ReadStackCanvasCard} from '../../pages/reading-room/ReadStackCanvasCard';
+import {sortFinishedBooksByRecency} from '../../lib/readingRecency';
 import {GenreBreakdownCard} from './GenreBreakdownCard';
 import {CuratorPickCard, type CuratorPickItem} from './CuratorPickCard';
 import {SuggestedNextReadsCard} from './SuggestedNextReadsCard';
@@ -173,7 +174,10 @@ export function ReadingBento({
     [scopedItems],
   );
   const finishedBooks = useMemo(
-    () => scopedItems.filter(item => item.readingStatus === 'finished'),
+    () =>
+      sortFinishedBooksByRecency(
+        scopedItems.filter(item => item.readingStatus === 'finished'),
+      ),
     [scopedItems],
   );
   const wantToReadBooks = useMemo(

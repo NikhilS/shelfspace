@@ -956,5 +956,65 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         expect.objectContaining({fieldMask: ['synopsis', 'updatedAt']}),
       );
     });
+
+    it('tags bulk finished updates with readMarker="bulk" and finishedAt=null, preserves them across metadata edits, and clears readMarker when leaving finished', async () => {
+      fake.seedDoc('libraries/lib-1/books/book-swipe', {
+        id: 'book-swipe',
+        title: 'Right Ho, Jeeves',
+        author: 'P. G. Wodehouse',
+        addedAt: '2026-01-01T00:00:00.000Z',
+      });
+
+      const bulkRes = await updateBookStatus(
+        'user-1',
+        'lib-1',
+        'book-swipe',
+        'finished',
+        {readMarker: 'bulk', recordReadStatusReview: true},
+      );
+      expect(bulkRes.readMarker).toBe('bulk');
+      expect(bulkRes.finishedAt).toBeNull();
+
+      const storedAfterBulk = fake.inspectDoc(
+        'users/user-1/readingStates/book:lib-1:book-swipe',
+      );
+      expect(storedAfterBulk?.readMarker).toBe('bulk');
+      expect(storedAfterBulk?.finishedAt).toBeNull();
+
+      // Metadata-only book edit must preserve readMarker='bulk' and finishedAt=null without stamping nowIso
+      await updateBook('user-1', {
+        libraryId: 'lib-1',
+        bookId: 'book-swipe',
+        updates: {primaryGenre: 'Humor'},
+      });
+      const storedAfterEdit = fake.inspectDoc(
+        'users/user-1/readingStates/book:lib-1:book-swipe',
+      );
+      expect(storedAfterEdit?.readMarker).toBe('bulk');
+      expect(storedAfterEdit?.finishedAt).toBeNull();
+
+      // Switching away from finished clears readMarker
+      const resetRes = await updateBookStatus(
+        'user-1',
+        'lib-1',
+        'book-swipe',
+        'want_to_read',
+      );
+      expect(resetRes.readMarker).toBeNull();
+      const storedAfterReset = fake.inspectDoc(
+        'users/user-1/readingStates/book:lib-1:book-swipe',
+      );
+      expect(storedAfterReset?.readMarker).toBeUndefined();
+
+      // Manual finish stamps both readMarker='manual' and an ISO finishedAt
+      const manualRes = await updateBookStatus(
+        'user-1',
+        'lib-1',
+        'book-swipe',
+        'finished',
+      );
+      expect(manualRes.readMarker).toBe('manual');
+      expect(typeof manualRes.finishedAt).toBe('string');
+    });
   });
 });

@@ -2,6 +2,7 @@ import {z} from 'zod';
 import {safeIdSchema, safeImageUrlSchema, safeUrlSchema} from './common';
 import {
   bookStatusEnum,
+  readMarkerEnum,
   ownershipStatusEnum,
   geoMacroRegionEnum,
   geoCoordinatesSchema,
@@ -19,6 +20,7 @@ import {
   userReadingStateSchema,
   computeReadingStateKey,
   resolveReadingStateKeyType,
+  type ReadMarker,
   type ReadingStateKeyType,
   type OwnershipStatus,
   type GeoMacroRegion,
@@ -36,6 +38,7 @@ import {
 
 export {
   bookStatusEnum,
+  readMarkerEnum,
   ownershipStatusEnum,
   geoMacroRegionEnum,
   geoCoordinatesSchema,
@@ -53,6 +56,7 @@ export {
   userReadingStateSchema,
   computeReadingStateKey,
   resolveReadingStateKeyType,
+  type ReadMarker,
   type ReadingStateKeyType,
   type OwnershipStatus,
   type GeoMacroRegion,
@@ -178,6 +182,7 @@ export const bookMutableFieldsSchema = z
     format: z.enum(['physical', 'digital']).optional(),
     ownershipStatus: ownershipStatusEnum.optional(),
     readingStatus: bookStatusEnum.optional(),
+    readMarker: readMarkerEnum.nullable().optional(),
     synopsis: z.string().max(50000).nullable().optional(),
     authorBio: z.string().max(50000).nullable().optional(),
     embedding: z.array(z.number()).max(4096).nullable().optional(),

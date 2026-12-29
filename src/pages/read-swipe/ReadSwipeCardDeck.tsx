@@ -14,7 +14,7 @@ import {TidyShelfCheckIllustration} from '../../components/ui/empty-state-illust
 import {ArchivalCoverImage} from '../../components/book/ArchivalCoverImage';
 import {toTitleCase} from '../../lib/utils';
 import {prefersReducedMotion} from '../../stores/coverTransitionStore';
-import type {Book} from '../../types';
+import type {Book, ReadMarker} from '../../types';
 import {getBookReadingStatusForUser} from '../../lib/readSwipeMath';
 
 const SWIPE_THRESHOLD_PX = 90;
@@ -26,6 +26,8 @@ export interface LastSwipeRecord {
   action: 'read' | 'want_to_read' | 'skip';
   previousStatus: string | null;
   previousReviewedAt: string | null;
+  previousReadMarker?: ReadMarker | null;
+  previousFinishedAt?: string | null;
 }
 
 interface SwipeBookFaceProps {

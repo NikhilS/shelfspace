@@ -220,6 +220,52 @@ describe('RecommendationService', () => {
     ]);
   });
 
+  it('excludes bulk-marked finished books from 90-day recent momentum even with a fresh updatedAt while keeping them in All-Time Favorites', () => {
+    const shelfWithBulk: ReadingShelfSummary = {
+      items: [
+        ...sampleShelfSummary.items,
+        {
+          id: 'b-bulk-swipe',
+          libraryId: 'lib-1',
+          libraryName: 'Home Library',
+          isVirtual: false,
+          ownershipStatus: 'owned',
+          readingStatus: 'finished',
+          readMarker: 'bulk',
+          finishedAt: null,
+          updatedAt: '2026-11-29T23:55:00.000Z',
+          userRating: 5,
+          title: 'The Code of the Woosters',
+          author: 'P. G. Wodehouse',
+          primaryGenre: 'Humor',
+          addedAt: '2026-01-01',
+        },
+      ],
+      counts: {
+        all: 4,
+        want_to_read: 0,
+        reading: 0,
+        finished: 3,
+        abandoned: 1,
+      },
+    };
+
+    const profile = buildReaderTasteProfile(shelfWithBulk, sampleUnreadBooks, {
+      nowMs: FIXED_NOW_MS,
+    });
+
+    expect(profile.recentMomentumAnchors.map(a => a.title)).toEqual(['Dune']);
+    expect(profile.allTimeFavoriteAnchors.map(a => a.title)).toContain(
+      'The Code of the Woosters',
+    );
+    const bulkAnchor = profile.positiveAnchors.find(
+      a => a.title === 'The Code of the Woosters',
+    );
+    expect(bulkAnchor?.isRecentMomentum).toBe(false);
+    expect(bulkAnchor?.finishedAt).toBeUndefined();
+    expect(profile.topAuthors).toContain('P. G. Wodehouse');
+  });
+
   it('sorts activeSeries by most recent reading activity first', () => {
     const multiSeriesShelf: ReadingShelfSummary = {
       items: [

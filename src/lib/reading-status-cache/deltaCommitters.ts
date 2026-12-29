@@ -54,6 +54,7 @@ export function commitReadingStatusDeltaInternal(
     userId,
     startedAt,
     finishedAt,
+    readMarker,
     bookSnapshot,
     bookHint,
   } = params;
@@ -103,6 +104,7 @@ export function commitReadingStatusDeltaInternal(
         rating,
         startedAt,
         finishedAt,
+        readMarker,
         isbn: resolvedBook?.isbn ?? bookSnapshot?.isbn,
         cleanIsbn: resolvedBook?.cleanIsbn ?? bookSnapshot?.cleanIsbn,
         bookHint:
@@ -157,6 +159,9 @@ export function commitReadingStatusDeltaInternal(
     }
     if (finishedAt !== undefined) {
       next.finishedAt = finishedAt ?? undefined;
+    }
+    if (readMarker !== undefined) {
+      next.readMarker = readMarker ?? undefined;
     }
     return next;
   });
@@ -244,6 +249,15 @@ export function commitReadingStatusDeltaInternal(
       if (rating !== undefined) {
         next.userRating = rating;
       }
+      if (startedAt !== undefined) {
+        next.startedAt = startedAt ?? undefined;
+      }
+      if (finishedAt !== undefined) {
+        next.finishedAt = finishedAt ?? undefined;
+      }
+      if (readMarker !== undefined) {
+        next.readMarker = readMarker ?? undefined;
+      }
       return next;
     }),
   );
@@ -290,6 +304,9 @@ export function commitReadingStatusDeltaInternal(
         ...(finishedAt !== undefined
           ? {finishedAt: finishedAt ?? undefined}
           : {}),
+        ...(readMarker !== undefined
+          ? {readMarker: readMarker ?? undefined}
+          : {}),
       };
       nextItems = summary.items.map((item, idx) =>
         idx === existingIdx ? updatedItem : item,
@@ -324,6 +341,7 @@ export function commitReadingStatusDeltaInternal(
         ...(rating !== undefined ? {userRating: rating} : {}),
         ...(startedAt ? {startedAt} : {}),
         ...(finishedAt ? {finishedAt} : {}),
+        ...(readMarker ? {readMarker} : {}),
       };
       nextItems = [newItem, ...summary.items];
     } else {
@@ -543,6 +561,15 @@ export function commitBookUpsertDelta(
         libraryId,
         bookId,
         status: effectiveStatus,
+        ...(normalizedBook.startedAt !== undefined
+          ? {startedAt: normalizedBook.startedAt}
+          : {}),
+        ...(normalizedBook.finishedAt !== undefined
+          ? {finishedAt: normalizedBook.finishedAt}
+          : {}),
+        ...(normalizedBook.readMarker !== undefined
+          ? {readMarker: normalizedBook.readMarker}
+          : {}),
         bookHint: {...normalizedBook, libraryName},
       },
       {isOptimistic: false},

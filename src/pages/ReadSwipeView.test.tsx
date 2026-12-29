@@ -157,6 +157,7 @@ describe('ReadSwipeView', () => {
       expect.objectContaining({
         libraryId: 'lib-1',
         status: 'finished',
+        readMarker: 'bulk',
         recordReadStatusReview: true,
       }),
     );

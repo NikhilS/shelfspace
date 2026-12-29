@@ -691,11 +691,35 @@ async function reconcileCollaboratorReadingStates(params: {
       .map(s => s.state.startedAt)
       .filter((d): d is string => typeof d === 'string' && d.length > 0)
       .sort()[0];
-    const latestFinishedAt = foundStates
+    const finishedStates = foundStates
+      .map(s => s.state)
+      .filter(s => s.status === 'finished');
+    const manualFinishedStates = finishedStates.filter(
+      s => s.readMarker !== 'bulk',
+    );
+    const hasBulkOnlyFinished =
+      primaryState.status === 'finished' &&
+      finishedStates.length > 0 &&
+      manualFinishedStates.length === 0;
+    const latestManualFinishedAt = manualFinishedStates
+      .map(s => s.finishedAt)
+      .filter((d): d is string => typeof d === 'string' && d.length > 0)
+      .sort()
+      .pop();
+    const latestAnyFinishedAt = foundStates
       .map(s => s.state.finishedAt)
       .filter((d): d is string => typeof d === 'string' && d.length > 0)
       .sort()
       .pop();
+    const resolvedFinishedAt = hasBulkOnlyFinished
+      ? null
+      : (latestManualFinishedAt ?? latestAnyFinishedAt);
+    const resolvedReadMarker =
+      primaryState.status === 'finished'
+        ? hasBulkOnlyFinished
+          ? ('bulk' as const)
+          : ('manual' as const)
+        : undefined;
     const latestReviewedStatusAt = foundStates
       .map(s => s.state.readStatusReviewedAt)
       .filter((d): d is string => typeof d === 'string' && d.length > 0)
@@ -726,7 +750,8 @@ async function reconcileCollaboratorReadingStates(params: {
         reviewText: reviewedState.reviewText,
         reviewedAt: reviewedState.reviewedAt,
         startedAt: earliestStartedAt,
-        finishedAt: latestFinishedAt,
+        finishedAt: resolvedFinishedAt,
+        readMarker: resolvedReadMarker,
         readStatusReviewedAt: latestReviewedStatusAt,
         bookData:
           typeof mergedSurvivorSnapshotSource.title === 'string'

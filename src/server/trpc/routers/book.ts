@@ -25,7 +25,11 @@ import {
   bookBatchUpsertSchema,
   bookListSchema,
 } from '../../../schemas/book';
-import {bookStatusEnum, safeBookOrStateIdSchema} from '../../../schemas/book';
+import {
+  bookStatusEnum,
+  readMarkerEnum,
+  safeBookOrStateIdSchema,
+} from '../../../schemas/book';
 import {
   saveClusterCoordinatesInputSchema,
   saveConstellationTopologyInputSchema,
@@ -53,6 +57,7 @@ export const bookRouter = router({
         bookId: safeBookOrStateIdSchema,
         status: bookStatusEnum,
         rating: z.number().min(1).max(5).optional(),
+        readMarker: readMarkerEnum.optional(),
         recordReadStatusReview: z.boolean().optional(),
         reviewedAtOverride: z.string().max(100).nullable().optional(),
         bookSnapshot: userReadingStateBookSnapshotSchema.optional(),
@@ -67,6 +72,9 @@ export const bookRouter = router({
         {
           skipAccessCheck: true,
           ...(input.rating !== undefined ? {rating: input.rating} : {}),
+          ...(input.readMarker !== undefined
+            ? {readMarker: input.readMarker}
+            : {}),
           ...(input.recordReadStatusReview !== undefined
             ? {recordReadStatusReview: input.recordReadStatusReview}
             : {}),

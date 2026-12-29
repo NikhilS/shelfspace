@@ -5,6 +5,7 @@ import {libraryMetadataCache, verifyLibraryAccess} from '../library';
 import type {
   Book,
   BookDetailsPayload,
+  ReadMarker,
   ReadingStatusValue,
   StoredBookDetailsDoc,
 } from '../../../types';
@@ -250,6 +251,7 @@ export interface ReadingStateSyncOverlay {
   readStatusReviewedAt?: string | null;
   startedAt?: string | null;
   finishedAt?: string | null;
+  readMarker?: ReadMarker | null;
 }
 
 export interface SyncBookChangesOptions {
@@ -465,6 +467,7 @@ export async function syncChanges(
         : {}),
       ...(state.startedAt !== undefined ? {startedAt: state.startedAt} : {}),
       ...(state.finishedAt !== undefined ? {finishedAt: state.finishedAt} : {}),
+      ...(state.readMarker !== undefined ? {readMarker: state.readMarker} : {}),
     };
   }
 

@@ -156,4 +156,36 @@ describe('useSelection', () => {
     expect(toast.success).toHaveBeenCalledWith('Updated status for 2 books');
     expect(result.current.selectedBooks.size).toBe(0);
   });
+
+  it('tags bulk "finished" status updates with readMarker="bulk"', async () => {
+    const {result} = renderHook(() => useSelection(libraryId, userId), {
+      wrapper: createWrapper(),
+    });
+    const mockEvent = {stopPropagation: vi.fn()} as unknown as React.MouseEvent;
+
+    act(() => {
+      result.current.toggleBookSelection(mockEvent, 'book1');
+      result.current.toggleBookSelection(mockEvent, 'book2');
+    });
+
+    await act(async () => {
+      await result.current.handleBulkStatusChange('finished');
+    });
+
+    expect(mockBatchUpsert).toHaveBeenCalledWith({
+      libraryId,
+      operations: [
+        {
+          type: 'update',
+          bookId: 'book1',
+          data: {readingStatus: 'finished', readMarker: 'bulk'},
+        },
+        {
+          type: 'update',
+          bookId: 'book2',
+          data: {readingStatus: 'finished', readMarker: 'bulk'},
+        },
+      ],
+    });
+  });
 });

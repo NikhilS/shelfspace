@@ -9,6 +9,9 @@ export const bookStatusEnum = z.enum([
   'abandoned',
 ]);
 
+export const readMarkerEnum = z.enum(['manual', 'bulk']);
+export type ReadMarker = z.infer<typeof readMarkerEnum>;
+
 export const ownershipStatusEnum = z.enum(['owned', 'unowned']);
 export type OwnershipStatus = z.infer<typeof ownershipStatusEnum>;
 
@@ -154,6 +157,7 @@ export const storedUserReadingStateDocSchema = z
     reviewedAt: z.string().max(100).nullable().optional(),
     startedAt: z.string().max(100).nullable().optional(),
     finishedAt: z.string().max(100).nullable().optional(),
+    readMarker: readMarkerEnum.nullable().optional(),
     readStatusReviewedAt: z.string().max(100).nullable().optional(),
     bookSnapshot: minimalBookStubSchema.optional(),
     updatedAt: z.string().max(100).optional(),

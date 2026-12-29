@@ -59,11 +59,15 @@ export function useSelection(
     const booksArray = Array.from(selectedBooks);
     const validStatus = newStatus as
       'unset' | 'want_to_read' | 'reading' | 'finished' | 'abandoned';
+    const isBulkFinished = validStatus === 'finished';
     const rollbacks = booksArray.map(bookId =>
       applyOptimisticReadingStatusPatch(utils, {
         libraryId,
         bookId,
         status: validStatus,
+        ...(isBulkFinished
+          ? {readMarker: 'bulk' as const, finishedAt: null}
+          : {readMarker: null}),
       }),
     );
     try {
@@ -74,6 +78,7 @@ export function useSelection(
           bookId,
           data: {
             readingStatus: validStatus,
+            ...(isBulkFinished ? {readMarker: 'bulk' as const} : {}),
           },
         })),
       });
@@ -82,6 +87,9 @@ export function useSelection(
           libraryId,
           bookId,
           status: validStatus,
+          ...(isBulkFinished
+            ? {readMarker: 'bulk' as const, finishedAt: null}
+            : {readMarker: null}),
         });
       }
       toast.success(`Updated status for ${selectedBooks.size} books`);

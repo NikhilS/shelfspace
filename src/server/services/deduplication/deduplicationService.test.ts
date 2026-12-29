@@ -732,6 +732,106 @@ describe('Unified Server-Side Author & Book Deduplication Engine', () => {
       ).toBeUndefined();
     });
 
+    it('preserves manual readMarker over bulk when merging duplicate books and retains bulk + finishedAt=null for bulk-only merges', async () => {
+      fake.seedDoc(
+        'libraries/lib-rm',
+        buildValidStoredLibraryFixture({
+          id: 'lib-rm',
+          name: 'Marker Merge Shelf',
+          ownerId: 'u-1',
+          bookCount: 4,
+        }),
+      );
+      fake.seedDoc(
+        'libraries/lib-rm/books/b1',
+        buildBookNoIsbn({id: 'b1', title: 'Dune', author: 'Frank Herbert'}),
+      );
+      fake.seedDoc(
+        'libraries/lib-rm/books/b2',
+        buildBookNoIsbn({id: 'b2', title: 'Dune', author: 'Frank Herbert'}),
+      );
+      fake.seedDoc('users/u-1/readingStates/book:lib-rm:b1', {
+        id: 'book:lib-rm:b1',
+        userId: 'u-1',
+        keyType: 'book',
+        bookId: 'b1',
+        libraryId: 'lib-rm',
+        status: 'finished',
+        readMarker: 'bulk',
+        finishedAt: null,
+      });
+      fake.seedDoc('users/u-1/readingStates/book:lib-rm:b2', {
+        id: 'book:lib-rm:b2',
+        userId: 'u-1',
+        keyType: 'book',
+        bookId: 'b2',
+        libraryId: 'lib-rm',
+        status: 'finished',
+        readMarker: 'manual',
+        finishedAt: '2026-04-02T00:00:00.000Z',
+      });
+
+      await mergeBookCluster('u-1', {
+        libraryId: 'lib-rm',
+        survivorBookId: 'b1',
+        duplicateBookIds: ['b2'],
+      });
+      const mergedManual = fake.inspectDoc(
+        'users/u-1/readingStates/book:lib-rm:b1',
+      );
+      expect(mergedManual?.readMarker).toBe('manual');
+      expect(mergedManual?.finishedAt).toBe('2026-04-02T00:00:00.000Z');
+
+      // Now merge two bulk-only finished copies -> must remain bulk with finishedAt: null
+      fake.seedDoc(
+        'libraries/lib-rm/books/b3',
+        buildBookNoIsbn({
+          id: 'b3',
+          title: 'Piranesi',
+          author: 'Susanna Clarke',
+        }),
+      );
+      fake.seedDoc(
+        'libraries/lib-rm/books/b4',
+        buildBookNoIsbn({
+          id: 'b4',
+          title: 'Piranesi',
+          author: 'Susanna Clarke',
+        }),
+      );
+      fake.seedDoc('users/u-1/readingStates/book:lib-rm:b3', {
+        id: 'book:lib-rm:b3',
+        userId: 'u-1',
+        keyType: 'book',
+        bookId: 'b3',
+        libraryId: 'lib-rm',
+        status: 'finished',
+        readMarker: 'bulk',
+        finishedAt: null,
+      });
+      fake.seedDoc('users/u-1/readingStates/book:lib-rm:b4', {
+        id: 'book:lib-rm:b4',
+        userId: 'u-1',
+        keyType: 'book',
+        bookId: 'b4',
+        libraryId: 'lib-rm',
+        status: 'finished',
+        readMarker: 'bulk',
+        finishedAt: null,
+      });
+
+      await mergeBookCluster('u-1', {
+        libraryId: 'lib-rm',
+        survivorBookId: 'b3',
+        duplicateBookIds: ['b4'],
+      });
+      const mergedBulk = fake.inspectDoc(
+        'users/u-1/readingStates/book:lib-rm:b3',
+      );
+      expect(mergedBulk?.readMarker).toBe('bulk');
+      expect(mergedBulk?.finishedAt).toBeNull();
+    });
+
     it('supports dismiss + undoDismiss for both Author and Book clusters and streams batchResolveDuplicatesWithProgress', async () => {
       fake.seedDoc(
         'libraries/lib-flow',

@@ -187,6 +187,14 @@ function computeRecencySignal(
   }
 
   if (item.readingStatus === 'finished') {
+    if (item.readMarker === 'bulk' || item.finishedAt === null) {
+      return {
+        multiplier: 0.9,
+        activityMs: 0,
+        isRecentMomentum: false,
+      };
+    }
+
     const finishedDate = formatShortDate(item.finishedAt);
     const activityMs =
       parseTimestampMs(item.finishedAt) ??

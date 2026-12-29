@@ -14,6 +14,7 @@ import {
 import {storedLibraryDocSchema} from '../../../schemas/library';
 import type {
   Book,
+  ReadMarker,
   StoredBookDetailsDoc,
   StoredBookDoc,
   UserReadingState,
@@ -185,6 +186,8 @@ export async function createBook(
   );
   batch.update(libraryRef, libCreateUpdate);
 
+  let createdReadMarker: ReadMarker | undefined;
+  let createdFinishedAt: string | null | undefined;
   if (userId && input.readingStatus && input.readingStatus !== 'unset') {
     const readingStatesCol = getReadingStatesCollection(db, userId);
     if (readingStatesCol) {
@@ -198,8 +201,18 @@ export async function createBook(
             ? cleanCore.cleanIsbn
             : undefined,
         status: input.readingStatus,
+        readMarker: input.readMarker,
         bookData: cleanCore,
       });
+      if (payload.readMarker === 'manual' || payload.readMarker === 'bulk') {
+        createdReadMarker = payload.readMarker;
+      }
+      if (
+        typeof payload.finishedAt === 'string' ||
+        payload.finishedAt === null
+      ) {
+        createdFinishedAt = payload.finishedAt;
+      }
       batch.set(readingStatesCol.doc(stateKey), payload, {merge: true});
     }
   }
@@ -270,6 +283,10 @@ export async function createBook(
       ...mergedBook,
       hasSearchTokens: Array.isArray(cleanCore.searchTokens),
       ...(input.readingStatus ? {readingStatus: input.readingStatus} : {}),
+      ...(createdReadMarker ? {readMarker: createdReadMarker} : {}),
+      ...(createdFinishedAt !== undefined
+        ? {finishedAt: createdFinishedAt}
+        : {}),
     },
   };
 }
@@ -400,12 +417,17 @@ export async function updateBook(
         typeof updates.readingStatus === 'string'
           ? updates.readingStatus
           : undefined;
+      const explicitReadMarker: ReadMarker | undefined =
+        updates.readMarker === 'manual' || updates.readMarker === 'bulk'
+          ? updates.readMarker
+          : undefined;
 
       if (explicitReadingStatus !== undefined || existingReadingState) {
         const snapshotSource: Record<string, unknown> = {
           ...(existingReadingState?.bookSnapshot || {}),
           ...mergedForSnapshot,
         };
+        const preserveExistingTimestamps = explicitReadingStatus === undefined;
         const {stateKey, payload} = buildReadingStateUpsertPayload({
           userId,
           bookId,
@@ -419,6 +441,17 @@ export async function updateBook(
               ? snapshotSource.cleanIsbn
               : undefined,
           status: explicitReadingStatus ?? existingReadingState?.status,
+          readMarker:
+            explicitReadMarker ??
+            (preserveExistingTimestamps
+              ? existingReadingState?.readMarker
+              : undefined),
+          startedAt: preserveExistingTimestamps
+            ? existingReadingState?.startedAt
+            : undefined,
+          finishedAt: preserveExistingTimestamps
+            ? existingReadingState?.finishedAt
+            : undefined,
           rating: existingReadingState?.rating,
           reviewText: existingReadingState?.reviewText,
           reviewedAt: existingReadingState?.reviewedAt,
@@ -494,6 +527,7 @@ export async function updateBookStatus(
   options?: {
     skipAccessCheck?: boolean;
     rating?: number;
+    readMarker?: ReadMarker;
     recordReadStatusReview?: boolean;
     reviewedAtOverride?: string | null;
     bookSnapshot?: UserReadingStateBookSnapshot;
@@ -507,6 +541,7 @@ export async function updateBookStatus(
   rating?: number;
   startedAt?: string | null;
   finishedAt?: string | null;
+  readMarker?: ReadMarker | null;
   bookSnapshot?: UserReadingStateBookSnapshot;
 }> {
   const libraryId = assertSafeDocId(libraryIdRaw, 'libraryId');
@@ -558,6 +593,7 @@ export async function updateBookStatus(
         : isbnFromId || undefined,
     status,
     rating: options?.rating,
+    readMarker: options?.readMarker,
     readStatusReviewedAt:
       hasExplicitOverride && options?.reviewedAtOverride !== null
         ? options.reviewedAtOverride
@@ -661,9 +697,14 @@ export async function updateBookStatus(
     ...(typeof payload.startedAt === 'string'
       ? {startedAt: payload.startedAt}
       : {}),
-    ...(typeof payload.finishedAt === 'string'
+    ...(typeof payload.finishedAt === 'string' || payload.finishedAt === null
       ? {finishedAt: payload.finishedAt}
       : {}),
+    ...(payload.readMarker === 'manual' || payload.readMarker === 'bulk'
+      ? {readMarker: payload.readMarker}
+      : status !== 'finished'
+        ? {readMarker: null}
+        : {}),
     ...(payload.bookSnapshot ? {bookSnapshot: payload.bookSnapshot} : {}),
   };
 }

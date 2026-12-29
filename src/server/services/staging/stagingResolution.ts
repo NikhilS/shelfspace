@@ -196,7 +196,12 @@ export async function approveStagedBooks(
               : {}),
             ...(staged.targetReadingStatus &&
             staged.targetReadingStatus !== 'unset'
-              ? {readingStatus: staged.targetReadingStatus}
+              ? {
+                  readingStatus: staged.targetReadingStatus,
+                  ...(staged.targetReadingStatus === 'finished'
+                    ? {readMarker: 'bulk' as const}
+                    : {}),
+                }
               : {}),
           };
 

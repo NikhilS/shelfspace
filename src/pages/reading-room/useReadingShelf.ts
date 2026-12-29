@@ -235,6 +235,7 @@ export function useReadingShelf(options?: {enabled?: boolean}) {
           rating: response?.rating,
           startedAt: response?.startedAt,
           finishedAt: response?.finishedAt,
+          readMarker: response?.readMarker,
           bookSnapshot: response?.bookSnapshot,
           bookHint: existingItem,
         });

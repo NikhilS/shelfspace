@@ -17,6 +17,7 @@ import {normalizeFirestoreTimestamp} from './bookPartitioner';
 import type {
   Book,
   ExportReviewEntry,
+  ReadMarker,
   ReadingStatusValue,
   StoredUserReadingStateDoc,
   UserReadingState,
@@ -103,13 +104,15 @@ function sanitizeCoverUrlForStub(rawCoverUrl: unknown): string | undefined {
  */
 export interface StoredUserReadingStateWritePayload extends Omit<
   Partial<StoredUserReadingStateDoc>,
-  'updatedAt' | 'readStatusReviewedAt'
+  'updatedAt' | 'readStatusReviewedAt' | 'readMarker' | 'finishedAt'
 > {
   id: string;
   userId: string;
   keyType: ReadingStateKeyType;
   bookId: string;
   updatedAt: unknown;
+  finishedAt?: unknown;
+  readMarker?: unknown;
   readStatusReviewedAt?: unknown;
 }
 
@@ -231,6 +234,8 @@ export interface BuildReadingStateMutationOptions {
   reviewedAt?: string | null;
   startedAt?: string | null;
   finishedAt?: string | null;
+  readMarker?: ReadMarker | null;
+  clearReadMarker?: boolean;
   readStatusReviewedAt?: string | null;
   clearReadStatusReviewedAt?: boolean;
   bookData?: Record<string, unknown>;
@@ -289,9 +294,19 @@ export const readingStateConverter = {
       if (options.startedAt === undefined && options.status === 'reading') {
         payload.startedAt = nowIso;
       }
-      if (options.finishedAt === undefined && options.status === 'finished') {
-        payload.finishedAt = nowIso;
+      if (options.status === 'finished') {
+        const effectiveReadMarker: ReadMarker = options.readMarker ?? 'manual';
+        payload.readMarker = effectiveReadMarker;
+        if (options.finishedAt === undefined) {
+          payload.finishedAt = effectiveReadMarker === 'bulk' ? null : nowIso;
+        }
+      } else {
+        payload.readMarker = FieldValue.delete();
       }
+    } else if (options.clearReadMarker) {
+      payload.readMarker = FieldValue.delete();
+    } else if (options.readMarker !== undefined) {
+      payload.readMarker = options.readMarker;
     }
 
     if (options.startedAt !== undefined) {
@@ -351,6 +366,10 @@ export const readingStateConverter = {
     const reviewedAt = normalizeFirestoreTimestamp(raw.reviewedAt);
     const startedAt = normalizeFirestoreTimestamp(raw.startedAt);
     const finishedAt = normalizeFirestoreTimestamp(raw.finishedAt);
+    const readMarker: ReadMarker | undefined =
+      raw.readMarker === 'manual' || raw.readMarker === 'bulk'
+        ? raw.readMarker
+        : undefined;
     const readStatusReviewedAt = normalizeFirestoreTimestamp(
       raw.readStatusReviewedAt,
     );
@@ -435,6 +454,13 @@ export const readingStateConverter = {
       candidate.finishedAt = null;
     } else {
       delete candidate.finishedAt;
+    }
+    if (readMarker !== undefined) {
+      candidate.readMarker = readMarker;
+    } else if (raw.readMarker === null) {
+      candidate.readMarker = null;
+    } else {
+      delete candidate.readMarker;
     }
     if (readStatusReviewedAt !== undefined) {
       candidate.readStatusReviewedAt = readStatusReviewedAt;
@@ -650,6 +676,7 @@ export const READING_STATE_OVERLAY_FIELDS = [
   'rating',
   'startedAt',
   'finishedAt',
+  'readMarker',
   'readStatusReviewedAt',
   'updatedAt',
 ] as const;
@@ -808,5 +835,6 @@ export function overlayReadingStateOnBook(
       : {}),
     ...(state.startedAt !== undefined ? {startedAt: state.startedAt} : {}),
     ...(state.finishedAt !== undefined ? {finishedAt: state.finishedAt} : {}),
+    ...(state.readMarker !== undefined ? {readMarker: state.readMarker} : {}),
   };
 }

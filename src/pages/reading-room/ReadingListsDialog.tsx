@@ -13,6 +13,7 @@ import {Button} from '../../components/ui/button';
 import {Badge} from '../../components/ui/badge';
 import {MagnifyingBookmarkIllustration} from '../../components/ui/empty-state-illustrations';
 import {ReadingShelfCard} from './ReadingShelfCard';
+import {sortFinishedBooksByRecency} from '../../lib/readingRecency';
 import {getTabPanelAriaProps} from '../../lib/tablistA11y';
 import type {ShelfFilterTab} from './useReadingShelf';
 import type {
@@ -70,7 +71,7 @@ export function ReadingListsDialog({
   }, [isOpen, initialTab, initialGenre]);
 
   const filteredItems = useMemo(() => {
-    return allItems.filter(item => {
+    const matches = allItems.filter(item => {
       if (activeTab !== 'all' && item.readingStatus !== activeTab) {
         return false;
       }
@@ -88,6 +89,9 @@ export function ReadingListsDialog({
       }
       return true;
     });
+    return activeTab === 'finished'
+      ? sortFinishedBooksByRecency(matches)
+      : matches;
   }, [allItems, activeTab, selectedGenre, searchQuery]);
 
   return (

@@ -12,6 +12,7 @@ import {
   mergeBookAndDetails,
 } from '../book';
 import {safeIdSchema} from '../../../schemas/common';
+import {sortFinishedBooksByRecency} from '../../../lib/readingRecency';
 import type {RequestScopedLoaders} from '../../auth';
 import type {
   Book,
@@ -282,6 +283,9 @@ export async function getPersonalReadingShelf(
         ...(state.finishedAt !== undefined
           ? {finishedAt: state.finishedAt}
           : {}),
+        ...(state.readMarker !== undefined
+          ? {readMarker: state.readMarker}
+          : {}),
       });
     } else {
       allTracked.push({
@@ -319,6 +323,9 @@ export async function getPersonalReadingShelf(
         ...(state.finishedAt !== undefined
           ? {finishedAt: state.finishedAt}
           : {}),
+        ...(state.readMarker !== undefined
+          ? {readMarker: state.readMarker}
+          : {}),
       });
     }
   }
@@ -351,7 +358,11 @@ export async function getPersonalReadingShelf(
   const filteredItems =
     targetShelf === 'all'
       ? allTracked
-      : allTracked.filter(item => item.readingStatus === targetShelf);
+      : targetShelf === 'finished'
+        ? sortFinishedBooksByRecency(
+            allTracked.filter(item => item.readingStatus === 'finished'),
+          )
+        : allTracked.filter(item => item.readingStatus === targetShelf);
 
   return {
     items: filteredItems,

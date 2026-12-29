@@ -316,4 +316,30 @@ describe('bookExport', () => {
       clickSpy.mockRestore();
     }
   });
+
+  it('omits Date Finished in CSV and emits finishedAt: null + readMarker: "bulk" in JSON for bulk-marked reads', () => {
+    const bulkBook: Book = {
+      ...sampleBooks[0],
+      id: 'b-bulk-1',
+      readMarker: 'bulk',
+      finishedAt: '2026-12-28T12:00:00.000Z',
+    };
+
+    const csv = buildBooksCsv([bulkBook], {
+      scope: 'library',
+      libraryId: 'lib-living',
+      libraryName: 'Living Room Shelf',
+    });
+    expect(csv).not.toContain('2026-12-28');
+
+    const parsed = JSON.parse(
+      buildBooksJson([bulkBook], {
+        scope: 'library',
+        libraryId: 'lib-living',
+        libraryName: 'Living Room Shelf',
+      }),
+    ) as BooksJsonExportEnvelope;
+    expect(parsed.books[0].readingState.finishedAt).toBeNull();
+    expect(parsed.books[0].readingState.readMarker).toBe('bulk');
+  });
 });

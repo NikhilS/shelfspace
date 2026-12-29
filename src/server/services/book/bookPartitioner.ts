@@ -673,6 +673,7 @@ export function partitionCreatePayload(
   };
 
   delete rawInput.readingStatus;
+  delete rawInput.readMarker;
 
   const titleStr = (input.title as string) || '';
   const authorStr = (input.author as string) || 'Unknown Author';
@@ -886,6 +887,7 @@ export function partitionUpdatePayload(
   }
 
   delete coreUpdates.readingStatus;
+  delete coreUpdates.readMarker;
 
   const explicitMetaPatch: Partial<BookDetailsMetadata> = {};
   if (

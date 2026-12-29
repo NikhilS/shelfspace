@@ -331,4 +331,40 @@ describe('useAddBooks', () => {
     ).rejects.toThrow('Network fail');
     expect(rollbackFn).toHaveBeenCalledTimes(1);
   });
+
+  it('tags imported books with initialStatus="finished" using readMarker="bulk"', async () => {
+    const {result} = renderHook(() =>
+      useAddBooks('lib-1', {initialStatus: 'finished'}),
+    );
+
+    await act(async () => {
+      await result.current.addBooks([
+        {
+          title: 'Dune',
+          author: 'Frank Herbert',
+          isbn: '9780441172719',
+          coverUrl: '',
+          publishedDate: '1965',
+        },
+      ]);
+    });
+
+    const payload = mockBatchUpsertMutate.mock.calls[0]?.[0] as {
+      operations: Array<{data: Record<string, unknown>}>;
+    };
+    expect(payload.operations[0]?.data).toMatchObject({
+      readingStatus: 'finished',
+      readMarker: 'bulk',
+    });
+    expect(mockCommitBookUpsertDelta).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        book: expect.objectContaining({
+          readingStatus: 'finished',
+          readMarker: 'bulk',
+          finishedAt: null,
+        }) as unknown,
+      }),
+    );
+  });
 });

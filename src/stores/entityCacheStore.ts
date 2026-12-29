@@ -5,6 +5,7 @@ import type {
   Book,
   CanonicalEnrichmentType,
   Library,
+  ReadMarker,
   TrackedBookItem,
   TrackedShelfStatus,
 } from '../types';
@@ -42,6 +43,7 @@ export interface NormalizedReadingStateEntry {
   reviewedAt?: string | null;
   startedAt?: string | null;
   finishedAt?: string | null;
+  readMarker?: ReadMarker | null;
   updatedAtMs: number;
   isOptimistic?: boolean;
 }
@@ -81,6 +83,7 @@ export interface LocalReadingMutationEntry {
   reviewedAt?: string | null;
   startedAt?: string | null;
   finishedAt?: string | null;
+  readMarker?: ReadMarker | null;
   bookHint?: LocalReadingMutationBookHint;
   updatedAtMs: number;
   isOptimistic: boolean;
@@ -109,6 +112,7 @@ export interface PatchEntityReadingStateParams {
   rating?: number;
   startedAt?: string | null;
   finishedAt?: string | null;
+  readMarker?: ReadMarker | null;
   isbn?: string;
   cleanIsbn?: string;
   bookHint?: LocalReadingMutationBookHint;
@@ -355,6 +359,9 @@ export const useEntityCacheStore = create<EntityCacheState>()(
                     ...(existingState.reviewedAt !== undefined
                       ? {readStatusReviewedAt: existingState.reviewedAt}
                       : {}),
+                    ...(existingState.readMarker !== undefined
+                      ? {readMarker: existingState.readMarker}
+                      : {}),
                   }
                 : {}),
             };
@@ -386,6 +393,9 @@ export const useEntityCacheStore = create<EntityCacheState>()(
                   : {}),
                 ...(incoming.finishedAt !== undefined
                   ? {finishedAt: incoming.finishedAt}
+                  : {}),
+                ...(incoming.readMarker !== undefined
+                  ? {readMarker: incoming.readMarker}
                   : {}),
                 updatedAtMs: nowMs,
               };
@@ -571,6 +581,10 @@ export const useEntityCacheStore = create<EntityCacheState>()(
                   patch.finishedAt !== undefined
                     ? patch.finishedAt
                     : prevStateEntry?.finishedAt,
+                readMarker:
+                  patch.readMarker !== undefined
+                    ? patch.readMarker
+                    : prevStateEntry?.readMarker,
                 updatedAtMs: nowMs,
                 isOptimistic: true,
               };
@@ -596,6 +610,10 @@ export const useEntityCacheStore = create<EntityCacheState>()(
                 patch.finishedAt !== undefined
                   ? patch.finishedAt
                   : prevMutationEntry?.finishedAt,
+              readMarker:
+                patch.readMarker !== undefined
+                  ? patch.readMarker
+                  : prevMutationEntry?.readMarker,
               bookHint: prevMutationEntry?.bookHint,
               updatedAtMs: nowMs,
               isOptimistic: true,
@@ -847,6 +865,10 @@ export const useEntityCacheStore = create<EntityCacheState>()(
                 params.finishedAt !== undefined
                   ? params.finishedAt
                   : prevStateEntry?.finishedAt,
+              readMarker:
+                params.readMarker !== undefined
+                  ? params.readMarker
+                  : prevStateEntry?.readMarker,
               updatedAtMs: nowMs,
               isOptimistic: Boolean(params.isOptimistic),
             };
@@ -876,6 +898,10 @@ export const useEntityCacheStore = create<EntityCacheState>()(
               params.finishedAt !== undefined
                 ? params.finishedAt
                 : (prevMutationEntry?.finishedAt ?? prevStateEntry?.finishedAt),
+            readMarker:
+              params.readMarker !== undefined
+                ? params.readMarker
+                : (prevMutationEntry?.readMarker ?? prevStateEntry?.readMarker),
             bookHint: params.bookHint ?? prevMutationEntry?.bookHint,
             updatedAtMs: nowMs,
             isOptimistic: Boolean(params.isOptimistic),
@@ -897,6 +923,9 @@ export const useEntityCacheStore = create<EntityCacheState>()(
                 : {}),
               ...(params.finishedAt !== undefined
                 ? {finishedAt: params.finishedAt ?? undefined}
+                : {}),
+              ...(params.readMarker !== undefined
+                ? {readMarker: params.readMarker ?? undefined}
                 : {}),
             };
           }

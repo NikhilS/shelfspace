@@ -165,11 +165,16 @@ export function PersonalReadingBar({
     }
   };
 
-  const finishedDateLabel = formatReadingTimestamp(book.finishedAt);
+  const isBulkRead = book.readMarker === 'bulk';
+  const finishedDateLabel = isBulkRead
+    ? null
+    : formatReadingTimestamp(book.finishedAt);
   const startedDateLabel = formatReadingTimestamp(book.startedAt);
   const dateContextLabel =
-    currentStatus === 'finished' && finishedDateLabel
-      ? `Finished ${finishedDateLabel}`
+    currentStatus === 'finished'
+      ? finishedDateLabel
+        ? `Finished ${finishedDateLabel}`
+        : null
       : startedDateLabel
         ? `Started ${startedDateLabel}`
         : null;

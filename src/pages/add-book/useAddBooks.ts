@@ -215,6 +215,9 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
             format,
             ownershipStatus,
             ...(targetStatus !== 'unset' ? {readingStatus: targetStatus} : {}),
+            ...(targetStatus === 'finished'
+              ? {readMarker: 'bulk' as const}
+              : {}),
             ...(book.fieldSources && Object.keys(book.fieldSources).length > 0
               ? {fieldSources: book.fieldSources}
               : {}),
@@ -333,6 +336,9 @@ export function useAddBooks(libraryId?: string, options?: UseAddBooksOptions) {
             ownershipStatus:
               hydrated?.ownershipStatus ?? op.data.ownershipStatus,
             readingStatus: op.data.readingStatus ?? 'unset',
+            ...(op.data.readingStatus === 'finished'
+              ? {readMarker: 'bulk' as const, finishedAt: null}
+              : {}),
             addedAt:
               typeof hydrated?.addedAt === 'string' ? hydrated.addedAt : nowIso,
             updatedAt: nowIso,

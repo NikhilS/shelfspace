@@ -91,4 +91,38 @@ describe('PersonalReadingBar', () => {
     fireEvent.click(noteBtn);
     expect(onJumpToReview).toHaveBeenCalledTimes(1);
   });
+
+  it('shows the Finished date for manual reads and hides it for bulk-marked reads', () => {
+    const manualFinishedBook: Book = {
+      ...baseBook,
+      readingStatus: 'finished',
+      readMarker: 'manual',
+      finishedAt: '2026-09-14T12:00:00.000Z',
+    };
+    const {rerender} = render(
+      <PersonalReadingBar
+        book={manualFinishedBook}
+        updateReadingStatus={mockUpdateStatus}
+      />,
+    );
+    expect(screen.getByTestId('personal-reading-date')).toHaveTextContent(
+      /Finished/i,
+    );
+
+    const bulkFinishedBook: Book = {
+      ...baseBook,
+      readingStatus: 'finished',
+      readMarker: 'bulk',
+      finishedAt: '2026-12-28T12:00:00.000Z',
+    };
+    rerender(
+      <PersonalReadingBar
+        book={bulkFinishedBook}
+        updateReadingStatus={mockUpdateStatus}
+      />,
+    );
+    expect(
+      screen.queryByTestId('personal-reading-date'),
+    ).not.toBeInTheDocument();
+  });
 });
