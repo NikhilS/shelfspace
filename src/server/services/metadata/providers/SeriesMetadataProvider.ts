@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {computeBookSearchTokens} from '../../../../lib/duplicateDetection';
+import {computeBookSearchTokens} from '../../../../lib/catalogNormalization';
 import {
   type BonusCatalogFields,
   type EnrichableBook,

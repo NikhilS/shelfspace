@@ -3,7 +3,7 @@ import {FieldValue} from 'firebase-admin/firestore';
 import {
   computeBookDedupeKey,
   normalizeIsbnForDedupe,
-} from '../../../lib/duplicateDetection';
+} from '../../../lib/catalogNormalization';
 import {validateFirestoreWritePayload} from '../../../schemas/common';
 import {storedLibraryDocSchema} from '../../../schemas/library';
 import type {

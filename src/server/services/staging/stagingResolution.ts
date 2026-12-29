@@ -12,7 +12,12 @@ import {
   type StoredStagedBookDoc,
 } from '../../../schemas/staging';
 import type {Book} from '../../../types';
-import {assertSafeDocId, batchUpsert, getBook} from '../book';
+import {
+  assertSafeDocId,
+  batchUpsert,
+  getBook,
+  resolveEstablishedLibraryAuthorAndBio,
+} from '../book';
 import {formatFirestoreAdminError, getAdminDb} from '../firebaseAdmin';
 import {libraryMetadataCache} from '../library';
 import {stagedBookDocConverter} from './stagedBookConverter';
@@ -144,49 +149,64 @@ export async function approveStagedBooks(
       };
     }
 
-    const operations = claimResult.claimedTargets.map(
-      ({prepared: staged, promotedBookId}) => {
-        const createData: Record<string, unknown> = {
-          id: promotedBookId,
-          title: staged.title,
-          author: staged.author,
-          ...(staged.isbn ? {isbn: staged.isbn} : {}),
-          ...(staged.coverUrl ? {coverUrl: staged.coverUrl} : {}),
-          ...(staged.coverUrlRaw ? {coverUrlRaw: staged.coverUrlRaw} : {}),
-          ...(staged.spineImageUrl
-            ? {spineImageUrl: staged.spineImageUrl}
-            : {}),
-          ...(staged.pageCount ? {pageCount: staged.pageCount} : {}),
-          ...(staged.publishedDate
-            ? {publishedDate: staged.publishedDate}
-            : {}),
-          ...(staged.primaryGenre ? {primaryGenre: staged.primaryGenre} : {}),
-          ...(staged.subgenres && staged.subgenres.length > 0
-            ? {subgenres: staged.subgenres}
-            : {}),
-          ...(staged.isCustomPrimary !== undefined
-            ? {isCustomPrimary: staged.isCustomPrimary}
-            : {}),
-          ...(staged.series ? {series: staged.series} : {}),
-          ...(staged.format ? {format: staged.format} : {}),
-          ...(staged.synopsis ? {synopsis: staged.synopsis} : {}),
-          ...(staged.authorBio ? {authorBio: staged.authorBio} : {}),
-          ...(staged.geoMetadata ? {geoMetadata: staged.geoMetadata} : {}),
-          ...(staged.temporalMetadata
-            ? {temporalMetadata: staged.temporalMetadata}
-            : {}),
-          ...(staged.targetReadingStatus &&
-          staged.targetReadingStatus !== 'unset'
-            ? {readingStatus: staged.targetReadingStatus}
-            : {}),
-        };
+    const operations = await Promise.all(
+      claimResult.claimedTargets.map(
+        async ({prepared: staged, promotedBookId}) => {
+          const hasStagedBio = Boolean(
+            typeof staged.authorBio === 'string' &&
+            staged.authorBio.trim().length > 0,
+          );
+          const {canonicalAuthor, inheritedAuthorBio} =
+            await resolveEstablishedLibraryAuthorAndBio({
+              db,
+              libraryId,
+              incomingAuthor: staged.author,
+              hasIncomingAuthorBio: hasStagedBio,
+            });
+          const resolvedBio = staged.authorBio || inheritedAuthorBio;
 
-        return {
-          type: 'create' as const,
-          bookId: promotedBookId,
-          data: createData,
-        };
-      },
+          const createData: Record<string, unknown> = {
+            id: promotedBookId,
+            title: staged.title,
+            author: canonicalAuthor || staged.author,
+            ...(staged.isbn ? {isbn: staged.isbn} : {}),
+            ...(staged.coverUrl ? {coverUrl: staged.coverUrl} : {}),
+            ...(staged.coverUrlRaw ? {coverUrlRaw: staged.coverUrlRaw} : {}),
+            ...(staged.spineImageUrl
+              ? {spineImageUrl: staged.spineImageUrl}
+              : {}),
+            ...(staged.pageCount ? {pageCount: staged.pageCount} : {}),
+            ...(staged.publishedDate
+              ? {publishedDate: staged.publishedDate}
+              : {}),
+            ...(staged.primaryGenre ? {primaryGenre: staged.primaryGenre} : {}),
+            ...(staged.subgenres && staged.subgenres.length > 0
+              ? {subgenres: staged.subgenres}
+              : {}),
+            ...(staged.isCustomPrimary !== undefined
+              ? {isCustomPrimary: staged.isCustomPrimary}
+              : {}),
+            ...(staged.series ? {series: staged.series} : {}),
+            ...(staged.format ? {format: staged.format} : {}),
+            ...(staged.synopsis ? {synopsis: staged.synopsis} : {}),
+            ...(resolvedBio ? {authorBio: resolvedBio} : {}),
+            ...(staged.geoMetadata ? {geoMetadata: staged.geoMetadata} : {}),
+            ...(staged.temporalMetadata
+              ? {temporalMetadata: staged.temporalMetadata}
+              : {}),
+            ...(staged.targetReadingStatus &&
+            staged.targetReadingStatus !== 'unset'
+              ? {readingStatus: staged.targetReadingStatus}
+              : {}),
+          };
+
+          return {
+            type: 'create' as const,
+            bookId: promotedBookId,
+            data: createData,
+          };
+        },
+      ),
     );
 
     // Phase 2: Promote claimed drafts into live `/books` outside the Firestore tx

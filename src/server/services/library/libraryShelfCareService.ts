@@ -17,74 +17,15 @@ import {
 } from '../network/safeImageFetch';
 import {catalogOrchestrator} from '../catalog';
 import {geminiDecisionProvider, verifyCoverImageWithDecisions} from '../gemini';
-import {
-  bookDocConverter,
-  bookDetailsDocConverter,
-  normalizeFirestoreTimestamp,
-} from '../book';
+import {bookDocConverter, bookDetailsDocConverter} from '../book';
 import {storedBookDocSchema} from '../../../schemas/book';
-import {
-  storedAllowedDuplicateDocSchema,
-  type StoredAllowedDuplicateDoc,
-} from '../../../schemas/library';
 import type {CanonicalEnrichmentType} from '../../../schemas/enrichmentJob';
 import {
   SchemaValidationError,
-  validateFirestoreReadPayload,
   validateFirestoreWritePayload,
 } from '../../../schemas/common';
 import type {StoredBookDoc} from '../../../types';
 import {serverLogger} from '../../logging/logger';
-
-export const allowedDuplicateConverter = {
-  toFirestoreWrite(
-    libraryId: string,
-    docId: string,
-    bookIds: string[],
-  ): {bookIds: string[]; createdAt: unknown} {
-    const payload = {
-      bookIds,
-      createdAt: FieldValue.serverTimestamp(),
-    };
-    validateFirestoreWritePayload(storedAllowedDuplicateDocSchema, payload, {
-      entity: 'StoredAllowedDuplicateDoc',
-      documentPath: `/libraries/${libraryId}/allowedDuplicates/${docId}`,
-      operation: 'create',
-    });
-    return payload;
-  },
-
-  fromFirestore(
-    libraryId: string,
-    docId: string,
-    raw: Record<string, unknown>,
-  ): StoredAllowedDuplicateDoc {
-    const createdAt = normalizeFirestoreTimestamp(raw.createdAt);
-    const candidate: Record<string, unknown> = {
-      ...raw,
-      id: docId,
-    };
-    if (createdAt !== undefined) {
-      candidate.createdAt = createdAt;
-    } else {
-      delete candidate.createdAt;
-    }
-    for (const k of Object.keys(candidate)) {
-      if (candidate[k] === undefined) {
-        delete candidate[k];
-      }
-    }
-    return validateFirestoreReadPayload(
-      storedAllowedDuplicateDocSchema,
-      candidate,
-      {
-        entity: 'StoredAllowedDuplicateDoc',
-        documentPath: `/libraries/${libraryId}/allowedDuplicates/${docId}`,
-        operation: 'read',
-      },
-    );
-  },
-};
 
 function doesStoredBookHaveResettableDetail(
   book: StoredBookDoc,
@@ -700,62 +641,6 @@ export async function auditPlaceholderCovers(
       message: `Failed to audit placeholder covers: ${errMsg}`,
     });
   }
-}
-
-/**
- * Lists allowed duplicate groups.
- */
-export async function listAllowedDuplicates(
-  libraryId: string,
-): Promise<{allowedDuplicateGroups: string[][]}> {
-  try {
-    const db = getAdminDb();
-    const snap = await db
-      .collection('libraries')
-      .doc(libraryId)
-      .collection('allowedDuplicates')
-      .get();
-
-    const groups = snap.docs.map(
-      d =>
-        allowedDuplicateConverter.fromFirestore(
-          libraryId,
-          d.id || 'dup_group',
-          d.data() || {},
-        ).bookIds,
-    );
-
-    return {allowedDuplicateGroups: groups};
-  } catch (err) {
-    if (err instanceof SchemaValidationError) {
-      throw err;
-    }
-    return {allowedDuplicateGroups: []};
-  }
-}
-
-/**
- * Records a dismissed duplicate group.
- */
-export async function allowDuplicateGroup(
-  libraryId: string,
-  bookIds: string[],
-): Promise<{success: true; id: string}> {
-  const db = getAdminDb();
-  const ref = db
-    .collection('libraries')
-    .doc(libraryId)
-    .collection('allowedDuplicates')
-    .doc();
-
-  const payload = allowedDuplicateConverter.toFirestoreWrite(
-    libraryId,
-    ref.id || 'dup_group',
-    bookIds,
-  );
-  await ref.set(payload);
-
-  return {success: true, id: ref.id};
 }
 
 const ALLOWED_RASTER_MIME_TYPES = new Set([

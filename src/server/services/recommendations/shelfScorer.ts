@@ -10,6 +10,7 @@ import {
 } from './embeddingScorer';
 import {
   isCandidateDismissed,
+  normalizeRecommendationAuthorKey,
   normalizeRecommendationText,
   parseSeriesVolume,
   type ReaderTasteProfile,
@@ -51,10 +52,10 @@ export function scoreUnreadShelfCandidates(
   }
 
   const topAuthorsNorm = new Set(
-    profile.topAuthors.map(a => normalizeRecommendationText(a)),
+    profile.topAuthors.map(a => normalizeRecommendationAuthorKey(a)),
   );
   const recentAuthorsNorm = new Set(
-    profile.recentAuthors.map(a => normalizeRecommendationText(a)),
+    profile.recentAuthors.map(a => normalizeRecommendationAuthorKey(a)),
   );
   const topGenresSet = new Set(profile.topGenres.map(g => g.toLowerCase()));
   const recentGenresSet = new Set(
@@ -143,7 +144,7 @@ export function scoreUnreadShelfCandidates(
       }
     }
 
-    const authorKey = normalizeRecommendationText(book.author);
+    const authorKey = normalizeRecommendationAuthorKey(book.author);
     const isNegativeAuthor =
       Boolean(authorKey) && profile.negativeAuthorKeys.has(authorKey);
 

@@ -9,8 +9,8 @@ import * as adminModule from '../firebaseAdmin';
 import {libraryMetadataCache} from '../library/libraryMetadataCache';
 import {stageBooks, listStagedBooks, approveStagedBooks} from '../staging';
 import {addDismissedRecommendation} from '../userService';
+import {mergeBookCluster} from '../deduplication';
 import {batchUpsert} from './bookBatchUpsert';
-import {mergeDuplicates} from './bookDuplicateMerge';
 import {createBook, deleteBook} from './bookWriteService';
 
 describe('Phase 0 Firestore Concurrency & Transactional Integrity', () => {
@@ -174,7 +174,7 @@ describe('Phase 0 Firestore Concurrency & Transactional Integrity', () => {
     ).toBeUndefined();
   });
 
-  it('mergeDuplicates checks duplicate existence transactionally and reconciles ALL collaborators readingStates via collectionGroup', async () => {
+  it('mergeBookCluster checks duplicate existence transactionally and reconciles ALL collaborators readingStates via collectionGroup', async () => {
     fake.seedDoc('libraries/lib-1', {
       name: 'Shared Archive',
       ownerId: 'uid-owner',
@@ -209,7 +209,7 @@ describe('Phase 0 Firestore Concurrency & Transactional Integrity', () => {
     });
 
     // Pass both real duplicate and an already-deleted stale ID -> only existing duplicate counts!
-    const res = await mergeDuplicates('uid-owner', {
+    const res = await mergeBookCluster('uid-owner', {
       libraryId: 'lib-1',
       survivorBookId: 'b-surv',
       duplicateBookIds: ['b-dup', 'b-already-gone'],

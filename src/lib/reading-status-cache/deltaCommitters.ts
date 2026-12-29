@@ -860,7 +860,7 @@ export function removeBookFromReadingCaches(
 
 /**
  * Invalidates reading-status-dependent queries when bulk mutations (`batchUpsert`,
- * `mergeDuplicates`, or background enrichment) modify multiple books simultaneously.
+ * `resolveDuplicate`, or background enrichment) modify multiple books simultaneously.
  */
 export async function invalidateReadingStatusQueries(
   utils: ReadingStatusCacheUtils | undefined,

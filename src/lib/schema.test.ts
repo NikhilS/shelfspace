@@ -27,6 +27,7 @@ import {
   buildValidStoredBookFixture,
   buildValidStoredBookTombstoneFixture,
   buildValidStoredConstellationTopologyFixture,
+  buildValidStoredDeduplicationReportFixture,
   buildValidStoredEnrichmentJobFixture,
   buildValidStoredGeolocationFixture,
   buildValidStoredLibraryFixture,
@@ -56,8 +57,11 @@ import {readingStateConverter} from '../server/services/book/readingStateLedger'
 import {enrichmentJobConverter} from '../server/services/enrichment-job-coordinator';
 import {pickOfTheDayCacheConverter} from '../server/services/gemini/pickOfTheDayCache';
 import {geolocationCacheConverter} from '../server/services/geolocation';
+import {
+  allowedDuplicateConverter,
+  deduplicationReportConverter,
+} from '../server/services/deduplication';
 import {libraryDocConverter} from '../server/services/library/libraryCrudService';
-import {allowedDuplicateConverter} from '../server/services/library/libraryShelfCareService';
 import {recommendationCacheConverter} from '../server/services/recommendations/recommendationCache';
 import {stagedBookDocConverter} from '../server/services/staging';
 import {
@@ -597,6 +601,27 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
         ),
     },
     {
+      collection: 'deduplicationReport',
+      firestorePathPattern: '/libraries/{libraryId}/computed/duplicates',
+      snapshots: [
+        {
+          id: 'duplicates',
+          documentPath: '/libraries/lib-1/computed/duplicates',
+          data: () => ({
+            ...buildValidStoredDeduplicationReportFixture(),
+            updatedAt: fakeTimestamp,
+          }),
+        },
+      ],
+      parseWithConverter: snap =>
+        deduplicationReportConverter.fromFirestore('lib-1', snap.data()),
+      createWritePayload: () =>
+        deduplicationReportConverter.toFirestoreWrite(
+          'lib-1',
+          buildValidStoredDeduplicationReportFixture({updatedAt: fixedIso}),
+        ),
+    },
+    {
       collection: 'recommendationsCache',
       firestorePathPattern: '/users/{userId}/computed/recommendations',
       snapshots: [
@@ -645,7 +670,7 @@ describe('Firestore Collection Schema Architecture (src/lib/schema.test.ts)', ()
     const specCollections = collectionSpecs.map(s => s.collection).sort();
 
     expect(specCollections).toEqual(registeredCollections);
-    expect(registeredCollections.length).toBe(19);
+    expect(registeredCollections.length).toBe(20);
   });
 
   it('iterates through every Firestore collection snapshot and verifies converter output matches its strict Zod schema', () => {

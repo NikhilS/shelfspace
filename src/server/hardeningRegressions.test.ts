@@ -18,6 +18,7 @@ import {libraryMetadataCache} from './services/library/libraryMetadataCache';
 import type {enrichmentJobCoordinator as EnrichmentJobCoordinatorType} from './services/enrichment-job-coordinator';
 import * as libraryService from './services/library';
 import * as bookService from './services/book';
+import * as deduplicationService from './services/deduplication';
 import {deleteOwnedCoverBlobs} from './services/library/coverStorageCleanup';
 import {EmbeddingMetadataProvider} from './services/metadata/providers/EmbeddingMetadataProvider';
 import {SynopsisMetadataProvider} from './services/metadata/providers/SynopsisMetadataProvider';
@@ -249,7 +250,7 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
     }
   });
 
-  it('P1-7 & P2-9: batchUpsert deduplicates/transactionalizes deletes (no double-decrement), and mergeDuplicates stays below 500 writes', async () => {
+  it('P1-7 & P2-9: batchUpsert deduplicates/transactionalizes deletes (no double-decrement), and mergeBookCluster stays below 500 writes', async () => {
     fake.seedDoc('libraries/lib-del', {
       name: 'Delete Shelf',
       ownerId: 'u1',
@@ -284,7 +285,7 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
     expect(res1.deleted + res2.deleted).toBe(1);
     expect(fake.inspectDoc('libraries/lib-del')?.bookCount).toBe(1);
 
-    // mergeDuplicates with 80 duplicates + 200 reviews stays safely under Firestore 500-op tx limit
+    // mergeBookCluster with 80 duplicates + 200 reviews stays safely under Firestore 500-op tx limit
     fake.seedDoc('libraries/lib-merge', {
       name: 'Merge Shelf',
       ownerId: 'u1',
@@ -318,7 +319,7 @@ describe('Post-Audit Hardening Regressions (Server P1 & P2)', () => {
       }
     }
 
-    const mergeRes = await bookService.mergeDuplicates('u1', {
+    const mergeRes = await deduplicationService.mergeBookCluster('u1', {
       libraryId: 'lib-merge',
       survivorBookId: 'surv',
       duplicateBookIds: dupIds,

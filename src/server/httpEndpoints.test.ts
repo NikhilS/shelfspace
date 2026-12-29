@@ -629,4 +629,231 @@ describe('Express HTTP & SSE API endpoints', () => {
     expect(text).toContain('event: done\ndata: {"ok":true}');
     expect(streamFn).toHaveBeenCalledTimes(1);
   });
+
+  it('streams progressive Author & Book deduplication scan and batch-resolve SSE frames with role-based access enforcement', async () => {
+    const scanFn = vi.fn(
+      async (params: {
+        userId: string;
+        libraryId: string;
+        allowAiAdjudication: boolean;
+        forceRefresh?: boolean;
+        onEvent?: (evt: {type: string; payload: unknown}) => void;
+      }) => {
+        params.onEvent?.({
+          type: 'scan:stage',
+          payload: {
+            stage: 'loading_catalog',
+            percent: 15,
+            message: 'Reading shelf catalog...',
+          },
+        });
+        params.onEvent?.({
+          type: 'scan:deterministic_ready',
+          payload: {
+            percent: 65,
+            clusters: [],
+            pendingAiCount: 0,
+            scannedBooks: 42,
+            uniqueAuthors: 18,
+          },
+        });
+        params.onEvent?.({
+          type: 'scan:complete',
+          payload: {
+            percent: 100,
+            fromCache: false,
+            durationMs: 35,
+            report: {
+              version: 1,
+              algorithmVersion: 1,
+              libraryId: params.libraryId,
+              catalogFingerprint: 'fp-1',
+              summary: {
+                totalClusters: 0,
+                authorClusterCount: 0,
+                bookClusterCount: 0,
+                highConfidenceCount: 0,
+                scannedBooks: 42,
+                uniqueAuthors: 18,
+              },
+              clusters: [],
+              updatedAt: '2026-12-28T00:00:00.000Z',
+            },
+          },
+        });
+      },
+    );
+
+    const batchResolveFn = vi.fn(
+      async (params: {
+        userId: string;
+        allowAiAdjudication: boolean;
+        input: {libraryId: string; items: unknown[]};
+        onProgress?: (evt: unknown) => void;
+      }) => {
+        params.onProgress?.({
+          completedCount: 1,
+          totalCount: 1,
+          percent: 95,
+          updatedBooksSoFar: 3,
+          propagatedBiosSoFar: 1,
+          lastResolvedClusterId: 'ac-1',
+          currentLabel: 'Standardizing "P. G. Wodehouse"...',
+        });
+        return {
+          resolvedCount: 1,
+          failedClusters: [],
+          totalBooksUpdated: 3,
+          totalBiosPropagated: 1,
+          authorResolutions: [],
+          bookResolutions: [],
+          report: {
+            version: 1,
+            algorithmVersion: 1,
+            libraryId: params.input.libraryId,
+            catalogFingerprint: 'fp-2',
+            summary: {
+              totalClusters: 0,
+              authorClusterCount: 0,
+              bookClusterCount: 0,
+              highConfidenceCount: 0,
+              scannedBooks: 42,
+              uniqueAuthors: 17,
+            },
+            clusters: [],
+            updatedAt: '2026-12-28T00:01:00.000Z',
+          },
+        };
+      },
+    );
+
+    const mockModules: LoadedBackendModules = {
+      trpcMiddleware: (_req, res) => {
+        res.status(200).json({});
+      },
+      extractTokenFromHeader: (header?: string) =>
+        header?.startsWith('Bearer ') ? header.slice(7) : null,
+      verifyIdToken: vi.fn(async (token: string) => {
+        if (token === 'editor-token') {
+          return {uid: 'u-ed', email: 'editor@example.com', name: 'Editor'};
+        }
+        if (token === 'viewer-token') {
+          return {uid: 'u-vw', email: 'viewer@example.com', name: 'Viewer'};
+        }
+        return null;
+      }),
+      getAllowlistPermissions: vi.fn(async () => ({
+        isAppAllowed: true,
+        isAdmin: false,
+        hasAiPlan: true,
+      })),
+      verifyLibraryAccess: vi.fn(
+        async (
+          uid: string,
+          _email: string | undefined,
+          _libraryId: string,
+          requiredRole?: string,
+        ) => {
+          if (uid === 'u-vw' && requiredRole === 'editor') {
+            throw new Error('Forbidden');
+          }
+          return true;
+        },
+      ),
+      scanLibraryDuplicatesWithProgress:
+        scanFn as unknown as LoadedBackendModules['scanLibraryDuplicatesWithProgress'],
+      batchResolveDuplicatesWithProgress:
+        batchResolveFn as unknown as LoadedBackendModules['batchResolveDuplicatesWithProgress'],
+    };
+
+    const app = createApiApp({
+      isProd: false,
+      loadBackendModules: async () => mockModules,
+    });
+    running = await startTestServer(app);
+
+    // 1. Unauthenticated GET -> 401
+    const unauthScan = await fetch(
+      `${running.baseUrl}/api/libraries/lib_1/duplicates/stream`,
+    );
+    expect(unauthScan.status).toBe(401);
+
+    // 2. Viewer CAN read GET /duplicates/stream -> 200 SSE
+    const scanRes = await fetch(
+      `${running.baseUrl}/api/libraries/lib_1/duplicates/stream?forceRefresh=true`,
+      {
+        headers: {
+          Accept: 'text/event-stream',
+          Authorization: 'Bearer viewer-token',
+        },
+      },
+    );
+    expect(scanRes.status).toBe(200);
+    expect(scanRes.headers.get('content-type')).toContain('text/event-stream');
+    const scanBody = await scanRes.text();
+    expect(scanBody).toContain('event: scan:stage');
+    expect(scanBody).toContain('event: scan:deterministic_ready');
+    expect(scanBody).toContain('event: scan:complete');
+    expect(scanFn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'u-vw',
+        libraryId: 'lib_1',
+        forceRefresh: true,
+      }),
+    );
+
+    // 3. Viewer CANNOT mutate POST /duplicates/resolve-stream -> 403
+    const viewerResolve = await fetch(
+      `${running.baseUrl}/api/libraries/lib_1/duplicates/resolve-stream`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer viewer-token',
+        },
+        body: JSON.stringify({
+          items: [
+            {
+              clusterId: 'ac-1',
+              kind: 'author',
+              canonicalAuthor: 'P. G. Wodehouse',
+              variantAuthors: ['PG Wodehouse'],
+            },
+          ],
+        }),
+      },
+    );
+    expect(viewerResolve.status).toBe(403);
+
+    // 4. Editor CAN mutate POST /duplicates/resolve-stream -> 200 SSE progress + complete
+    const editorResolve = await fetch(
+      `${running.baseUrl}/api/libraries/lib_1/duplicates/resolve-stream`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+          Authorization: 'Bearer editor-token',
+        },
+        body: JSON.stringify({
+          items: [
+            {
+              clusterId: 'ac-1',
+              kind: 'author',
+              canonicalAuthor: 'P. G. Wodehouse',
+              variantAuthors: ['PG Wodehouse'],
+            },
+          ],
+        }),
+      },
+    );
+    expect(editorResolve.status).toBe(200);
+    expect(editorResolve.headers.get('content-type')).toContain(
+      'text/event-stream',
+    );
+    const resolveText = await editorResolve.text();
+    expect(resolveText).toContain('event: resolve:progress');
+    expect(resolveText).toContain('event: resolve:complete');
+    expect(batchResolveFn).toHaveBeenCalledTimes(1);
+  });
 });

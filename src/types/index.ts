@@ -233,6 +233,7 @@ export interface Book extends Omit<
   temporalMetadata?: BookTemporalMetadata;
   enrichmentStatus?: BookEnrichmentStatus;
   bookDetailsMetadata?: BookDetailsMetadata;
+  authorKey?: string;
   cleanIsbn?: string;
   dedupeKey?: string;
   searchTokens?: string[];

@@ -1,5 +1,12 @@
 import {z} from 'zod';
 import {
+  batchResolveDuplicatesInputSchema,
+  dismissDuplicateInputSchema,
+  getDuplicatesInputSchema,
+  resolveDuplicateInputSchema,
+  undoDismissDuplicateInputSchema,
+} from '../../../schemas/deduplication';
+import {
   libraryHeroConfigSchema,
   libraryListSchema,
   libraryRenderHeroSchema,
@@ -8,15 +15,20 @@ import {
 } from '../../../schemas/library';
 import {safeEmailSchema, safeIdSchema} from '../../../schemas/common';
 import {
+  batchResolveDuplicatesWithProgress,
+  dismissDuplicateCluster,
+  getLibraryDuplicates,
+  resolveDuplicateCluster,
+  undoDismissDuplicateCluster,
+} from '../../services/deduplication';
+import {
   acceptLibraryInvite,
-  allowDuplicateGroup,
   createLibrary,
   deleteLibrary,
   getCollaboratorStatuses,
   getLibrary,
   getUserLibraries,
   leaveLibrary,
-  listAllowedDuplicates,
   listKnownCollaborators,
   removeCollaborator,
   renderLibraryHero,
@@ -202,21 +214,71 @@ export const libraryRouter = router({
       );
     }),
 
-  listAllowedDuplicates: libraryProcedure('viewer')
-    .input(z.object({libraryId: safeIdSchema}))
-    .query(async ({input}) => {
-      return await listAllowedDuplicates(input.libraryId);
+  getDuplicates: libraryProcedure('viewer')
+    .input(getDuplicatesInputSchema)
+    .query(async ({ctx, input}) => {
+      const allowAiAdjudication = Boolean(
+        ctx.isAdmin || ctx.hasAiPlan === true,
+      );
+      return await getLibraryDuplicates({
+        userId: ctx.user.uid,
+        libraryId: input.libraryId,
+        allowAiAdjudication,
+        forceRefresh: input.forceRefresh,
+      });
     }),
 
-  allowDuplicateGroup: libraryProcedure('editor')
-    .input(
-      z.object({
-        libraryId: safeIdSchema,
-        bookIds: z.array(safeIdSchema).min(2).max(100),
-      }),
-    )
-    .mutation(async ({input}) => {
-      return await allowDuplicateGroup(input.libraryId, input.bookIds);
+  resolveDuplicate: libraryProcedure('editor')
+    .input(resolveDuplicateInputSchema)
+    .mutation(async ({ctx, input}) => {
+      const allowAiAdjudication = Boolean(
+        ctx.isAdmin || ctx.hasAiPlan === true,
+      );
+      return await resolveDuplicateCluster({
+        userId: ctx.user.uid,
+        allowAiAdjudication,
+        input,
+      });
+    }),
+
+  batchResolveDuplicates: libraryProcedure('editor')
+    .input(batchResolveDuplicatesInputSchema)
+    .mutation(async ({ctx, input}) => {
+      const allowAiAdjudication = Boolean(
+        ctx.isAdmin || ctx.hasAiPlan === true,
+      );
+      return await batchResolveDuplicatesWithProgress({
+        userId: ctx.user.uid,
+        allowAiAdjudication,
+        input,
+      });
+    }),
+
+  dismissDuplicate: libraryProcedure('editor')
+    .input(dismissDuplicateInputSchema)
+    .mutation(async ({ctx, input}) => {
+      const allowAiAdjudication = Boolean(
+        ctx.isAdmin || ctx.hasAiPlan === true,
+      );
+      return await dismissDuplicateCluster({
+        userId: ctx.user.uid,
+        allowAiAdjudication,
+        input,
+      });
+    }),
+
+  undoDismissDuplicate: libraryProcedure('editor')
+    .input(undoDismissDuplicateInputSchema)
+    .mutation(async ({ctx, input}) => {
+      const allowAiAdjudication = Boolean(
+        ctx.isAdmin || ctx.hasAiPlan === true,
+      );
+      return await undoDismissDuplicateCluster({
+        userId: ctx.user.uid,
+        allowAiAdjudication,
+        libraryId: input.libraryId,
+        allowedId: input.allowedId,
+      });
     }),
 
   resetMetadata: libraryProcedure('editor')

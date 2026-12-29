@@ -6,6 +6,11 @@ import {
   useParams,
 } from 'react-router-dom';
 import {type Book} from '../types';
+import {
+  computeAuthorCanonicalKey,
+  foldAuthorOrthography,
+  scoreAuthorSpellingQuality,
+} from '../lib/authorNormalization';
 import {getFirestoreTime} from '../lib/utils';
 import {CANONICAL_PRIMARY_GENRES} from '../constants/taxonomy';
 
@@ -15,6 +20,8 @@ interface IndexedBookEntry {
   book: Book;
   titleLower: string;
   authorLower: string;
+  authorFoldedLower: string;
+  authorKey: string;
   primaryGenreLower: string;
   subgenresLower: string[];
   isbnLower: string;
@@ -109,6 +116,10 @@ export function useBookFilters(books: Book[]) {
         book,
         titleLower: book.title ? book.title.toLowerCase() : '',
         authorLower: book.author ? book.author.toLowerCase() : '',
+        authorFoldedLower: book.author
+          ? foldAuthorOrthography(book.author).toLowerCase()
+          : '',
+        authorKey: computeAuthorCanonicalKey(book.author),
         primaryGenreLower: book.primaryGenre
           ? book.primaryGenre.trim().toLowerCase()
           : '',
@@ -173,17 +184,53 @@ export function useBookFilters(books: Book[]) {
   }, [indexedBooks, filterGenre]);
 
   const availableAuthors = useMemo(() => {
-    const authors = new Set<string>();
+    const byKey = new Map<string, Map<string, number>>();
+    const fallbackRaw = new Set<string>();
+
     for (let i = 0; i < books.length; i++) {
-      if (books[i].author) {
-        authors.add(books[i].author);
+      const raw = books[i].author?.trim();
+      if (!raw) {
+        continue;
+      }
+      const key = computeAuthorCanonicalKey(raw);
+      if (!key) {
+        fallbackRaw.add(raw);
+        continue;
+      }
+      let counts = byKey.get(key);
+      if (!counts) {
+        counts = new Map();
+        byKey.set(key, counts);
+      }
+      counts.set(raw, (counts.get(raw) ?? 0) + 1);
+    }
+
+    const displayAuthors = new Set<string>(fallbackRaw);
+    for (const counts of byKey.values()) {
+      let bestName = '';
+      let bestScore = -Infinity;
+      for (const [name, count] of counts.entries()) {
+        const score = scoreAuthorSpellingQuality(name, count);
+        if (score > bestScore) {
+          bestScore = score;
+          bestName = name;
+        }
+      }
+      if (bestName) {
+        displayAuthors.add(bestName);
       }
     }
-    return Array.from(authors).sort();
+    return Array.from(displayAuthors).sort();
   }, [books]);
 
   const filteredIndexedBooks = useMemo(() => {
     const effectiveQuery = deferredSearchQuery.trim().toLowerCase();
+    const foldedQuery = effectiveQuery
+      ? foldAuthorOrthography(effectiveQuery).toLowerCase()
+      : '';
+    const filterAuthorKey = filterAuthor
+      ? computeAuthorCanonicalKey(filterAuthor)
+      : '';
     const normalizedGenre = filterGenre ? filterGenre.trim().toLowerCase() : '';
     const isOtherGenre = normalizedGenre === 'other';
     const normalizedSubgenre = filterSubgenre
@@ -195,7 +242,10 @@ export function useBookFilters(books: Book[]) {
     return indexedBooks.filter(entry => {
       if (effectiveQuery) {
         const titleMatch = entry.titleLower.includes(effectiveQuery);
-        const authorMatch = entry.authorLower.includes(effectiveQuery);
+        const authorMatch =
+          entry.authorLower.includes(effectiveQuery) ||
+          (foldedQuery.length > 0 &&
+            entry.authorFoldedLower.includes(foldedQuery));
         const isbnMatch =
           entry.isbnLower.length > 0 &&
           entry.isbnLower.includes(effectiveQuery);
@@ -228,8 +278,13 @@ export function useBookFilters(books: Book[]) {
         }
       }
 
-      if (filterAuthor && entry.book.author !== filterAuthor) {
-        return false;
+      if (filterAuthor) {
+        const matchesAuthor = filterAuthorKey
+          ? entry.authorKey === filterAuthorKey
+          : entry.book.author === filterAuthor;
+        if (!matchesAuthor) {
+          return false;
+        }
       }
 
       if (minYearNum !== null && !Number.isNaN(minYearNum)) {

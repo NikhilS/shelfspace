@@ -5,7 +5,7 @@ import {
   normalizeAuthorForDedupe,
   normalizeIsbnForDedupe,
   normalizeTitleForDedupe,
-} from '../../../lib/duplicateDetection';
+} from '../../../lib/catalogNormalization';
 import type {BookDetails, StoredBookDoc} from '../../../schemas/book';
 import {isSafeImageOrHttpUrl} from '../../../schemas/common';
 import type {

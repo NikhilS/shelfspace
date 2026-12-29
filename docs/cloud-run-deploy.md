@@ -81,7 +81,7 @@ Configure startup/liveness probes:
 2. **Domain Allowlists:**
    - Firebase Authentication → Authorized Domains: add the Cloud Run / custom domain alongside `nikhils-mac-mini.tailabd1c3.ts.net` and `localhost`.
 3. **Firestore Enterprise Indexes, PITR & Native TTL Policies:**
-   - Deploy `firestore.indexes.json` (**25 explicit Firestore Enterprise Edition indexes** using `SPARSE_ANY` sparse density on optional fields + **5 native TTL field overrides**) to database `ai-studio-6fef0e30-0700-498b-b173-2d35028684f8`.
+   - Deploy `firestore.indexes.json` (**26 explicit Firestore Enterprise Edition indexes** using `SPARSE_ANY` sparse density on optional fields + **5 native TTL field overrides**) to database `ai-studio-6fef0e30-0700-498b-b173-2d35028684f8`.
    - Enable Point-in-Time Recovery (PITR) and scheduled daily backups on the Firestore database.
    - Verify Firestore TTL policies on the `expiresAt` Timestamp field for collection groups:
      `oauthTokens`, `oauthAuthCodes`, `tombstones`, `jobs`, and `rateLimits`.

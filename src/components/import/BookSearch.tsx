@@ -20,7 +20,7 @@ import {
   findExistingBookMatch,
   normalizeBookDetails,
 } from '../../lib/utils';
-import {normalizeIsbnForDedupe} from '../../lib/duplicateDetection';
+import {normalizeIsbnForDedupe} from '../../lib/catalogNormalization';
 import {Button} from '../ui/button';
 import {SearchInput} from '../ui/search-input';
 import {Badge} from '../ui/badge';

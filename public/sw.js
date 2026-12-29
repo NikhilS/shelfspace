@@ -1,5 +1,5 @@
 /* global self, caches, fetch, URL, Response */
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const APP_SHELL_CACHE = `bookish-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `bookish-static-${CACHE_VERSION}`;
 // Pin font and cover caches independently of build digest so deploys never wipe

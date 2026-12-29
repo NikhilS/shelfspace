@@ -1,4 +1,5 @@
 import {WORLD_COUNTRIES} from '../../../../constants/geo';
+import {computeAuthorCanonicalKey} from '../../../../lib/authorNormalization';
 import {createSeededRng} from '../../../../lib/clustering';
 import type {HeroComposition} from '../../../../schemas/library';
 import {
@@ -465,7 +466,11 @@ export function sampleRepresentativeCandidates(
   const picksByGenre = new Map<string, HeroCandidate[]>();
 
   function passesVariety(candidate: HeroCandidate): boolean {
-    if (candidate.author && usedAuthors.has(candidate.author.toLowerCase())) {
+    const authorVarietyKey = candidate.author
+      ? computeAuthorCanonicalKey(candidate.author) ||
+        candidate.author.toLowerCase()
+      : '';
+    if (authorVarietyKey && usedAuthors.has(authorVarietyKey)) {
       return false;
     }
     if (candidate.series && usedSeries.has(candidate.series.toLowerCase())) {
@@ -476,8 +481,12 @@ export function sampleRepresentativeCandidates(
 
   function recordPick(candidate: HeroCandidate): void {
     pickedIds.add(candidate.bookId);
-    if (candidate.author) {
-      usedAuthors.add(candidate.author.toLowerCase());
+    const authorVarietyKey = candidate.author
+      ? computeAuthorCanonicalKey(candidate.author) ||
+        candidate.author.toLowerCase()
+      : '';
+    if (authorVarietyKey) {
+      usedAuthors.add(authorVarietyKey);
     }
     if (candidate.series) {
       usedSeries.add(candidate.series.toLowerCase());

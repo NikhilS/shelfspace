@@ -11,6 +11,7 @@ import {
 import {ArchivalCoverImage} from '../../components/book/ArchivalCoverImage';
 import {Button} from '../../components/ui/button';
 import {LazyMarkdown} from '../../components/ui/lazy-markdown';
+import {computeAuthorCanonicalKey} from '../../lib/authorNormalization';
 import {toTitleCase} from '../../lib/utils';
 import type {Book} from '../../types';
 import {ExpandableProse} from './ExpandableProse';
@@ -76,7 +77,9 @@ export function AuthorSpreadSection({
         };
       }
 
-      const authorNorm = hasNamedAuthor ? normalizeLookup(book.author) : '';
+      const authorNorm = hasNamedAuthor
+        ? computeAuthorCanonicalKey(book.author) || normalizeLookup(book.author)
+        : '';
       const seriesRaw =
         book.series && book.series !== 'Standalone'
           ? String(book.series).trim()
@@ -107,7 +110,11 @@ export function AuthorSpreadSection({
           seriesMatches.push(candidate);
           continue;
         }
-        if (authorNorm && normalizeLookup(candidate.author) === authorNorm) {
+        if (
+          authorNorm &&
+          (computeAuthorCanonicalKey(candidate.author) ||
+            normalizeLookup(candidate.author)) === authorNorm
+        ) {
           authorMatches.push(candidate);
         }
       }

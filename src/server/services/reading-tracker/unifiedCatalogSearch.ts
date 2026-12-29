@@ -8,7 +8,7 @@ import {
   resolveReadingStateFromMap,
 } from '../book';
 import {catalogOrchestrator} from '../catalog';
-import {extractPrimarySearchToken} from '../../../lib/duplicateDetection';
+import {extractPrimarySearchToken} from '../../../lib/catalogNormalization';
 import type {
   BookDetails,
   UnifiedExternalSearchMatch,

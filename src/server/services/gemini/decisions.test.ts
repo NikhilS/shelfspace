@@ -22,7 +22,7 @@ import * as geolocationMod from '../geolocation';
 import * as clientMod from './client';
 import {verifyCoverImageWithDecisions} from './covers';
 import {
-  adjudicateDuplicateGroups,
+  adjudicateDeduplicationClusters,
   classifyBooks,
   extractBookSeriesBatch,
   extractBookTemporalMetadataBatch,
@@ -654,20 +654,30 @@ describe('Gemini Decisions API (gemini-decision-2) parity & invariant suite', ()
       expect(reranked[0].matchTag).toBe('On Your Shelf · Rich Worldbuilding');
     });
 
-    it('6. adjudicateDuplicateGroups rejects sequel false positives and selects the richest edition as preferredSurvivorId', async () => {
+    it('6. adjudicateDeduplicationClusters calibrates both Author clusters and Book duplicate clusters via Gemini Decisions', async () => {
       vi.spyOn(
         clientMod.geminiDecisionProvider,
         'decide',
       ).mockResolvedValueOnce({
-        g0_same_work: {type: 'noul', noul: 0.06},
-        g0_survivor: {
+        c0_same: {type: 'noul', noul: 0.97},
+        c0_winner: {
+          type: 'choice',
+          choice: 'Fyodor Dostoevsky',
+          confidence: 0.95,
+          probabilities: {
+            'Fyodor Dostoevsky': 0.95,
+            'Fyodor Dostoyevsky': 0.05,
+          },
+        },
+        c1_same: {type: 'noul', noul: 0.06},
+        c1_winner: {
           type: 'choice',
           choice: 'vol-1',
           confidence: 0.6,
           probabilities: {'vol-1': 0.6, 'vol-2': 0.4},
         },
-        g1_same_work: {type: 'noul', noul: 0.95},
-        g1_survivor: {
+        c2_same: {type: 'noul', noul: 0.95},
+        c2_winner: {
           type: 'choice',
           choice: 'rich-ed',
           confidence: 0.94,
@@ -675,16 +685,34 @@ describe('Gemini Decisions API (gemini-decision-2) parity & invariant suite', ()
         },
       });
 
-      const verdicts = await adjudicateDuplicateGroups([
+      const verdicts = await adjudicateDeduplicationClusters([
         {
-          groupKey: 'sequels',
+          clusterSignature: 'author:dostoevsky',
+          kind: 'author',
+          variants: [
+            {
+              rawName: 'Fyodor Dostoevsky',
+              bookCount: 4,
+              sampleTitles: ['Crime and Punishment', 'The Idiot'],
+            },
+            {
+              rawName: 'Fyodor Dostoyevsky',
+              bookCount: 1,
+              sampleTitles: ['The Brothers Karamazov'],
+            },
+          ],
+        },
+        {
+          clusterSignature: 'book:sequels',
+          kind: 'book',
           books: [
             {id: 'vol-1', title: 'Kill Bill Vol. 1', author: 'Q. Author'},
             {id: 'vol-2', title: 'Kill Bill Vol. 2', author: 'Q. Author'},
           ],
         },
         {
-          groupKey: 'true_dupes',
+          clusterSignature: 'book:true_dupes',
+          kind: 'book',
           books: [
             {
               id: 'stub-ed',
@@ -706,16 +734,22 @@ describe('Gemini Decisions API (gemini-decision-2) parity & invariant suite', ()
 
       expect(verdicts).toEqual([
         {
-          groupKey: 'sequels',
-          isDuplicate: false,
-          calibratedConfidence: 6,
-          preferredSurvivorId: 'vol-1',
+          clusterSignature: 'author:dostoevsky',
+          isDuplicate: true,
+          calibratedConfidence: 97,
+          preferredWinner: 'Fyodor Dostoevsky',
         },
         {
-          groupKey: 'true_dupes',
+          clusterSignature: 'book:sequels',
+          isDuplicate: false,
+          calibratedConfidence: 6,
+          preferredWinner: 'vol-1',
+        },
+        {
+          clusterSignature: 'book:true_dupes',
           isDuplicate: true,
           calibratedConfidence: 95,
-          preferredSurvivorId: 'rich-ed',
+          preferredWinner: 'rich-ed',
         },
       ]);
     });

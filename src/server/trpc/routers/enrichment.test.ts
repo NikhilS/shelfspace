@@ -5,10 +5,6 @@ import {enrichmentJobCoordinator} from '../../services/enrichment-job-coordinato
 import {assertLibraryAccess} from '../../auth/permissions';
 import type {SecurityContext} from '../../auth/types';
 import {SUPERADMIN_EMAIL} from '../../auth/superAdmin';
-import {
-  adjudicateDuplicateGroups,
-  geminiDecisionProvider,
-} from '../../services/gemini';
 import {auditPlaceholderCovers} from '../../services/library';
 
 vi.mock('../../services/enrichment-job-coordinator', () => ({
@@ -17,13 +13,6 @@ vi.mock('../../services/enrichment-job-coordinator', () => ({
     startJob: vi.fn(),
     cancelJob: vi.fn(),
     getJobStatus: vi.fn(),
-  },
-}));
-
-vi.mock('../../services/gemini', () => ({
-  adjudicateDuplicateGroups: vi.fn(),
-  geminiDecisionProvider: {
-    isAvailable: vi.fn(() => true),
   },
 }));
 
@@ -214,83 +203,8 @@ describe('enrichmentRouter', () => {
     );
   });
 
-  it('adjudicates fuzzy duplicate groups via Gemini Decisions for AI-enabled users and falls back cleanly without AI plan', async () => {
-    vi.mocked(assertLibraryAccess).mockResolvedValue({
-      role: 'viewer',
-      userId: 'user-123',
-    });
-    vi.mocked(geminiDecisionProvider.isAvailable).mockReturnValue(true);
-    vi.mocked(adjudicateDuplicateGroups).mockResolvedValueOnce([
-      {
-        groupKey: 'fuzzy_0',
-        isDuplicate: false,
-        calibratedConfidence: 8,
-        preferredSurvivorId: 'b1',
-      },
-    ]);
-
+  it('audits placeholder covers with editor access and passes enableVisualAudit flag', async () => {
     const caller = enrichmentRouter.createCaller(mockCtx);
-    const aiRes = await caller.adjudicateDuplicates({
-      libraryId: 'lib-1',
-      groups: [
-        {
-          groupKey: 'fuzzy_0',
-          books: [
-            {id: 'b1', title: 'Dune: Book One', author: 'Frank Herbert'},
-            {
-              id: 'b2',
-              title: 'Dune Messiah: Book Two',
-              author: 'Frank Herbert',
-            },
-          ],
-        },
-      ],
-    });
-    expect(adjudicateDuplicateGroups).toHaveBeenCalledTimes(1);
-    expect(aiRes.results).toEqual([
-      {
-        groupKey: 'fuzzy_0',
-        isDuplicate: false,
-        calibratedConfidence: 8,
-        preferredSurvivorId: 'b1',
-      },
-    ]);
-
-    const nonAiCtx: SecurityContext = {
-      req: {} as SecurityContext['req'],
-      res: {} as SecurityContext['res'],
-      user: {
-        uid: 'user-standard',
-        email: 'reader@example.com',
-      },
-      isAppAllowed: true,
-      isAdmin: false,
-      hasAiPlan: false,
-    };
-
-    const nonAiCaller = enrichmentRouter.createCaller(nonAiCtx);
-    const fallbackRes = await nonAiCaller.adjudicateDuplicates({
-      libraryId: 'lib-1',
-      groups: [
-        {
-          groupKey: 'fuzzy_1',
-          books: [
-            {id: 'b3', title: 'Neuromancer', author: 'William Gibson'},
-            {id: 'b4', title: 'Neuromancer (Ace)', author: 'William Gibson'},
-          ],
-        },
-      ],
-    });
-    expect(adjudicateDuplicateGroups).toHaveBeenCalledTimes(1);
-    expect(fallbackRes.results).toEqual([
-      {
-        groupKey: 'fuzzy_1',
-        isDuplicate: true,
-        calibratedConfidence: 88,
-        preferredSurvivorId: 'b3',
-      },
-    ]);
-
     vi.mocked(assertLibraryAccess).mockResolvedValueOnce({
       role: 'editor',
       userId: 'user-123',

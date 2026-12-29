@@ -16,8 +16,10 @@ import {
   type Firestore,
 } from 'firebase-admin/firestore';
 import * as adminModule from '../services/firebaseAdmin';
+import {createBook} from '../services/book';
 import {listBooks, syncChanges} from '../services/book/bookReadService';
 import {bookTombstoneConverter} from '../services/book/bookTombstoneLedger';
+import {mergeAuthorCluster} from '../services/deduplication';
 import {libraryMetadataCache} from '../services/library/libraryMetadataCache';
 import {enrichmentJobConverter} from '../services/enrichment-job-coordinator/jobStore';
 import {
@@ -584,6 +586,99 @@ describe.runIf(HAS_EMULATOR)(
       expect(allIds.size).toBe(550);
       expect(allIds.has('tie_0501')).toBe(true);
       expect(allIds.has('tie_0550')).toBe(true);
+    });
+
+    it('executes (authorKey ASC, addedAt DESC) composite index queries for listBooks(filters.author), mergeAuthorCluster, and write-time preventative author canonicalization', async () => {
+      const libId = `${runNamespace}_author_idx`;
+      const libRef = db.collection('libraries').doc(libId);
+      await libRef.set({
+        name: 'Emulator Author Index Shelf',
+        ownerId: 'u-emu',
+        access: {'emu@example.com': 'owner'},
+        collaboratorEmails: ['emu@example.com'],
+        bookCount: 3,
+      });
+
+      const booksCol = libRef.collection('books');
+      await Promise.all([
+        booksCol.doc('w1').set({
+          id: 'w1',
+          title: 'Right Ho, Jeeves',
+          author: 'PG Wodehouse',
+          authorKey: 'p g wodehouse',
+          dedupeKey: 'right ho jeeves::p g wodehouse',
+          addedAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: Timestamp.fromMillis(1_700_000_001_000),
+        }),
+        booksCol.doc('w2').set({
+          id: 'w2',
+          title: 'The Code of the Woosters',
+          author: 'P. G. Wodehouse',
+          authorKey: 'p g wodehouse',
+          dedupeKey: 'the code of the woosters::p g wodehouse',
+          bookDetailsMetadata: {hasAuthorBio: true},
+          enrichmentStatus: {authorBio: 'completed'},
+          addedAt: '2026-02-01T00:00:00.000Z',
+          updatedAt: Timestamp.fromMillis(1_700_000_002_000),
+        }),
+        booksCol.doc('other').set({
+          id: 'other',
+          title: 'Solaris',
+          author: 'Stanisław Lem',
+          authorKey: 'stanislaw lem',
+          dedupeKey: 'solaris::stanislaw lem',
+          addedAt: '2026-03-01T00:00:00.000Z',
+          updatedAt: Timestamp.fromMillis(1_700_000_003_000),
+        }),
+        libRef.collection('bookDetails').doc('w2').set({
+          authorBio: 'P. G. Wodehouse was an English comic novelist.',
+        }),
+      ]);
+
+      // 1. Native `(authorKey ASC, addedAt DESC)` listBooks filter matches variant input "Wodehouse, P.G."
+      const authorPage1 = await listBooks('u-emu', libId, {
+        filters: {author: 'Wodehouse, P.G.'},
+        limit: 1,
+      });
+      expect(authorPage1.books.map(b => b.id)).toEqual(['w2']);
+      expect(authorPage1.nextCursor).toBe('w2');
+
+      const authorPage2 = await listBooks('u-emu', libId, {
+        filters: {author: 'Wodehouse, P.G.'},
+        limit: 2,
+        cursor: authorPage1.nextCursor,
+      });
+      expect(authorPage2.books.map(b => b.id)).toEqual(['w1']);
+      expect(authorPage2.nextCursor).toBeUndefined();
+
+      // 2. Bulk `where('authorKey', 'in', [...]).orderBy('addedAt', 'desc')` inside mergeAuthorCluster
+      const mergeRes = await mergeAuthorCluster('u-emu', {
+        libraryId: libId,
+        canonicalAuthor: 'P. G. Wodehouse',
+        variantAuthors: ['PG Wodehouse'],
+      });
+      expect(mergeRes.updatedBookIds).toContain('w1');
+      expect(mergeRes.propagatedAuthorBioCount).toBe(1);
+      expect((await booksCol.doc('w1').get()).data()?.author).toBe(
+        'P. G. Wodehouse',
+      );
+      expect(
+        (await libRef.collection('bookDetails').doc('w1').get()).data()
+          ?.authorBio,
+      ).toContain('English comic novelist');
+
+      // 3. Preventative write-time author canonicalization & sibling bio inheritance on real Firestore Emulator
+      const created = await createBook('u-emu', {
+        libraryId: libId,
+        title: 'Joy in the Morning',
+        author: 'PG Wodehouse',
+        format: 'physical',
+      });
+      expect(created.book?.author).toBe('P. G. Wodehouse');
+      expect(
+        (await libRef.collection('bookDetails').doc(created.id).get()).data()
+          ?.authorBio,
+      ).toContain('English comic novelist');
     });
   },
 );

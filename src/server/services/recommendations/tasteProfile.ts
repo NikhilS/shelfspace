@@ -1,3 +1,7 @@
+import {
+  computeAuthorCanonicalKey,
+  scoreAuthorSpellingQuality,
+} from '../../../lib/authorNormalization';
 import type {DismissedRecommendationEntry} from '../../../schemas/user';
 import type {
   ReadingShelfSummary,
@@ -57,6 +61,12 @@ export function normalizeRecommendationText(value?: string | null): string {
     .trim();
 }
 
+export function normalizeRecommendationAuthorKey(
+  value?: string | null,
+): string {
+  return computeAuthorCanonicalKey(value) || normalizeRecommendationText(value);
+}
+
 export function normalizeRecommendationIsbn(value?: string | null): string {
   return (value || '').replace(/[^0-9Xx]/g, '').toUpperCase();
 }
@@ -66,7 +76,7 @@ export function computeDismissedRecommendationKey(
   author?: string,
 ): string {
   const tKey = normalizeRecommendationText(title);
-  const aKey = normalizeRecommendationText(author);
+  const aKey = normalizeRecommendationAuthorKey(author);
   return aKey ? `${tKey}::${aKey}` : tKey;
 }
 
@@ -230,7 +240,7 @@ export function isCandidateExcluded(
   if (profile.excludedTitleKeys.has(tKey)) {
     return true;
   }
-  const aKey = normalizeRecommendationText(author);
+  const aKey = normalizeRecommendationAuthorKey(author);
   if (aKey && profile.excludedTitleAuthorKeys.has(`${tKey}::${aKey}`)) {
     return true;
   }
@@ -254,7 +264,7 @@ export function isCandidateDismissed(
   if (profile.dismissedTitleKeys.has(tKey)) {
     return true;
   }
-  const aKey = normalizeRecommendationText(author);
+  const aKey = normalizeRecommendationAuthorKey(author);
   if (aKey && profile.dismissedTitleAuthorKeys.has(`${tKey}::${aKey}`)) {
     return true;
   }
@@ -308,7 +318,7 @@ export function buildReaderTasteProfile(
     isbn?: string,
   ) => {
     const tKey = normalizeRecommendationText(title);
-    const aKey = normalizeRecommendationText(author);
+    const aKey = normalizeRecommendationAuthorKey(author);
     if (tKey) {
       excludedTitleKeys.add(tKey);
       if (title && excludedTitlesDisplay.length < 300) {
@@ -328,7 +338,7 @@ export function buildReaderTasteProfile(
     const parts = dismissed.key.split('::');
     const titlePart = normalizeRecommendationText(dismissed.title || parts[0]);
     const authorPart =
-      parts.length > 1 ? normalizeRecommendationText(parts[1]) : '';
+      parts.length > 1 ? normalizeRecommendationAuthorKey(parts[1]) : '';
     if (titlePart) {
       if (authorPart) {
         dismissedTitleAuthorKeys.add(`${titlePart}::${authorPart}`);
@@ -396,7 +406,7 @@ export function buildReaderTasteProfile(
       });
 
       const negWeight = item.readingStatus === 'abandoned' ? 1.5 : 1.0;
-      const negAuthorKey = normalizeRecommendationText(item.author);
+      const negAuthorKey = normalizeRecommendationAuthorKey(item.author);
       if (negAuthorKey) {
         negativeAuthorKeys.add(negAuthorKey);
       }
@@ -501,21 +511,28 @@ export function buildReaderTasteProfile(
         }
       }
 
-      const authorNorm = normalizeRecommendationText(item.author);
+      const authorNorm = normalizeRecommendationAuthorKey(item.author);
       if (
         authorNorm &&
         authorNorm !== 'unknown author' &&
         (item.readingStatus === 'finished' || item.readingStatus === 'reading')
       ) {
+        const candidateDisplay = item.author.trim();
         const existing = authorWeights.get(authorNorm);
+        const preferredDisplay =
+          existing?.display &&
+          scoreAuthorSpellingQuality(existing.display) >=
+            scoreAuthorSpellingQuality(candidateDisplay)
+            ? existing.display
+            : candidateDisplay;
         authorWeights.set(authorNorm, {
-          display: existing?.display || item.author.trim(),
+          display: preferredDisplay,
           score: (existing?.score ?? 0) + weightedScore,
         });
         if (recency.isRecentMomentum) {
           const existingRecent = recentAuthorWeights.get(authorNorm);
           recentAuthorWeights.set(authorNorm, {
-            display: existingRecent?.display || item.author.trim(),
+            display: preferredDisplay,
             score: (existingRecent?.score ?? 0) + weightedScore,
           });
         }

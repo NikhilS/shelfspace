@@ -69,7 +69,7 @@ flowchart TB
 ### Core Engineering Invariants
 
 - **Strict Client–Server–Worker Isolation:** Four `tsconfig` boundaries ([`tsconfig.app.json`](./tsconfig.app.json), [`tsconfig.server.json`](./tsconfig.server.json), [`tsconfig.worker.json`](./tsconfig.worker.json), [`tsconfig.json`](./tsconfig.json)) plus ESLint import rules enforce zero server/Admin imports in browser code and zero DOM usage in server or worker code.
-- **100% Typed Firestore Converters:** All 19 registered domain schemas (`STORED_DOCUMENT_SCHEMAS`, plus `/rateLimits` distributed counters) read and write through Zod-validated converters (`fromFirestore` / `toFirestoreWrite`) with native Firestore `expiresAt` TTL fields on ephemeral collection groups (`jobs`, `tombstones`, `oauthAuthCodes`, `oauthTokens`, `rateLimits`).
+- **100% Typed Firestore Converters:** All 20 registered domain schemas (`STORED_DOCUMENT_SCHEMAS`, plus `/rateLimits` distributed counters) read and write through Zod-validated converters (`fromFirestore` / `toFirestoreWrite`) with native Firestore `expiresAt` TTL fields on ephemeral collection groups (`jobs`, `tombstones`, `oauthAuthCodes`, `oauthTokens`, `rateLimits`).
 - **Read-Only Route Mounts:** Visualizers and detail pages never mutate on mount; missing metadata renders a two-state action banner that requires explicit user confirmation before launching durable background enrichment jobs.
 - **Google TypeScript Style Guide (`gts`):** Pure relative imports (zero `@/*` aliases), explicit `node:*` built-ins, named exports only (zero `export *` barrels), named `function` declarations (zero static-only classes), Pino `serverLogger` on server (`no-console`), `kebab-case` directories, zero `any`, zero `@ts-*` / `eslint-disable` suppressions, zero non-null assertions (`!`) in production code, `noUnusedLocals` & `noUnusedParameters`, `--max-warnings=0`, and automated architectural/doc-path enforcement via `src/server/testing/codebaseConventions.test.ts`.
 
@@ -80,7 +80,7 @@ flowchart TB
 | Layer | Technologies |
 | :--- | :--- |
 | **Frontend** | React 19, TypeScript 5.9, Vite 8 (Rolldown), Tailwind CSS v4, Radix UI, Motion (`<LazyMotion strict>` + View Transitions), Lucide Icons, React Router 7, React Virtuoso, Archival Vector Atlas |
-| **State & Offline** | TanStack Query v5, Zustand v5 (normalized entity store), sharded IndexedDB, Web Workers (UMAP & duplicate detection), Service Worker PWA (`WARM_OFFLINE_CHUNKS` + pinned caches) |
+| **State & Offline** | TanStack Query v5, Zustand v5 (normalized entity store), sharded IndexedDB, Web Workers (UMAP), progressive SSE streams, Service Worker PWA (`WARM_OFFLINE_CHUNKS` + pinned caches) |
 | **Backend & API** | Node.js 24, Express 5, tRPC v11, Zod v4, Pino structured logging, Sharp WebP cover proxy, `.br`/`.gz` pre-compression, nonce CSP, esbuild (`build/server.cjs` isolated from static `dist/`) |
 | **Data & AI** | Firebase Auth, `firebase-admin` v14 (Cloud Firestore Enterprise + Storage), Google Gemini (`@google/genai`), Google Cloud Tasks, Google Maps Geocoding API (server-only) |
 | **Testing & CI** | Vitest 5 (isolated `node` & `browser` projects), Firebase Auth & Firestore Emulators, Playwright (Chromium + WebKit), `@axe-core/playwright` (WCAG 2.1 AA), Docker smoke tests |

@@ -17,10 +17,10 @@ import {
   bookUpdateSchema,
   bookDeleteSchema,
   bookBatchUpsertSchema,
-  bookMergeDuplicatesSchema,
   storedBookDocSchema,
   storedUserReadingStateDocSchema,
 } from './book';
+import {resolveDuplicateInputSchema} from './deduplication';
 import {joinWaitlistInputSchema} from './waitlist';
 import {libraryUploadImageSchema} from './library';
 
@@ -159,13 +159,14 @@ describe('Security Schemas & Input Hardening (SEC-01, SEC-03, SEC-06, SEC-11)', 
       expect(res.success).toBe(false);
     });
 
-    it('rejects bookMergeDuplicatesSchema with more than 100 duplicateBookIds', () => {
+    it('rejects resolveDuplicateInputSchema with more than 100 duplicateBookIds', () => {
       const duplicateBookIds = Array.from(
         {length: 101},
         (_, i) => `dup_book_${i}`,
       );
-      const res = bookMergeDuplicatesSchema.safeParse({
+      const res = resolveDuplicateInputSchema.safeParse({
         libraryId: 'lib_1',
+        kind: 'book',
         survivorBookId: 'survivor_1',
         duplicateBookIds,
         mergedFields: {title: 'Merged'},

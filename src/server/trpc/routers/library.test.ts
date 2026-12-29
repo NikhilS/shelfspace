@@ -1,14 +1,19 @@
 import type * as libraryServiceModule from '../../services/library';
 import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {libraryRouter} from './library';
+import {buildValidStoredDeduplicationReportFixture} from '../../../schemas/schemaCompliance';
+import {
+  dismissDuplicateCluster,
+  getLibraryDuplicates,
+  resolveDuplicateCluster,
+  undoDismissDuplicateCluster,
+} from '../../services/deduplication';
 import {
   acceptLibraryInvite,
   getUserLibraries,
   leaveLibrary,
   listKnownCollaborators,
   upsertCollaborator,
-  listAllowedDuplicates,
-  allowDuplicateGroup,
   resetMetadata,
   renderLibraryHero,
   updateLibrary,
@@ -31,10 +36,16 @@ vi.mock('../../services/library', async importOriginal => {
     leaveLibrary: vi.fn(),
     listKnownCollaborators: vi.fn(),
     getCollaboratorStatuses: vi.fn(),
-    listAllowedDuplicates: vi.fn(),
-    allowDuplicateGroup: vi.fn(),
   };
 });
+
+vi.mock('../../services/deduplication', () => ({
+  getLibraryDuplicates: vi.fn(),
+  resolveDuplicateCluster: vi.fn(),
+  batchResolveDuplicatesWithProgress: vi.fn(),
+  dismissDuplicateCluster: vi.fn(),
+  undoDismissDuplicateCluster: vi.fn(),
+}));
 
 vi.mock('../../auth/permissions', () => ({
   assertLibraryAccess: vi.fn(),
@@ -188,28 +199,75 @@ describe('libraryRouter', () => {
     );
   });
 
-  it('calls LibraryService.listAllowedDuplicates and allowDuplicateGroup with correct libraryId and bookIds', async () => {
+  it('routes unified getDuplicates, resolveDuplicate, dismissDuplicate, and undoDismissDuplicate through deduplicationService', async () => {
+    const sampleReport = buildValidStoredDeduplicationReportFixture({
+      libraryId: 'lib-1',
+    });
     vi.mocked(assertLibraryAccess).mockResolvedValue({
       role: 'editor',
       userId: 'user-123',
     });
-    vi.mocked(listAllowedDuplicates).mockResolvedValueOnce({
-      allowedDuplicateGroups: [],
-    });
-    vi.mocked(allowDuplicateGroup).mockResolvedValueOnce({
+    vi.mocked(getLibraryDuplicates).mockResolvedValueOnce(sampleReport);
+    vi.mocked(resolveDuplicateCluster).mockResolvedValueOnce({
       success: true,
-      id: 'dup-1',
+      kind: 'author',
+      canonicalAuthor: 'P. G. Wodehouse',
+      updatedBookIds: ['b4', 'b5'],
+      propagatedAuthorBioCount: 2,
+      report: sampleReport,
+    });
+    vi.mocked(dismissDuplicateCluster).mockResolvedValueOnce({
+      allowedId: 'dup-1',
+      report: sampleReport,
+    });
+    vi.mocked(undoDismissDuplicateCluster).mockResolvedValueOnce({
+      success: true,
+      report: sampleReport,
     });
 
     const caller = libraryRouter.createCaller(mockCtx);
-    await caller.listAllowedDuplicates({libraryId: 'lib-1'});
-    expect(listAllowedDuplicates).toHaveBeenCalledWith('lib-1');
-
-    await caller.allowDuplicateGroup({
+    await caller.getDuplicates({libraryId: 'lib-1'});
+    expect(getLibraryDuplicates).toHaveBeenCalledWith({
+      userId: 'user-123',
       libraryId: 'lib-1',
+      allowAiAdjudication: true,
+      forceRefresh: undefined,
+    });
+
+    await caller.resolveDuplicate({
+      libraryId: 'lib-1',
+      kind: 'author',
+      canonicalAuthor: 'P. G. Wodehouse',
+      variantAuthors: ['PG Wodehouse'],
+      bookIds: ['b4', 'b5'],
+    });
+    expect(resolveDuplicateCluster).toHaveBeenCalledTimes(1);
+
+    await caller.dismissDuplicate({
+      libraryId: 'lib-1',
+      kind: 'book',
       bookIds: ['b1', 'b2'],
     });
-    expect(allowDuplicateGroup).toHaveBeenCalledWith('lib-1', ['b1', 'b2']);
+    expect(dismissDuplicateCluster).toHaveBeenCalledWith({
+      userId: 'user-123',
+      allowAiAdjudication: true,
+      input: {
+        libraryId: 'lib-1',
+        kind: 'book',
+        bookIds: ['b1', 'b2'],
+      },
+    });
+
+    await caller.undoDismissDuplicate({
+      libraryId: 'lib-1',
+      allowedId: 'dup-1',
+    });
+    expect(undoDismissDuplicateCluster).toHaveBeenCalledWith({
+      userId: 'user-123',
+      allowAiAdjudication: true,
+      libraryId: 'lib-1',
+      allowedId: 'dup-1',
+    });
   });
 
   it('calls LibraryService.resetMetadata with canonical metadataType and editor role check', async () => {
@@ -238,7 +296,7 @@ describe('libraryRouter', () => {
       count: 7,
     });
 
-    // Policy 1: non-admin library editors can also run Shelf Care resetMetadata & allowDuplicateGroup
+    // Policy 1: non-admin library editors can also run Shelf Care resetMetadata & dismissDuplicate
     const nonAdminEditorCtx: SecurityContext = {
       ...mockCtx,
       user: {uid: 'editor-1', email: 'editor@example.com'},
@@ -251,10 +309,13 @@ describe('libraryRouter', () => {
       role: 'editor',
       userId: 'editor-1',
     });
+    const sampleReport = buildValidStoredDeduplicationReportFixture({
+      libraryId: 'lib-1',
+    });
     vi.mocked(resetMetadata).mockResolvedValueOnce({count: 3});
-    vi.mocked(allowDuplicateGroup).mockResolvedValueOnce({
-      success: true,
-      id: 'dup-1',
+    vi.mocked(dismissDuplicateCluster).mockResolvedValueOnce({
+      allowedId: 'dup-1',
+      report: sampleReport,
     });
     const editorCaller = libraryRouter.createCaller({
       ...nonAdminEditorCtx,
@@ -268,11 +329,12 @@ describe('libraryRouter', () => {
       libraryAccessCache: new Map(),
     });
     await expect(
-      editorCallerDup.allowDuplicateGroup({
+      editorCallerDup.dismissDuplicate({
         libraryId: 'lib-1',
+        kind: 'book',
         bookIds: ['b1', 'b2'],
       }),
-    ).resolves.toEqual({success: true, id: 'dup-1'});
+    ).resolves.toEqual({allowedId: 'dup-1', report: sampleReport});
   });
 
   it('calls renderLibraryHero with hasAiPlan and updateLibrary with heroConfig', async () => {

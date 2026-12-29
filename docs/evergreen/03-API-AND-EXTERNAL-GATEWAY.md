@@ -136,7 +136,7 @@ All Gemini and external catalog calls execute exclusively on the server via `@go
      - **Geographical Settings (`extractBookGeoMetadataBatch`)**: Two-stage hierarchical Country → City/Region calibrated Decisions over the pre-geocoded Gazetteer (`GEO_CONFIDENCE_THRESHOLD = 0.55`).
      - **Series Standalone Gate (`gateSeriesCandidatesWithDecisions`)**: Binary `noul` pre-filter (`SERIES_STANDALONE_NOUL_THRESHOLD = 0.45`) that prunes standalone volumes before external catalog or generative LLM lookups.
      - **Taste Re-Ranking (`rerankCandidatesWithDecisions`)**: Calibrated `score` (0–4) + curatorial `choice` lens ranking for unread shelf and catalog graph candidates.
-     - **Fuzzy Duplicate Adjudication (`adjudicateDuplicateGroups` / `enrichment.adjudicateDuplicates`)**: Separates true duplicate editions from multi-volume sequels and selects `preferredSurvivorId`.
+     - **Unified Author & Book Deduplication Adjudication (`adjudicateDeduplicationClusters` via `src/server/services/deduplication/`)**: Verifies ambiguous author name clusters (with sample shelf titles) and fuzzy book edition clusters in sub-batches, selecting calibrated `isDuplicate`, `calibratedConfidence`, and `preferredWinner`.
      - **Multimodal Cover & Bookshelf Pre-Screening (`verifyCoverImageWithDecisions`, `prescreenBookshelfImage`)**: Rejects disguised placeholder cover graphics and blurry/non-book shelf photos before OCR transcription.
 3. **`GeminiStructuredProvider` (`gemini-helium`)**:
    - Reserved strictly for open-ended prose generation and OCR transcription (synopses, author biographies, deep insights, cluster naming, residual series string formatting, and legible spine OCR).

@@ -49,7 +49,7 @@ export type DiagnosticsEvent =
     }
   | {
       type: 'worker:span';
-      workerName: 'umap' | 'duplicate-detection';
+      workerName: 'umap';
       itemCount: number;
       startTimeMs: number;
       durationMs: number;
@@ -57,7 +57,7 @@ export type DiagnosticsEvent =
     }
   | {
       type: 'sse:event';
-      stream: 'enrichment';
+      stream: 'enrichment' | 'deduplication';
       libraryId: string;
       eventType: string;
       timestampMs: number;

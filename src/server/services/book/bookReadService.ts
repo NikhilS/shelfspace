@@ -8,6 +8,7 @@ import type {
   ReadingStatusValue,
   StoredBookDetailsDoc,
 } from '../../../types';
+import {computeAuthorCanonicalKey} from '../../../lib/authorNormalization';
 import {
   BOOK_LIST_PROJECTION_FIELDS,
   bookDocConverter,
@@ -537,6 +538,7 @@ export interface ListBooksOptions {
   filters?: {
     missingMetadata?: string;
     primaryGenre?: string;
+    author?: string;
     status?: string;
   };
   limit?: number;
@@ -591,17 +593,32 @@ export async function listBooks(
   const targetGenreLower = computePrimaryGenreLower(
     options?.filters?.primaryGenre,
   );
+  const targetAuthorKey = computeAuthorCanonicalKey(options?.filters?.author);
   const canonicalMissingFlag = options?.filters?.missingMetadata;
   const hasStatusFilter = Boolean(options?.filters?.status);
   const hasAnyFilter = Boolean(
-    canonicalMissingFlag || targetGenreLower || hasStatusFilter,
+    canonicalMissingFlag ||
+    targetGenreLower ||
+    targetAuthorKey ||
+    hasStatusFilter,
   );
 
-  if (targetGenreLower) {
-    query = query.where('primaryGenreLower', '==', targetGenreLower);
-  }
-  if (canonicalMissingFlag) {
-    query = query.where('missingFlags', 'array-contains', canonicalMissingFlag);
+  // Author selectivity is high (typically 1..60 books). When `filters.author` is provided,
+  // use the dedicated `(authorKey ASC, addedAt DESC)` composite index and evaluate any
+  // secondary genre/missingFlags predicates in memory without cross-product index bloat.
+  if (targetAuthorKey) {
+    query = query.where('authorKey', '==', targetAuthorKey);
+  } else {
+    if (targetGenreLower) {
+      query = query.where('primaryGenreLower', '==', targetGenreLower);
+    }
+    if (canonicalMissingFlag) {
+      query = query.where(
+        'missingFlags',
+        'array-contains',
+        canonicalMissingFlag,
+      );
+    }
   }
 
   // Native composite indexes in firestore.indexes.json back `.orderBy('addedAt', 'desc')`
@@ -616,7 +633,10 @@ export async function listBooks(
   }
 
   const limitCount = options?.limit ?? 1000;
-  const fetchLimit = hasStatusFilter
+  const hasSecondaryInMemoryFilter =
+    hasStatusFilter ||
+    Boolean(targetAuthorKey && (targetGenreLower || canonicalMissingFlag));
+  const fetchLimit = hasSecondaryInMemoryFilter
     ? Math.min(2000, limitCount * 3)
     : limitCount + 1;
   query = query.limit(fetchLimit).select(...BOOK_LIST_PROJECTION_FIELDS);
@@ -691,6 +711,12 @@ export async function listBooks(
     });
     return overlayReadingStateOnBook(merged, state);
   });
+
+  if (targetAuthorKey) {
+    books = books.filter(
+      b => computeAuthorCanonicalKey(b.author) === targetAuthorKey,
+    );
+  }
 
   if (targetGenreLower) {
     books = books.filter(

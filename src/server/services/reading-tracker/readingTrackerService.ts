@@ -10,7 +10,7 @@ import {
 import {
   normalizeIsbnForDedupe,
   computeBookDedupeKey,
-} from '../../../lib/duplicateDetection';
+} from '../../../lib/catalogNormalization';
 import type {
   Book,
   ExportReviewEntry,

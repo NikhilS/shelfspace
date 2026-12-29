@@ -575,7 +575,13 @@ export async function gateSeriesCandidatesWithDecisions(
   return passedIds;
 }
 
-export interface DuplicateAdjudicationBookCandidate {
+export interface AuthorAdjudicationVariantInput {
+  rawName: string;
+  bookCount: number;
+  sampleTitles: string[];
+}
+
+export interface BookAdjudicationCandidateInput {
   id: string;
   title: string;
   author?: string;
@@ -587,129 +593,220 @@ export interface DuplicateAdjudicationBookCandidate {
   hasSynopsis?: boolean;
 }
 
-export interface DuplicateAdjudicationGroupInput {
-  groupKey: string;
-  books: DuplicateAdjudicationBookCandidate[];
-}
+export type DedupeAdjudicationClusterInput =
+  | {
+      clusterSignature: string;
+      kind: 'author';
+      variants: AuthorAdjudicationVariantInput[];
+    }
+  | {
+      clusterSignature: string;
+      kind: 'book';
+      books: BookAdjudicationCandidateInput[];
+    };
 
-export interface AdjudicatedDuplicateGroupResult {
-  groupKey: string;
+export interface AdjudicatedDedupeClusterResult {
+  clusterSignature: string;
   isDuplicate: boolean;
   calibratedConfidence: number;
-  preferredSurvivorId?: string;
+  preferredWinner?: string;
 }
 
-export async function adjudicateDuplicateGroups(
-  groups: DuplicateAdjudicationGroupInput[],
+const ADJUDICATION_SUB_BATCH_SIZE = 12;
+
+async function adjudicateSubBatch(
+  batch: DedupeAdjudicationClusterInput[],
   options?: {
     priority?: SchedulePriority;
     signal?: AbortSignal;
   },
-): Promise<AdjudicatedDuplicateGroupResult[]> {
-  if (!groups || groups.length === 0) {
-    return [];
-  }
+): Promise<AdjudicatedDedupeClusterResult[]> {
+  const questions: Record<string, Decisions.Question> = {};
+  const clusterDescriptions = batch.map((cluster, idx) => {
+    const prefix = `c${idx}`;
 
-  const validGroups = groups
-    .filter(g => Array.isArray(g.books) && g.books.length >= 2)
-    .slice(0, 50);
-
-  if (validGroups.length === 0) {
-    return [];
-  }
-
-  try {
-    const questions: Record<string, Decisions.Question> = {};
-    const groupDescriptions = validGroups.map((group, idx) => {
-      const prefix = `g${idx}`;
-      const survivorCriteria: Record<string, string> = {};
-      const lines = group.books.slice(0, 12).map(book => {
-        const metaParts = [
-          `Title: "${book.title}"`,
-          `Author: "${book.author || 'Unknown'}"`,
-          book.isbn ? `ISBN: ${book.isbn}` : 'No ISBN',
-          book.series ? `Series: ${book.series}` : '',
-          book.publishedDate ? `Published: ${book.publishedDate}` : '',
-          book.pageCount ? `Pages: ${book.pageCount}` : '',
-          book.hasCover ? 'Has Cover' : 'Missing Cover',
-          book.hasSynopsis ? 'Has Synopsis' : 'Missing Synopsis',
-        ].filter(Boolean);
-        const summary = metaParts.join(' | ');
-        survivorCriteria[book.id] = summary;
-        return `  - [${book.id}] ${summary}`;
+    if (cluster.kind === 'author') {
+      const winnerCriteria: Record<string, string> = {};
+      const lines = cluster.variants.slice(0, 10).map(v => {
+        const samples =
+          v.sampleTitles.length > 0
+            ? `Sample books: ${v.sampleTitles.map(t => `"${t}"`).join(', ')}`
+            : 'No sample titles';
+        const desc = `"${v.rawName}" (${v.bookCount} ${v.bookCount === 1 ? 'book' : 'books'}) | ${samples}`;
+        winnerCriteria[v.rawName] = desc;
+        return `  - [${v.rawName}] ${desc}`;
       });
 
-      questions[`${prefix}_same_work`] = {
+      questions[`${prefix}_same`] = {
         type: 'noul',
-        instructions: `In Candidate Group #${idx}, are ALL listed records editions or duplicate entries of the EXACT SAME underlying book/literary work (as opposed to distinct sequels like Volume 1 vs Volume 2, a companion study guide, a box set vs single volume, or different works by the same author)?`,
+        instructions: `In Author Candidate Cluster #${idx}, do ALL listed author name spellings refer to the EXACT SAME real-world author (or identical co-author team), taking their sample book titles into account, rather than distinct people (e.g., relatives sharing a surname, unrelated writers, or intentionally separate literary personas)?`,
         criteria: {
           true_description:
-            'Same underlying literary work (e.g., hardcover vs paperback, subtitle variation, or re-imported duplicate record).',
+            'All listed spellings refer to the exact same real-world author or co-author team (initial formatting, transliteration, middle name omission, or minor spelling variation).',
           false_description:
-            'Distinct works—such as different numbered volumes in a series, companion books, omnibus vs single volume, or unrelated books.',
+            'Distinct real-world people (e.g., father and son, siblings, unrelated authors sharing a surname) or distinct co-author memberships.',
         },
       };
 
-      questions[`${prefix}_survivor`] = {
+      questions[`${prefix}_winner`] = {
         type: 'choice',
-        instructions: `If Candidate Group #${idx} represents duplicate records of the same book, select the single cleanest, most complete canonical edition record ID to keep as the primary survivor.`,
-        criteria: survivorCriteria,
+        instructions: `If Author Candidate Cluster #${idx} represents the same author, select the cleanest standard published bibliographic spelling.`,
+        criteria: winnerCriteria,
       };
 
-      return `Candidate Group #${idx} (groupKey="${group.groupKey}"):\n${lines.join('\n')}`;
+      return `Author Candidate Cluster #${idx} (sig="${cluster.clusterSignature}"):\n${lines.join('\n')}`;
+    }
+
+    const survivorCriteria: Record<string, string> = {};
+    const lines = cluster.books.slice(0, 12).map(book => {
+      const metaParts = [
+        `Title: "${book.title}"`,
+        `Author: "${book.author || 'Unknown'}"`,
+        book.isbn ? `ISBN: ${book.isbn}` : 'No ISBN',
+        book.series ? `Series: ${book.series}` : '',
+        book.publishedDate ? `Published: ${book.publishedDate}` : '',
+        book.pageCount ? `Pages: ${book.pageCount}` : '',
+        book.hasCover ? 'Has Cover' : 'Missing Cover',
+        book.hasSynopsis ? 'Has Synopsis' : 'Missing Synopsis',
+      ].filter(Boolean);
+      const summary = metaParts.join(' | ');
+      survivorCriteria[book.id] = summary;
+      return `  - [${book.id}] ${summary}`;
     });
 
-    const sharedInput = `You are a precision library catalog deduplication adjudicator.\n\n${groupDescriptions.join('\n\n')}`;
+    questions[`${prefix}_same`] = {
+      type: 'noul',
+      instructions: `In Book Candidate Cluster #${idx}, are ALL listed records editions or duplicate entries of the EXACT SAME underlying book/literary work (as opposed to distinct sequels like Volume 1 vs Volume 2, a companion study guide, a box set vs single volume, or different works by the same author)?`,
+      criteria: {
+        true_description:
+          'Same underlying literary work (e.g., hardcover vs paperback, subtitle variation, or re-imported duplicate record).',
+        false_description:
+          'Distinct works—such as different numbered volumes in a series, companion books, omnibus vs single volume, or unrelated books.',
+      },
+    };
 
-    const answers = await decideWithLimiter(
-      {
-        input: sharedInput,
-        questions,
-        operation: 'gemini.adjudicateDuplicateGroups',
-      },
-      {
-        priority: options?.priority ?? 'INTERACTIVE',
-        signal: options?.signal,
-      },
+    questions[`${prefix}_winner`] = {
+      type: 'choice',
+      instructions: `If Book Candidate Cluster #${idx} represents duplicate records of the same book, select the single cleanest, most complete canonical edition record ID to keep as the primary survivor.`,
+      criteria: survivorCriteria,
+    };
+
+    return `Book Candidate Cluster #${idx} (sig="${cluster.clusterSignature}"):\n${lines.join('\n')}`;
+  });
+
+  const sharedInput = `You are a precision library catalog deduplication adjudicator for both author names and book editions.\n\n${clusterDescriptions.join('\n\n')}`;
+
+  const answers = await decideWithLimiter(
+    {
+      input: sharedInput,
+      questions,
+      operation: 'gemini.adjudicateDeduplicationClusters',
+    },
+    {
+      priority: options?.priority ?? 'INTERACTIVE',
+      signal: options?.signal,
+    },
+  );
+
+  return batch.map((cluster, idx) => {
+    const prefix = `c${idx}`;
+    const sameAns = answers[`${prefix}_same`] as DecisionNoulAnswer | undefined;
+    const winnerAns = answers[`${prefix}_winner`] as
+      DecisionChoiceAnswer | undefined;
+
+    const sameProb = sameAns?.type === 'noul' ? sameAns.noul : 0.88;
+    const isDuplicate = sameProb >= 0.5;
+    const calibratedConfidence = Math.min(
+      99,
+      Math.max(1, Math.round(sameProb * 100)),
     );
 
-    return validGroups.map((group, idx) => {
-      const prefix = `g${idx}`;
-      const sameWorkAns = answers[`${prefix}_same_work`] as
-        DecisionNoulAnswer | undefined;
-      const survivorAns = answers[`${prefix}_survivor`] as
-        DecisionChoiceAnswer | undefined;
+    const validChoices = new Set(
+      cluster.kind === 'author'
+        ? cluster.variants.map(v => v.rawName)
+        : cluster.books.map(b => b.id),
+    );
+    const defaultWinner =
+      cluster.kind === 'author'
+        ? cluster.variants[0]?.rawName
+        : cluster.books[0]?.id;
+    const preferredWinner =
+      winnerAns?.type === 'choice' && validChoices.has(winnerAns.choice)
+        ? winnerAns.choice
+        : defaultWinner;
 
-      const sameProb = sameWorkAns?.type === 'noul' ? sameWorkAns.noul : 0.88;
-      const isDuplicate = sameProb >= 0.5;
-      const calibratedConfidence = Math.min(
-        99,
-        Math.max(1, Math.round(sameProb * 100)),
-      );
+    return {
+      clusterSignature: cluster.clusterSignature,
+      isDuplicate,
+      calibratedConfidence,
+      preferredWinner,
+    };
+  });
+}
 
-      const validIds = new Set(group.books.map(b => b.id));
-      const preferredSurvivorId =
-        survivorAns?.type === 'choice' && validIds.has(survivorAns.choice)
-          ? survivorAns.choice
-          : group.books[0]?.id;
+export async function adjudicateDeduplicationClusters(
+  clusters: DedupeAdjudicationClusterInput[],
+  options?: {
+    priority?: SchedulePriority;
+    signal?: AbortSignal;
+    onSubBatchProgress?: (progress: {
+      verifiedCount: number;
+      totalCount: number;
+      batchResults: AdjudicatedDedupeClusterResult[];
+    }) => void;
+  },
+): Promise<AdjudicatedDedupeClusterResult[]> {
+  if (!clusters || clusters.length === 0) {
+    return [];
+  }
 
-      return {
-        groupKey: group.groupKey,
-        isDuplicate,
-        calibratedConfidence,
-        preferredSurvivorId,
-      };
-    });
+  const validClusters = clusters
+    .filter(c =>
+      c.kind === 'author'
+        ? Array.isArray(c.variants) && c.variants.length >= 2
+        : Array.isArray(c.books) && c.books.length >= 2,
+    )
+    .slice(0, 60);
+
+  if (validClusters.length === 0) {
+    return [];
+  }
+
+  const allResults: AdjudicatedDedupeClusterResult[] = [];
+
+  try {
+    for (
+      let i = 0;
+      i < validClusters.length;
+      i += ADJUDICATION_SUB_BATCH_SIZE
+    ) {
+      if (options?.signal?.aborted) {
+        break;
+      }
+      const slice = validClusters.slice(i, i + ADJUDICATION_SUB_BATCH_SIZE);
+      const batchResults = await adjudicateSubBatch(slice, {
+        priority: options?.priority,
+        signal: options?.signal,
+      });
+      allResults.push(...batchResults);
+      options?.onSubBatchProgress?.({
+        verifiedCount: allResults.length,
+        totalCount: validClusters.length,
+        batchResults,
+      });
+    }
+    return allResults;
   } catch (err) {
     if (isApiKeyError(err)) {
       serverLogger.info(
-        'Duplicate adjudication is pending valid GEMINI_API_KEY configuration.',
+        'Deduplication adjudication is pending valid GEMINI_API_KEY configuration.',
       );
-      return validGroups.map(group => ({
-        groupKey: group.groupKey,
+      return validClusters.map(c => ({
+        clusterSignature: c.clusterSignature,
         isDuplicate: true,
         calibratedConfidence: 88,
-        preferredSurvivorId: group.books[0]?.id,
+        preferredWinner:
+          c.kind === 'author' ? c.variants[0]?.rawName : c.books[0]?.id,
       }));
     }
     handleGeminiError(err);

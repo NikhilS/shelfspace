@@ -299,7 +299,7 @@ describe('Service Worker runtime cache eviction, app-shell diffing, build digest
     });
     await harness.dispatchFetch(nav1);
 
-    const shellBucket = harness.buckets.get('bookish-shell-v2');
+    const shellBucket = harness.buckets.get('bookish-shell-v3');
     // First navigation populates `/` and `/index.html` (2 puts)
     expect(shellBucket?.putCount).toBe(2);
 
@@ -423,7 +423,7 @@ describe('Service Worker runtime cache eviction, app-shell diffing, build digest
 
     await harness.dispatchMessage({type: 'WARM_OFFLINE_CHUNKS'});
 
-    const staticBucket = harness.buckets.get('bookish-static-v2');
+    const staticBucket = harness.buckets.get('bookish-static-v3');
     expect(staticBucket?.entries.size).toBe(3);
     expect(
       staticBucket?.entries.has(`${harness.origin}/assets/Dashboard-111.js`),
@@ -437,6 +437,19 @@ describe('Service Worker runtime cache eviction, app-shell diffing, build digest
     await harness.dispatchMessage({type: 'WARM_OFFLINE_CHUNKS'});
     expect(requestedUrls.length).toBe(fetchCountAfterFirstWarm + 1); // Only manifest check
     expect(staticBucket?.putCount).toBe(3);
+
+    // Deduplication SSE paths under `/api/libraries/:id/duplicates/*` strictly bypass SW caches
+    await harness.dispatchFetch(
+      new Request(`${harness.origin}/api/libraries/lib-1/duplicates/stream`, {
+        method: 'GET',
+        headers: {Accept: 'text/event-stream'},
+      }),
+    );
+    expect(
+      staticBucket?.entries.has(
+        `${harness.origin}/api/libraries/lib-1/duplicates/stream`,
+      ),
+    ).toBe(false);
   });
 
   it('scopes index.html Object.defineProperty shim strictly to AI Studio iframes and never swallows normal unhandledrejection events', () => {

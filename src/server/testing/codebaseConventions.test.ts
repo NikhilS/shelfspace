@@ -69,6 +69,7 @@ const BARREL_PACKAGES = [
   'src/server/auth',
   'src/server/services/book',
   'src/server/services/catalog',
+  'src/server/services/deduplication',
   'src/server/services/enrichment-job-coordinator',
   'src/server/services/gemini',
   'src/server/services/library',
@@ -230,6 +231,32 @@ describe('codebaseConventions', () => {
     );
     expect(
       fs.existsSync(path.join(SRC_ROOT, 'server/services/legacyQuarantine')),
+    ).toBe(false);
+    expect(
+      fs.existsSync(
+        path.join(SRC_ROOT, 'workers/duplicateDetection.worker.ts'),
+      ),
+    ).toBe(false);
+    expect(
+      fs.existsSync(path.join(SRC_ROOT, 'lib/duplicateDetectionWorker.ts')),
+    ).toBe(false);
+    expect(
+      fs.existsSync(path.join(SRC_ROOT, 'lib/duplicateDetection.ts')),
+    ).toBe(false);
+    expect(
+      fs.existsSync(
+        path.join(SRC_ROOT, 'server/services/book/bookDuplicateMerge.ts'),
+      ),
+    ).toBe(false);
+    expect(
+      fs.existsSync(
+        path.join(SRC_ROOT, 'pages/shelf-care/DuplicateSection.tsx'),
+      ),
+    ).toBe(false);
+    expect(
+      fs.existsSync(
+        path.join(SRC_ROOT, 'pages/shelf-care/DuplicateMergeDialog.tsx'),
+      ),
     ).toBe(false);
 
     const violations: string[] = [];
@@ -664,7 +691,7 @@ describe('codebaseConventions', () => {
     }
 
     const retiredIdentifierRegex =
-      /\b(?:useBulkEnrichment|BulkEnrichmentBanner|ActiveLibraryEnrichmentBanner|enrichmentService|coalescedDecisions|pluginSpecs|stageRunner|bookBatchBackgroundPersist|bulkEnrichmentHelpers|bulkEnrichmentSync)\b/;
+      /\b(?:useBulkEnrichment|BulkEnrichmentBanner|ActiveLibraryEnrichmentBanner|enrichmentService|coalescedDecisions|pluginSpecs|stageRunner|bookBatchBackgroundPersist|bulkEnrichmentHelpers|bulkEnrichmentSync|duplicateDetectionWorker|bookDuplicateMerge|DuplicateSection|DuplicateMergeDialog|adjudicateDuplicates|adjudicateDuplicateGroups|allowDuplicateGroup|listAllowedDuplicates|bookMergeDuplicatesSchema|enrichmentAdjudicateDuplicatesSchema)\b/;
     const violations: string[] = [];
     for (const filePath of walkFiles(SRC_ROOT)) {
       const relPath = toPosixRelative(filePath);

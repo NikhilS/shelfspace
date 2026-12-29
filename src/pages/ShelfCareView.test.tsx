@@ -1,14 +1,113 @@
-import {render, screen, fireEvent} from '@testing-library/react';
-import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {ShelfCareView} from './ShelfCareView';
-import {MemoryRouter, Route, Routes} from 'react-router-dom';
+import {fireEvent, render, screen} from '@testing-library/react';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {MemoryRouter, Route, Routes} from 'react-router-dom';
+import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {DEDUPE_ALGORITHM_VERSION} from '../schemas/deduplication';
+import {ShelfCareView} from './ShelfCareView';
 
 vi.mock('../stores/authStore', () => ({
   useAuth: () => ({
     user: {uid: 'user123', email: 'test@example.com'},
   }),
 }));
+
+const mockReport = {
+  version: 1 as const,
+  algorithmVersion: DEDUPE_ALGORITHM_VERSION,
+  libraryId: '123',
+  catalogFingerprint: 'v1:ts:2:none',
+  summary: {
+    totalClusters: 2,
+    authorClusterCount: 1,
+    bookClusterCount: 1,
+    highConfidenceCount: 2,
+    scannedBooks: 4,
+    uniqueAuthors: 2,
+  },
+  clusters: [
+    {
+      id: 'author:wodehouse',
+      kind: 'author' as const,
+      clusterSignature: 'author:wodehouse',
+      canonicalKey: 'p g wodehouse',
+      confidence: 99,
+      tier: 1 as const,
+      reason: 'Initials & Punctuation' as const,
+      recommendedWinnerId: 'P. G. Wodehouse',
+      recommendedCanonical: 'P. G. Wodehouse',
+      isSynthesizedRecommendation: false,
+      isAutoResolvable: true,
+      totalBooks: 3,
+      booksToUpdateCount: 1,
+      willPropagateAuthorBio: true,
+      bioRecipientCount: 1,
+      rescueSummary: ['Shares Author Bio to 1 book'],
+      candidates: [
+        {
+          id: 'P. G. Wodehouse',
+          rawName: 'P. G. Wodehouse',
+          bookCount: 2,
+          bookIds: ['w1', 'w2'],
+          hasAuthorBio: true,
+          isRecommended: true,
+          isSynthesized: false,
+          sampleBooks: [{id: 'w1', title: 'Right Ho, Jeeves'}],
+        },
+        {
+          id: 'PG Wodehouse',
+          rawName: 'PG Wodehouse',
+          bookCount: 1,
+          bookIds: ['w3'],
+          hasAuthorBio: false,
+          isRecommended: false,
+          isSynthesized: false,
+          sampleBooks: [{id: 'w3', title: 'Carry On, Jeeves'}],
+        },
+      ],
+    },
+    {
+      id: 'book:dune',
+      kind: 'book' as const,
+      clusterSignature: 'book:dune',
+      confidence: 100,
+      tier: 1 as const,
+      reason: 'Exact ISBN' as const,
+      isCrossFormat: false,
+      recommendedWinnerId: '1',
+      isAutoResolvable: true,
+      rescueSummary: ['Rescues Summary'],
+      candidates: [
+        {
+          id: '1',
+          title: 'Dune',
+          author: 'Frank Herbert',
+          isbn: '9780441172719',
+          format: 'physical' as const,
+          hasCover: true,
+          hasSynopsis: true,
+          hasAuthorBio: false,
+          hasGeo: false,
+          hasTemporal: false,
+          isRecommended: true,
+        },
+        {
+          id: '2',
+          title: 'Dune',
+          author: 'Frank Herbert',
+          isbn: '9780441172719',
+          format: 'physical' as const,
+          hasCover: false,
+          hasSynopsis: false,
+          hasAuthorBio: false,
+          hasGeo: false,
+          hasTemporal: false,
+          isRecommended: false,
+        },
+      ],
+    },
+  ],
+  updatedAt: '2026-12-28T00:00:00.000Z',
+};
 
 vi.mock('../lib/trpc', () => ({
   trpc: {
@@ -18,7 +117,11 @@ vi.mock('../lib/trpc', () => ({
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
       library: {
-        listAllowedDuplicates: {invalidate: vi.fn()},
+        getDuplicates: {
+          invalidate: vi.fn(),
+          setData: vi.fn(),
+          getData: vi.fn(),
+        },
         get: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
         list: {invalidate: vi.fn(), setData: vi.fn(), getData: vi.fn()},
       },
@@ -49,7 +152,7 @@ vi.mock('../lib/trpc', () => ({
                 id: '1',
                 title: 'Dune',
                 author: 'Frank Herbert',
-                isbn: '123',
+                isbn: '9780441172719',
                 addedAt: '2025-01-01T00:00:00Z',
                 addedBy: 'u1',
               },
@@ -57,7 +160,7 @@ vi.mock('../lib/trpc', () => ({
                 id: '2',
                 title: 'Dune',
                 author: 'Frank Herbert',
-                isbn: '123',
+                isbn: '9780441172719',
                 addedAt: '2025-01-02T00:00:00Z',
                 addedBy: 'u1',
               },
@@ -77,16 +180,6 @@ vi.mock('../lib/trpc', () => ({
           isLoading: false,
         })),
       },
-      listAllowedDuplicates: {
-        useQuery: vi.fn(() => ({
-          data: {allowedDuplicateGroups: []},
-          isLoading: false,
-          refetch: vi.fn(),
-        })),
-      },
-      allowDuplicateGroup: {
-        useMutation: vi.fn(() => ({mutateAsync: vi.fn()})),
-      },
     },
     enrichment: {
       trigger: {
@@ -96,13 +189,17 @@ vi.mock('../lib/trpc', () => ({
   },
   trpcVanilla: {
     library: {
-      allowDuplicateGroup: {mutate: vi.fn()},
+      getDuplicates: {query: vi.fn(() => Promise.resolve(mockReport))},
+      resolveDuplicate: {mutate: vi.fn()},
+      batchResolveDuplicates: {mutate: vi.fn()},
+      dismissDuplicate: {mutate: vi.fn()},
+      undoDismissDuplicate: {mutate: vi.fn()},
       resetMetadata: {mutate: vi.fn()},
     },
     book: {
       delete: {mutate: vi.fn()},
       batchUpsert: {mutate: vi.fn()},
-      mergeDuplicates: {mutate: vi.fn()},
+      getBookDetailsChunk: {mutate: vi.fn().mockResolvedValue({details: {}})},
       syncChanges: {
         query: vi.fn().mockResolvedValue({
           upsertedBooks: [],
@@ -120,9 +217,6 @@ vi.mock('../lib/trpc', () => ({
           clearedBookIds: ['1'],
         }),
       },
-      adjudicateDuplicates: {
-        mutate: vi.fn().mockResolvedValue({decisions: []}),
-      },
       startJob: {mutate: vi.fn()},
       getJobStatus: {query: vi.fn()},
       cancelJob: {mutate: vi.fn()},
@@ -135,7 +229,7 @@ describe('ShelfCareView', () => {
     vi.clearAllMocks();
   });
 
-  it('renders Shelf Care 3-tab workspace and switches between Enrichment, Duplicates, and Reset Details tabs', async () => {
+  it('renders Shelf Care 3-tab workspace and switches across Enrichment, unified Duplicates (Authors + Books), and Reset Details tabs', async () => {
     const queryClient = new QueryClient({
       defaultOptions: {queries: {retry: false}},
     });
@@ -155,14 +249,25 @@ describe('ShelfCareView', () => {
       'Reset Details',
     );
 
-    // Switch to Duplicates tab and verify non-blocking duplicate group detection
     fireEvent.click(getByTestId('shelf-care-tab-duplicates'));
-    expect(await screen.findByText('Possible Duplicates')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Catalog Deduplication'),
+    ).toBeInTheDocument();
     expect(
       await screen.findByTestId('duplicate-confidence-badge-0'),
+    ).toHaveTextContent('99% Match • Initials & Punctuation');
+    expect(
+      await screen.findByTestId('duplicate-confidence-badge-1'),
     ).toHaveTextContent('100% Match • Exact ISBN');
 
-    // Switch to Reset Details tab
+    fireEvent.click(getByTestId('dedupe-lens-authors'));
+    expect(
+      screen.getByTestId('dedupe-cluster-card-author-0'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('dedupe-cluster-card-book-1'),
+    ).not.toBeInTheDocument();
+
     fireEvent.click(getByTestId('shelf-care-tab-maintenance'));
     expect(await screen.findByText('Reset Book Details')).toBeInTheDocument();
   });
@@ -250,7 +355,6 @@ describe('ShelfCareView', () => {
     );
 
     expect(await screen.findByText('Shelf Care')).toBeInTheDocument();
-    expect(screen.getByText('Fill In Missing Details')).toBeInTheDocument();
     expect(trpcVanilla.enrichment.startJob.mutate).not.toHaveBeenCalled();
   });
 });

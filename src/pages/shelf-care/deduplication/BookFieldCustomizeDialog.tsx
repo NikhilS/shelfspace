@@ -1,63 +1,56 @@
-import {useState, useEffect, useMemo} from 'react';
-import {type Book, type BookDetailsPayload} from '../../types';
-import {Button} from '../../components/ui/button';
+import {Check, GitMerge, Loader2, ShieldCheck} from 'lucide-react';
+import {useEffect, useMemo, useState} from 'react';
+import {MonographCoverFallback} from '../../../components/book/MonographCoverFallback';
+import {Button} from '../../../components/ui/button';
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogDescription,
   DialogFooter,
-} from '../../components/ui/dialog';
-import {GitMerge, Check, ShieldCheck, Loader2} from 'lucide-react';
-import {MonographCoverFallback} from '../../components/book/MonographCoverFallback';
-import {trpcVanilla} from '../../lib/trpc';
-import {cn} from '../../lib/utils';
+  DialogHeader,
+  DialogTitle,
+} from '../../../components/ui/dialog';
+import {trpcVanilla} from '../../../lib/trpc';
+import {cn} from '../../../lib/utils';
+import type {
+  BookDedupeCandidate,
+  BookDedupeCluster,
+  BookMergeFieldOverrides,
+} from '../../../schemas/deduplication';
+import type {BookDetailsPayload} from '../../../types';
 
-export interface DuplicateMergePayload {
+export interface BookCustomizeConfirmPayload {
   survivorBookId: string;
   duplicateBookIds: string[];
-  mergedFields: {
-    title?: string;
-    author?: string;
-    isbn?: string;
-    coverUrl?: string;
-    publishedDate?: string;
-    pageCount?: number;
-    primaryGenre?: string;
-    subgenres?: string[];
-    series?: string;
-    format?: 'physical' | 'digital';
-  };
-  mergedHeavyFields?: {
-    synopsis?: string;
-    authorBio?: string;
-  };
+  mergedFields: BookMergeFieldOverrides;
 }
 
-interface DuplicateMergeDialogProps {
-  libraryId: string;
-  group: Book[] | null;
-  preferredSurvivorId?: string;
-  open: boolean;
-  onClose: () => void;
-  onConfirmMerge: (payload: DuplicateMergePayload) => Promise<void>;
+interface BookFieldCustomizeDialogProps {
+  readonly libraryId: string;
+  readonly cluster: BookDedupeCluster | null;
+  readonly initialSurvivorId?: string;
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly onConfirmMerge: (
+    payload: BookCustomizeConfirmPayload,
+  ) => Promise<void>;
 }
 
-type MergeableFieldKey =
+type CustomizableFieldKey =
   | 'title'
   | 'author'
   | 'isbn'
   | 'coverUrl'
   | 'series'
   | 'primaryGenre'
+  | 'pageCount'
   | 'publishedDate'
   | 'format'
   | 'synopsis'
   | 'authorBio';
 
-const FIELD_DEFINITIONS: Array<{
-  key: MergeableFieldKey;
+const FIELD_DEFINITIONS: ReadonlyArray<{
+  key: CustomizableFieldKey;
   label: string;
   isHeavy?: boolean;
 }> = [
@@ -67,43 +60,106 @@ const FIELD_DEFINITIONS: Array<{
   {key: 'coverUrl', label: 'Cover Art'},
   {key: 'series', label: 'Series'},
   {key: 'primaryGenre', label: 'Genre & Subgenres'},
+  {key: 'pageCount', label: 'Page Count'},
   {key: 'publishedDate', label: 'Published Date'},
   {key: 'format', label: 'Format'},
   {key: 'synopsis', label: 'Summary', isHeavy: true},
   {key: 'authorBio', label: 'Author Bio', isHeavy: true},
 ];
 
-export function DuplicateMergeDialog({
+function getCandidateFieldValue(
+  candidate: BookDedupeCandidate,
+  heavy: BookDetailsPayload | undefined,
+  field: CustomizableFieldKey,
+): unknown {
+  if (field === 'synopsis') {
+    return heavy?.synopsis ?? '';
+  }
+  if (field === 'authorBio') {
+    return heavy?.authorBio ?? '';
+  }
+  return candidate[field];
+}
+
+function hasMeaningfulFieldValue(val: unknown): boolean {
+  if (val === null || val === undefined) {
+    return false;
+  }
+  if (typeof val === 'string') {
+    return val.trim().length > 0;
+  }
+  if (typeof val === 'number') {
+    return Number.isFinite(val) && val > 0;
+  }
+  if (Array.isArray(val)) {
+    return val.length > 0;
+  }
+  return Boolean(val);
+}
+
+function formatFieldDisplay(
+  val: unknown,
+  candidate: BookDedupeCandidate,
+  field: CustomizableFieldKey,
+): string {
+  if (field === 'pageCount' && typeof val === 'number') {
+    return `${val.toLocaleString()} pages`;
+  }
+  if (typeof val === 'string') {
+    if (
+      field === 'primaryGenre' &&
+      candidate.subgenres &&
+      candidate.subgenres.length > 0
+    ) {
+      return `${val} (${candidate.subgenres.join(', ')})`;
+    }
+    return val;
+  }
+  if (typeof val === 'number' || typeof val === 'boolean') {
+    return String(val);
+  }
+  if (Array.isArray(val)) {
+    return val.join(', ');
+  }
+  return '';
+}
+
+export function BookFieldCustomizeDialog({
   libraryId,
-  group,
-  preferredSurvivorId,
+  cluster,
+  initialSurvivorId,
   open,
   onClose,
   onConfirmMerge,
-}: DuplicateMergeDialogProps) {
+}: BookFieldCustomizeDialogProps) {
   const [survivorId, setSurvivorId] = useState<string>('');
   const [heavyDetails, setHeavyDetails] = useState<
     Record<string, BookDetailsPayload>
   >({});
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  // Map from fieldKey -> bookId whose value is selected
   const [selectedSourceByField, setSelectedSourceByField] = useState<
-    Record<MergeableFieldKey, string>
-  >({} as Record<MergeableFieldKey, string>);
+    Record<CustomizableFieldKey, string>
+  >({} as Record<CustomizableFieldKey, string>);
 
-  const books = useMemo(() => group || [], [group]);
+  const candidates = useMemo(
+    () => cluster?.candidates ?? [],
+    [cluster?.candidates],
+  );
 
   useEffect(() => {
-    if (!open || books.length < 2) {
+    if (!open || candidates.length < 2) {
       return;
     }
 
     const defaultSurvivor =
-      preferredSurvivorId && books.some(b => b.id === preferredSurvivorId)
-        ? preferredSurvivorId
-        : books[0].id;
+      initialSurvivorId && candidates.some(c => c.id === initialSurvivorId)
+        ? initialSurvivorId
+        : cluster?.recommendedWinnerId &&
+            candidates.some(c => c.id === cluster.recommendedWinnerId)
+          ? cluster.recommendedWinnerId
+          : candidates[0].id;
+
     setSurvivorId(defaultSurvivor);
 
     let cancelled = false;
@@ -115,18 +171,18 @@ export function DuplicateMergeDialog({
         if (
           libraryId &&
           trpcVanilla.book?.getBookDetailsChunk?.mutate &&
-          books.length > 0
+          candidates.length > 0
         ) {
           const res = await trpcVanilla.book.getBookDetailsChunk.mutate({
             libraryId,
-            bookIds: books.map(b => b.id),
+            bookIds: candidates.map(c => c.id),
           });
           if (res?.details) {
             loadedDetails = res.details;
           }
         }
       } catch {
-        // Ignore if details chunk unavailable in tests
+        // Ignore when details chunk is unmocked in lightweight unit tests
       }
 
       if (cancelled) {
@@ -135,28 +191,41 @@ export function DuplicateMergeDialog({
       setHeavyDetails(loadedDetails);
       setLoadingDetails(false);
 
-      // Pick best non-empty source book for each field
-      const initialSelection = {} as Record<MergeableFieldKey, string>;
+      const orderedForPreference = [
+        ...candidates.filter(c => c.id === defaultSurvivor),
+        ...candidates.filter(c => c.id !== defaultSurvivor),
+      ];
+      const nextSelections = {} as Record<CustomizableFieldKey, string>;
       for (const field of FIELD_DEFINITIONS) {
-        let bestBookId = defaultSurvivor;
-        for (const b of books) {
-          const val = getFieldValue(b, loadedDetails[b.id], field.key);
-          if (hasMeaningfulValue(val)) {
-            bestBookId = b.id;
+        let bestId = defaultSurvivor;
+        for (const cand of orderedForPreference) {
+          const val = getCandidateFieldValue(
+            cand,
+            loadedDetails[cand.id],
+            field.key,
+          );
+          if (hasMeaningfulFieldValue(val)) {
+            bestId = cand.id;
             break;
           }
         }
-        initialSelection[field.key] = bestBookId;
+        nextSelections[field.key] = bestId;
       }
-      setSelectedSourceByField(initialSelection);
+      setSelectedSourceByField(nextSelections);
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [open, books, libraryId, preferredSurvivorId]);
+  }, [
+    open,
+    candidates,
+    libraryId,
+    initialSurvivorId,
+    cluster?.recommendedWinnerId,
+  ]);
 
-  if (!group || group.length < 2) {
+  if (!cluster || candidates.length < 2) {
     return null;
   }
 
@@ -166,46 +235,48 @@ export function DuplicateMergeDialog({
     }
     setIsSubmitting(true);
     try {
-      const bookById = new Map(books.map(b => [b.id, b]));
-      const pickBook = (field: MergeableFieldKey): Book =>
-        bookById.get(selectedSourceByField[field]) ||
-        bookById.get(survivorId) ||
-        books[0];
+      const byId = new Map(candidates.map(c => [c.id, c]));
+      const pick = (field: CustomizableFieldKey): BookDedupeCandidate =>
+        byId.get(selectedSourceByField[field]) ||
+        byId.get(survivorId) ||
+        candidates[0];
 
-      const genreSource = pickBook('primaryGenre');
+      const genreSource = pick('primaryGenre');
       const synopsisSourceId = selectedSourceByField.synopsis || survivorId;
       const bioSourceId = selectedSourceByField.authorBio || survivorId;
+      const synopsisVal = heavyDetails[synopsisSourceId]?.synopsis || undefined;
+      const authorBioVal = heavyDetails[bioSourceId]?.authorBio || undefined;
 
-      const synopsisVal =
-        heavyDetails[synopsisSourceId]?.synopsis ??
-        (bookById.get(synopsisSourceId) as Book & {synopsis?: string})
-          ?.synopsis;
-      const authorBioVal =
-        heavyDetails[bioSourceId]?.authorBio ??
-        (bookById.get(bioSourceId) as Book & {authorBio?: string})?.authorBio;
-
-      const payload: DuplicateMergePayload = {
+      await onConfirmMerge({
         survivorBookId: survivorId,
-        duplicateBookIds: books.map(b => b.id).filter(id => id !== survivorId),
+        duplicateBookIds: candidates
+          .map(c => c.id)
+          .filter(id => id !== survivorId),
         mergedFields: {
-          title: pickBook('title').title,
-          author: pickBook('author').author,
-          isbn: pickBook('isbn').isbn || undefined,
-          coverUrl: pickBook('coverUrl').coverUrl || undefined,
-          series: pickBook('series').series || undefined,
-          primaryGenre: genreSource.primaryGenre || undefined,
-          subgenres: genreSource.subgenres || undefined,
-          publishedDate: pickBook('publishedDate').publishedDate || undefined,
-          format:
-            pickBook('format').format === 'digital' ? 'digital' : 'physical',
-        },
-        mergedHeavyFields: {
+          title: pick('title').title,
+          author: pick('author').author,
+          ...(pick('isbn').isbn ? {isbn: pick('isbn').isbn} : {}),
+          ...(pick('coverUrl').coverUrl
+            ? {coverUrl: pick('coverUrl').coverUrl}
+            : {}),
+          ...(pick('series').series ? {series: pick('series').series} : {}),
+          ...(genreSource.primaryGenre
+            ? {primaryGenre: genreSource.primaryGenre}
+            : {}),
+          ...(genreSource.subgenres && genreSource.subgenres.length > 0
+            ? {subgenres: genreSource.subgenres}
+            : {}),
+          ...(pick('pageCount').pageCount
+            ? {pageCount: pick('pageCount').pageCount}
+            : {}),
+          ...(pick('publishedDate').publishedDate
+            ? {publishedDate: pick('publishedDate').publishedDate}
+            : {}),
+          format: pick('format').format,
           ...(synopsisVal ? {synopsis: synopsisVal} : {}),
           ...(authorBioVal ? {authorBio: authorBioVal} : {}),
         },
-      };
-
-      await onConfirmMerge(payload);
+      });
       onClose();
     } finally {
       setIsSubmitting(false);
@@ -213,7 +284,7 @@ export function DuplicateMergeDialog({
   };
 
   const copyColumnsClass =
-    books.length >= 3
+    candidates.length >= 3
       ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
       : 'grid-cols-1 sm:grid-cols-2';
 
@@ -223,60 +294,63 @@ export function DuplicateMergeDialog({
         <DialogHeader className="px-4 sm:px-6 pt-5 sm:pt-6 pb-3.5 sm:pb-4 border-b border-outline-variant/30 bg-surface-container-low">
           <div>
             <DialogTitle className="font-display text-lg sm:text-xl font-semibold text-on-surface text-balance">
-              Merge Duplicate Books
+              Customize Merged Book Details
             </DialogTitle>
             <DialogDescription className="text-xs text-on-surface-variant mt-0.5 text-pretty">
-              Choose which copy to keep and tap any detail below to combine the
-              best information into a single book.
+              Choose which copy to keep and tap any field below to pick the best
+              detail from each edition.
             </DialogDescription>
           </div>
         </DialogHeader>
 
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-5">
-          {/* Automatic preservation banner */}
           <div className="rounded-xl bg-success/10 border border-success/25 px-3.5 sm:px-4 py-3 flex items-start gap-2.5 sm:gap-3 text-xs text-on-success-container">
-            <ShieldCheck className="w-4 h-4 text-success shrink-0 mt-0.5" />
+            <ShieldCheck
+              className="w-4 h-4 text-success shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
             <div className="text-pretty">
               <span className="font-semibold">
-                Reading progress &amp; reviews are kept automatically:
+                Zero-loss automatic preservation:
               </span>{' '}
-              We&apos;ll keep your furthest reading status (Read &gt; Currently
-              Reading &gt; Abandoned &gt; Want to Read) and move all reviews to
-              the book you keep.
+              Reading status (Read &gt; Currently Reading &gt; Abandoned &gt;
+              Want to Read), ratings, reviews, Story World Map locations,
+              Historical Timeline eras, and semantic embeddings are preserved
+              automatically.
             </div>
           </div>
 
-          {/* Survivor Copy Selector */}
           <div>
             <div className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant mb-2.5">
-              1. Choose Which Copy to Keep
+              1. Primary Copy to Keep
             </div>
             <div className={cn('grid gap-2.5 sm:gap-3', copyColumnsClass)}>
-              {books.map((book, idx) => {
-                const isSurvivor = book.id === survivorId;
+              {candidates.map((cand, idx) => {
+                const isSurvivor = cand.id === survivorId;
                 return (
                   <button
-                    key={book.id}
+                    key={cand.id}
                     type="button"
-                    onClick={() => setSurvivorId(book.id)}
-                    data-testid={`select-survivor-${book.id}`}
-                    className={`text-left p-3 sm:p-3.5 min-h-[64px] rounded-xl border transition-all cursor-pointer flex items-center gap-3 ${
+                    onClick={() => setSurvivorId(cand.id)}
+                    data-testid={`select-survivor-${cand.id}`}
+                    className={cn(
+                      'text-left p-3 sm:p-3.5 min-h-[64px] rounded-xl border transition-all cursor-pointer flex items-center gap-3 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2',
                       isSurvivor
                         ? 'border-primary bg-primary/8 ring-1 ring-primary'
-                        : 'border-outline-variant/40 bg-surface-container-lowest hover:bg-surface-container-low'
-                    }`}
+                        : 'border-outline-variant/40 bg-surface-container-lowest hover:bg-surface-container-low',
+                    )}
                   >
                     <div className="w-10 h-14 rounded bg-surface-container flex items-center justify-center overflow-hidden shrink-0 border border-outline-variant/20">
-                      {book.coverUrl ? (
+                      {cand.coverUrl ? (
                         <img
-                          src={book.coverUrl}
-                          alt={book.title}
+                          src={cand.coverUrl}
+                          alt=""
                           className="w-full h-full object-cover"
                         />
                       ) : (
                         <MonographCoverFallback
-                          title={book.title}
-                          author={book.author}
+                          title={cand.title}
+                          author={cand.author}
                           variant="micro"
                           className="w-full h-full border-0"
                         />
@@ -289,15 +363,16 @@ export function DuplicateMergeDialog({
                         </span>
                         {isSurvivor && (
                           <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-primary text-on-primary px-2 py-0.5 rounded shrink-0">
-                            <Check className="w-3 h-3" /> Keeping
+                            <Check className="w-3 h-3" aria-hidden="true" />{' '}
+                            Keeping
                           </span>
                         )}
                       </div>
                       <div className="font-semibold text-sm text-on-surface truncate mt-0.5">
-                        {book.title}
+                        {cand.title}
                       </div>
                       <div className="text-xs text-on-surface-variant truncate">
-                        {book.author}
+                        {cand.author}
                       </div>
                     </div>
                   </button>
@@ -306,7 +381,6 @@ export function DuplicateMergeDialog({
             </div>
           </div>
 
-          {/* Field-by-field comparison grid */}
           <div>
             <div className="flex items-center justify-between mb-2.5 gap-2 flex-wrap">
               <span className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
@@ -314,7 +388,10 @@ export function DuplicateMergeDialog({
               </span>
               {loadingDetails && (
                 <span className="inline-flex items-center gap-1.5 text-xs text-on-surface-variant">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2
+                    className="w-3.5 h-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
                   Loading summaries &amp; bios...
                 </span>
               )}
@@ -333,31 +410,32 @@ export function DuplicateMergeDialog({
                       {field.label}
                     </div>
                     <div className={cn('grid gap-2 p-2.5', copyColumnsClass)}>
-                      {books.map((book, bookIdx) => {
-                        const rawVal = getFieldValue(
-                          book,
-                          heavyDetails[book.id],
+                      {candidates.map((cand, bookIdx) => {
+                        const rawVal = getCandidateFieldValue(
+                          cand,
+                          heavyDetails[cand.id],
                           field.key,
                         );
-                        const isSelected = selectedBookId === book.id;
-                        const hasVal = hasMeaningfulValue(rawVal);
+                        const isSelected = selectedBookId === cand.id;
+                        const hasVal = hasMeaningfulFieldValue(rawVal);
 
                         return (
                           <button
-                            key={book.id}
+                            key={cand.id}
                             type="button"
                             onClick={() =>
                               setSelectedSourceByField(prev => ({
                                 ...prev,
-                                [field.key]: book.id,
+                                [field.key]: cand.id,
                               }))
                             }
-                            data-testid={`merge-pick-${field.key}-${book.id}`}
-                            className={`text-left p-2.5 min-h-[48px] rounded-lg border text-xs transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
+                            data-testid={`merge-pick-${field.key}-${cand.id}`}
+                            className={cn(
+                              'text-left p-2.5 min-h-[48px] rounded-lg border text-xs transition-all cursor-pointer flex flex-col justify-between gap-1.5 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2',
                               isSelected
                                 ? 'border-primary bg-primary/10 text-on-surface font-medium shadow-xs'
-                                : 'border-outline-variant/30 bg-surface-container-lowest text-on-surface-variant hover:border-outline-variant'
-                            }`}
+                                : 'border-outline-variant/30 bg-surface-container-lowest text-on-surface-variant hover:border-outline-variant',
+                            )}
                           >
                             <div className="flex items-center justify-between gap-2 w-full">
                               <span className="text-[10px] font-mono uppercase tracking-wider text-on-surface-variant">
@@ -365,7 +443,11 @@ export function DuplicateMergeDialog({
                               </span>
                               {isSelected && (
                                 <span className="inline-flex items-center gap-1 text-[10px] text-primary font-semibold shrink-0">
-                                  <Check className="w-3 h-3" /> Selected
+                                  <Check
+                                    className="w-3 h-3"
+                                    aria-hidden="true"
+                                  />{' '}
+                                  Selected
                                 </span>
                               )}
                             </div>
@@ -376,7 +458,7 @@ export function DuplicateMergeDialog({
                                 <div className="flex items-center gap-2">
                                   <img
                                     src={rawVal}
-                                    alt="Cover preview"
+                                    alt=""
                                     className="w-8 h-11 object-cover rounded border border-outline-variant/30"
                                   />
                                   <span className="text-[11px] text-success">
@@ -384,7 +466,9 @@ export function DuplicateMergeDialog({
                                   </span>
                                 </div>
                               ) : hasVal ? (
-                                <span>{formatFieldDisplay(rawVal, book)}</span>
+                                <span>
+                                  {formatFieldDisplay(rawVal, cand, field.key)}
+                                </span>
                               ) : (
                                 <span className="italic text-outline">
                                   Empty
@@ -404,6 +488,7 @@ export function DuplicateMergeDialog({
 
         <DialogFooter className="px-4 sm:px-6 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom,0px))] border-t border-outline-variant/30 bg-surface-container-low flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3">
           <Button
+            type="button"
             variant="outline"
             onClick={onClose}
             disabled={isSubmitting}
@@ -412,74 +497,21 @@ export function DuplicateMergeDialog({
             Cancel
           </Button>
           <Button
-            onClick={handleConfirm}
+            type="button"
+            onClick={() => void handleConfirm()}
             disabled={isSubmitting || !survivorId}
             className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] [@media(pointer:coarse)]:min-h-[44px] gap-2"
             data-testid="confirm-duplicate-merge-btn"
           >
             {isSubmitting ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
             ) : (
-              <GitMerge className="w-4 h-4" />
+              <GitMerge className="w-4 h-4" aria-hidden="true" />
             )}
-            Merge {books.length} Books into 1
+            Merge {candidates.length} Copies into 1
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
-}
-
-function getFieldValue(
-  book: Book,
-  heavy: BookDetailsPayload | undefined,
-  field: MergeableFieldKey,
-): unknown {
-  if (field === 'synopsis') {
-    return (
-      heavy?.synopsis ?? (book as Book & {synopsis?: string}).synopsis ?? ''
-    );
-  }
-  if (field === 'authorBio') {
-    return (
-      heavy?.authorBio ?? (book as Book & {authorBio?: string}).authorBio ?? ''
-    );
-  }
-  return book[field as keyof Book];
-}
-
-function hasMeaningfulValue(val: unknown): boolean {
-  if (val === null || val === undefined) {
-    return false;
-  }
-  if (typeof val === 'string') {
-    return val.trim().length > 0;
-  }
-  if (typeof val === 'number') {
-    return val > 0;
-  }
-  if (Array.isArray(val)) {
-    return val.length > 0;
-  }
-  return Boolean(val);
-}
-
-function formatFieldDisplay(val: unknown, book: Book): string {
-  if (typeof val === 'string') {
-    if (
-      val === book.primaryGenre &&
-      book.subgenres &&
-      book.subgenres.length > 0
-    ) {
-      return `${val} (${book.subgenres.join(', ')})`;
-    }
-    return val;
-  }
-  if (typeof val === 'number' || typeof val === 'boolean') {
-    return String(val);
-  }
-  if (Array.isArray(val)) {
-    return val.join(', ');
-  }
-  return '';
 }

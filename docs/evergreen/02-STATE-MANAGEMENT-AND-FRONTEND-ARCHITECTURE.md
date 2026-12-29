@@ -131,8 +131,8 @@ The main browser thread must remain silky smooth ($60\text{fps}$). Any mathemati
   - All three visualizers share `<VisualizerWorkspaceLayout>` (stable desktop inspector rail that never resizes the canvas + mobile `<Dialog>` sheet + top/bottom toolbar placement) and synchronize active lenses/selections to URL search parameters.
   - **Historical Timeline** supports Story Setting Era vs. Publication Year mode, semantic `<SegmentedControl>` zoom (`1x / 5x / 20x`), chronological gap markers, interactive `spanArcs`, and Reading Status filtering.
   - **Literary World Map** uses the ref-driven Pan/Zoom **Archival Vector Atlas** (`scaleClusters` count badges, click-to-zoom, heat halos, Earth vs. non-Earth toggle, and Atlas Insights).
-- **Worker Termination & Duplicate Detection (`src/workers/duplicateDetection.worker.ts`):**
-  - Workers must be gracefully terminated on unmount using standard `useEffect` teardown routines to avoid memory leaks.
+- **Worker Termination & Progressive Server-Side Deduplication (`src/workers/umap.worker.ts`, `src/lib/deduplicationSseClient.ts`):**
+  - Client Web Workers (`src/workers/umap.worker.ts`) are gracefully terminated on unmount using standard `useEffect` teardown routines to avoid memory leaks, while Shelf Care author & book deduplication executes 100% server-side (`src/server/services/deduplication/`) and streams stage progress, `< 120ms` deterministic clusters, Gemini AI verification ticks, and batch-merge progress over authenticated SSE (`GET /api/libraries/:libraryId/duplicates/stream` and `POST /api/libraries/:libraryId/duplicates/resolve-stream`).
 - **Progressive Streaming AI Insights (`POST /api/ai/book-insights/stream`):**
   - `BookDetailsView` (`useBookInsights` + `AiInsightsPanel`) streams Gemini book-insight tokens progressively via `fetch` `ReadableStream` SSE for sub-second TTFT without blocking tRPC batch lanes.
 

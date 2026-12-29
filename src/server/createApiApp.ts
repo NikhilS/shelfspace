@@ -18,6 +18,7 @@ import {
 } from './logging/logger';
 import {z} from 'zod';
 import {safeIdSchema} from '../schemas/common';
+import {resolveDuplicateItemSchema} from '../schemas/deduplication';
 import {
   createMediaCoverRouter,
   type MediaCoverFetchFn,
@@ -32,6 +33,7 @@ import type * as authModule from './auth';
 import type * as libraryServiceModule from './services/library';
 import type * as enrichmentCoordinatorModule from './services/enrichment-job-coordinator';
 import type * as geminiModule from './services/gemini';
+import type * as deduplicationModule from './services/deduplication';
 
 export interface LoadedBackendModules {
   trpcMiddleware: express.RequestHandler;
@@ -42,6 +44,8 @@ export interface LoadedBackendModules {
   verifyLibraryAccess: typeof libraryServiceModule.verifyLibraryAccess;
   enrichmentJobCoordinator?: typeof enrichmentCoordinatorModule.enrichmentJobCoordinator;
   generateBookInsightsStream?: typeof geminiModule.generateBookInsightsStream;
+  scanLibraryDuplicatesWithProgress?: typeof deduplicationModule.scanLibraryDuplicatesWithProgress;
+  batchResolveDuplicatesWithProgress?: typeof deduplicationModule.batchResolveDuplicatesWithProgress;
 }
 
 export interface CreateApiAppOptions {
@@ -898,6 +902,409 @@ export function createApiApp(
       }
     })().catch(next);
   });
+
+  // Authenticated SSE stream for progressive server-side Author & Book duplicate scanning
+  app.get(
+    '/api/libraries/:libraryId/duplicates/stream',
+    sseRateLimiter,
+    (req, res, next) => {
+      if (lifecycle.isDraining()) {
+        res.status(503).json({
+          error: 'Service Unavailable: Server is draining for shutdown',
+        });
+        return;
+      }
+
+      void (async () => {
+        const parsedLibId = safeIdSchema.safeParse(req.params.libraryId);
+        if (!parsedLibId.success) {
+          res.status(400).json({error: 'Invalid libraryId parameter'});
+          return;
+        }
+        const libraryId = parsedLibId.data;
+        const forceRefresh =
+          req.query.forceRefresh === 'true' || req.query.forceRefresh === '1';
+
+        const loadedModules = await getBackendModules();
+        const {
+          extractTokenFromHeader,
+          verifyIdToken,
+          getAllowlistPermissions,
+          verifyLibraryAccess,
+        } = loadedModules;
+        const token = extractTokenFromHeader(req.headers.authorization) || '';
+
+        let user: Awaited<ReturnType<typeof verifyIdToken>>;
+        try {
+          user = await verifyIdToken(token);
+        } catch (verifyErr) {
+          if (
+            (loadedModules.AuthServiceUnavailableError &&
+              verifyErr instanceof loadedModules.AuthServiceUnavailableError) ||
+            (verifyErr instanceof Error &&
+              verifyErr.name === 'AuthServiceUnavailableError')
+          ) {
+            res.status(503).json({
+              error:
+                'Service Unavailable: Authentication verification unavailable',
+            });
+            return;
+          }
+          throw verifyErr;
+        }
+        if (!user) {
+          res.status(401).json({error: 'Unauthorized'});
+          return;
+        }
+
+        const uidQuota = await sseUidRateLimiter.consume(user.uid, res);
+        if (!uidQuota.allowed) {
+          res.status(429).json({
+            error: 'Too Many Requests: Rate limit exceeded',
+            retryAfterSeconds: uidQuota.retryAfterSeconds,
+          });
+          return;
+        }
+
+        let perms: {
+          isAppAllowed: boolean;
+          isAdmin: boolean;
+          hasAiPlan?: boolean;
+        };
+        try {
+          perms = await getAllowlistPermissions(user.email);
+        } catch (permErr) {
+          serverLogger.error(
+            {err: permErr},
+            '[Dedupe-SSE] Allowlist lookup temporarily unavailable',
+          );
+          res.status(503).json({
+            error: 'Service Unavailable: Allowlist verification unavailable',
+          });
+          return;
+        }
+        if (!perms.isAppAllowed) {
+          res.status(403).json({error: 'Forbidden: User not on allowlist'});
+          return;
+        }
+
+        try {
+          await verifyLibraryAccess(user.uid, user.email, libraryId, 'viewer', {
+            allowAdminOverride: Boolean(perms.isAdmin),
+          });
+        } catch {
+          res.status(403).json({error: 'Forbidden'});
+          return;
+        }
+
+        const releaseSseSlot = sseConcurrencyTracker.tryAcquire(user.uid);
+        if (!releaseSseSlot) {
+          res.status(429).json({
+            error: 'Too many concurrent deduplication stream connections',
+          });
+          return;
+        }
+
+        let closed = Boolean(req.destroyed || res.writableEnded);
+        let cleanedUp = false;
+        let unregisterLifecycle: (() => void) | null = null;
+
+        const cleanup = () => {
+          if (cleanedUp) {
+            return;
+          }
+          cleanedUp = true;
+          closed = true;
+          if (unregisterLifecycle) {
+            unregisterLifecycle();
+            unregisterLifecycle = null;
+          }
+          releaseSseSlot();
+        };
+
+        req.once('close', cleanup);
+        res.once('close', cleanup);
+
+        if (closed) {
+          cleanup();
+          return;
+        }
+
+        res.status(200).set({
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+          'X-Accel-Buffering': 'no',
+        });
+        res.flushHeaders?.();
+
+        const writeEvent = (eventType: string, payload: unknown) => {
+          if (closed || res.writableEnded) {
+            return;
+          }
+          res.write(
+            `event: ${eventType}\ndata: ${JSON.stringify(payload)}\n\n`,
+          );
+        };
+
+        unregisterLifecycle = lifecycle.registerSseStream({
+          notifyDraining: reason => {
+            writeEvent('server:draining', {reason});
+          },
+          close: () => {
+            cleanup();
+            if (!res.writableEnded) {
+              res.end();
+            }
+          },
+        });
+
+        try {
+          const scanFn =
+            loadedModules.scanLibraryDuplicatesWithProgress ??
+            (await import('./services/deduplication'))
+              .scanLibraryDuplicatesWithProgress;
+
+          await scanFn({
+            userId: user.uid,
+            libraryId,
+            allowAiAdjudication: Boolean(
+              perms.isAdmin || perms.hasAiPlan === true,
+            ),
+            forceRefresh,
+            onEvent: event => {
+              writeEvent(event.type, event.payload);
+            },
+          });
+        } catch (streamErr) {
+          if (!closed && !res.writableEnded) {
+            const errMsg =
+              streamErr instanceof Error
+                ? streamErr.message
+                : 'Failed to scan library duplicates';
+            writeEvent('scan:error', {error: errMsg});
+          }
+        } finally {
+          cleanup();
+          if (!res.writableEnded) {
+            res.end();
+          }
+        }
+      })().catch(next);
+    },
+  );
+
+  const batchResolveStreamBodySchema = z
+    .object({
+      items: z.array(resolveDuplicateItemSchema).min(1).max(50),
+    })
+    .strict();
+
+  // Authenticated SSE stream for live per-cluster batch deduplication resolution
+  app.post(
+    '/api/libraries/:libraryId/duplicates/resolve-stream',
+    sseRateLimiter,
+    (req, res, next) => {
+      if (lifecycle.isDraining()) {
+        res.status(503).json({
+          error: 'Service Unavailable: Server is draining for shutdown',
+        });
+        return;
+      }
+
+      void (async () => {
+        const parsedLibId = safeIdSchema.safeParse(req.params.libraryId);
+        const parsedBody = batchResolveStreamBodySchema.safeParse(req.body);
+        if (!parsedLibId.success || !parsedBody.success) {
+          res
+            .status(400)
+            .json({error: 'Invalid batch duplicate resolution payload'});
+          return;
+        }
+        const libraryId = parsedLibId.data;
+
+        const loadedModules = await getBackendModules();
+        const {
+          extractTokenFromHeader,
+          verifyIdToken,
+          getAllowlistPermissions,
+          verifyLibraryAccess,
+        } = loadedModules;
+        const token = extractTokenFromHeader(req.headers.authorization) || '';
+
+        let user: Awaited<ReturnType<typeof verifyIdToken>>;
+        try {
+          user = await verifyIdToken(token);
+        } catch (verifyErr) {
+          if (
+            (loadedModules.AuthServiceUnavailableError &&
+              verifyErr instanceof loadedModules.AuthServiceUnavailableError) ||
+            (verifyErr instanceof Error &&
+              verifyErr.name === 'AuthServiceUnavailableError')
+          ) {
+            res.status(503).json({
+              error:
+                'Service Unavailable: Authentication verification unavailable',
+            });
+            return;
+          }
+          throw verifyErr;
+        }
+        if (!user) {
+          res.status(401).json({error: 'Unauthorized'});
+          return;
+        }
+
+        const uidQuota = await sseUidRateLimiter.consume(user.uid, res);
+        if (!uidQuota.allowed) {
+          res.status(429).json({
+            error: 'Too Many Requests: Rate limit exceeded',
+            retryAfterSeconds: uidQuota.retryAfterSeconds,
+          });
+          return;
+        }
+
+        let perms: {
+          isAppAllowed: boolean;
+          isAdmin: boolean;
+          hasAiPlan?: boolean;
+        };
+        try {
+          perms = await getAllowlistPermissions(user.email);
+        } catch (permErr) {
+          serverLogger.error(
+            {err: permErr},
+            '[Dedupe-Resolve-SSE] Allowlist lookup temporarily unavailable',
+          );
+          res.status(503).json({
+            error: 'Service Unavailable: Allowlist verification unavailable',
+          });
+          return;
+        }
+        if (!perms.isAppAllowed) {
+          res.status(403).json({error: 'Forbidden: User not on allowlist'});
+          return;
+        }
+
+        try {
+          await verifyLibraryAccess(user.uid, user.email, libraryId, 'editor', {
+            allowAdminOverride: Boolean(perms.isAdmin),
+          });
+        } catch {
+          res.status(403).json({error: 'Forbidden'});
+          return;
+        }
+
+        const releaseSseSlot = sseConcurrencyTracker.tryAcquire(user.uid);
+        if (!releaseSseSlot) {
+          res.status(429).json({
+            error: 'Too many concurrent deduplication stream connections',
+          });
+          return;
+        }
+
+        const abortController = new AbortController();
+        let closed = Boolean(
+          res.writableEnded || res.destroyed || req.socket?.destroyed,
+        );
+        let cleanedUp = false;
+        let unregisterLifecycle: (() => void) | null = null;
+
+        const cleanup = () => {
+          if (cleanedUp) {
+            return;
+          }
+          cleanedUp = true;
+          closed = true;
+          if (!abortController.signal.aborted) {
+            abortController.abort();
+          }
+          if (unregisterLifecycle) {
+            unregisterLifecycle();
+            unregisterLifecycle = null;
+          }
+          releaseSseSlot();
+        };
+
+        res.once('close', () => {
+          if (!res.writableEnded) {
+            cleanup();
+          }
+        });
+
+        if (closed) {
+          cleanup();
+          return;
+        }
+
+        res.status(200).set({
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+          'X-Accel-Buffering': 'no',
+        });
+        res.flushHeaders?.();
+
+        const writeEvent = (eventType: string, payload: unknown) => {
+          if (closed || res.writableEnded) {
+            return;
+          }
+          res.write(
+            `event: ${eventType}\ndata: ${JSON.stringify(payload)}\n\n`,
+          );
+        };
+
+        unregisterLifecycle = lifecycle.registerSseStream({
+          notifyDraining: reason => {
+            writeEvent('server:draining', {reason});
+          },
+          close: () => {
+            cleanup();
+            if (!res.writableEnded) {
+              res.end();
+            }
+          },
+        });
+
+        try {
+          const batchFn =
+            loadedModules.batchResolveDuplicatesWithProgress ??
+            (await import('./services/deduplication'))
+              .batchResolveDuplicatesWithProgress;
+
+          const result = await batchFn({
+            userId: user.uid,
+            allowAiAdjudication: Boolean(
+              perms.isAdmin || perms.hasAiPlan === true,
+            ),
+            input: {
+              libraryId,
+              items: parsedBody.data.items,
+            },
+            signal: abortController.signal,
+            onProgress: progress => {
+              writeEvent('resolve:progress', progress);
+            },
+          });
+
+          writeEvent('resolve:complete', result);
+        } catch (streamErr) {
+          if (!closed && !res.writableEnded) {
+            const errMsg =
+              streamErr instanceof Error
+                ? streamErr.message
+                : 'Failed to resolve duplicate clusters';
+            writeEvent('resolve:error', {error: errMsg});
+          }
+        } finally {
+          cleanup();
+          if (!res.writableEnded) {
+            res.end();
+          }
+        }
+      })().catch(next);
+    },
+  );
 
   const workerTaskBodySchema = z.object({
     libraryId: safeIdSchema,

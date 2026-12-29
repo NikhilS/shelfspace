@@ -14,9 +14,9 @@ import {
   recordReadSwipeReview,
   deleteBook,
   batchUpsert,
-  mergeDuplicates,
 } from './bookWriteService';
 import {assertSafeDocId} from './bookWriteIds';
+import {resolveEstablishedLibraryAuthorAndBio} from './bookAuthorCanonicalLookup';
 import {listReviews, addReview, reviewDocConverter} from './bookReviewService';
 import {
   getConstellationTopology,
@@ -74,8 +74,8 @@ export {
   recordReadSwipeReview,
   deleteBook,
   batchUpsert,
-  mergeDuplicates,
   assertSafeDocId,
+  resolveEstablishedLibraryAuthorAndBio,
   getBook,
   listBooks,
   syncChanges,

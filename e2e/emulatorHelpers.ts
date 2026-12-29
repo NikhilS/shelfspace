@@ -7,6 +7,8 @@ import {
   Timestamp,
   type Firestore,
 } from 'firebase-admin/firestore';
+import {computeAuthorCanonicalKey} from '../src/lib/authorNormalization';
+import {computeBookDedupeKey} from '../src/lib/catalogNormalization';
 
 export const E2E_PROJECT_ID = 'demo-shelfspace';
 const FIRESTORE_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8085';
@@ -167,14 +169,19 @@ export async function seedBook(options: SeedBookOptions): Promise<void> {
   const cleanIsbn = (options.isbn ?? '').replace(/[^0-9X]/gi, '').toUpperCase();
   const titleLower = options.title.trim().toLowerCase();
   const authorLower = options.author.trim().toLowerCase();
+  const authorKey = computeAuthorCanonicalKey(options.author);
+  const dedupeKey =
+    computeBookDedupeKey(options.title, options.author) ||
+    `${titleLower}::${authorLower}`;
 
   await db.doc(`libraries/${options.libraryId}/books/${options.bookId}`).set({
     id: options.bookId,
     title: options.title,
     author: options.author,
+    ...(authorKey ? {authorKey} : {}),
     ...(options.isbn ? {isbn: options.isbn} : {}),
     ...(cleanIsbn ? {cleanIsbn} : {}),
-    dedupeKey: `${titleLower}::${authorLower}`,
+    dedupeKey,
     searchTokens: [titleLower, authorLower].filter(Boolean),
     ...(options.publishedDate ? {publishedDate: options.publishedDate} : {}),
     ...(typeof options.pageCount === 'number'

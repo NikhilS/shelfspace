@@ -284,11 +284,11 @@ describe('Static WAI-ARIA audit across all tablist widgets, SegmentedControl, an
       ).toBe(true);
     }
 
-    // 1 custom pill-strip tablist (SuggestedNextReadsCard) + 16 SegmentedControl tablists = 17 total
+    // 1 custom pill-strip tablist (SuggestedNextReadsCard) + 17 SegmentedControl tablists = 18 total
     expect(rawTablists).toBe(1);
-    expect(segmentedTablists).toBe(16);
-    expect(rawTablists + segmentedTablists).toBe(17);
-    expect(filesWithTablists).toHaveLength(15);
+    expect(segmentedTablists).toBe(17);
+    expect(rawTablists + segmentedTablists).toBe(18);
+    expect(filesWithTablists).toHaveLength(16);
   });
 
   it('ensures LibraryCollection does not render a duplicate nested <main> landmark', () => {

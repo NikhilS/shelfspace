@@ -10,11 +10,11 @@ import {
   batchUpsert,
   getBook,
   listBooks,
-  mergeDuplicates,
   addReview,
   updateBookStatus,
   getBookDetailsChunk,
 } from './index';
+import {mergeBookCluster} from '../deduplication';
 import * as adminModule from '../firebaseAdmin';
 import {
   createFakeFirestore,
@@ -583,7 +583,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
     });
   });
 
-  describe('mergeDuplicates', () => {
+  describe('mergeBookCluster', () => {
     it('merges duplicate books, writes tombstones for removed duplicates, and migrates readingState to canonical survivor key', async () => {
       fake.seedDoc('libraries/lib-1/books/book-1', {
         id: 'book-1',
@@ -605,7 +605,7 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
         rating: 5,
       });
 
-      const res = await mergeDuplicates('user-1', {
+      const res = await mergeBookCluster('user-1', {
         libraryId: 'lib-1',
         survivorBookId: 'book-1',
         duplicateBookIds: ['book-dup-1'],

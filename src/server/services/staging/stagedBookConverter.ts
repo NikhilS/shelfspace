@@ -1,7 +1,7 @@
 import {
   computeBookDedupeKey,
   normalizeIsbnForDedupe,
-} from '../../../lib/duplicateDetection';
+} from '../../../lib/catalogNormalization';
 import {
   validateFirestoreReadPayload,
   validateFirestoreWritePayload,

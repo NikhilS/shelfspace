@@ -12,7 +12,7 @@ import {
   userReadingStateBookSnapshotSchema,
   type ReadingStateKeyType,
 } from '../../../schemas/readingState';
-import {normalizeIsbnForDedupe} from '../../../lib/duplicateDetection';
+import {normalizeIsbnForDedupe} from '../../../lib/catalogNormalization';
 import {normalizeFirestoreTimestamp} from './bookPartitioner';
 import type {
   Book,

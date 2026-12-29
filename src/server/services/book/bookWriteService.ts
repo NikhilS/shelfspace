@@ -27,7 +27,7 @@ import {
   libraryMetadataCache,
 } from '../library';
 import {batchUpsert} from './bookBatchUpsert';
-import {mergeDuplicates} from './bookDuplicateMerge';
+import {resolveEstablishedLibraryAuthorAndBio} from './bookAuthorCanonicalLookup';
 import {
   bookDetailsDocConverter,
   bookDocConverter,
@@ -54,12 +54,7 @@ import {
 } from './readingStateLedger';
 import {serverLogger} from '../../logging/logger';
 
-export {
-  HEAVY_FIELDS,
-  batchUpsert,
-  fetchExistingBookDataForSnapshot,
-  mergeDuplicates,
-};
+export {HEAVY_FIELDS, batchUpsert, fetchExistingBookDataForSnapshot};
 
 function isFirestoreAlreadyExistsError(err: unknown): boolean {
   if (!err || typeof err !== 'object') {
@@ -108,7 +103,7 @@ export async function createBook(
   const bookRef = booksCollection.doc(bookId);
   const detailRef = libraryRef.collection('bookDetails').doc(bookId);
 
-  const normalizedInput =
+  const spineResolvedInput =
     typeof input.spineImageUrl === 'string' &&
     input.spineImageUrl.trim().startsWith('data:image/')
       ? {
@@ -120,6 +115,32 @@ export async function createBook(
           ),
         }
       : input;
+
+  const hasIncomingBio = Boolean(
+    typeof spineResolvedInput.authorBio === 'string' &&
+    spineResolvedInput.authorBio.trim().length > 0,
+  );
+  const {canonicalAuthor, inheritedAuthorBio} =
+    await resolveEstablishedLibraryAuthorAndBio({
+      db,
+      libraryId,
+      incomingAuthor: spineResolvedInput.author,
+      hasIncomingAuthorBio: hasIncomingBio,
+    });
+
+  const normalizedInput = {
+    ...spineResolvedInput,
+    ...(canonicalAuthor ? {author: canonicalAuthor} : {}),
+    ...(!hasIncomingBio && inheritedAuthorBio
+      ? {
+          authorBio: inheritedAuthorBio,
+          enrichmentStatus: {
+            ...(spineResolvedInput.enrichmentStatus || {}),
+            authorBio: 'completed' as const,
+          },
+        }
+      : {}),
+  };
 
   const {cleanCore, cleanHeavy} = partitionCreatePayload(
     normalizedInput,

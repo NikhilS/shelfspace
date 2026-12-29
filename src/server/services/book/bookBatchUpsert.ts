@@ -19,6 +19,7 @@ import {
 } from '../library';
 import {ALL_ENRICHMENT_KINDS} from '../../../constants/enrichment';
 import {requiresAiPlanForEnrichment} from '../../../constants/enrichmentDescriptors';
+import {resolveEstablishedLibraryAuthorAndBio} from './bookAuthorCanonicalLookup';
 import {
   bookDetailsDocConverter,
   bookDocConverter,
@@ -119,6 +120,11 @@ export async function batchUpsert(
       );
     }
 
+    const canonicalAuthorMemo = new Map<
+      string,
+      Promise<{canonicalAuthor?: string; inheritedAuthorBio?: string}>
+    >();
+
     for (const {op, bookId} of resolvedOps) {
       if (op.type === 'delete') {
         ops.push({type: 'delete', bookId});
@@ -129,12 +135,51 @@ export async function batchUpsert(
           ...((op.data || {}) as Record<string, unknown>),
           ...(uploadedSpine ? {spineImageUrl: uploadedSpine} : {}),
         };
+        const incomingAuthor =
+          typeof rawData.author === 'string' ? rawData.author.trim() : '';
+        const hasIncomingBio = Boolean(
+          typeof rawData.authorBio === 'string' &&
+          rawData.authorBio.trim().length > 0,
+        );
+        let canonicalAuthor: string | undefined;
+        let inheritedAuthorBio: string | undefined;
+        if (incomingAuthor && !isVirtualLib) {
+          const memoKey = `${incomingAuthor.toLowerCase()}::${hasIncomingBio ? '1' : '0'}`;
+          let pending = canonicalAuthorMemo.get(memoKey);
+          if (!pending) {
+            pending = resolveEstablishedLibraryAuthorAndBio({
+              db,
+              libraryId,
+              incomingAuthor,
+              hasIncomingAuthorBio: hasIncomingBio,
+            });
+            canonicalAuthorMemo.set(memoKey, pending);
+          }
+          const resolved = await pending;
+          canonicalAuthor = resolved.canonicalAuthor;
+          inheritedAuthorBio = resolved.inheritedAuthorBio;
+        }
         const readingStatus =
           (typeof rawData.readingStatus === 'string'
             ? (rawData.readingStatus as ReadingStatusValue)
             : undefined) ?? (isVirtualLib ? 'want_to_read' : undefined);
+        const existingEnrichmentStatus =
+          rawData.enrichmentStatus &&
+          typeof rawData.enrichmentStatus === 'object'
+            ? (rawData.enrichmentStatus as Record<string, unknown>)
+            : {};
         const combinedInput: Record<string, unknown> = {
           ...rawData,
+          ...(canonicalAuthor ? {author: canonicalAuthor} : {}),
+          ...(!hasIncomingBio && inheritedAuthorBio
+            ? {
+                authorBio: inheritedAuthorBio,
+                enrichmentStatus: {
+                  ...existingEnrichmentStatus,
+                  authorBio: 'completed' as const,
+                },
+              }
+            : {}),
           ownershipStatus:
             rawData.ownershipStatus || (isVirtualLib ? 'unowned' : 'owned'),
         };

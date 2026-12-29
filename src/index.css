@@ -533,4 +533,62 @@ progress.enrichment-progress-bar[data-accent='success'] {
     list-style-type: decimal;
     padding-left: 1.5em;
   }
+
+  /* Semantic native <progress> bar (Modern Web Guidance compliant: separate WebKit & Moz rules) */
+  progress.archival-progress-bar {
+    appearance: none;
+    border: 0 solid;
+    overflow: clip;
+    container-type: inline-size;
+    --progress-bar-radius: 9999px;
+    --progress-bar-track: var(--color-surface-container-highest);
+    --progress-bar-fill: var(--color-primary);
+    --progress-bar-indeterminate-size: 32%;
+    --progress-bar-indeterminate-animation-duration: 1.5s;
+    border-radius: var(--progress-bar-radius);
+    background: var(--progress-bar-track);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    progress.archival-progress-bar {
+      --progress-bar-indeterminate-animation-duration: 10s;
+    }
+  }
+
+  progress.archival-progress-bar:indeterminate {
+    --progress-bar-animation: progress-bar-indeterminate
+      var(--progress-bar-indeterminate-animation-duration) infinite linear;
+  }
+
+  progress.archival-progress-bar::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  progress.archival-progress-bar::-webkit-progress-value {
+    background: var(--progress-bar-fill);
+    border-radius: var(--progress-bar-radius);
+    transition: inline-size 0.28s ease-out;
+    animation: var(--progress-bar-animation, none);
+  }
+
+  progress.archival-progress-bar::-moz-progress-bar {
+    background: var(--progress-bar-fill);
+    border-radius: var(--progress-bar-radius);
+    transition: inline-size 0.28s ease-out;
+    animation: var(--progress-bar-animation, none);
+  }
+}
+
+@keyframes progress-bar-indeterminate {
+  from,
+  to {
+    inline-size: var(--progress-bar-indeterminate-size);
+    margin-right: auto;
+  }
+  from {
+    translate: -100%;
+  }
+  to {
+    translate: 100cqi;
+  }
 }

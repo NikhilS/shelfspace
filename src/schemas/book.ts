@@ -190,6 +190,7 @@ export const bookMutableFieldsSchema = z
     enrichmentStatus: bookEnrichmentStatusSchema.optional(),
     bookDetailsMetadata: bookDetailsMetadataSchema.optional(),
     cleanIsbn: z.string().trim().max(64).optional(),
+    authorKey: z.string().trim().max(500).optional(),
     dedupeKey: z.string().trim().max(1000).optional(),
     searchTokens: z.array(z.string().trim().max(100)).max(60).optional(),
     coverCandidates: z.array(coverCandidateSchema).max(50).optional(),
@@ -311,47 +312,13 @@ export const bookListSchema = z.object({
         ])
         .optional(),
       primaryGenre: z.string().max(200).optional(),
+      author: z.string().max(300).optional(),
       status: bookStatusEnum.optional(),
     })
     .optional(),
   limit: z.number().int().min(1).max(2000).optional().default(1000),
   cursor: safeIdSchema.optional(),
 });
-
-export const bookMergeDuplicatesSchema = z
-  .object({
-    libraryId: safeIdSchema,
-    survivorBookId: safeIdSchema,
-    duplicateBookIds: z
-      .array(safeIdSchema)
-      .min(1, 'At least one duplicateBookId is required')
-      .max(100, 'Maximum 100 duplicateBookIds per merge'),
-    mergedFields: z
-      .object({
-        title: z.string().trim().max(500).optional(),
-        author: z.string().trim().max(500).optional(),
-        isbn: z.string().trim().max(64).optional(),
-        coverUrl: safeUrlSchema.optional(),
-        coverUrlRaw: safeUrlSchema.optional(),
-        spineImageUrl: safeImageUrlSchema.optional(),
-        pageCount: z.number().int().min(1).max(50000).optional(),
-        publishedDate: z.string().trim().max(100).optional(),
-        primaryGenre: z.string().trim().max(200).optional(),
-        subgenres: z.array(z.string().trim().max(200)).max(50).optional(),
-        isCustomPrimary: z.boolean().optional(),
-        series: z.string().trim().max(300).optional(),
-        format: z.enum(['physical', 'digital']).optional(),
-        synopsis: z.string().max(50000).optional(),
-        authorBio: z.string().max(50000).optional(),
-        geoMetadata: bookGeoMetadataSchema.nullable().optional(),
-        temporalMetadata: bookTemporalMetadataSchema
-          .partial()
-          .nullable()
-          .optional(),
-      })
-      .strict(),
-  })
-  .strict();
 
 /**
  * Stored Firestore document schema for `/libraries/{libraryId}/books/{bookId}`.
@@ -364,6 +331,7 @@ export const storedBookDocSchema = z
     id: safeIdSchema,
     title: z.string().max(500),
     author: z.string().max(500),
+    authorKey: z.string().max(500).optional(),
     isbn: z.string().max(64).optional(),
     cleanIsbn: z.string().max(64).optional(),
     dedupeKey: z.string().max(1000).optional(),
@@ -417,6 +385,3 @@ export type BookUpdateInput = z.infer<typeof bookUpdateSchema>;
 export type BookDeleteInput = z.infer<typeof bookDeleteSchema>;
 export type BookBatchUpsertInput = z.infer<typeof bookBatchUpsertSchema>;
 export type BookListInput = z.input<typeof bookListSchema>;
-export type BookMergeDuplicatesInput = z.infer<
-  typeof bookMergeDuplicatesSchema
->;

@@ -194,30 +194,3 @@ export const enrichmentAuditCoversSchema = z.object({
   libraryId: safeIdSchema,
   enableVisualAudit: z.boolean().optional(),
 });
-
-/** Candidate book summary passed to Gemini Decisions duplicate adjudication. */
-export const duplicateAdjudicationCandidateSchema = z.object({
-  id: safeIdSchema,
-  title: z.string().trim().min(1).max(500),
-  author: z.string().max(300).optional(),
-  isbn: z.string().max(40).optional(),
-  series: z.string().max(300).optional(),
-  publishedDate: z.string().max(60).optional(),
-  pageCount: z.number().int().min(0).max(50000).optional(),
-  hasCover: z.boolean().optional(),
-  hasSynopsis: z.boolean().optional(),
-});
-
-/** Input schema for `enrichment.adjudicateDuplicates` mutations. */
-export const enrichmentAdjudicateDuplicatesSchema = z.object({
-  libraryId: safeIdSchema,
-  groups: z
-    .array(
-      z.object({
-        groupKey: z.string().trim().min(1).max(2048),
-        books: z.array(duplicateAdjudicationCandidateSchema).min(2).max(12),
-      }),
-    )
-    .min(1)
-    .max(50),
-});

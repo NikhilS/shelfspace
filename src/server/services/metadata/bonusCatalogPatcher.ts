@@ -2,7 +2,7 @@ import {FieldValue} from 'firebase-admin/firestore';
 import {
   computeBookSearchTokens,
   normalizeIsbnForDedupe,
-} from '../../../lib/duplicateDetection';
+} from '../../../lib/catalogNormalization';
 import type {BookDetails} from '../../../schemas/book';
 import {isSafeImageOrHttpUrl} from '../../../schemas/common';
 import type {

@@ -52,6 +52,15 @@
       "queryScope": "COLLECTION",
       "density": "SPARSE_ANY",
       "fields": [
+        {"fieldPath": "authorKey", "order": "ASCENDING"},
+        {"fieldPath": "addedAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "books",
+      "queryScope": "COLLECTION",
+      "density": "SPARSE_ANY",
+      "fields": [
         {"fieldPath": "searchTokens", "arrayConfig": "CONTAINS"}
       ]
     },

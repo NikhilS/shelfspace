@@ -144,7 +144,13 @@ export type StoredLibraryDoc = z.infer<typeof storedLibraryDocSchema>;
 export const storedAllowedDuplicateDocSchema = z
   .object({
     id: safeIdSchema.optional(),
-    bookIds: z.array(safeIdSchema).min(2).max(100),
+    kind: z.enum(['book', 'author']).optional(),
+    bookIds: z.array(safeIdSchema).min(2).max(100).optional(),
+    authorVariants: z
+      .array(z.string().trim().min(1).max(300))
+      .min(2)
+      .max(30)
+      .optional(),
     createdAt: z.string().max(100).optional(),
   })
   .strict();

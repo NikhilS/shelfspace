@@ -17,23 +17,26 @@ import {
   validateFirestoreReadPayload,
   validateFirestoreWritePayload,
 } from '../../../schemas/common';
+import {computeAuthorCanonicalKey} from '../../../lib/authorNormalization';
 import {
   normalizeIsbnForDedupe,
   computeBookDedupeKey,
   computeBookSearchTokens,
-} from '../../../lib/duplicateDetection';
+} from '../../../lib/catalogNormalization';
 
 export interface StoredBookWritePayload extends Omit<
   Partial<StoredBookDoc>,
   | 'addedAt'
   | 'updatedAt'
   | 'searchTokens'
+  | 'authorKey'
   | 'primaryGenreLower'
   | 'missingFlags'
 > {
   addedAt?: unknown;
   updatedAt?: unknown;
   searchTokens?: unknown;
+  authorKey?: unknown;
   primaryGenreLower?: unknown;
   missingFlags?: unknown;
   [key: string]: unknown;
@@ -66,6 +69,7 @@ export const IMMUTABLE_SYSTEM_FIELDS = new Set([
 export const ALLOWED_CORE_BOOK_FIELDS = new Set([
   'title',
   'author',
+  'authorKey',
   'isbn',
   'cleanIsbn',
   'dedupeKey',
@@ -103,6 +107,7 @@ export const BOOK_LIST_PROJECTION_FIELDS = [
   'id',
   'title',
   'author',
+  'authorKey',
   'isbn',
   'cleanIsbn',
   'dedupeKey',
@@ -145,6 +150,7 @@ export const BOOK_DUPLICATE_PROJECTION_FIELDS = [
   'id',
   'title',
   'author',
+  'authorKey',
   'isbn',
   'cleanIsbn',
   'dedupeKey',
@@ -462,6 +468,18 @@ function augmentBookReadCandidateWithMissingIndexes(
     }
   }
 
+  if (
+    typeof candidate.author === 'string' &&
+    candidate.author.trim().length > 0
+  ) {
+    const expectedAuthorKey = computeAuthorCanonicalKey(candidate.author);
+    if (expectedAuthorKey && candidate.authorKey !== expectedAuthorKey) {
+      candidate.authorKey = expectedAuthorKey;
+    } else if (!expectedAuthorKey && candidate.authorKey !== undefined) {
+      delete candidate.authorKey;
+    }
+  }
+
   if (typeof candidate.primaryGenre === 'string') {
     const expectedGenreLower = computePrimaryGenreLower(candidate.primaryGenre);
     if (
@@ -662,6 +680,7 @@ export function partitionCreatePayload(
   const seriesStr = input.series as string | undefined;
 
   const computedCleanIsbn = normalizeIsbnForDedupe(isbnStr);
+  const computedAuthorKey = computeAuthorCanonicalKey(authorStr);
   const computedDedupeKey = computeBookDedupeKey(titleStr, authorStr);
   const computedSearchTokens = computeBookSearchTokens({
     title: titleStr,
@@ -688,6 +707,7 @@ export function partitionCreatePayload(
     id: bookId,
     title: input.title,
     author: authorStr,
+    ...(computedAuthorKey ? {authorKey: computedAuthorKey} : {}),
     format: input.format || 'physical',
     ...(computedCleanIsbn ? {cleanIsbn: computedCleanIsbn} : {}),
     ...(computedDedupeKey ? {dedupeKey: computedDedupeKey} : {}),
@@ -706,6 +726,9 @@ export function partitionCreatePayload(
 
   if (!computedPrimaryGenreLower) {
     delete coreData.primaryGenreLower;
+  }
+  if (!computedAuthorKey) {
+    delete coreData.authorKey;
   }
 
   HEAVY_FIELDS.forEach(f => {
@@ -797,6 +820,23 @@ export function partitionUpdatePayload(
   const effectiveSeries = hasSeriesUpdate
     ? (coreUpdates.series as string)
     : (options?.existingBook?.series ?? undefined);
+
+  if ('author' in coreUpdates) {
+    const nextAuthorKey = computeAuthorCanonicalKey(
+      typeof coreUpdates.author === 'string' ? coreUpdates.author : '',
+    );
+    coreUpdates.authorKey = nextAuthorKey || FieldValue.delete();
+  } else if (
+    options?.existingBook?.author &&
+    options.existingBook.authorKey === undefined
+  ) {
+    const backfilledAuthorKey = computeAuthorCanonicalKey(
+      options.existingBook.author,
+    );
+    if (backfilledAuthorKey) {
+      coreUpdates.authorKey = backfilledAuthorKey;
+    }
+  }
 
   if (
     (hasTitleUpdate || hasAuthorUpdate) &&

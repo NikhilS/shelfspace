@@ -1,7 +1,6 @@
 import {TRPCError} from '@trpc/server';
 import {requiresAiPlanForEnrichment} from '../../../constants/enrichmentDescriptors';
 import {
-  enrichmentAdjudicateDuplicatesSchema,
   enrichmentAuditCoversSchema,
   enrichmentCancelJobSchema,
   enrichmentJobStatusSchema,
@@ -109,37 +108,5 @@ export const enrichmentRouter = router({
           enableVisualAudit: allowVisualAudit,
         },
       );
-    }),
-
-  adjudicateDuplicates: libraryProcedure('editor')
-    .input(enrichmentAdjudicateDuplicatesSchema)
-    .mutation(async ({ctx, input}) => {
-      const allowAi = Boolean(ctx.isAdmin || ctx.hasAiPlan === true);
-      if (!allowAi) {
-        return {
-          results: input.groups.map(group => ({
-            groupKey: group.groupKey,
-            isDuplicate: true,
-            calibratedConfidence: 88,
-            preferredSurvivorId: group.books[0]?.id,
-          })),
-        };
-      }
-      const {adjudicateDuplicateGroups, geminiDecisionProvider} =
-        await import('../../services/gemini');
-      if (!geminiDecisionProvider.isAvailable()) {
-        return {
-          results: input.groups.map(group => ({
-            groupKey: group.groupKey,
-            isDuplicate: true,
-            calibratedConfidence: 88,
-            preferredSurvivorId: group.books[0]?.id,
-          })),
-        };
-      }
-      const results = await adjudicateDuplicateGroups(input.groups, {
-        priority: 'INTERACTIVE',
-      });
-      return {results};
     }),
 });

@@ -19,6 +19,11 @@ import {
   type StoredConstellationTopologyDoc,
 } from './constellation';
 import {
+  DEDUPE_ALGORITHM_VERSION,
+  storedDeduplicationReportDocSchema,
+  type StoredDeduplicationReportDoc,
+} from './deduplication';
+import {
   storedGeolocationCacheDocSchema,
   type StoredGeolocationCacheDoc,
 } from './geolocation';
@@ -83,6 +88,7 @@ export const STORED_DOCUMENT_SCHEMAS = {
   oauthAuthCodes: storedOauthAuthCodeDocSchema,
   oauthTokens: storedOauthTokenDocSchema,
   constellationTopology: storedConstellationTopologyDocSchema,
+  deduplicationReport: storedDeduplicationReportDocSchema,
   recommendationsCache: storedRecommendationsCacheDocSchema,
   pickOfTheDayCache: storedPickOfTheDayCacheDocSchema,
 } as const;
@@ -626,6 +632,81 @@ export function buildValidStoredPickOfTheDayCacheFixture(
     {
       entity: 'StoredPickOfTheDayCacheDoc',
       documentPath: 'users/user-1/computed/pickOfTheDay',
+      operation: 'read',
+    },
+  );
+}
+
+/**
+ * Builds a schema-validated `StoredDeduplicationReportDoc` fixture for tests.
+ */
+export function buildValidStoredDeduplicationReportFixture(
+  overrides: Partial<StoredDeduplicationReportDoc> = {},
+): StoredDeduplicationReportDoc {
+  const candidate: StoredDeduplicationReportDoc = {
+    version: 1,
+    algorithmVersion: DEDUPE_ALGORITHM_VERSION,
+    libraryId: 'lib-1',
+    catalogFingerprint: '2026-01-01T00:00:00.000Z:10:none',
+    summary: {
+      totalClusters: 1,
+      authorClusterCount: 1,
+      bookClusterCount: 0,
+      highConfidenceCount: 1,
+      scannedBooks: 10,
+      uniqueAuthors: 6,
+    },
+    clusters: [
+      {
+        id: 'author:p g wodehouse',
+        kind: 'author',
+        clusterSignature: 'author:p g wodehouse:P. G. Wodehouse|PG Wodehouse',
+        canonicalKey: 'p g wodehouse',
+        confidence: 99,
+        tier: 1,
+        reason: 'Initials & Punctuation',
+        recommendedWinnerId: 'P. G. Wodehouse',
+        recommendedCanonical: 'P. G. Wodehouse',
+        isSynthesizedRecommendation: false,
+        isAutoResolvable: true,
+        totalBooks: 5,
+        booksToUpdateCount: 2,
+        willPropagateAuthorBio: true,
+        bioRecipientCount: 2,
+        rescueSummary: ['Shares Author Bio to 2 books'],
+        candidates: [
+          {
+            id: 'P. G. Wodehouse',
+            rawName: 'P. G. Wodehouse',
+            bookCount: 3,
+            bookIds: ['b1', 'b2', 'b3'],
+            hasAuthorBio: true,
+            isRecommended: true,
+            isSynthesized: false,
+            sampleBooks: [{id: 'b1', title: 'Right Ho, Jeeves'}],
+          },
+          {
+            id: 'PG Wodehouse',
+            rawName: 'PG Wodehouse',
+            bookCount: 2,
+            bookIds: ['b4', 'b5'],
+            hasAuthorBio: false,
+            isRecommended: false,
+            isSynthesized: false,
+            sampleBooks: [{id: 'b4', title: 'Carry On, Jeeves'}],
+          },
+        ],
+      },
+    ],
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+  return validateFirestoreReadPayload(
+    storedDeduplicationReportDocSchema,
+    candidate,
+    {
+      entity: 'StoredDeduplicationReportDoc',
+      documentPath: 'libraries/lib-1/computed/duplicates',
       operation: 'read',
     },
   );

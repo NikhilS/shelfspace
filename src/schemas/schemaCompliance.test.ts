@@ -24,6 +24,7 @@ import {
   buildValidStoredBookFixture,
   buildValidStoredBookTombstoneFixture,
   buildValidStoredConstellationTopologyFixture,
+  buildValidStoredDeduplicationReportFixture,
   buildValidStoredEnrichmentJobFixture,
   buildValidStoredGeolocationFixture,
   buildValidStoredLibraryFixture,
@@ -77,6 +78,7 @@ describe('Schema Compliance & Strict Converter Enforcement', () => {
       oauthAuthCodes: buildValidStoredOauthAuthCodeFixture(),
       oauthTokens: buildValidStoredOauthTokenFixture(),
       constellationTopology: buildValidStoredConstellationTopologyFixture(),
+      deduplicationReport: buildValidStoredDeduplicationReportFixture(),
       recommendationsCache: buildValidStoredRecommendationsCacheFixture(),
       pickOfTheDayCache: buildValidStoredPickOfTheDayCacheFixture(),
     };

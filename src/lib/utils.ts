@@ -5,11 +5,14 @@ import {
 } from '../types';
 import {clsx, type ClassValue} from 'clsx';
 import {extendTailwindMerge} from 'tailwind-merge';
+import {areAuthorsCompatibleForBookDedupe} from './authorNormalization';
 import {
-  normalizeAuthorForDedupe,
+  extractIsbn9Stem,
+  extractWorkVolumeSignature,
+  hasConflictingVolumeOrEditionSignature,
   normalizeIsbnForDedupe,
   normalizeTitleForDedupe,
-} from './duplicateDetection';
+} from './catalogNormalization';
 import {normalizeIsbn} from './isbn';
 
 const customTwMerge = extendTailwindMerge({
@@ -345,29 +348,17 @@ export function normalizeBookDetails(raw: GenericBookInput): BookDetails {
   };
 }
 
-function extractIsbn9Stem(cleanIsbn: string): string {
-  if (cleanIsbn.length === 13 && cleanIsbn.startsWith('978')) {
-    return cleanIsbn.slice(3, 12);
-  }
-  if (cleanIsbn.length === 10) {
-    return cleanIsbn.slice(0, 9);
-  }
-  return '';
-}
-
 export function findExistingBookMatch<
-  T extends {isbn?: string; title: string; author: string},
+  T extends {isbn?: string; title: string; author: string; series?: string},
 >(
-  newBook: {isbn?: string; title: string; author: string},
+  newBook: {isbn?: string; title: string; author: string; series?: string},
   existingBooks: readonly T[],
 ): T | undefined {
   const cleanNewIsbn = normalizeIsbnForDedupe(newBook.isbn || '');
   const newIsbnStem = extractIsbn9Stem(cleanNewIsbn);
   const fullNewTitle = normalizeTitleForDedupe(newBook.title, false);
   const coreNewTitle = normalizeTitleForDedupe(newBook.title, true);
-  const cleanNewAuthor = normalizeAuthorForDedupe(newBook.author);
-  const isUnknownNewAuthor =
-    !cleanNewAuthor || cleanNewAuthor === 'unknown author';
+  const newVolSig = extractWorkVolumeSignature(newBook.title, newBook.series);
 
   return existingBooks.find(b => {
     const cleanExistingIsbn = normalizeIsbnForDedupe(b.isbn || '');
@@ -385,11 +376,13 @@ export function findExistingBookMatch<
       return true;
     }
 
+    const existingVolSig = extractWorkVolumeSignature(b.title, b.series);
+    if (hasConflictingVolumeOrEditionSignature(newVolSig, existingVolSig)) {
+      return false;
+    }
+
     const fullExistingTitle = normalizeTitleForDedupe(b.title, false);
     const coreExistingTitle = normalizeTitleForDedupe(b.title, true);
-    const cleanExistingAuthor = normalizeAuthorForDedupe(b.author);
-    const isUnknownExistingAuthor =
-      !cleanExistingAuthor || cleanExistingAuthor === 'unknown author';
 
     const titleMatches =
       (fullNewTitle.length > 0 && fullExistingTitle === fullNewTitle) ||
@@ -399,15 +392,14 @@ export function findExistingBookMatch<
       return false;
     }
 
-    if (isUnknownNewAuthor && isUnknownExistingAuthor) {
+    const authorMatch = areAuthorsCompatibleForBookDedupe(
+      newBook.author,
+      b.author,
+    );
+    if (authorMatch.isUnknownBoth) {
       return fullNewTitle.length > 0 && fullExistingTitle === fullNewTitle;
     }
-
-    return (
-      !isUnknownNewAuthor &&
-      !isUnknownExistingAuthor &&
-      cleanExistingAuthor === cleanNewAuthor
-    );
+    return authorMatch.compatible;
   });
 }
 

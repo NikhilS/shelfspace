@@ -1,4 +1,5 @@
 import {test, expect} from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import {
   countLibraryJobs,
   resetEmulators,
@@ -265,5 +266,148 @@ test.describe('Core reader journeys & non-admin Shelf Care', () => {
     await page.keyboard.press('Home');
     await expect(missingTab).toHaveAttribute('aria-selected', 'true');
     await expect(missingTab).toBeFocused();
+  });
+
+  test('streams unified server-side Author & Book duplicates in Shelf Care, vetoes Jeeves Omnibus volumes, passes WCAG 2.1 AA, and merges in 1 click', async ({
+    page,
+  }) => {
+    await seedEmulatorUser({
+      uid: 'owner-dedupe-1',
+      email: 'dedupe@bookish.test',
+      password: 'Password123!',
+      displayName: 'Nikhil Curator',
+      role: 'user',
+      hasAiPlan: false,
+    });
+
+    await seedLibrary({
+      libraryId: 'lib-dedupe-e2e',
+      name: 'Sterling Place',
+      ownerId: 'owner-dedupe-1',
+      ownerName: 'Nikhil Curator',
+      ownerEmail: 'dedupe@bookish.test',
+      bookCount: 6,
+    });
+
+    // Author variant cluster ("PG Wodehouse" vs "P. G. Wodehouse") + numbered omnibus volumes (#2 vs #3 must NOT pair as duplicate books)
+    await seedBook({
+      libraryId: 'lib-dedupe-e2e',
+      bookId: 'wodehouse-pg',
+      title: 'Right Ho, Jeeves',
+      author: 'PG Wodehouse',
+      addedBy: 'owner-dedupe-1',
+    });
+    await seedBook({
+      libraryId: 'lib-dedupe-e2e',
+      bookId: 'wodehouse-canon',
+      title: 'The Code of the Woosters',
+      author: 'P. G. Wodehouse',
+      addedBy: 'owner-dedupe-1',
+      authorBio: 'Sir Pelham Grenville Wodehouse was an English comic writer.',
+    });
+    await seedBook({
+      libraryId: 'lib-dedupe-e2e',
+      bookId: 'jeeves-omni-2',
+      title: 'Jeeves Omnibus #2',
+      author: 'P. G. Wodehouse',
+      addedBy: 'owner-dedupe-1',
+    });
+    await seedBook({
+      libraryId: 'lib-dedupe-e2e',
+      bookId: 'jeeves-omni-3',
+      title: 'Jeeves Omnibus #3',
+      author: 'P. G. Wodehouse',
+      addedBy: 'owner-dedupe-1',
+    });
+
+    // Duplicate book edition cluster ("Piranesi")
+    await seedBook({
+      libraryId: 'lib-dedupe-e2e',
+      bookId: 'piranesi-1',
+      title: 'Piranesi',
+      author: 'Susanna Clarke',
+      isbn: '9781635575637',
+      pageCount: 272,
+      addedBy: 'owner-dedupe-1',
+    });
+    await seedBook({
+      libraryId: 'lib-dedupe-e2e',
+      bookId: 'piranesi-2',
+      title: 'Piranesi',
+      author: 'Susanna Clarke',
+      isbn: '9781635575637',
+      synopsis: 'Piranesi lives in the House of endless halls and statues.',
+      addedBy: 'owner-dedupe-1',
+    });
+
+    await signInViaEmulator(
+      page,
+      'dedupe@bookish.test',
+      'Password123!',
+      '/library/lib-dedupe-e2e/shelf-care?tab=duplicates',
+    );
+
+    await expect(
+      page.getByRole('heading', {name: 'Catalog Deduplication'}),
+    ).toBeVisible();
+
+    // Expect strictly 1 Author cluster (Wodehouse) and 1 Book cluster (Piranesi) — zero Jeeves Omnibus false positives
+    const authorCard = page.getByTestId('dedupe-cluster-card-author-0');
+    const bookCard = page.getByTestId('dedupe-cluster-card-book-1');
+    await expect(authorCard).toBeVisible();
+    await expect(bookCard).toBeVisible();
+    await expect(authorCard).toContainText('P. G. Wodehouse');
+    await expect(authorCard).toContainText('PG Wodehouse');
+    await expect(bookCard).toContainText('Piranesi');
+    await expect(
+      page.locator('[data-testid^="dedupe-cluster-card-"]'),
+    ).toHaveCount(2);
+
+    // WCAG 2.1 AA audit on desktop & mobile (390x844) with active Author + Book deduplication cards
+    await page.emulateMedia({reducedMotion: 'reduce'});
+    const desktopAxe = await new AxeBuilder({page})
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(
+      desktopAxe.violations.filter(
+        v => v.impact === 'critical' || v.impact === 'serious',
+      ),
+    ).toEqual([]);
+
+    const prevViewport = page.viewportSize() ?? {width: 1280, height: 800};
+    await page.setViewportSize({width: 390, height: 844});
+    const mobileOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(mobileOverflow).toBeLessThanOrEqual(0);
+    const mobileAxe = await new AxeBuilder({page})
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(
+      mobileAxe.violations.filter(
+        v => v.impact === 'critical' || v.impact === 'serious',
+      ),
+    ).toEqual([]);
+    await page.setViewportSize(prevViewport);
+
+    // Filter via Authors / Books lenses
+    await page.getByTestId('dedupe-lens-authors').click();
+    await expect(
+      page.locator('[data-testid^="dedupe-cluster-card-"]'),
+    ).toHaveCount(1);
+    await page.getByTestId('dedupe-lens-all').click();
+    await expect(
+      page.locator('[data-testid^="dedupe-cluster-card-"]'),
+    ).toHaveCount(2);
+
+    // 1-click Author Merge ("PG Wodehouse" -> "P. G. Wodehouse")
+    await page.getByTestId('primary-merge-btn-0').click();
+    await expect(
+      page.locator('[data-testid^="dedupe-cluster-card-"]'),
+    ).toHaveCount(1);
+
+    // 1-click Book Merge ("Piranesi" 2 copies -> 1 survivor)
+    await page.getByTestId('primary-merge-btn-0').click();
+    await expect(page.getByTestId('dedupe-empty-state')).toBeVisible();
   });
 });

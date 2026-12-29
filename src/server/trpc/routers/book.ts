@@ -7,7 +7,6 @@ import {
   recordReadSwipeReview,
   deleteBook,
   batchUpsert,
-  mergeDuplicates,
   getBook,
   listBooks,
   syncChanges,
@@ -25,7 +24,6 @@ import {
   bookDeleteSchema,
   bookBatchUpsertSchema,
   bookListSchema,
-  bookMergeDuplicatesSchema,
 } from '../../../schemas/book';
 import {bookStatusEnum, safeBookOrStateIdSchema} from '../../../schemas/book';
 import {
@@ -122,12 +120,6 @@ export const bookRouter = router({
         input,
         input.enrichOnCreate ? {allowAiFallback} : undefined,
       );
-    }),
-
-  mergeDuplicates: libraryProcedure('editor')
-    .input(bookMergeDuplicatesSchema)
-    .mutation(async ({ctx, input}) => {
-      return await mergeDuplicates(ctx.user.uid, input);
     }),
 
   get: libraryProcedure('viewer')

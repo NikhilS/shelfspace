@@ -46,10 +46,7 @@ import {
   verifyLibraryAccess,
 } from './libraryShareService';
 import {
-  allowDuplicateGroup,
-  allowedDuplicateConverter,
   auditPlaceholderCovers,
-  listAllowedDuplicates,
   resetMetadata,
   uploadImage,
 } from './libraryShelfCareService';
@@ -70,8 +67,6 @@ export type {
 
 export {
   acceptLibraryInvite,
-  allowDuplicateGroup,
-  allowedDuplicateConverter,
   auditPlaceholderCovers,
   buildDefaultHeroConfig,
   captureLibraryAccess,
@@ -88,7 +83,6 @@ export {
   libraryDocConverter,
   LibraryMetadataCache,
   libraryMetadataCache,
-  listAllowedDuplicates,
   listKnownCollaborators,
   removeCollaborator,
   renderLibraryHero,
