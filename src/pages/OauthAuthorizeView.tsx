@@ -11,7 +11,11 @@ import {SkipToContentLink} from '../components/layout/SkipToContentLink';
 import {useAppPermissions} from '../hooks/useAppPermissions';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {trpc} from '../lib/trpc';
-import {getOauthAuthorizeContextInputSchema} from '../schemas/oauth';
+import {
+  areAllScopesReadOnlyKnowledge,
+  getOauthAuthorizeContextInputSchema,
+  parseOauthScopeString,
+} from '../schemas/oauth';
 import {useAuth} from '../stores/authStore';
 
 export interface OauthAuthorizeViewProps {
@@ -32,11 +36,12 @@ export function OauthAuthorizeView({
   const [isRedirecting, setIsRedirecting] = useState(false);
 
   const parsedParams = useMemo(() => {
+    const rawScope = searchParams.get('scope');
     const raw = {
       clientId: searchParams.get('client_id') ?? '',
       redirectUri: searchParams.get('redirect_uri') ?? '',
       responseType: searchParams.get('response_type') ?? '',
-      scope: searchParams.get('scope') ?? 'staging:write',
+      ...(rawScope !== null ? {scope: rawScope} : {}),
       state: searchParams.get('state') ?? undefined,
       codeChallenge: searchParams.get('code_challenge') ?? '',
       codeChallengeMethod: searchParams.get('code_challenge_method') ?? '',
@@ -44,12 +49,24 @@ export function OauthAuthorizeView({
     return getOauthAuthorizeContextInputSchema.safeParse(raw);
   }, [searchParams]);
 
+  const explicitScopeRequiresAdmin = useMemo(() => {
+    if (!parsedParams.success || !parsedParams.data.scope) {
+      return false;
+    }
+    try {
+      const requested = parseOauthScopeString(parsedParams.data.scope);
+      return !areAllScopesReadOnlyKnowledge(requested);
+    } catch {
+      return false;
+    }
+  }, [parsedParams]);
+
   const canQueryAuthorizeContext = Boolean(
     isAuthReady &&
     user &&
     !isLoadingPermissions &&
     isAppAllowed &&
-    isAdmin &&
+    (!explicitScopeRequiresAdmin || isAdmin) &&
     parsedParams.success,
   );
 
@@ -99,7 +116,9 @@ export function OauthAuthorizeView({
     callback.searchParams.set('error', 'access_denied');
     callback.searchParams.set(
       'error_description',
-      'The administrator declined the authorization request.',
+      contextQuery.data.isReadOnly
+        ? 'The user declined the authorization request.'
+        : 'The administrator declined the authorization request.',
     );
     if (contextQuery.data.state) {
       callback.searchParams.set('state', contextQuery.data.state);
@@ -193,9 +212,9 @@ export function OauthAuthorizeView({
             Sign in to review API access
           </h1>
           <p className="font-sans text-sm text-on-surface-variant leading-relaxed">
-            An external application is requesting permission to stage draft
-            books in your libraries. Sign in with your administrator Google
-            account to inspect and approve this request.
+            {explicitScopeRequiresAdmin
+              ? 'An external application is requesting permission to stage draft books in your libraries. Sign in with your administrator Google account to inspect and approve this request.'
+              : 'An external application or AI assistant is requesting access to your book(ish) account. Sign in with Google to review its exact permissions before approving.'}
           </p>
         </div>
         <div className="flex items-center gap-3 pt-1">
@@ -213,18 +232,22 @@ export function OauthAuthorizeView({
     );
   }
 
-  // 4. Signed in, but not a book(ish) platform administrator
-  if (!isAppAllowed || !isAdmin) {
+  // 4. Signed in, but either not allowlisted or lacking admin rights for staging scopes
+  if (!isAppAllowed || (explicitScopeRequiresAdmin && !isAdmin)) {
     return renderShell(
       <div className="space-y-5">
         <OauthSealIllustration variant="warning" />
         <div className="space-y-2">
           <h1 className="font-display text-2xl font-bold text-on-surface tracking-tight [text-wrap:balance]">
-            Administrator Account Required
+            {!isAppAllowed
+              ? 'Account Not Authorized'
+              : 'Administrator Account Required'}
           </h1>
           <p className="font-sans text-sm text-on-surface-variant leading-relaxed">
-            Only book(ish) platform administrators can authorize external API
-            workflows. You are currently signed in as{' '}
+            {!isAppAllowed
+              ? 'Your Google account is not on the book(ish) allowlist. '
+              : 'Only book(ish) platform administrators can authorize external staging workflows. '}
+            You are currently signed in as{' '}
             <span className="font-mono text-on-surface">{user.email}</span>.
           </p>
         </div>
@@ -291,7 +314,7 @@ export function OauthAuthorizeView({
     );
   }
 
-  const {client, requestedScopes, redirectUri} = contextQuery.data;
+  const {client, requestedScopes, isReadOnly, redirectUri} = contextQuery.data;
   const callbackHost = (() => {
     try {
       return new URL(redirectUri).host;
@@ -346,14 +369,17 @@ export function OauthAuthorizeView({
           <div className="flex items-start gap-2.5 text-xs font-sans text-on-surface-variant">
             <Lock className="w-4 h-4 text-on-surface-variant shrink-0 mt-0.5" />
             <span>
-              Cannot modify live bookshelves, delete books, approve staged
-              drafts, or read your personal reading notes.
+              {isReadOnly
+                ? 'Read-only access — cannot add, edit, or delete books, libraries, reading statuses, or reviews.'
+                : 'Cannot modify live bookshelves, delete books, approve staged drafts, or read your personal reading notes.'}
             </span>
           </div>
           <p className="text-[11px] font-sans text-on-surface-variant pl-6">
             Signed in as <span className="font-mono">{user.email}</span>. You
-            can revoke access anytime from Admin Dashboard → Public API &amp;
-            OAuth.
+            can revoke access anytime from{' '}
+            {isReadOnly
+              ? 'your Profile menu → Connected Agents & Apps.'
+              : 'Admin Dashboard → Public API & OAuth.'}
           </p>
         </div>
       </div>

@@ -7,6 +7,7 @@ import {
 import {
   oauthClientSummarySchema,
   storedOauthAuthCodeDocSchema,
+  storedOauthClientDocBaseSchema,
   storedOauthClientDocSchema,
   storedOauthTokenDocSchema,
   type OauthClientSummary,
@@ -80,7 +81,7 @@ export const oauthClientDocConverter = {
   ): Record<string, unknown> {
     const payload = stripUndefinedFields({...patch});
     validateFirestoreWritePayload(
-      storedOauthClientDocSchema.partial(),
+      storedOauthClientDocBaseSchema.partial(),
       payload,
       {
         entity: 'StoredOauthClientDoc',
@@ -102,6 +103,7 @@ export const oauthClientDocConverter = {
       ownerUid: client.ownerUid,
       ownerEmail: client.ownerEmail,
       ownerName: client.ownerName,
+      isPublicClient: client.isPublicClient,
       secretPrefix: client.secretPrefix,
       grantTypes: client.grantTypes,
       redirectUris: client.redirectUris,

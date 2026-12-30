@@ -67,6 +67,8 @@ const BARREL_PACKAGES = [
   'src/lib/clustering',
   'src/lib/reading-status-cache',
   'src/server/auth',
+  'src/server/mcp',
+  'src/server/services/agent-knowledge',
   'src/server/services/book',
   'src/server/services/catalog',
   'src/server/services/deduplication',

@@ -22,6 +22,7 @@ import {
   type MediaCoverFetchFn,
 } from './routes/mediaCoverRouter';
 import {createPublicApiRouter} from './routes/publicApiRouter';
+import {createMcpRouter} from './mcp';
 import {handleShareTargetFallback} from './routes/shareTargetFallback';
 import {
   createRuntimeLifecycle,
@@ -59,7 +60,9 @@ export interface CreateApiAppOptions {
   sseMaxRequestsPerMinute?: number;
   sseHeartbeatIntervalMs?: number;
   oauthTokenMaxRequestsPerMinute?: number;
+  oauthRegisterMaxRequestsPerMinute?: number;
   publicStagingMaxRequestsPerMinute?: number;
+  mcpMaxRequestsPerMinute?: number;
   mediaCoverMaxRequestsPerMinute?: number;
   mediaCoverFetchImage?: MediaCoverFetchFn;
 }
@@ -297,6 +300,7 @@ export function createApiApp(
               req.path.endsWith(':batchResolveStream') ||
               req.path.endsWith(':streamInsights'))) ||
           req.path.startsWith('/api/media/cover') ||
+          req.path === '/mcp' ||
           String(req.headers['trpc-accept'] || '').includes('jsonl')
         ) {
           return false;
@@ -400,7 +404,9 @@ export function createApiApp(
       const safeUrl = redactUrlForLog(rawUrl);
       const status = res.statusCode;
       const isApiOrTrpc =
-        (rawUrl.startsWith('/trpc') || rawUrl.startsWith('/api/')) &&
+        (rawUrl.startsWith('/trpc') ||
+          rawUrl.startsWith('/api/') ||
+          rawUrl === '/mcp') &&
         !rawUrl.startsWith('/api/media/cover');
       const isDocNavigation =
         req.method === 'GET' &&
@@ -471,11 +477,23 @@ export function createApiApp(
     }),
   );
 
-  // Mount OAuth 2.0 discovery, token/revocation endpoints, OpenAPI 3.1.0 spec, and Public Staging REST v1
+  // Mount OAuth 2.1 discovery, DCR, token/revocation endpoints, OpenAPI 3.1.0 spec, and Public REST v1
   app.use(
     createPublicApiRouter({
       oauthTokenMaxRequestsPerMinute: options.oauthTokenMaxRequestsPerMinute,
+      oauthRegisterMaxRequestsPerMinute:
+        options.oauthRegisterMaxRequestsPerMinute,
       publicStagingMaxRequestsPerMinute:
+        options.publicStagingMaxRequestsPerMinute,
+      rateLimitStore: sharedRateLimitStore,
+    }),
+  );
+
+  // Mount stateless Streamable HTTP Remote MCP Server (`POST /mcp`)
+  app.use(
+    createMcpRouter({
+      maxRequestsPerMinute:
+        options.mcpMaxRequestsPerMinute ??
         options.publicStagingMaxRequestsPerMinute,
       rateLimitStore: sharedRateLimitStore,
     }),

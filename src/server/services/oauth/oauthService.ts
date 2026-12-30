@@ -1,18 +1,26 @@
 import {TRPCError} from '@trpc/server';
 import {
   approveOauthAuthorizationInputSchema,
+  areAllScopesReadOnlyKnowledge,
   createOauthClientInputSchema,
   doesGrantedScopesSatisfy,
+  dynamicClientRegistrationRequestSchema,
+  dynamicClientRegistrationResponseSchema,
   getOauthAuthorizeContextInputSchema,
   OAUTH_SCOPE_REGISTRY,
   parseOauthScopeString,
+  READ_ONLY_KNOWLEDGE_SCOPES,
+  userConnectedGrantSummarySchema,
   type ApproveOauthAuthorizationInput,
   type CreateOauthClientInput,
+  type DynamicClientRegistrationResponse,
   type GetOauthAuthorizeContextInput,
   type OauthClientSummary,
+  type OauthScope,
   type OauthScopeDescriptor,
   type StoredOauthAuthCodeDoc,
   type StoredOauthClientDoc,
+  type UserConnectedGrantSummary,
 } from '../../../schemas/oauth';
 import {assertSafeDocId} from '../book';
 import {getAdminDb} from '../firebaseAdmin';
@@ -27,9 +35,12 @@ import {
   generateOauthClientSecret,
   generateOpaqueToken,
 } from './oauthCrypto';
-import {AUTH_CODE_TTL_MS} from './oauthTokenOperations';
+import {OauthProtocolError} from './oauthErrors';
+import {AUTH_CODE_TTL_MS, revokeGrantFamily} from './oauthTokenOperations';
 
 const FIRESTORE_BATCH_CHUNK_SIZE = 400;
+const PUBLIC_DCR_OWNER_UID = 'public_dcr';
+const PUBLIC_DCR_OWNER_EMAIL = 'dcr@bookish.internal';
 
 export interface CreateOauthClientResult {
   client: OauthClientSummary;
@@ -47,8 +58,10 @@ export interface OauthAuthorizeContextResult {
     name: string;
     description?: string;
     ownerEmail: string;
+    isPublicClient: boolean;
   };
   requestedScopes: OauthScopeDescriptor[];
+  isReadOnly: boolean;
   redirectUri: string;
   state?: string;
 }
@@ -98,6 +111,7 @@ export async function createOauthClient(
   const uniqueRedirects = uniqueGrants.includes('authorization_code')
     ? Array.from(new Set(input.redirectUris))
     : [];
+  const uniqueScopes = Array.from(new Set(input.scopes));
 
   const ownerName = adminUser.displayName || adminUser.name;
   const clientDoc: StoredOauthClientDoc = {
@@ -112,7 +126,7 @@ export async function createOauthClient(
     secretPrefix,
     grantTypes: uniqueGrants,
     redirectUris: uniqueRedirects,
-    scopes: ['staging:read', 'staging:write'],
+    scopes: uniqueScopes,
     status: 'active',
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -327,9 +341,240 @@ export async function deleteOauthClient(
   return {deleted: true};
 }
 
+/**
+ * RFC 7591 Dynamic Client Registration for public PKCE-only MCP/agent clients.
+ * Strictly restricted to `token_endpoint_auth_method: "none"`, `authorization_code`
+ * (plus optional `refresh_token`), and read-only knowledge scopes.
+ */
+export async function registerDynamicPublicOauthClient(
+  rawInput: unknown,
+  nowMs = Date.now(),
+): Promise<DynamicClientRegistrationResponse> {
+  const parsed = dynamicClientRegistrationRequestSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new OauthProtocolError({
+      error: 'invalid_client_metadata',
+      errorDescription:
+        parsed.error.issues[0]?.message ||
+        'Invalid RFC 7591 dynamic client registration metadata.',
+      statusCode: 400,
+    });
+  }
+
+  const data = parsed.data;
+  const uniqueGrantTypes = Array.from(new Set(data.grant_types));
+  if (!uniqueGrantTypes.includes('authorization_code')) {
+    throw new OauthProtocolError({
+      error: 'invalid_client_metadata',
+      errorDescription:
+        'Dynamic clients must include authorization_code in grant_types.',
+      statusCode: 400,
+    });
+  }
+
+  let requestedScopes: OauthScope[];
+  try {
+    requestedScopes = parseOauthScopeString(
+      data.scope,
+      READ_ONLY_KNOWLEDGE_SCOPES,
+    );
+  } catch (err) {
+    throw new OauthProtocolError({
+      error: 'invalid_scope',
+      errorDescription:
+        err instanceof Error ? err.message : 'Unsupported OAuth scope.',
+      statusCode: 400,
+    });
+  }
+
+  if (!areAllScopesReadOnlyKnowledge(requestedScopes)) {
+    throw new OauthProtocolError({
+      error: 'invalid_scope',
+      errorDescription:
+        'Dynamic client registration is restricted to read-only knowledge scopes (libraries:read, reading:read).',
+      statusCode: 400,
+    });
+  }
+
+  const uniqueRedirects = Array.from(new Set(data.redirect_uris));
+  const db = getAdminDb();
+  const nowIso = new Date(nowMs).toISOString();
+  const clientId = generateOauthClientId();
+
+  const clientDoc: StoredOauthClientDoc = {
+    id: clientId,
+    name: data.client_name,
+    ownerUid: PUBLIC_DCR_OWNER_UID,
+    ownerEmail: PUBLIC_DCR_OWNER_EMAIL,
+    isPublicClient: true,
+    grantTypes: ['authorization_code'],
+    redirectUris: uniqueRedirects,
+    scopes: requestedScopes,
+    status: 'active',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  await db
+    .collection('oauthClients')
+    .doc(clientId)
+    .set(oauthClientDocConverter.toFirestoreWrite(clientId, clientDoc));
+
+  return dynamicClientRegistrationResponseSchema.parse({
+    client_id: clientId,
+    client_id_issued_at: Math.floor(nowMs / 1000),
+    client_name: data.client_name,
+    redirect_uris: uniqueRedirects,
+    grant_types: uniqueGrantTypes,
+    response_types: ['code'],
+    token_endpoint_auth_method: 'none',
+    scope: requestedScopes.join(' '),
+  });
+}
+
+export async function listUserConnectedGrants(
+  userId: string,
+  nowMs = Date.now(),
+): Promise<{grants: UserConnectedGrantSummary[]}> {
+  const safeUserId = assertSafeDocId(userId, 'userId');
+  const db = getAdminDb();
+  const tokensSnap = await db
+    .collection('oauthTokens')
+    .where('userId', '==', safeUserId)
+    .get();
+
+  const byGrantId = new Map<
+    string,
+    {
+      grantId: string;
+      clientId: string;
+      scopes: Set<OauthScope>;
+      createdAt: string;
+      expiresAtMs: number;
+    }
+  >();
+
+  for (const doc of tokensSnap.docs) {
+    const token = oauthTokenDocConverter.fromFirestore(doc.id, doc.data());
+    if (token.revokedAt || token.consumedAt || token.expiresAtMs <= nowMs) {
+      continue;
+    }
+    const existing = byGrantId.get(token.grantId);
+    if (!existing) {
+      byGrantId.set(token.grantId, {
+        grantId: token.grantId,
+        clientId: token.clientId,
+        scopes: new Set(token.scopes),
+        createdAt: token.createdAt,
+        expiresAtMs: token.expiresAtMs,
+      });
+    } else {
+      for (const s of token.scopes) {
+        existing.scopes.add(s);
+      }
+      if (token.createdAt < existing.createdAt) {
+        existing.createdAt = token.createdAt;
+      }
+      if (token.expiresAtMs > existing.expiresAtMs) {
+        existing.expiresAtMs = token.expiresAtMs;
+      }
+    }
+  }
+
+  if (byGrantId.size === 0) {
+    return {grants: []};
+  }
+
+  const uniqueClientIds = Array.from(
+    new Set(Array.from(byGrantId.values()).map(g => g.clientId)),
+  );
+  const clientMetaMap = new Map<
+    string,
+    {name: string; isPublicClient: boolean}
+  >();
+
+  await Promise.all(
+    uniqueClientIds.map(async clientId => {
+      const snap = await db.collection('oauthClients').doc(clientId).get();
+      if (!snap.exists) {
+        clientMetaMap.set(clientId, {
+          name: 'Connected Application',
+          isPublicClient: false,
+        });
+        return;
+      }
+      const client = oauthClientDocConverter.fromFirestore(
+        snap.id,
+        snap.data() || {},
+      );
+      clientMetaMap.set(clientId, {
+        name: client.name,
+        isPublicClient: Boolean(client.isPublicClient),
+      });
+    }),
+  );
+
+  const grants: UserConnectedGrantSummary[] = Array.from(
+    byGrantId.values(),
+  ).map(entry => {
+    const meta = clientMetaMap.get(entry.clientId) ?? {
+      name: 'Connected Application',
+      isPublicClient: false,
+    };
+    return userConnectedGrantSummarySchema.parse({
+      grantId: entry.grantId,
+      clientId: entry.clientId,
+      clientName: meta.name,
+      isPublicClient: meta.isPublicClient,
+      scopes: Array.from(entry.scopes),
+      createdAt: entry.createdAt,
+      expiresAtMs: entry.expiresAtMs,
+    });
+  });
+
+  grants.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return {grants};
+}
+
+export async function revokeUserConnectedGrant(
+  userId: string,
+  rawGrantId: string,
+  nowIso = new Date().toISOString(),
+): Promise<{grantId: string; revokedCount: number}> {
+  const safeUserId = assertSafeDocId(userId, 'userId');
+  const grantId = assertSafeDocId(rawGrantId, 'grantId');
+  const db = getAdminDb();
+
+  const snap = await db
+    .collection('oauthTokens')
+    .where('grantId', '==', grantId)
+    .get();
+  if (snap.empty) {
+    throw new TRPCError({
+      code: 'NOT_FOUND',
+      message: 'Connected application session not found.',
+    });
+  }
+
+  const belongsToUser = snap.docs.every(doc => {
+    const token = oauthTokenDocConverter.fromFirestore(doc.id, doc.data());
+    return token.userId === safeUserId;
+  });
+  if (!belongsToUser) {
+    throw new TRPCError({
+      code: 'NOT_FOUND',
+      message: 'Connected application session not found.',
+    });
+  }
+
+  const revokedCount = await revokeGrantFamily(db, grantId, nowIso);
+  return {grantId, revokedCount};
+}
+
 export async function getOauthAuthorizeContext(
   rawInput: GetOauthAuthorizeContextInput,
   callerUid: string,
+  callerIsAdmin = true,
 ): Promise<OauthAuthorizeContextResult> {
   const input = getOauthAuthorizeContextInputSchema.parse(rawInput);
   const db = getAdminDb();
@@ -345,7 +590,6 @@ export async function getOauthAuthorizeContext(
     snap.id,
     snap.data() || {},
   );
-  assertOauthClientOwnership(client, callerUid);
   if (client.status !== 'active') {
     throw new TRPCError({
       code: 'BAD_REQUEST',
@@ -367,9 +611,15 @@ export async function getOauthAuthorizeContext(
     });
   }
 
-  let parsedScopes;
+  const defaultScopes: readonly OauthScope[] = client.isPublicClient
+    ? client.scopes
+    : areAllScopesReadOnlyKnowledge(client.scopes)
+      ? client.scopes
+      : ['staging:write'];
+
+  let parsedScopes: OauthScope[];
   try {
-    parsedScopes = parseOauthScopeString(input.scope);
+    parsedScopes = parseOauthScopeString(input.scope, defaultScopes);
   } catch (err) {
     throw new TRPCError({
       code: 'BAD_REQUEST',
@@ -389,37 +639,56 @@ export async function getOauthAuthorizeContext(
     }
   }
 
+  const isReadOnly = areAllScopesReadOnlyKnowledge(parsedScopes);
+  if (!isReadOnly) {
+    if (!callerIsAdmin) {
+      throw new TRPCError({
+        code: 'FORBIDDEN',
+        message:
+          'Administrator permissions are required to authorize staging scopes.',
+      });
+    }
+    assertOauthClientOwnership(client, callerUid);
+  }
+
   return {
     client: {
       id: client.id,
       name: client.name,
       ...(client.description ? {description: client.description} : {}),
       ownerEmail: client.ownerEmail,
+      isPublicClient: Boolean(client.isPublicClient),
     },
     requestedScopes: parsedScopes.map(s => OAUTH_SCOPE_REGISTRY[s]),
+    isReadOnly,
     redirectUri: input.redirectUri,
     ...(input.state ? {state: input.state} : {}),
   };
 }
 
 export async function approveOauthAuthorization(
-  adminUser: AuthUser,
+  user: AuthUser,
   rawInput: ApproveOauthAuthorizationInput,
   nowMs = Date.now(),
+  callerIsAdmin = true,
 ): Promise<ApproveOauthAuthorizationResult> {
   const input = approveOauthAuthorizationInputSchema.parse(rawInput);
-  const context = await getOauthAuthorizeContext(input, adminUser.uid);
+  const context = await getOauthAuthorizeContext(
+    input,
+    user.uid,
+    callerIsAdmin,
+  );
   const db = getAdminDb();
   const nowIso = new Date(nowMs).toISOString();
   const {rawToken: rawCode, tokenHash: codeHash} =
     generateOpaqueToken('bk_code');
 
-  const userName = adminUser.displayName || adminUser.name;
+  const userName = user.displayName || user.name;
   const authCodeDoc: StoredOauthAuthCodeDoc = {
     id: codeHash,
     clientId: context.client.id,
-    userId: adminUser.uid,
-    userEmail: adminUser.email.trim().toLowerCase(),
+    userId: user.uid,
+    userEmail: user.email.trim().toLowerCase(),
     ...(userName ? {userName} : {}),
     redirectUri: context.redirectUri,
     scopes: context.requestedScopes.map(s => s.scope),

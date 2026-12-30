@@ -376,4 +376,108 @@ describe('OauthService', () => {
     const afterDelete = await OauthService.listClients(ADMIN_USER.uid);
     expect(afterDelete.clients).toHaveLength(0);
   });
+
+  it('supports RFC 7591 public PKCE-only DCR, non-admin allowlisted read-only OAuth grants, refresh rotation, and user grant revocation', async () => {
+    // Rejects staging scopes on public DCR
+    await expect(
+      OauthService.registerDynamicPublicClient({
+        client_name: 'Bad Write Agent',
+        redirect_uris: ['http://127.0.0.1:49000/callback'],
+        scope: 'staging:write',
+      }),
+    ).rejects.toMatchObject({error: 'invalid_scope', statusCode: 400});
+
+    // Registers public PKCE client for read-only knowledge scopes
+    const registered = await OauthService.registerDynamicPublicClient({
+      client_name: 'Cursor Knowledge MCP',
+      redirect_uris: ['http://127.0.0.1:49000/callback'],
+    });
+    expect(registered.token_endpoint_auth_method).toBe('none');
+    expect(registered.scope).toBe('libraries:read reading:read');
+
+    const regularUser: AuthUser = {
+      uid: 'reader-regular',
+      email: 'reader@bookish.test',
+      displayName: 'Regular Reader',
+      name: 'Regular Reader',
+    };
+    vi.spyOn(
+      allowlistServiceModule,
+      'getAllowlistPermissions',
+    ).mockResolvedValue({
+      isAppAllowed: true,
+      isAdmin: false,
+      hasAiPlan: false,
+    });
+
+    const verifier = 'publicPkceVerifierRegularUserWithPlentyOfLength123456';
+    const challenge = computePkceS256Challenge(verifier);
+    const ctx = await OauthService.getAuthorizeContext(
+      {
+        clientId: registered.client_id,
+        redirectUri: 'http://127.0.0.1:49000/callback',
+        responseType: 'code',
+        codeChallenge: challenge,
+        codeChallengeMethod: 'S256',
+      },
+      regularUser.uid,
+      false,
+    );
+    expect(ctx.isReadOnly).toBe(true);
+    expect(ctx.client.isPublicClient).toBe(true);
+    expect(ctx.requestedScopes.map(s => s.scope)).toEqual([
+      'libraries:read',
+      'reading:read',
+    ]);
+
+    const approved = await OauthService.approveAuthorization(
+      regularUser,
+      {
+        clientId: registered.client_id,
+        redirectUri: 'http://127.0.0.1:49000/callback',
+        responseType: 'code',
+        codeChallenge: challenge,
+        codeChallengeMethod: 'S256',
+      },
+      Date.now(),
+      false,
+    );
+    const code = new URL(approved.redirectTo).searchParams.get('code')!;
+
+    // Exchange authorization_code with client_id only (no client_secret)
+    const token = await OauthService.exchangeToken({
+      body: {
+        grant_type: 'authorization_code',
+        client_id: registered.client_id,
+        code,
+        redirect_uri: 'http://127.0.0.1:49000/callback',
+        code_verifier: verifier,
+      },
+    });
+    expect(token.access_token).toMatch(/^bk_at_/);
+    expect(token.refresh_token).toMatch(/^bk_rt_/);
+
+    // Public PKCE token verifies for non-admin allowlisted user on read-only scopes
+    const verified = await OauthService.verifyBearerAccessToken({
+      authorizationHeader: `Bearer ${token.access_token}`,
+      requiredScope: 'reading:read',
+    });
+    expect(verified.user.uid).toBe(regularUser.uid);
+
+    // List & revoke connected grant from user profile
+    const grants = await OauthService.listUserConnectedGrants(regularUser.uid);
+    expect(grants.grants).toHaveLength(1);
+    expect(grants.grants[0]?.clientName).toBe('Cursor Knowledge MCP');
+    await OauthService.revokeUserConnectedGrant(
+      regularUser.uid,
+      grants.grants[0].grantId,
+    );
+
+    await expect(
+      OauthService.verifyBearerAccessToken({
+        authorizationHeader: `Bearer ${token.access_token}`,
+        requiredScope: 'reading:read',
+      }),
+    ).rejects.toMatchObject({error: 'invalid_token', statusCode: 401});
+  });
 });

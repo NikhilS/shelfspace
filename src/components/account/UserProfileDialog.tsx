@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {lazy, Suspense, useEffect, useState} from 'react';
 import {useNavigate, useLocation} from 'react-router-dom';
 import {
   User as UserIcon,
@@ -19,6 +19,8 @@ import {
   Bell,
   Compass,
   AtSign,
+  KeyRound,
+  ChevronDown,
 } from 'lucide-react';
 import {
   Dialog,
@@ -57,6 +59,12 @@ import {
   subscribeEnrichmentNotificationPref,
 } from '../../lib/enrichmentNotifications';
 import {toast} from 'sonner';
+
+const ConnectedAppsSection = lazy(() =>
+  import('./ConnectedAppsSection').then(m => ({
+    default: m.ConnectedAppsSection,
+  })),
+);
 
 export interface UserProfileDialogProps {
   isOpen: boolean;
@@ -101,6 +109,7 @@ export function UserProfileDialog({
   const resolvedUsername = username || localClaimedUsername;
   const {isInstallable, isInstalled, isIos, install} = usePwaInstall();
   const [showIosInstallSteps, setShowIosInstallSteps] = useState(false);
+  const [showConnectedApps, setShowConnectedApps] = useState(false);
   const notificationsSupported = isEnrichmentNotificationSupported();
   const [notificationsEnabled, setNotificationsEnabled] = useState(() =>
     isEnrichmentNotificationEnabled(),
@@ -112,6 +121,7 @@ export function UserProfileDialog({
   useEffect(() => {
     if (!isOpen) {
       setIsClaimingUsername(false);
+      setShowConnectedApps(false);
     }
     setNotificationsEnabled(isEnrichmentNotificationEnabled());
     setNotificationPermission(getEnrichmentNotificationPermission());
@@ -664,6 +674,47 @@ export function UserProfileDialog({
                   icon: <Icon className="w-3.5 h-3.5 shrink-0" />,
                 }))}
               />
+            </div>
+
+            {/* On-demand Connected Agents & Apps disclosure (lazy-loaded) */}
+            <div className="mt-3 pt-2 border-t border-outline-variant/30">
+              <button
+                type="button"
+                data-testid="profile-connected-apps-toggle"
+                aria-expanded={showConnectedApps}
+                onClick={() => setShowConnectedApps(prev => !prev)}
+                className="w-full flex items-center justify-between p-2 rounded-lg text-left hover:bg-surface-container-low active:bg-surface-container text-on-surface transition-colors min-h-[42px] cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-tertiary shrink-0">
+                    <KeyRound className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-sans font-medium text-on-surface">
+                      Connected Agents &amp; Apps
+                    </div>
+                    <div className="text-xs text-on-surface-variant truncate">
+                      Inspect or revoke OAuth &amp; MCP access
+                    </div>
+                  </div>
+                </div>
+                <ChevronDown
+                  className={`w-4 h-4 text-on-surface-variant shrink-0 transition-transform duration-150 ${
+                    showConnectedApps ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+              {showConnectedApps && (
+                <div className="mt-1.5 px-1">
+                  <Suspense
+                    fallback={
+                      <div className="h-10 rounded-lg bg-surface-container-low animate-pulse" />
+                    }
+                  >
+                    <ConnectedAppsSection />
+                  </Suspense>
+                </div>
+              )}
             </div>
           </section>
 

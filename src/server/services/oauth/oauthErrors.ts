@@ -1,6 +1,7 @@
 export type OauthErrorCode =
   | 'invalid_request'
   | 'invalid_client'
+  | 'invalid_client_metadata'
   | 'invalid_grant'
   | 'unauthorized_client'
   | 'unsupported_grant_type'
@@ -46,8 +47,17 @@ export function buildBearerWwwAuthenticateHeader(options?: {
   error?: 'invalid_request' | 'invalid_token' | 'insufficient_scope';
   description?: string;
   scope?: string;
+  resourceMetadataUrl?: string;
 }): string {
   const parts = ['Bearer realm="book(ish) Public API"'];
+  if (options?.resourceMetadataUrl) {
+    const safeUrl = options.resourceMetadataUrl
+      .replace(/["\\\r\n]/g, '')
+      .trim();
+    if (safeUrl) {
+      parts.push(`resource_metadata="${safeUrl}"`);
+    }
+  }
   if (options?.error) {
     parts.push(`error="${options.error}"`);
   }

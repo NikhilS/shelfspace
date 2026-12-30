@@ -462,7 +462,32 @@ ${examples.pythonWorker}
 
 ---
 
-## 7. Rate Limits & Error Reference
+## 7. Personal Knowledge Base & Remote MCP Server (Read-Only for Agents)
+
+AI agents (Claude, Cursor, Antigravity, custom LLM assistants) can connect directly to a user's personal book knowledge base — both **owned books** (in non-virtual libraries where the user is an Owner or Editor) and **reading history, ratings, personal reviews, taste signals, and thematic clusters** — via either the **Stateless Remote MCP endpoint** or the **Google AIP REST v1 endpoints**.
+
+### Remote MCP Endpoint (Streamable HTTP)
+
+- **Endpoint**: \`POST ${baseUrl}/mcp\`
+- **OAuth Protected Resource Metadata (RFC 9728)**: \`GET ${baseUrl}/.well-known/oauth-protected-resource\`
+- **Dynamic Client Registration (RFC 7591, public PKCE-only)**: \`POST ${baseUrl}/api/oauth/register\`
+- **Read-Only Scopes**: \`libraries:read\` (owned libraries & books) and \`reading:read\` (reading states, ratings, personal reviews, taste profile, and thematic clusters)
+- **Read-Only MCP Tools**: \`get_reader_profile\`, \`search_personal_books\`, \`list_owned_libraries\`, \`list_owned_books\`, \`get_book\`, \`list_reading_history\`, \`get_reading_themes\`
+- **MCP Resources**: \`bookish://me/reading-profile\`, \`bookish://me/currently-reading\`, \`bookish://me/themes\`
+
+### Personal Knowledge Base REST Endpoints (AIP-121..159)
+
+- \`GET ${baseUrl}/api/v1/users/me/readingProfile\` (\`reading:read\`) — compact (~2–4 KB) reader profile, currently reading, recent finishes, all-time favorites, taste signals, and themes.
+- \`GET ${baseUrl}/api/v1/users/me/readingStates\` (\`reading:read\`) — filterable reading history across owned and unowned books (\`status\`, \`minRating\`, \`hasReview\`, \`ownership\`, \`finishedAfter\`, \`finishedBefore\`, \`view=BASIC|FULL\`, \`orderBy\`).
+- \`GET ${baseUrl}/api/v1/users/me/readingStates/{stateKey}\` (\`reading:read\`) — single reading state with full review text.
+- \`GET ${baseUrl}/api/v1/users/me/constellation\` (\`reading:read\`) — precomputed thematic reading clusters.
+- \`GET ${baseUrl}/api/v1/libraries/{libraryId}/books\` (\`libraries:read\`, supports AIP-159 wildcard \`-\` across all editable libraries, \`view=BASIC|FULL\`).
+- \`GET ${baseUrl}/api/v1/libraries/{libraryId}/books:search\` (\`libraries:read\` and/or \`reading:read\`, supports \`-\`, \`scope=all|owned|read\`).
+- \`GET ${baseUrl}/api/v1/libraries/{libraryId}/books/{bookId}\` (\`libraries:read\`, default \`view=FULL\`).
+
+---
+
+## 8. Rate Limits & Error Reference
 
 - **Rate Limits**: \`60 requests/minute\` per OAuth client across \`/api/v1/*\` endpoints (emitting \`X-RateLimit-Limit\`, \`X-RateLimit-Remaining\`, and \`Retry-After\` on \`429\`) and \`30 requests/minute\` on \`/api/oauth/token\`.
 - **Status Codes**:

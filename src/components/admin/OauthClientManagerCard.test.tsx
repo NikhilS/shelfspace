@@ -154,6 +154,7 @@ describe('OauthClientManagerCard', () => {
         name: 'Bookish Order Sync',
         grantTypes: ['client_credentials', 'authorization_code'],
         redirectUris: ['https://sync.example.com/callback'],
+        scopes: ['staging:read', 'staging:write'],
       });
     });
 

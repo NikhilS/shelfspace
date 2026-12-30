@@ -1,5 +1,14 @@
 import type express from 'express';
 import {z} from 'zod';
+import {
+  publicBookResourceSchema,
+  publicListBooksResponseSchema,
+  publicListReadingStatesResponseSchema,
+  publicReaderProfileSchema,
+  publicReadingConstellationSchema,
+  publicReadingStateResourceSchema,
+  publicSearchPersonalBooksResponseSchema,
+} from '../../schemas/agentKnowledge';
 import {aipErrorEnvelopeSchema} from '../../schemas/aip';
 import {
   OAUTH_SCOPE_REGISTRY,
@@ -11,6 +20,7 @@ import {
   publicListStagedBooksResponseSchema,
   publicStageableLibrarySummarySchema,
   publicStagedBookResourceSchema,
+  READ_ONLY_KNOWLEDGE_SCOPES,
 } from '../../schemas/oauth';
 import {stageBookInputItemSchema} from '../../schemas/staging';
 
@@ -19,6 +29,7 @@ export interface OauthAuthorizationServerMetadata {
   authorization_endpoint: string;
   token_endpoint: string;
   revocation_endpoint: string;
+  registration_endpoint: string;
   response_types_supported: string[];
   grant_types_supported: string[];
   token_endpoint_auth_methods_supported: string[];
@@ -26,6 +37,15 @@ export interface OauthAuthorizationServerMetadata {
   code_challenge_methods_supported: string[];
   scopes_supported: string[];
   service_documentation: string;
+}
+
+export interface OauthProtectedResourceMetadata {
+  resource: string;
+  authorization_servers: string[];
+  scopes_supported: string[];
+  bearer_methods_supported: string[];
+  resource_name: string;
+  resource_documentation: string;
 }
 
 export interface ResolvedPublicBaseUrl {
@@ -102,6 +122,7 @@ export function buildOauthAuthorizationServerMetadata(
     authorization_endpoint: `${normalizedBase}/oauth/authorize`,
     token_endpoint: `${normalizedBase}/api/oauth/token`,
     revocation_endpoint: `${normalizedBase}/api/oauth/revoke`,
+    registration_endpoint: `${normalizedBase}/api/oauth/register`,
     response_types_supported: ['code'],
     grant_types_supported: [
       'authorization_code',
@@ -111,14 +132,30 @@ export function buildOauthAuthorizationServerMetadata(
     token_endpoint_auth_methods_supported: [
       'client_secret_basic',
       'client_secret_post',
+      'none',
     ],
     revocation_endpoint_auth_methods_supported: [
       'client_secret_basic',
       'client_secret_post',
+      'none',
     ],
     code_challenge_methods_supported: ['S256'],
     scopes_supported: [...OAUTH_SCOPES],
     service_documentation: `${normalizedBase}/developers`,
+  };
+}
+
+export function buildOauthProtectedResourceMetadata(
+  baseUrl: string,
+): OauthProtectedResourceMetadata {
+  const normalizedBase = baseUrl.replace(/\/+$/, '');
+  return {
+    resource: `${normalizedBase}/mcp`,
+    authorization_servers: [normalizedBase],
+    scopes_supported: [...READ_ONLY_KNOWLEDGE_SCOPES],
+    bearer_methods_supported: ['header'],
+    resource_name: 'book(ish) Personal Knowledge Base MCP',
+    resource_documentation: `${normalizedBase}/developers`,
   };
 }
 
@@ -251,7 +288,58 @@ export function buildPublicStagingOpenApiSpec(
     }),
   );
 
+  const publicBookSchema = stripJsonSchemaDialect(
+    z.toJSONSchema(publicBookResourceSchema, {
+      target: 'draft-2020-12',
+      unrepresentable: 'any',
+    }),
+  );
+
+  const listOwnedBooksResponseSchema = stripJsonSchemaDialect(
+    z.toJSONSchema(publicListBooksResponseSchema, {
+      target: 'draft-2020-12',
+      unrepresentable: 'any',
+    }),
+  );
+
+  const searchPersonalBooksResponseSchema = stripJsonSchemaDialect(
+    z.toJSONSchema(publicSearchPersonalBooksResponseSchema, {
+      target: 'draft-2020-12',
+      unrepresentable: 'any',
+    }),
+  );
+
+  const readingStateSchema = stripJsonSchemaDialect(
+    z.toJSONSchema(publicReadingStateResourceSchema, {
+      target: 'draft-2020-12',
+      unrepresentable: 'any',
+    }),
+  );
+
+  const listReadingStatesResponseSchema = stripJsonSchemaDialect(
+    z.toJSONSchema(publicListReadingStatesResponseSchema, {
+      target: 'draft-2020-12',
+      unrepresentable: 'any',
+    }),
+  );
+
+  const readerProfileSchema = stripJsonSchemaDialect(
+    z.toJSONSchema(publicReaderProfileSchema, {
+      target: 'draft-2020-12',
+      unrepresentable: 'any',
+    }),
+  );
+
+  const readingConstellationSchema = stripJsonSchemaDialect(
+    z.toJSONSchema(publicReadingConstellationSchema, {
+      target: 'draft-2020-12',
+      unrepresentable: 'any',
+    }),
+  );
+
   const scopeMap: Record<string, string> = {
+    'libraries:read': OAUTH_SCOPE_REGISTRY['libraries:read'].description,
+    'reading:read': OAUTH_SCOPE_REGISTRY['reading:read'].description,
     'staging:read': OAUTH_SCOPE_REGISTRY['staging:read'].description,
     'staging:write': OAUTH_SCOPE_REGISTRY['staging:write'].description,
   };
@@ -349,6 +437,13 @@ export function buildPublicStagingOpenApiSpec(
           ...rawListLibrariesResponseSchema,
           properties: listLibrariesProperties,
         },
+        PublicBook: publicBookSchema,
+        ListOwnedBooksResponse: listOwnedBooksResponseSchema,
+        SearchPersonalBooksResponse: searchPersonalBooksResponseSchema,
+        ReadingState: readingStateSchema,
+        ListReadingStatesResponse: listReadingStatesResponseSchema,
+        ReaderProfile: readerProfileSchema,
+        ReadingConstellation: readingConstellationSchema,
         StageBookDraftItem: stageBookDraftItemSchema,
         CreateStagedBookRequest: {
           ...rawCreateRequestSchema,
@@ -371,13 +466,206 @@ export function buildPublicStagingOpenApiSpec(
       },
     },
     paths: {
+      '/api/v1/users/me/readingProfile': {
+        get: {
+          operationId: 'getReadingProfile',
+          summary:
+            'Get compact personal reader profile & taste signals (AIP-131)',
+          description:
+            'Synthesizes a token-efficient (~2–4 KB) reader profile including summary counts, currently reading books, recent manual finishes, all-time favorites, recency-aware taste signals, and thematic clusters.',
+          security: [{bookishOauth2: ['reading:read']}],
+          responses: {
+            '200': {
+              description: 'Personal reader profile.',
+              content: {
+                'application/json': {
+                  schema: {$ref: '#/components/schemas/ReaderProfile'},
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      '/api/v1/users/me/readingStates': {
+        get: {
+          operationId: 'listReadingStates',
+          summary: 'List personal reading history, ratings & reviews (AIP-132)',
+          description:
+            'Lists the authenticated user reading states across owned and unowned books, with AIP-157 view projection (`BASIC` vs `FULL`) and filters.',
+          security: [{bookishOauth2: ['reading:read']}],
+          parameters: [
+            {
+              name: 'status',
+              in: 'query',
+              required: false,
+              schema: {
+                type: 'string',
+                enum: [
+                  'all',
+                  'want_to_read',
+                  'reading',
+                  'finished',
+                  'abandoned',
+                ],
+                default: 'all',
+              },
+            },
+            {
+              name: 'minRating',
+              in: 'query',
+              required: false,
+              schema: {type: 'integer', minimum: 1, maximum: 5},
+            },
+            {
+              name: 'hasReview',
+              in: 'query',
+              required: false,
+              schema: {type: 'boolean'},
+            },
+            {
+              name: 'ownership',
+              in: 'query',
+              required: false,
+              schema: {
+                type: 'string',
+                enum: ['all', 'owned', 'unowned'],
+                default: 'all',
+              },
+            },
+            {
+              name: 'finishedAfter',
+              in: 'query',
+              required: false,
+              schema: {type: 'string'},
+            },
+            {
+              name: 'finishedBefore',
+              in: 'query',
+              required: false,
+              schema: {type: 'string'},
+            },
+            {
+              name: 'view',
+              in: 'query',
+              required: false,
+              schema: {
+                type: 'string',
+                enum: ['BASIC', 'FULL'],
+                default: 'BASIC',
+              },
+            },
+            {
+              name: 'orderBy',
+              in: 'query',
+              required: false,
+              schema: {
+                type: 'string',
+                enum: ['recent', 'rating desc', 'updatedAt desc'],
+                default: 'recent',
+              },
+            },
+            {
+              name: 'pageSize',
+              in: 'query',
+              required: false,
+              schema: {type: 'integer', minimum: 1, maximum: 100, default: 50},
+            },
+            {
+              name: 'pageToken',
+              in: 'query',
+              required: false,
+              schema: {type: 'string'},
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Paginated personal reading states.',
+              content: {
+                'application/json': {
+                  schema: {
+                    $ref: '#/components/schemas/ListReadingStatesResponse',
+                  },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      '/api/v1/users/me/readingStates/{stateKey}': {
+        get: {
+          operationId: 'getReadingState',
+          summary:
+            'Get a single personal reading state with full review (AIP-131)',
+          security: [{bookishOauth2: ['reading:read']}],
+          parameters: [
+            {
+              name: 'stateKey',
+              in: 'path',
+              required: true,
+              schema: {type: 'string'},
+            },
+            {
+              name: 'view',
+              in: 'query',
+              required: false,
+              schema: {
+                type: 'string',
+                enum: ['BASIC', 'FULL'],
+                default: 'FULL',
+              },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Single personal reading state resource.',
+              content: {
+                'application/json': {
+                  schema: {$ref: '#/components/schemas/ReadingState'},
+                },
+              },
+            },
+            '404': {
+              description: 'Reading state not found.',
+              content: {
+                'application/json': {
+                  schema: {$ref: '#/components/schemas/AipErrorEnvelope'},
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      '/api/v1/users/me/constellation': {
+        get: {
+          operationId: 'getReadingConstellation',
+          summary: 'Get thematic reading clusters (AIP-131)',
+          security: [{bookishOauth2: ['reading:read']}],
+          responses: {
+            '200': {
+              description: 'Precomputed thematic reading clusters.',
+              content: {
+                'application/json': {
+                  schema: {$ref: '#/components/schemas/ReadingConstellation'},
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
       '/api/v1/libraries': {
         get: {
           operationId: 'listLibraries',
-          summary: 'List editable destination libraries (AIP-132)',
+          summary: 'List owned/editable libraries (AIP-132)',
           description:
-            'Returns paginated AIP-122 summaries (`name`, `id`, `displayName`, `role`, `pendingStagedCount`) of all non-virtual libraries where the OAuth 2.0 token owner is an `owner` or `editor`.',
-          security: [{bookishOauth2: ['staging:read']}],
+            'Returns paginated AIP-122 summaries (`name`, `id`, `displayName`, `role`, `bookCount`, `pendingStagedCount`) of all non-virtual libraries where the OAuth 2.0 token owner is an `owner` or `editor`.',
+          security: [
+            {bookishOauth2: ['libraries:read']},
+            {bookishOauth2: ['staging:read']},
+          ],
           parameters: [
             {
               name: 'pageSize',
@@ -394,8 +682,7 @@ export function buildPublicStagingOpenApiSpec(
           ],
           responses: {
             '200': {
-              description:
-                'List of libraries eligible for staging draft books.',
+              description: 'List of owned/editable libraries.',
               content: {
                 'application/json': {
                   schema: {
@@ -411,12 +698,15 @@ export function buildPublicStagingOpenApiSpec(
       '/api/v1/libraries/{libraryId}': {
         get: {
           operationId: 'getLibrary',
-          summary: 'Get an editable destination library summary (AIP-131)',
-          security: [{bookishOauth2: ['staging:read']}],
+          summary: 'Get an owned/editable library summary (AIP-131)',
+          security: [
+            {bookishOauth2: ['libraries:read']},
+            {bookishOauth2: ['staging:read']},
+          ],
           parameters: [libraryIdPathParam],
           responses: {
             '200': {
-              description: 'Stageable library summary.',
+              description: 'Library summary.',
               content: {
                 'application/json': {
                   schema: {
@@ -427,6 +717,211 @@ export function buildPublicStagingOpenApiSpec(
             },
             '404': {
               description: 'Target library not found.',
+              content: {
+                'application/json': {
+                  schema: {$ref: '#/components/schemas/AipErrorEnvelope'},
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      '/api/v1/libraries/{libraryId}/books': {
+        get: {
+          operationId: 'listOwnedBooks',
+          summary:
+            'List owned books in one or all editable libraries (AIP-132 + AIP-159)',
+          description:
+            'Use a specific `libraryId` or the AIP-159 wildcard `-` to list owned books across every non-virtual library where the caller is an Owner or Editor.',
+          security: [{bookishOauth2: ['libraries:read']}],
+          parameters: [
+            {
+              ...libraryIdPathParam,
+              description:
+                'Non-virtual editable library ID, or `-` to list across all editable libraries.',
+            },
+            {
+              name: 'view',
+              in: 'query',
+              required: false,
+              schema: {
+                type: 'string',
+                enum: ['BASIC', 'FULL'],
+                default: 'BASIC',
+              },
+            },
+            {
+              name: 'author',
+              in: 'query',
+              required: false,
+              schema: {type: 'string'},
+            },
+            {
+              name: 'primaryGenre',
+              in: 'query',
+              required: false,
+              schema: {type: 'string'},
+            },
+            {
+              name: 'series',
+              in: 'query',
+              required: false,
+              schema: {type: 'string'},
+            },
+            {
+              name: 'isbn',
+              in: 'query',
+              required: false,
+              schema: {type: 'string'},
+            },
+            {
+              name: 'format',
+              in: 'query',
+              required: false,
+              schema: {type: 'string', enum: ['physical', 'digital']},
+            },
+            {
+              name: 'readingStatus',
+              in: 'query',
+              required: false,
+              schema: {
+                type: 'string',
+                enum: [
+                  'unset',
+                  'want_to_read',
+                  'reading',
+                  'finished',
+                  'abandoned',
+                ],
+              },
+            },
+            {
+              name: 'orderBy',
+              in: 'query',
+              required: false,
+              schema: {
+                type: 'string',
+                enum: ['addedAt desc', 'title asc', 'author asc'],
+                default: 'addedAt desc',
+              },
+            },
+            {
+              name: 'pageSize',
+              in: 'query',
+              required: false,
+              schema: {type: 'integer', minimum: 1, maximum: 100, default: 50},
+            },
+            {
+              name: 'pageToken',
+              in: 'query',
+              required: false,
+              schema: {type: 'string'},
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Paginated owned books.',
+              content: {
+                'application/json': {
+                  schema: {$ref: '#/components/schemas/ListOwnedBooksResponse'},
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      '/api/v1/libraries/{libraryId}/books:search': {
+        get: {
+          operationId: 'searchPersonalBooks',
+          summary:
+            'Search owned libraries and/or reading history (AIP-136 + AIP-159)',
+          description:
+            'Accent-folded Unicode and ISBN search across owned libraries and/or reading states without external catalog calls.',
+          security: [
+            {bookishOauth2: ['libraries:read']},
+            {bookishOauth2: ['reading:read']},
+          ],
+          parameters: [
+            {
+              ...libraryIdPathParam,
+              description:
+                'Non-virtual editable library ID, or `-` to search across all editable libraries and reading history.',
+            },
+            {
+              name: 'query',
+              in: 'query',
+              required: true,
+              schema: {type: 'string', minLength: 1, maxLength: 200},
+            },
+            {
+              name: 'scope',
+              in: 'query',
+              required: false,
+              schema: {
+                type: 'string',
+                enum: ['all', 'owned', 'read'],
+                default: 'all',
+              },
+            },
+            {
+              name: 'pageSize',
+              in: 'query',
+              required: false,
+              schema: {type: 'integer', minimum: 1, maximum: 50, default: 20},
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Ranked matches across owned and/or read books.',
+              content: {
+                'application/json': {
+                  schema: {
+                    $ref: '#/components/schemas/SearchPersonalBooksResponse',
+                  },
+                },
+              },
+            },
+            ...standardErrorResponses,
+          },
+        },
+      },
+      '/api/v1/libraries/{libraryId}/books/{bookId}': {
+        get: {
+          operationId: 'getOwnedBook',
+          summary: 'Get a single owned book with full synopsis & bio (AIP-131)',
+          security: [{bookishOauth2: ['libraries:read']}],
+          parameters: [
+            libraryIdPathParam,
+            {
+              name: 'bookId',
+              in: 'path',
+              required: true,
+              schema: {type: 'string'},
+            },
+            {
+              name: 'view',
+              in: 'query',
+              required: false,
+              schema: {
+                type: 'string',
+                enum: ['BASIC', 'FULL'],
+                default: 'FULL',
+              },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Single owned book resource.',
+              content: {
+                'application/json': {
+                  schema: {$ref: '#/components/schemas/PublicBook'},
+                },
+              },
+            },
+            '404': {
+              description: 'Owned book not found.',
               content: {
                 'application/json': {
                   schema: {$ref: '#/components/schemas/AipErrorEnvelope'},

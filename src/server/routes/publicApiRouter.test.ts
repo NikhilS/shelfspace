@@ -157,8 +157,13 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
     expect(discovery.revocation_endpoint).toBe(
       `${running.baseUrl}/api/oauth/revoke`,
     );
+    expect(discovery.registration_endpoint).toBe(
+      `${running.baseUrl}/api/oauth/register`,
+    );
     expect(discovery.code_challenge_methods_supported).toEqual(['S256']);
     expect(discovery.scopes_supported).toEqual([
+      'libraries:read',
+      'reading:read',
       'staging:read',
       'staging:write',
     ]);
@@ -179,11 +184,22 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
     expect(spec.info?.version).toBe('2.0.0');
     expect(spec.externalDocs?.url).toBe(`${running.baseUrl}/developers`);
     expect(Object.keys(spec.paths)).toEqual([
+      '/api/v1/users/me/readingProfile',
+      '/api/v1/users/me/readingStates',
+      '/api/v1/users/me/readingStates/{stateKey}',
+      '/api/v1/users/me/constellation',
       '/api/v1/libraries',
       '/api/v1/libraries/{libraryId}',
+      '/api/v1/libraries/{libraryId}/books',
+      '/api/v1/libraries/{libraryId}/books:search',
+      '/api/v1/libraries/{libraryId}/books/{bookId}',
       '/api/v1/libraries/{libraryId}/stagedBooks',
       '/api/v1/libraries/{libraryId}/stagedBooks:batchCreate',
     ]);
+    expect(spec.components.schemas.ReaderProfile).toBeDefined();
+    expect(spec.components.schemas.ReadingState).toBeDefined();
+    expect(spec.components.schemas.PublicBook).toBeDefined();
+    expect(spec.components.schemas.ReadingConstellation).toBeDefined();
     expect(
       spec.components.schemas.ListStageableLibrariesResponse,
     ).toBeDefined();
@@ -304,6 +320,7 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
         id: 'lib-owned',
         displayName: 'Home Library',
         role: 'owner',
+        bookCount: 0,
         pendingStagedCount: 0,
       },
       {
@@ -311,6 +328,7 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
         id: 'lib-shared-editor',
         displayName: 'Book Club Shelf',
         role: 'editor',
+        bookCount: 4,
         pendingStagedCount: 2,
       },
     ]);
@@ -328,6 +346,7 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
       id: 'lib-owned',
       displayName: 'Home Library',
       role: 'owner',
+      bookCount: 0,
       pendingStagedCount: 0,
     });
 
@@ -462,8 +481,8 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
     });
     expect(trpcAttempt.status).toBe(401);
 
-    // 7. Live `/books` path remains strictly inaccessible (404)
-    const otherV1Res = await fetch(
+    // 7. Staging token CANNOT read `/books` (403 insufficient_scope) and live book writes remain 404
+    const readBooksDeniedRes = await fetch(
       `${running.baseUrl}/api/v1/libraries/lib-owned/books`,
       {
         headers: {
@@ -471,7 +490,20 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
         },
       },
     );
-    expect(otherV1Res.status).toBe(404);
+    expect(readBooksDeniedRes.status).toBe(403);
+
+    const mutateBooksRes = await fetch(
+      `${running.baseUrl}/api/v1/libraries/lib-owned/books`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${tokenBody.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({title: 'Unauthorized Direct Write'}),
+      },
+    );
+    expect(mutateBooksRes.status).toBe(404);
   });
 
   it('denies staging (403) into libraries where the admin is only a Viewer', async () => {
@@ -589,5 +621,119 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
       },
     );
     expect(writeDeniedRes.status).toBe(403);
+  });
+
+  it('serves RFC 9728 protected-resource metadata, RFC 7591 public DCR, and read-only Personal Knowledge Base AIP REST endpoints', async () => {
+    const app = createApiApp({isProd: false});
+    running = await startServer(app);
+
+    fake.seedDoc('libraries/lib-owned/books/b-dune', {
+      title: 'Dune',
+      author: 'Frank Herbert',
+      isbn: '9780441172719',
+      cleanIsbn: '9780441172719',
+      primaryGenre: 'Science Fiction',
+      format: 'physical',
+      addedBy: ADMIN_USER.uid,
+      addedAt: '2026-03-01T00:00:00.000Z',
+      updatedAt: '2026-03-01T00:00:00.000Z',
+    });
+    fake.seedDoc(
+      `users/${ADMIN_USER.uid}/readingStates/book:lib-owned:b-dune`,
+      {
+        userId: ADMIN_USER.uid,
+        keyType: 'book',
+        libraryId: 'lib-owned',
+        bookId: 'b-dune',
+        cleanIsbn: '9780441172719',
+        status: 'finished',
+        rating: 5,
+        readMarker: 'manual',
+        finishedAt: '2026-04-01T00:00:00.000Z',
+        reviewText: 'Desert ecological masterpiece.',
+        updatedAt: '2026-04-01T00:00:00.000Z',
+      },
+    );
+
+    const prmRes = await fetch(
+      `${running.baseUrl}/.well-known/oauth-protected-resource`,
+    );
+    expect(prmRes.status).toBe(200);
+    const prm = (await prmRes.json()) as {
+      resource: string;
+      authorization_servers: string[];
+      scopes_supported: string[];
+    };
+    expect(prm.resource).toBe(`${running.baseUrl}/mcp`);
+    expect(prm.authorization_servers).toEqual([running.baseUrl]);
+    expect(prm.scopes_supported).toEqual(['libraries:read', 'reading:read']);
+
+    const {client, clientSecret} = await OauthService.createClient(ADMIN_USER, {
+      name: 'Knowledge Agent',
+      grantTypes: ['client_credentials'],
+      redirectUris: [],
+      scopes: ['libraries:read', 'reading:read'],
+    });
+    const tokenRes = await fetch(`${running.baseUrl}/api/oauth/token`, {
+      method: 'POST',
+      headers: {
+        Authorization: basicAuth(client.id, clientSecret),
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        grant_type: 'client_credentials',
+        scope: 'libraries:read reading:read',
+      }),
+    });
+    expect(tokenRes.status).toBe(200);
+    const {access_token: token} = (await tokenRes.json()) as {
+      access_token: string;
+    };
+
+    const profileRes = await fetch(
+      `${running.baseUrl}/api/v1/users/me/readingProfile`,
+      {headers: {Authorization: `Bearer ${token}`}},
+    );
+    expect(profileRes.status).toBe(200);
+    const profile = (await profileRes.json()) as {
+      name: string;
+      summary: {finishedCount: number};
+    };
+    expect(profile.name).toBe('users/me/readingProfile');
+    expect(profile.summary.finishedCount).toBe(1);
+
+    const searchRes = await fetch(
+      `${running.baseUrl}/api/v1/libraries/-/books:search?query=Dune`,
+      {headers: {Authorization: `Bearer ${token}`}},
+    );
+    expect(searchRes.status).toBe(200);
+    const searchJson = (await searchRes.json()) as {
+      matches: Array<{title: string; owned: boolean}>;
+    };
+    expect(searchJson.matches[0]?.title).toBe('Dune');
+    expect(searchJson.matches[0]?.owned).toBe(true);
+
+    const booksRes = await fetch(
+      `${running.baseUrl}/api/v1/libraries/-/books?view=BASIC`,
+      {headers: {Authorization: `Bearer ${token}`}},
+    );
+    expect(booksRes.status).toBe(200);
+    const booksJson = (await booksRes.json()) as {
+      books: Array<{title: string; readingStatus?: string}>;
+    };
+    expect(booksJson.books[0]?.title).toBe('Dune');
+    expect(booksJson.books[0]?.readingStatus).toBe('finished');
+
+    const statesRes = await fetch(
+      `${running.baseUrl}/api/v1/users/me/readingStates?view=FULL`,
+      {headers: {Authorization: `Bearer ${token}`}},
+    );
+    expect(statesRes.status).toBe(200);
+    const statesJson = (await statesRes.json()) as {
+      readingStates: Array<{reviewText?: string}>;
+    };
+    expect(statesJson.readingStates[0]?.reviewText).toContain(
+      'ecological masterpiece',
+    );
   });
 });

@@ -19,12 +19,15 @@ let mockContextData:
         name: string;
         description?: string;
         ownerEmail: string;
+        isPublicClient: boolean;
       };
       requestedScopes: Array<{
-        scope: 'staging:write';
+        scope: 'staging:write' | 'libraries:read' | 'reading:read';
         title: string;
         description: string;
+        readOnly?: boolean;
       }>;
+      isReadOnly: boolean;
       redirectUri: string;
       state?: string;
     }
@@ -91,6 +94,7 @@ describe('OauthAuthorizeView', () => {
         name: 'Email Purchase Scanner',
         description: 'Stages online book purchases for review',
         ownerEmail: 'admin@bookish.test',
+        isPublicClient: false,
       },
       requestedScopes: [
         {
@@ -98,8 +102,10 @@ describe('OauthAuthorizeView', () => {
           title: 'Stage Draft Books',
           description:
             'Add draft books to the Staging Queue of any library where you are an Owner or Editor.',
+          readOnly: false,
         },
       ],
+      isReadOnly: false,
       redirectUri: 'https://hooks.example.com/callback',
       state: 'xyz987',
     };
@@ -191,5 +197,50 @@ describe('OauthAuthorizeView', () => {
         'https://hooks.example.com/callback?code=bk_code_12345&state=xyz987',
       );
     });
+  });
+
+  it('allows non-admin allowlisted readers to review and approve read-only personal knowledge grants', async () => {
+    mockIsAdmin = false;
+    mockContextData = {
+      client: {
+        id: 'bk_client_mcp123',
+        name: 'Claude Desktop MCP',
+        ownerEmail: 'dcr@bookish.internal',
+        isPublicClient: true,
+      },
+      requestedScopes: [
+        {
+          scope: 'libraries:read',
+          title: 'Read Owned Libraries & Books',
+          description:
+            'Read books in non-virtual libraries you own or can edit.',
+          readOnly: true,
+        },
+        {
+          scope: 'reading:read',
+          title: 'Read Personal Reading History, Reviews & Taste Profile',
+          description: 'Read reading statuses, ratings, and personal reviews.',
+          readOnly: true,
+        },
+      ],
+      isReadOnly: true,
+      redirectUri: 'http://127.0.0.1:43210/callback',
+      state: 'mcp-state-1',
+    };
+
+    const readOnlyUrl =
+      '/oauth/authorize?response_type=code&client_id=bk_client_mcp123&redirect_uri=http%3A%2F%2F127.0.0.1%3A43210%2Fcallback&scope=libraries%3Aread%20reading%3Aread&state=mcp-state-1&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256';
+
+    render(
+      <MemoryRouter initialEntries={[readOnlyUrl]}>
+        <OauthAuthorizeView />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole('heading', {name: /authorize claude desktop mcp\?/i}),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/read-only access/i)).toBeInTheDocument();
+    expect(screen.getByText(/connected agents & apps/i)).toBeInTheDocument();
   });
 });

@@ -257,6 +257,7 @@ describe('AdminDashboard', () => {
         name: 'Order Receipt Worker',
         grantTypes: ['client_credentials'],
         redirectUris: [],
+        scopes: ['staging:read', 'staging:write'],
       });
     });
 

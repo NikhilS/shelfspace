@@ -25,8 +25,11 @@ import {useOnlineStatus} from '../../hooks/useOnlineStatus';
 import {trpc} from '../../lib/trpc';
 import {
   isSafeOauthRedirectUri,
+  OAUTH_SCOPE_REGISTRY,
+  OAUTH_SCOPES,
   type OauthClientSummary,
   type OauthGrantType,
+  type OauthScope,
 } from '../../schemas/oauth';
 
 interface RevealedClientCredentials {
@@ -75,6 +78,10 @@ export function OauthClientManagerCard() {
   const [description, setDescription] = useState('');
   const [enableClientCredentials, setEnableClientCredentials] = useState(true);
   const [enableAuthCode, setEnableAuthCode] = useState(false);
+  const [selectedScopes, setSelectedScopes] = useState<OauthScope[]>([
+    'staging:read',
+    'staging:write',
+  ]);
   const [redirectUrisText, setRedirectUrisText] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -123,8 +130,15 @@ export function OauthClientManagerCard() {
     setDescription('');
     setEnableClientCredentials(true);
     setEnableAuthCode(false);
+    setSelectedScopes(['staging:read', 'staging:write']);
     setRedirectUrisText('');
     setFormError(null);
+  };
+
+  const toggleScope = (scope: OauthScope) => {
+    setSelectedScopes(prev =>
+      prev.includes(scope) ? prev.filter(s => s !== scope) : [...prev, scope],
+    );
   };
 
   const handleOpenRegister = () => {
@@ -176,12 +190,18 @@ export function OauthClientManagerCard() {
       return;
     }
 
+    if (selectedScopes.length === 0) {
+      setFormError('Select at least one OAuth scope.');
+      return;
+    }
+
     try {
       const created = await createMutation.mutateAsync({
         name: trimmedName,
         ...(description.trim() ? {description: description.trim()} : {}),
         grantTypes,
         redirectUris,
+        scopes: selectedScopes,
       });
 
       setIsRegisterOpen(false);
@@ -569,6 +589,37 @@ export function OauthClientManagerCard() {
                     connectors.
                   </p>
                 </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <span className="block text-xs font-semibold text-on-surface">
+                Allowed OAuth 2.0 Scopes
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {OAUTH_SCOPES.map(scope => {
+                  const descriptor = OAUTH_SCOPE_REGISTRY[scope];
+                  const active = selectedScopes.includes(scope);
+                  return (
+                    <button
+                      key={scope}
+                      type="button"
+                      onClick={() => toggleScope(scope)}
+                      className={`text-left p-2.5 rounded-lg border transition-colors cursor-pointer ${
+                        active
+                          ? 'border-primary bg-primary/5 text-on-surface'
+                          : 'border-outline-variant/50 bg-surface text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      <div className="text-xs font-mono font-semibold">
+                        {scope}
+                      </div>
+                      <p className="text-[11px] text-on-surface-variant mt-0.5 leading-snug">
+                        {descriptor.title}
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

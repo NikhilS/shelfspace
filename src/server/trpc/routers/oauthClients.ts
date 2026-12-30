@@ -4,10 +4,11 @@ import {
   deleteOauthClientInputSchema,
   getOauthAuthorizeContextInputSchema,
   revokeOauthClientTokensInputSchema,
+  revokeUserGrantInputSchema,
   rotateOauthClientSecretInputSchema,
 } from '../../../schemas/oauth';
 import {OauthService} from '../../services/oauth';
-import {adminProcedure, router} from '../trpc';
+import {adminProcedure, protectedProcedure, router} from '../trpc';
 
 export const oauthClientsRouter = router({
   list: adminProcedure.query(async ({ctx}) => {
@@ -48,15 +49,37 @@ export const oauthClientsRouter = router({
       );
     }),
 
-  getAuthorizeContext: adminProcedure
+  getAuthorizeContext: protectedProcedure
     .input(getOauthAuthorizeContextInputSchema)
     .query(async ({ctx, input}) => {
-      return await OauthService.getAuthorizeContext(input, ctx.user.uid);
+      return await OauthService.getAuthorizeContext(
+        input,
+        ctx.user.uid,
+        ctx.isAdmin,
+      );
     }),
 
-  approveAuthorization: adminProcedure
+  approveAuthorization: protectedProcedure
     .input(approveOauthAuthorizationInputSchema)
     .mutation(async ({ctx, input}) => {
-      return await OauthService.approveAuthorization(ctx.user, input);
+      return await OauthService.approveAuthorization(
+        ctx.user,
+        input,
+        Date.now(),
+        ctx.isAdmin,
+      );
+    }),
+
+  listConnectedApps: protectedProcedure.query(async ({ctx}) => {
+    return await OauthService.listUserConnectedGrants(ctx.user.uid);
+  }),
+
+  revokeConnectedApp: protectedProcedure
+    .input(revokeUserGrantInputSchema)
+    .mutation(async ({ctx, input}) => {
+      return await OauthService.revokeUserConnectedGrant(
+        ctx.user.uid,
+        input.grantId,
+      );
     }),
 });

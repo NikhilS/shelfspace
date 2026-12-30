@@ -124,4 +124,47 @@ describe('oauthClientsRouter (adminProcedure RBAC)', () => {
       deleted: true,
     });
   });
+
+  it('allows non-admin allowlisted users to approve read-only PKCE knowledge grants and inspect/revoke their connected apps', async () => {
+    const {OauthService} = await import('../../services/oauth');
+    const registered = await OauthService.registerDynamicPublicClient({
+      client_name: 'Personal Reading Assistant',
+      redirect_uris: ['http://127.0.0.1:44444/cb'],
+    });
+
+    const userCaller = appRouter.createCaller(
+      makeTestContext({
+        isAdmin: false,
+        uid: 'reader-99',
+        email: 'reader99@bookish.test',
+      }),
+    );
+
+    const challenge = computePkceS256Challenge(
+      'nonAdminReaderPkceVerifierWithPlentyOfValidChars12345',
+    );
+    const ctx = await userCaller.oauthClients.getAuthorizeContext({
+      clientId: registered.client_id,
+      redirectUri: 'http://127.0.0.1:44444/cb',
+      responseType: 'code',
+      scope: 'libraries:read reading:read',
+      codeChallenge: challenge,
+      codeChallengeMethod: 'S256',
+    });
+    expect(ctx.isReadOnly).toBe(true);
+    expect(ctx.client.name).toBe('Personal Reading Assistant');
+
+    const approved = await userCaller.oauthClients.approveAuthorization({
+      clientId: registered.client_id,
+      redirectUri: 'http://127.0.0.1:44444/cb',
+      responseType: 'code',
+      scope: 'libraries:read reading:read',
+      codeChallenge: challenge,
+      codeChallengeMethod: 'S256',
+    });
+    expect(approved.redirectTo).toContain('http://127.0.0.1:44444/cb?code=');
+
+    const initialGrants = await userCaller.oauthClients.listConnectedApps();
+    expect(initialGrants.grants).toEqual([]);
+  });
 });

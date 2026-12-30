@@ -111,14 +111,21 @@ libraryProcedure('viewer').query(...)    // Owner, Editor, or Viewer (Read-only)
    - `NOT_FOUND` (`NOT_FOUND`): Target library or book does not exist.
    - `TOO_MANY_REQUESTS` (`RESOURCE_EXHAUSTED`): Rate limit exceeded.
    - `SERVICE_UNAVAILABLE` (`UNAVAILABLE`, `503`): Transient Firebase Auth or Firestore upstream outage (`AuthServiceUnavailableError` / `getAllowlistPermissions` outage) or server `SIGTERM` graceful drain—never downgraded to `401` or `403` so clients never falsely sign users out or misclassify outages as waitlist rejections.
-6. **Strict Auth Surface Isolation (Firebase JWT vs. OAuth 2.0 Bearer) & AIP v2.0 Public REST (`/api/v1/*`):**
-   - `/trpc` and `/api/internal/*` accept **only** Firebase ID Tokens (`authSource: 'firebase'`); OAuth 2.0 opaque bearer tokens (`authSource: 'oauth'`, scopes `staging:read` and `staging:write` where `staging:write` implies `staging:read`) are scoped strictly to `/api/v1/*` and rejected on `/trpc`.
-   - Public `/api/v1/*` endpoints (`src/server/routes/publicApiRouter.ts`, OpenAPI 3.1.0 `v2.0.0` in `src/server/routes/openapiSpec.ts`, `/llms.txt` and `/api/v1/guide.md` in `src/lib/publicApiGuide.ts`):
-     - `GET /api/v1/libraries` (paginated `pageSize` / `pageToken` -> `{ libraries, nextPageToken? }`, `staging:read`)
-     - `GET /api/v1/libraries/:libraryId` (`LibrarySummary` with `name`, `displayName`, `role`, `pendingStagedCount`, `staging:read`)
-     - `GET /api/v1/libraries/:libraryId/stagedBooks` (paginated `status` / `pageSize` / `pageToken` -> `{ stagedBooks, nextPageToken? }`, `staging:read`)
-     - `POST /api/v1/libraries/:libraryId/stagedBooks` (single draft creation -> `201` `StagedBook`, `staging:write`)
-     - `POST /api/v1/libraries/:libraryId/stagedBooks:batchCreate` (1–50 drafts + optional AIP-155 `requestId` & `sourceExternalId` idempotency -> `201` `{ stagedBooks, deduplicatedCount, pendingStagedCount }`, `staging:write`).
+6. **Strict Auth Surface Isolation (Firebase JWT vs. OAuth 2.1 Bearer), AIP v2.0 Public REST (`/api/v1/*`) & Stateless Remote MCP (`POST /mcp`):**
+   - `/trpc` and `/api/internal/*` accept **only** Firebase ID Tokens (`authSource: 'firebase'`); OAuth 2.1 opaque bearer tokens (`authSource: 'oauth'`, scopes `libraries:read`, `reading:read`, `staging:read`, and `staging:write` where `staging:write` implies `staging:read`) are scoped strictly to `/api/v1/*` and `/mcp`, and rejected on `/trpc`.
+   - Public PKCE-only Dynamic Client Registration (`POST /api/oauth/register`, RFC 7591, `token_endpoint_auth_method: "none"`, strictly read-only `libraries:read` / `reading:read`) and RFC 9728 Protected Resource Metadata (`GET /.well-known/oauth-protected-resource`) enable standard MCP hosts (Claude, Cursor, Antigravity) to connect with zero manual client setup; any allowlisted user can approve read-only consent on `/oauth/authorize` and inspect or revoke active sessions from `UserProfileDialog` (`src/components/account/ConnectedAppsSection.tsx`).
+   - Shared personal knowledge domain service (`src/server/services/agent-knowledge/index.ts`, strict Zod schemas in `src/schemas/agentKnowledge.ts`) serves both the AIP REST surface and the thin stateless Streamable HTTP MCP server (`src/server/mcp/index.ts`, 7 strictly read-only tools + 3 `bookish://me/*` resources):
+     - **Personal Knowledge Base (Read-Only):**
+       - `GET /api/v1/users/me/readingProfile` (`reading:read`) — compact reader profile, currently reading, recent finishes, all-time favorites, taste signals, and themes.
+       - `GET /api/v1/users/me/readingStates` & `GET /api/v1/users/me/readingStates/:stateKey` (`reading:read`) — filterable reading history, ratings, ownership flag, and personal reviews (`view=BASIC|FULL`).
+       - `GET /api/v1/users/me/constellation` (`reading:read`) — precomputed thematic reading clusters (coordinates & embeddings stripped).
+       - `GET /api/v1/libraries/:libraryId/books` (`libraries:read`, supports AIP-159 `-` across all editable non-virtual libraries, `view=BASIC|FULL`)
+       - `GET /api/v1/libraries/:libraryId/books:search` (`libraries:read` and/or `reading:read`, supports `-`, accent-folded Unicode + ISBN local search)
+       - `GET /api/v1/libraries/:libraryId/books/:bookId` (`libraries:read`, default `view=FULL`)
+     - **Editable Libraries & Staging (Public Staging API, `src/server/routes/publicApiRouter.ts`, OpenAPI 3.1.0 in `src/server/routes/openapiSpec.ts`, `/llms.txt` and `/api/v1/guide.md` in `src/lib/publicApiGuide.ts`):**
+       - `GET /api/v1/libraries` & `GET /api/v1/libraries/:libraryId` (`libraries:read` or `staging:read`; non-virtual `owner`/`editor` libraries with `bookCount` and `pendingStagedCount`)
+       - `GET /api/v1/libraries/:libraryId/stagedBooks` (`staging:read`)
+       - `POST /api/v1/libraries/:libraryId/stagedBooks` & `POST /api/v1/libraries/:libraryId/stagedBooks:batchCreate` (`staging:write`).
 
 ---
 
@@ -131,7 +138,7 @@ libraryProcedure('viewer').query(...)    // Owner, Editor, or Viewer (Read-only)
    - `/trpc`: IP gateway ceiling paired with post-authentication per-UID rate limiting in tRPC middleware ($300\text{ req/min}$).
    - `/api/internal/libraries/:libraryId/enrichmentJobs:stream`, `/api/internal/libraries/:libraryId/duplicateClusters:stream`, `/api/internal/libraries/:libraryId/duplicateClusters:batchResolveStream`, and `/api/internal/books:streamInsights` (all unified behind `withAuthenticatedSseStream` in `src/server/routes/internalStreamRouter.ts`): $30\text{ req/min}$ per user/IP and max $5$ concurrent SSE streams per user (`compression()` bypassed).
    - `/api/media/cover`: allowlisted SSRF-protected responsive WebP cover proxy (`w=160|320|640&fmt=webp`, `sharp`, bounded LRU cache, `Cache-Control: public, max-age=31536000, immutable`, explicit CORS headers) so covers land as non-opaque entries in the Service Worker `COVER_CACHE` and support responsive `srcSet` (`ArchivalCoverImage` / `src/lib/coverProxy.ts`).
-   - `/api/oauth/*` & `/api/v1/*`: dedicated per-client/IP rate limits with `sourceExternalId` / `requestId` staging idempotency.
+   - `/api/oauth/*`, `/api/v1/*`, & `/mcp`: dedicated per-client/IP rate limits (including `POST /api/oauth/register` IP cap) with `sourceExternalId` / `requestId` staging idempotency.
    - `/api/internal/clientLogs`: $20\text{ req/min}$ per IP.
    - Emits `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `Retry-After` headers on `429 Too Many Requests`.
    - Backed by `memory` (Mac Mini single-instance default) or `firestore` (`RATE_LIMIT_STORE=firestore` for multi-instance Cloud Run).

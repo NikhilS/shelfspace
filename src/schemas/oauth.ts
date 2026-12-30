@@ -3,31 +3,68 @@ import {aipPageTokenSchema, aipRequestIdSchema} from './aip';
 import {hasControlCharacters, safeEmailSchema, safeIdSchema} from './common';
 import {stageBookInputItemSchema, storedStagedBookDocSchema} from './staging';
 
-export const OAUTH_SCOPES = ['staging:read', 'staging:write'] as const;
+export const OAUTH_SCOPES = [
+  'libraries:read',
+  'reading:read',
+  'staging:read',
+  'staging:write',
+] as const;
 
 export const oauthScopeEnum = z.enum(OAUTH_SCOPES);
 export type OauthScope = z.infer<typeof oauthScopeEnum>;
+
+export const READ_ONLY_KNOWLEDGE_SCOPES: readonly OauthScope[] = [
+  'libraries:read',
+  'reading:read',
+];
 
 export interface OauthScopeDescriptor {
   scope: OauthScope;
   title: string;
   description: string;
+  readOnly?: boolean;
 }
 
 export const OAUTH_SCOPE_REGISTRY: Record<OauthScope, OauthScopeDescriptor> = {
+  'libraries:read': {
+    scope: 'libraries:read',
+    title: 'Read Owned Libraries & Books',
+    description:
+      'Read books, metadata, and synopses in non-virtual libraries you own or can edit (excludes viewer-only shelves and collaborator details).',
+    readOnly: true,
+  },
+  'reading:read': {
+    scope: 'reading:read',
+    title: 'Read Personal Reading History, Reviews & Taste Profile',
+    description:
+      'Read your reading statuses, star ratings, reading dates, personal written notes/reviews, taste profile, and thematic reading clusters.',
+    readOnly: true,
+  },
   'staging:read': {
     scope: 'staging:read',
     title: 'Inspect Editable Libraries & Staged Book Queue',
     description:
       'Read slim summaries of non-virtual editable libraries and inspect draft books in their Staging Queues.',
+    readOnly: true,
   },
   'staging:write': {
     scope: 'staging:write',
     title: 'Discover Editable Libraries & Stage Draft Books',
     description:
       'Includes staging:read plus adding draft books into editable library Staging Queues.',
+    readOnly: false,
   },
 };
+
+export function isReadOnlyKnowledgeScope(scope: string): boolean {
+  return scope === 'libraries:read' || scope === 'reading:read';
+}
+
+export function areAllScopesReadOnlyKnowledge(
+  scopes: readonly string[],
+): boolean {
+  return scopes.length > 0 && scopes.every(isReadOnlyKnowledgeScope);
+}
 
 /**
  * Evaluates whether a token's granted scopes satisfy a required scope
@@ -47,6 +84,18 @@ export function doesGrantedScopesSatisfy(
     return true;
   }
   return false;
+}
+
+/**
+ * Evaluates whether a token's granted scopes satisfy at least one of `requiredScopes`.
+ */
+export function doesGrantedScopesSatisfyAny(
+  grantedScopes: readonly string[],
+  requiredScopes: readonly OauthScope[],
+): boolean {
+  return requiredScopes.some(req =>
+    doesGrantedScopesSatisfy(grantedScopes, req),
+  );
 }
 
 export const oauthGrantTypeEnum = z.enum([
@@ -156,10 +205,11 @@ export const pkceCodeVerifierSchema = z
  */
 export function parseOauthScopeString(
   rawScope: string | undefined | null,
+  defaultScopes: readonly OauthScope[] = ['staging:write'],
 ): OauthScope[] {
   const trimmed = (rawScope ?? '').trim();
   if (!trimmed) {
-    return ['staging:write'];
+    return [...defaultScopes];
   }
   const tokens = trimmed.split(/\s+/).filter(Boolean);
   const unique: OauthScope[] = [];
@@ -172,14 +222,15 @@ export function parseOauthScopeString(
       unique.push(parsed.data);
     }
   }
-  return unique.length > 0 ? unique : ['staging:write'];
+  return unique.length > 0 ? unique : [...defaultScopes];
 }
 
 /**
  * Stored Firestore document schema for `/oauthClients/{clientId}`.
- * Client secrets are never stored in plaintext—only `scrypt` hash + random salt + display prefix.
+ * Confidential clients store only `scrypt` hash + random salt + display prefix.
+ * Public PKCE clients (RFC 7591 DCR) set `isPublicClient: true` and omit secrets.
  */
-export const storedOauthClientDocSchema = z
+export const storedOauthClientDocBaseSchema = z
   .object({
     id: safeIdSchema,
     name: z.string().trim().min(1).max(120),
@@ -187,9 +238,10 @@ export const storedOauthClientDocSchema = z
     ownerUid: safeIdSchema,
     ownerEmail: safeEmailSchema,
     ownerName: z.string().max(200).optional(),
-    clientSecretHash: scryptHexSchema,
-    clientSecretSalt: saltHexSchema,
-    secretPrefix: z.string().min(6).max(24),
+    isPublicClient: z.boolean().optional(),
+    clientSecretHash: scryptHexSchema.optional(),
+    clientSecretSalt: saltHexSchema.optional(),
+    secretPrefix: z.string().min(6).max(24).optional(),
     grantTypes: z.array(oauthGrantTypeEnum).min(1).max(2),
     redirectUris: z.array(oauthRedirectUriSchema).max(20),
     scopes: z.array(oauthScopeEnum).min(1).max(10),
@@ -199,6 +251,16 @@ export const storedOauthClientDocSchema = z
     lastUsedAt: z.string().max(100).optional(),
   })
   .strict();
+
+export const storedOauthClientDocSchema = storedOauthClientDocBaseSchema.refine(
+  doc =>
+    doc.isPublicClient === true ||
+    Boolean(doc.clientSecretHash && doc.clientSecretSalt && doc.secretPrefix),
+  {
+    message:
+      'Confidential OAuth clients require clientSecretHash, clientSecretSalt, and secretPrefix',
+  },
+);
 
 export type StoredOauthClientDoc = z.infer<typeof storedOauthClientDocSchema>;
 
@@ -265,7 +327,8 @@ export const oauthClientSummarySchema = z
     ownerUid: safeIdSchema,
     ownerEmail: safeEmailSchema,
     ownerName: z.string().max(200).optional(),
-    secretPrefix: z.string().min(6).max(24),
+    isPublicClient: z.boolean().optional(),
+    secretPrefix: z.string().min(6).max(24).optional(),
     grantTypes: z.array(oauthGrantTypeEnum).min(1).max(2),
     redirectUris: z.array(oauthRedirectUriSchema).max(20),
     scopes: z.array(oauthScopeEnum).min(1).max(10),
@@ -278,6 +341,28 @@ export const oauthClientSummarySchema = z
   .strict();
 
 export type OauthClientSummary = z.infer<typeof oauthClientSummarySchema>;
+
+export const userConnectedGrantSummarySchema = z
+  .object({
+    grantId: safeIdSchema,
+    clientId: safeIdSchema,
+    clientName: z.string().min(1).max(120),
+    isPublicClient: z.boolean(),
+    scopes: z.array(oauthScopeEnum).min(1).max(10),
+    createdAt: z.string().max(100),
+    expiresAtMs: z.number().int().positive(),
+  })
+  .strict();
+
+export type UserConnectedGrantSummary = z.infer<
+  typeof userConnectedGrantSummarySchema
+>;
+
+export const revokeUserGrantInputSchema = z
+  .object({
+    grantId: safeIdSchema,
+  })
+  .strict();
 
 export const createOauthClientInputSchema = z
   .object({
@@ -292,6 +377,12 @@ export const createOauthClientInputSchema = z
       .max(20)
       .optional()
       .default([]),
+    scopes: z
+      .array(oauthScopeEnum)
+      .min(1)
+      .max(10)
+      .optional()
+      .default(['staging:read', 'staging:write']),
   })
   .strict()
   .refine(
@@ -307,6 +398,53 @@ export const createOauthClientInputSchema = z
 
 export type CreateOauthClientInput = z.input<
   typeof createOauthClientInputSchema
+>;
+
+/**
+ * RFC 7591 Dynamic Client Registration request for public PKCE-only MCP/agent clients.
+ * Restricted strictly to `token_endpoint_auth_method: "none"`, `authorization_code` +
+ * optional `refresh_token`, and read-only knowledge scopes (`libraries:read`, `reading:read`).
+ */
+export const dynamicClientRegistrationRequestSchema = z
+  .object({
+    client_name: z.string().trim().min(1).max(120),
+    redirect_uris: z.array(oauthRedirectUriSchema).min(1).max(10),
+    grant_types: z
+      .array(z.enum(['authorization_code', 'refresh_token']))
+      .min(1)
+      .max(2)
+      .optional()
+      .default(['authorization_code', 'refresh_token']),
+    response_types: z
+      .array(z.literal('code'))
+      .min(1)
+      .max(1)
+      .optional()
+      .default(['code']),
+    token_endpoint_auth_method: z.literal('none').optional().default('none'),
+    scope: z.string().trim().max(256).optional(),
+  })
+  .strict();
+
+export type DynamicClientRegistrationRequest = z.input<
+  typeof dynamicClientRegistrationRequestSchema
+>;
+
+export const dynamicClientRegistrationResponseSchema = z
+  .object({
+    client_id: safeIdSchema,
+    client_id_issued_at: z.number().int().positive(),
+    client_name: z.string().min(1).max(120),
+    redirect_uris: z.array(oauthRedirectUriSchema).min(1).max(10),
+    grant_types: z.array(z.enum(['authorization_code', 'refresh_token'])),
+    response_types: z.array(z.literal('code')),
+    token_endpoint_auth_method: z.literal('none'),
+    scope: z.string().min(1).max(256),
+  })
+  .strict();
+
+export type DynamicClientRegistrationResponse = z.infer<
+  typeof dynamicClientRegistrationResponseSchema
 >;
 
 export const rotateOauthClientSecretInputSchema = z
@@ -332,7 +470,7 @@ export const getOauthAuthorizeContextInputSchema = z
     clientId: safeIdSchema,
     redirectUri: oauthRedirectUriSchema,
     responseType: z.literal('code'),
-    scope: z.string().trim().max(256).optional().default('staging:write'),
+    scope: z.string().trim().max(256).optional(),
     state: z.string().max(512).optional(),
     codeChallenge: pkceCodeChallengeSchema,
     codeChallengeMethod: z.literal('S256'),
@@ -552,6 +690,7 @@ export const publicStageableLibrarySummarySchema = z
     id: safeIdSchema,
     displayName: z.string().trim().min(1).max(200),
     role: publicStageableLibraryRoleEnum,
+    bookCount: z.number().int().min(0).optional(),
     pendingStagedCount: z.number().int().min(0),
   })
   .strict();

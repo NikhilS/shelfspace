@@ -1,9 +1,12 @@
 import {
+  areAllScopesReadOnlyKnowledge,
   doesGrantedScopesSatisfy,
+  doesGrantedScopesSatisfyAny,
   oauthRevokeRequestBodySchema,
   oauthTokenRequestBodySchema,
   parseOauthScopeString,
   pkceCodeVerifierSchema,
+  type OauthGrantType,
   type OauthScope,
   type StoredOauthClientDoc,
   type StoredOauthTokenDoc,
@@ -50,21 +53,45 @@ export interface VerifiedOauthAccessContext {
   hasAiPlan: boolean;
 }
 
-async function assertActiveAdminPermissions(email: string): Promise<{
-  isAdmin: true;
+async function assertPrincipalPermissionsForGrant(params: {
+  email: string;
+  scopes: readonly OauthScope[];
+  grantType: OauthGrantType;
+  surface: 'token_endpoint' | 'bearer';
+  resourceMetadataUrl?: string;
+}): Promise<{
+  isAdmin: boolean;
   hasAiPlan: boolean;
 }> {
-  const perms = await getAllowlistPermissions(email);
-  if (!perms.isAppAllowed || !perms.isAdmin) {
+  const perms = await getAllowlistPermissions(params.email);
+  const requiresAdmin =
+    params.grantType === 'client_credentials' ||
+    !areAllScopesReadOnlyKnowledge(params.scopes);
+  if (!perms.isAppAllowed || (requiresAdmin && !perms.isAdmin)) {
+    if (params.surface === 'bearer') {
+      throw new OauthProtocolError({
+        error: 'invalid_token',
+        errorDescription: requiresAdmin
+          ? 'Token owner no longer holds active administrator permissions.'
+          : 'Token owner no longer holds active account access.',
+        statusCode: 401,
+        wwwAuthenticate: buildBearerWwwAuthenticateHeader({
+          error: 'invalid_token',
+          description: 'Token owner is no longer authorized',
+          resourceMetadataUrl: params.resourceMetadataUrl,
+        }),
+      });
+    }
     throw new OauthProtocolError({
       error: 'invalid_grant',
-      errorDescription:
-        'OAuth principal no longer holds active administrator permissions.',
+      errorDescription: requiresAdmin
+        ? 'OAuth principal no longer holds active administrator permissions.'
+        : 'OAuth principal no longer holds active account access.',
       statusCode: 400,
     });
   }
   return {
-    isAdmin: true,
+    isAdmin: Boolean(perms.isAdmin),
     hasAiPlan: Boolean(perms.hasAiPlan || perms.isAdmin),
   };
 }
@@ -73,9 +100,14 @@ function resolveRequestedScopes(
   rawScope: string | undefined,
   allowedScopes: OauthScope[],
 ): OauthScope[] {
+  const defaultScopes: readonly OauthScope[] = allowedScopes.includes(
+    'staging:write',
+  )
+    ? ['staging:write']
+    : allowedScopes;
   let requested: OauthScope[];
   try {
-    requested = parseOauthScopeString(rawScope);
+    requested = parseOauthScopeString(rawScope, defaultScopes);
   } catch (err) {
     throw new OauthProtocolError({
       error: 'invalid_scope',
@@ -99,12 +131,15 @@ function resolveRequestedScopes(
 /**
  * Extracts and verifies OAuth client credentials from HTTP Basic Auth or form/JSON body
  * per RFC 6749 §2.3.1 (forbidding simultaneous conflicting Basic + body credentials).
+ * When `allowPublicClient` is true, public PKCE clients registered with
+ * `token_endpoint_auth_method: "none"` authenticate by `client_id` alone.
  */
 export async function authenticateOauthClient(
   db: FirebaseFirestore.Firestore,
   authorizationHeader: string | undefined,
   bodyClientId: string | undefined,
   bodyClientSecret: string | undefined,
+  options?: {allowPublicClient?: boolean},
 ): Promise<StoredOauthClientDoc> {
   const basic = parseBasicAuthClientCredentials(authorizationHeader);
   if (basic.present && !basic.valid) {
@@ -132,7 +167,18 @@ export async function authenticateOauthClient(
     : bodyClientSecret;
 
   const parsedId = safeIdSchema.safeParse(rawClientId);
-  if (!parsedId.success || !rawClientSecret) {
+  if (!parsedId.success) {
+    throw new OauthProtocolError({
+      error: 'invalid_client',
+      errorDescription: 'Missing or invalid OAuth client credentials.',
+      statusCode: 401,
+      wwwAuthenticate: 'Basic realm="book(ish) OAuth 2.0"',
+    });
+  }
+
+  const isUnauthenticatedPublicAttempt =
+    Boolean(options?.allowPublicClient) && !basic.present && !rawClientSecret;
+  if (!rawClientSecret && !isUnauthenticatedPublicAttempt) {
     throw new OauthProtocolError({
       error: 'invalid_client',
       errorDescription: 'Missing or invalid OAuth client credentials.',
@@ -162,6 +208,32 @@ export async function authenticateOauthClient(
     throw new OauthProtocolError({
       error: 'invalid_client',
       errorDescription: 'OAuth client has been revoked.',
+      statusCode: 401,
+      wwwAuthenticate: 'Basic realm="book(ish) OAuth 2.0"',
+    });
+  }
+
+  if (client.isPublicClient === true) {
+    if (!options?.allowPublicClient || basic.present || rawClientSecret) {
+      throw new OauthProtocolError({
+        error: 'invalid_client',
+        errorDescription:
+          'Public PKCE OAuth clients must not present client secrets or use confidential grants.',
+        statusCode: 401,
+        wwwAuthenticate: 'Basic realm="book(ish) OAuth 2.0"',
+      });
+    }
+    return client;
+  }
+
+  if (
+    !rawClientSecret ||
+    !client.clientSecretSalt ||
+    !client.clientSecretHash
+  ) {
+    throw new OauthProtocolError({
+      error: 'invalid_client',
+      errorDescription: 'Invalid OAuth client credentials.',
       statusCode: 401,
       wwwAuthenticate: 'Basic realm="book(ish) OAuth 2.0"',
     });
@@ -267,10 +339,14 @@ export async function exchangeOauthToken(params: {
     params.authorizationHeader,
     body.client_id,
     body.client_secret,
+    {allowPublicClient: body.grant_type !== 'client_credentials'},
   );
 
   if (body.grant_type === 'client_credentials') {
-    if (!client.grantTypes.includes('client_credentials')) {
+    if (
+      client.isPublicClient === true ||
+      !client.grantTypes.includes('client_credentials')
+    ) {
       throw new OauthProtocolError({
         error: 'unauthorized_client',
         errorDescription:
@@ -279,8 +355,13 @@ export async function exchangeOauthToken(params: {
       });
     }
 
-    await assertActiveAdminPermissions(client.ownerEmail);
     const scopes = resolveRequestedScopes(body.scope, client.scopes);
+    await assertPrincipalPermissionsForGrant({
+      email: client.ownerEmail,
+      scopes,
+      grantType: 'client_credentials',
+      surface: 'token_endpoint',
+    });
     const grantId = generateOauthGrantId();
     const {rawToken: accessToken, tokenHash} = generateOpaqueToken('bk_at');
 
@@ -406,7 +487,12 @@ export async function exchangeOauthToken(params: {
       return authCode;
     });
 
-    await assertActiveAdminPermissions(consumedAuthCode.userEmail);
+    await assertPrincipalPermissionsForGrant({
+      email: consumedAuthCode.userEmail,
+      scopes: consumedAuthCode.scopes,
+      grantType: 'authorization_code',
+      surface: 'token_endpoint',
+    });
 
     const grantId = generateOauthGrantId();
     const {rawToken: accessToken, tokenHash: accessHash} =
@@ -558,11 +644,15 @@ export async function exchangeOauthToken(params: {
   }
 
   const verifiedRefresh: StoredOauthTokenDoc = existingRefresh;
-  await assertActiveAdminPermissions(verifiedRefresh.userEmail);
-
   const scopes = body.scope
     ? resolveRequestedScopes(body.scope, verifiedRefresh.scopes)
     : verifiedRefresh.scopes;
+  await assertPrincipalPermissionsForGrant({
+    email: verifiedRefresh.userEmail,
+    scopes,
+    grantType: 'authorization_code',
+    surface: 'token_endpoint',
+  });
 
   const {rawToken: nextAccess, tokenHash: nextAccessHash} =
     generateOpaqueToken('bk_at');
@@ -646,6 +736,7 @@ export async function revokeOauthToken(params: {
     params.authorizationHeader,
     body.client_id,
     body.client_secret,
+    {allowPublicClient: true},
   );
 
   const tokenHash = sha256Hex(body.token);
@@ -680,13 +771,15 @@ export async function revokeOauthToken(params: {
 }
 
 /**
- * RFC 6750 Bearer Access Token Verifier for the Public REST API.
+ * RFC 6750 Bearer Access Token Verifier for the Public REST API & Remote MCP Server.
  * Strictly requires `bk_at_...` OAuth tokens (rejecting Firebase ID tokens),
- * enforces the required scope, and re-verifies active administrator status.
+ * enforces optional single or any-of required scopes, and re-verifies live principal permissions.
  */
 export async function verifyBearerAccessToken(params: {
   authorizationHeader: string | undefined;
-  requiredScope: OauthScope;
+  requiredScope?: OauthScope | readonly OauthScope[];
+  resourceMetadataUrl?: string;
+  defaultScopeChallenge?: string;
   nowMs?: number;
 }): Promise<VerifiedOauthAccessContext> {
   const header = (params.authorizationHeader || '').trim();
@@ -695,7 +788,10 @@ export async function verifyBearerAccessToken(params: {
       error: 'invalid_token',
       errorDescription: 'Missing Authorization Bearer header.',
       statusCode: 401,
-      wwwAuthenticate: buildBearerWwwAuthenticateHeader(),
+      wwwAuthenticate: buildBearerWwwAuthenticateHeader({
+        resourceMetadataUrl: params.resourceMetadataUrl,
+        scope: params.defaultScopeChallenge,
+      }),
     });
   }
 
@@ -709,6 +805,7 @@ export async function verifyBearerAccessToken(params: {
       wwwAuthenticate: buildBearerWwwAuthenticateHeader({
         error: 'invalid_request',
         description: 'Expected Bearer access token',
+        resourceMetadataUrl: params.resourceMetadataUrl,
       }),
     });
   }
@@ -722,6 +819,7 @@ export async function verifyBearerAccessToken(params: {
       wwwAuthenticate: buildBearerWwwAuthenticateHeader({
         error: 'invalid_token',
         description: 'Invalid OAuth 2.0 Bearer access token',
+        resourceMetadataUrl: params.resourceMetadataUrl,
       }),
     });
   }
@@ -739,6 +837,7 @@ export async function verifyBearerAccessToken(params: {
       wwwAuthenticate: buildBearerWwwAuthenticateHeader({
         error: 'invalid_token',
         description: 'Unknown or expired OAuth access token',
+        resourceMetadataUrl: params.resourceMetadataUrl,
       }),
     });
   }
@@ -760,21 +859,38 @@ export async function verifyBearerAccessToken(params: {
       wwwAuthenticate: buildBearerWwwAuthenticateHeader({
         error: 'invalid_token',
         description: 'OAuth access token is expired or revoked',
+        resourceMetadataUrl: params.resourceMetadataUrl,
       }),
     });
   }
 
-  if (!doesGrantedScopesSatisfy(tokenDoc.scopes, params.requiredScope)) {
-    throw new OauthProtocolError({
-      error: 'insufficient_scope',
-      errorDescription: `Missing required OAuth scope '${params.requiredScope}'.`,
-      statusCode: 403,
-      wwwAuthenticate: buildBearerWwwAuthenticateHeader({
+  if (params.requiredScope !== undefined) {
+    const requiredList: readonly OauthScope[] = Array.isArray(
+      params.requiredScope,
+    )
+      ? params.requiredScope
+      : [params.requiredScope];
+    const satisfied =
+      requiredList.length === 1
+        ? doesGrantedScopesSatisfy(tokenDoc.scopes, requiredList[0])
+        : doesGrantedScopesSatisfyAny(tokenDoc.scopes, requiredList);
+    if (!satisfied) {
+      const scopeChallenge = requiredList.join(' ');
+      throw new OauthProtocolError({
         error: 'insufficient_scope',
-        description: `Requires scope ${params.requiredScope}`,
-        scope: params.requiredScope,
-      }),
-    });
+        errorDescription:
+          requiredList.length === 1
+            ? `Missing required OAuth scope '${requiredList[0]}'.`
+            : `Missing one of required OAuth scopes: ${requiredList.join(', ')}.`,
+        statusCode: 403,
+        wwwAuthenticate: buildBearerWwwAuthenticateHeader({
+          error: 'insufficient_scope',
+          description: `Requires scope ${scopeChallenge}`,
+          scope: scopeChallenge,
+          resourceMetadataUrl: params.resourceMetadataUrl,
+        }),
+      });
+    }
   }
 
   const clientSnap = await db
@@ -790,6 +906,7 @@ export async function verifyBearerAccessToken(params: {
       wwwAuthenticate: buildBearerWwwAuthenticateHeader({
         error: 'invalid_token',
         description: 'OAuth client no longer exists',
+        resourceMetadataUrl: params.resourceMetadataUrl,
       }),
     });
   }
@@ -806,23 +923,18 @@ export async function verifyBearerAccessToken(params: {
       wwwAuthenticate: buildBearerWwwAuthenticateHeader({
         error: 'invalid_token',
         description: 'OAuth client has been revoked',
+        resourceMetadataUrl: params.resourceMetadataUrl,
       }),
     });
   }
 
-  const perms = await getAllowlistPermissions(tokenDoc.userEmail);
-  if (!perms.isAppAllowed || !perms.isAdmin) {
-    throw new OauthProtocolError({
-      error: 'invalid_token',
-      errorDescription:
-        'Token owner no longer holds active administrator permissions.',
-      statusCode: 401,
-      wwwAuthenticate: buildBearerWwwAuthenticateHeader({
-        error: 'invalid_token',
-        description: 'Token owner is no longer authorized',
-      }),
-    });
-  }
+  const perms = await assertPrincipalPermissionsForGrant({
+    email: tokenDoc.userEmail,
+    scopes: tokenDoc.scopes,
+    grantType: tokenDoc.grantType,
+    surface: 'bearer',
+    resourceMetadataUrl: params.resourceMetadataUrl,
+  });
 
   return {
     user: {
@@ -834,6 +946,6 @@ export async function verifyBearerAccessToken(params: {
     },
     client: clientDoc,
     token: tokenDoc,
-    hasAiPlan: Boolean(perms.hasAiPlan || perms.isAdmin),
+    hasAiPlan: perms.hasAiPlan,
   };
 }

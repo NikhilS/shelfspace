@@ -93,7 +93,7 @@ The database follows a hierarchical subcollection structure designed to guarante
   ├── coordinates: { lat: number, lng: number }
   └── createdAt: Timestamp / ISO date string
 
-/oauthClients/{clientId} (Registered OAuth 2.0 applications; scrypt secret hash + salt only)
+/oauthClients/{clientId} (Registered OAuth 2.1 applications; confidential apps store scrypt secret hash + salt only; RFC 7591 public PKCE read-only clients set isPublicClient=true with no secret)
 /oauthAuthCodes/{codeHash} (SHA-256 single-use PKCE S256 auth codes with TTL expiresAt)
 /oauthTokens/{tokenHash} (SHA-256 opaque access/refresh tokens with TTL expiresAt)
 /rateLimits/{windowKey} (Distributed sliding-window rate-limit counters with TTL expiresAt when RATE_LIMIT_STORE=firestore)
@@ -123,7 +123,7 @@ Because Firestore is accessed via `firebase-admin` on the server, the backend Ty
 
 ## 3. Architecture/Data Models
 
-> **Module Layout (`src/schemas/`):** All runtime Zod validation schemas are partitioned by domain inside `src/schemas/` (`aip.ts`, `common.ts`, `book.ts`, `readingState.ts`, `library.ts`, `deduplication.ts`, `user.ts`, `enrichmentJob.ts`, `waitlist.ts`, `geolocation.ts`, `staging.ts`, `oauth.ts`, `constellation.ts`, `recommendation.ts`, `decisions.ts`, and `schemaCompliance.ts`). Under our Single-Barrel / No-Sibling-Shim rule ([`06-CODEBASE-STRUCTURE-AND-CONVENTIONS.md`](./06-CODEBASE-STRUCTURE-AND-CONVENTIONS.md)), always import schemas and validators directly from their domain module in `src/schemas/`.
+> **Module Layout (`src/schemas/`):** All runtime Zod validation schemas are partitioned by domain inside `src/schemas/` (`agentKnowledge.ts`, `aip.ts`, `common.ts`, `book.ts`, `readingState.ts`, `library.ts`, `deduplication.ts`, `user.ts`, `enrichmentJob.ts`, `waitlist.ts`, `geolocation.ts`, `staging.ts`, `oauth.ts`, `constellation.ts`, `recommendation.ts`, `decisions.ts`, and `schemaCompliance.ts`). Under our Single-Barrel / No-Sibling-Shim rule ([`06-CODEBASE-STRUCTURE-AND-CONVENTIONS.md`](./06-CODEBASE-STRUCTURE-AND-CONVENTIONS.md)), always import schemas and validators directly from their domain module in `src/schemas/`.
 
 ### 3.1 Three-Layer Schema Taxonomy (100% Read/Write Compliance & AIP-203)
 

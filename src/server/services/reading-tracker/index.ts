@@ -1,4 +1,9 @@
 import {
+  normalizeShelfStatus,
+  normalizeTrackerIsbnKey,
+  normalizeTrackerTextKey,
+} from './readingShelfHydrator';
+import {
   getExportReviews,
   getPersonalReadingShelf,
   getUnreadLibraryBooks,
@@ -19,6 +24,9 @@ export {
   getExportReviews,
   getPersonalReadingShelf,
   getUnreadLibraryBooks,
+  normalizeShelfStatus,
+  normalizeTrackerIsbnKey,
+  normalizeTrackerTextKey,
   searchUnifiedCatalog,
   trackBook,
   type ExportReviewEntry,
