@@ -16,7 +16,7 @@ import {
   type Firestore,
 } from 'firebase-admin/firestore';
 import * as adminModule from '../services/firebaseAdmin';
-import {createBook} from '../services/book';
+import {addReview, createBook, updateBookStatus} from '../services/book';
 import {listBooks, syncChanges} from '../services/book/bookReadService';
 import {bookTombstoneConverter} from '../services/book/bookTombstoneLedger';
 import {mergeAuthorCluster} from '../services/deduplication';
@@ -828,6 +828,126 @@ describe.runIf(HAS_EMULATOR)(
       expect(devanagariRes.usernameKey).toBe(devanagariHandle);
       const devProfile = await getUserProfile(userC);
       expect(devProfile?.username).toBe(devanagariHandle);
+    });
+
+    it('enforces real Firestore transactional LWW, idempotent clientMutationId, deleted-book NOT_FOUND, and syncChanges visibility for late-arriving offline replays', async () => {
+      const libId = `${runNamespace}_offline_lww`;
+      const uid = `u_lww_${runNamespace}`;
+      const email = `${uid}@bookish.test`;
+      await db
+        .collection('libraries')
+        .doc(libId)
+        .set({
+          name: 'Offline Sync Library',
+          ownerId: uid,
+          access: {[email]: 'owner'},
+          collaboratorEmails: [email],
+          bookCount: 1,
+        });
+      await db
+        .collection('libraries')
+        .doc(libId)
+        .collection('books')
+        .doc('book-1')
+        .set({
+          id: 'book-1',
+          title: 'Piranesi',
+          author: 'Susanna Clarke',
+          addedAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: Timestamp.fromMillis(Date.now() - 120_000),
+        });
+
+      const syncCursorBeforeReplayMs = Date.now() - 2_000;
+      const tOffline = new Date(Date.now() - 45_000).toISOString();
+      const tNewer = new Date(Date.now() - 5_000).toISOString();
+
+      // Late-arriving offline mutation with past clientUpdatedAt still gets serverTimestamp() updatedAt
+      // so another device calling syncChanges sees it immediately!
+      const appliedOffline = await updateBookStatus(
+        uid,
+        libId,
+        'book-1',
+        'reading',
+        {
+          skipAccessCheck: true,
+          clientMutationId: 'emu-mut-1',
+          clientUpdatedAt: tOffline,
+          startedAt: tOffline,
+        },
+      );
+      expect(appliedOffline.applied).toBe(true);
+      expect(appliedOffline.status).toBe('reading');
+
+      const syncDelta = await syncChanges(uid, libId, {
+        sinceUpdatedAtMs: syncCursorBeforeReplayMs,
+        exactCursor: true,
+      });
+      expect(syncDelta.readingStates[`book:${libId}:book-1`]?.status).toBe(
+        'reading',
+      );
+
+      // Idempotent duplicate replay returns deduplicated: true
+      const dupReplay = await updateBookStatus(
+        uid,
+        libId,
+        'book-1',
+        'reading',
+        {
+          skipAccessCheck: true,
+          clientMutationId: 'emu-mut-1',
+          clientUpdatedAt: tOffline,
+        },
+      );
+      expect(dupReplay.applied).toBe(true);
+      expect(dupReplay.deduplicated).toBe(true);
+
+      // Newer write wins; stale offline write after it is superseded
+      await updateBookStatus(uid, libId, 'book-1', 'finished', {
+        skipAccessCheck: true,
+        clientMutationId: 'emu-mut-2',
+        clientUpdatedAt: tNewer,
+      });
+      const staleReplay = await updateBookStatus(
+        uid,
+        libId,
+        'book-1',
+        'want_to_read',
+        {
+          skipAccessCheck: true,
+          clientMutationId: 'emu-mut-stale',
+          clientUpdatedAt: tOffline,
+        },
+      );
+      expect(staleReplay.applied).toBe(false);
+      expect(staleReplay.conflictOutcome).toBe('superseded');
+      expect(staleReplay.status).toBe('finished');
+
+      // Deleted book throws NOT_FOUND and writes zero orphan reviews
+      await expect(
+        addReview(
+          uid,
+          email,
+          'Ada',
+          libId,
+          'missing-book',
+          {rating: 5, text: 'Must not orphan'},
+          {
+            skipAccessCheck: true,
+            clientMutationId: 'emu-rev-orphan',
+            clientUpdatedAt: tNewer,
+          },
+        ),
+      ).rejects.toMatchObject({code: 'NOT_FOUND'});
+
+      const orphanReviewSnap = await db
+        .collection('libraries')
+        .doc(libId)
+        .collection('books')
+        .doc('missing-book')
+        .collection('reviews')
+        .doc(uid)
+        .get();
+      expect(orphanReviewSnap.exists).toBe(false);
     });
   },
 );

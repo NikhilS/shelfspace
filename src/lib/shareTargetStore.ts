@@ -49,6 +49,41 @@ function openShareTargetDb(): Promise<IDBDatabase> {
   });
 }
 
+export async function hasPendingIncomingSharePayload(): Promise<boolean> {
+  try {
+    const db = await openShareTargetDb();
+    return await new Promise<boolean>(resolve => {
+      try {
+        const tx = db.transaction(SHARE_TARGET_STORE_NAME, 'readonly');
+        const store = tx.objectStore(SHARE_TARGET_STORE_NAME);
+        const getReq = store.get(SHARE_TARGET_LATEST_KEY);
+        let found = false;
+
+        getReq.onsuccess = () => {
+          found = Boolean(getReq.result && typeof getReq.result === 'object');
+        };
+        tx.oncomplete = () => {
+          db.close();
+          resolve(found);
+        };
+        tx.onerror = () => {
+          db.close();
+          resolve(false);
+        };
+        tx.onabort = () => {
+          db.close();
+          resolve(false);
+        };
+      } catch {
+        db.close();
+        resolve(false);
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
 export async function consumeIncomingSharePayload(): Promise<IncomingSharePayload | null> {
   try {
     const db = await openShareTargetDb();

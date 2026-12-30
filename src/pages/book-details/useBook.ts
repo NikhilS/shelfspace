@@ -9,13 +9,14 @@ import {trpc, trpcVanilla} from '../../lib/trpc';
 import {
   applyOptimisticBookEditPatch,
   applyOptimisticReadingStatusPatch,
-  buildBookSnapshotHint,
   commitBookDeleteDelta,
-  commitBookReviewDelta,
   commitBookUpsertDelta,
-  commitReadingStatusDelta,
   removeBookFromReadingCaches,
 } from '../../lib/reading-status-cache';
+import {
+  mutateBookReviewOfflineAware,
+  mutateReadingProgressOfflineAware,
+} from '../../lib/offline-outbox';
 import {useCoverTransitionStore} from '../../stores/coverTransitionStore';
 import {
   selectBookWithOverlay,
@@ -466,17 +467,40 @@ export function useBook(
       if (!libraryId || !bookId || !user) {
         return undefined;
       }
-      const snapshotHint = buildBookSnapshotHint(book ?? undefined, {
-        libraryId,
-        bookId,
-      });
-      return trpcVanilla.readingStates.upsert.mutate({
-        libraryId,
-        bookId,
-        status,
-        ...(typeof rating === 'number' ? {rating} : {}),
-        ...(snapshotHint ? {bookSnapshot: snapshotHint} : {}),
-      });
+      return mutateReadingProgressOfflineAware(
+        {
+          libraryId,
+          bookId,
+          status,
+          ...(typeof rating === 'number' ? {rating} : {}),
+          bookTitle: book?.title,
+          bookAuthor: book?.author,
+          ...(book?.title
+            ? {
+                bookHint: {
+                  title: book.title,
+                  author: book.author || 'Unknown Author',
+                  libraryName,
+                  coverUrl: book.coverUrl,
+                  coverUrlRaw: book.coverUrlRaw,
+                  isbn: book.isbn,
+                  publishedDate: book.publishedDate,
+                  primaryGenre: book.primaryGenre,
+                  subgenres: book.subgenres,
+                  series: book.series,
+                  synopsis: book.synopsis,
+                  format: book.format,
+                  ownershipStatus: book.ownershipStatus,
+                },
+              }
+            : {}),
+        },
+        {
+          uid: user.uid,
+          utils,
+          skipLocalOverlay: true,
+        },
+      );
     },
     onMutate: async ({status: newStatus, rating}) => {
       if (!user || !libraryId || !bookId) {
@@ -496,24 +520,6 @@ export function useBook(
     onError: (_err, _vars, context) => {
       context?.rollback?.();
     },
-    onSuccess: (result, requested) => {
-      if (!libraryId || !bookId) {
-        return;
-      }
-      commitReadingStatusDelta(utils, {
-        libraryId,
-        bookId,
-        status: result?.status ?? requested.status,
-        reviewedAt: result?.reviewedAt,
-        rating: result?.rating ?? requested.rating,
-        ...(user?.uid ? {userId: user.uid} : {}),
-        startedAt: result?.startedAt,
-        finishedAt: result?.finishedAt,
-        readMarker: result?.readMarker,
-        bookSnapshot: result?.bookSnapshot,
-        bookHint: book ?? undefined,
-      });
-    },
   });
 
   const addReviewMutation = useMutation({
@@ -521,12 +527,34 @@ export function useBook(
       if (!libraryId || !bookId || !user) {
         return undefined;
       }
-      return trpcVanilla.reviews.upsert.mutate({
-        libraryId,
-        bookId,
-        rating,
-        text,
-      });
+      const existingList =
+        (
+          utils.reviews?.list?.getData?.({libraryId, bookId}) as
+            {reviews?: Array<{userId: string; userName?: string}>} | undefined
+        )?.reviews ?? [];
+      const existingOwn = existingList.find(r => r.userId === user.uid);
+      const userName =
+        existingOwn?.userName ||
+        user.displayName ||
+        user.email ||
+        'Unknown User';
+
+      return mutateBookReviewOfflineAware(
+        {
+          libraryId,
+          bookId,
+          rating,
+          text,
+          userName,
+          bookTitle: book?.title,
+          bookAuthor: book?.author,
+        },
+        {
+          uid: user.uid,
+          utils,
+          skipLocalOverlay: true,
+        },
+      );
     },
     onMutate: async newReview => {
       if (!user || !libraryId || !bookId) {
@@ -579,27 +607,6 @@ export function useBook(
       if (context?.prevBookGet !== undefined) {
         utils.books?.get?.setData?.({libraryId, bookId}, context.prevBookGet);
       }
-    },
-    onSuccess: (result, submitted) => {
-      if (!libraryId || !bookId || !user) {
-        return;
-      }
-      commitBookReviewDelta(utils, {
-        libraryId,
-        bookId,
-        review: {
-          id: result?.id || user.uid,
-          userId: user.uid,
-          userName:
-            result?.userName ||
-            user.displayName ||
-            user.email ||
-            'Unknown User',
-          rating: result?.rating ?? submitted.rating,
-          text: result?.text ?? submitted.text,
-          createdAt: result?.createdAt || new Date().toISOString(),
-        },
-      });
     },
   });
 

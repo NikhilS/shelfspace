@@ -332,15 +332,19 @@ describe('Dashboard', () => {
     });
     fireEvent.click(wantToReadButtons[0]);
     await waitFor(() => {
-      expect(mockUpdateStatusMutate).toHaveBeenCalledWith({
-        libraryId: 'lib1',
-        bookId: 'unread-1',
-        status: 'want_to_read',
-        bookSnapshot: expect.objectContaining({
-          title: 'The Dispossessed',
-          author: 'Ursula K. Le Guin',
-        }) as unknown,
-      });
+      expect(mockUpdateStatusMutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          libraryId: 'lib1',
+          bookId: 'unread-1',
+          status: 'want_to_read',
+          clientMutationId: expect.any(String) as unknown,
+          clientUpdatedAt: expect.any(String) as unknown,
+          bookSnapshot: expect.objectContaining({
+            title: 'The Dispossessed',
+            author: 'Ursula K. Le Guin',
+          }) as unknown,
+        }),
+      );
     });
 
     // Clicking the Hyperion dot indicator switches to the other unread book
@@ -461,10 +465,10 @@ describe('Dashboard', () => {
       const markFinishedBtn = screen.getByRole('button', {
         name: /Mark Finished/i,
       });
-      expect(markFinishedBtn).toBeDisabled();
+      expect(markFinishedBtn).toBeEnabled();
       expect(markFinishedBtn).toHaveAttribute(
         'title',
-        'Unavailable while offline',
+        'Saves locally and syncs when online',
       );
 
       // Duplicate page-level Export button is omitted from Dashboard header (consolidated in Profile modal)

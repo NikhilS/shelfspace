@@ -129,6 +129,8 @@ export const storedReviewDocSchema = z
     userName: z.string().max(200),
     rating: z.number().min(1).max(5),
     text: z.string().max(5000),
+    lastClientMutationId: safeIdSchema.optional(),
+    lastClientUpdatedAt: z.string().max(100).optional(),
     createdAt: z.string().max(100).optional(),
     updatedAt: z.string().max(100).optional(),
   })
@@ -377,6 +379,9 @@ export const reviewUpsertSchema = z
     bookId: safeBookOrStateIdSchema,
     rating: z.number().min(1).max(5).optional().default(5),
     text: z.string().trim().min(1, 'Review text is required').max(5000),
+    clientMutationId: safeIdSchema.optional(),
+    clientUpdatedAt: z.string().max(100).optional(),
+    forceOverwrite: z.boolean().optional(),
   })
   .strict();
 

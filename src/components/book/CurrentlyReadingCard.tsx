@@ -327,8 +327,9 @@ export function CurrentlyReadingCard({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={!isOnline}
-                title={!isOnline ? 'Unavailable while offline' : undefined}
+                title={
+                  !isOnline ? 'Saves locally and syncs when online' : undefined
+                }
                 onClick={() =>
                   void onStatusChange(book.libraryId, book.id, 'finished')
                 }
@@ -491,8 +492,12 @@ export function CurrentlyReadingCard({
                   </div>
                   <button
                     type="button"
-                    disabled={!isOnline}
                     aria-label={`Start reading ${candidate.title}`}
+                    title={
+                      !isOnline
+                        ? 'Saves locally and syncs when online'
+                        : undefined
+                    }
                     onClick={() =>
                       void onStatusChange(
                         candidate.libraryId,

@@ -116,7 +116,7 @@ export function PersonalReadingBar({
         ? ownReviewRating
         : 0;
 
-  const isDisabled = !user || !isOnline;
+  const isDisabled = !user;
 
   const handleStatusPillClick = async (
     clickedStatus: Exclude<ReadingStatusValue, 'unset'>,
@@ -136,9 +136,13 @@ export function PersonalReadingBar({
           : undefined,
       );
       toast.success(
-        nextStatus === 'unset'
-          ? 'Cleared reading status'
-          : 'Reading status updated',
+        !isOnline
+          ? nextStatus === 'unset'
+            ? 'Cleared locally · will sync online'
+            : 'Saved offline · will sync when online'
+          : nextStatus === 'unset'
+            ? 'Cleared reading status'
+            : 'Reading status updated',
       );
     } catch {
       toast.error('Failed to update status');
@@ -158,7 +162,13 @@ export function PersonalReadingBar({
     try {
       await updateReadingStatus(targetStatus, {rating: newRating});
       toast.success(
-        autoPromoted ? 'Marked as Finished & rated' : 'Rating saved',
+        !isOnline
+          ? autoPromoted
+            ? 'Marked Finished & rated offline · will sync online'
+            : 'Rating saved offline · will sync online'
+          : autoPromoted
+            ? 'Marked as Finished & rated'
+            : 'Rating saved',
       );
     } catch {
       toast.error('Failed to save rating');
@@ -208,10 +218,12 @@ export function PersonalReadingBar({
               data-testid={`reading-status-pill-${option.value}`}
               aria-pressed={isSelected}
               title={
-                !isOnline
-                  ? 'Unavailable while offline'
-                  : isSelected
-                    ? `${option.label} (click to clear)`
+                isSelected
+                  ? !isOnline
+                    ? `${option.label} (click to clear · saves offline)`
+                    : `${option.label} (click to clear)`
+                  : !isOnline
+                    ? `Mark as ${option.label} (saves offline)`
                     : `Mark as ${option.label}`
               }
               onClick={() => void handleStatusPillClick(option.value)}

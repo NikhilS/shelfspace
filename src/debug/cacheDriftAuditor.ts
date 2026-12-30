@@ -13,6 +13,7 @@ import {
   makeEntityBookKey,
   useEntityCacheStore,
 } from '../stores/entityCacheStore';
+import {useOfflineOutboxStore} from '../stores/offlineOutboxStore';
 import type {Book} from '../types';
 
 export interface CacheDriftIssue {
@@ -29,6 +30,7 @@ export interface CacheDriftAuditReport {
   entityBookCount: number;
   entityReadingStateCount: number;
   activeOptimisticCount: number;
+  pendingOfflineOutboxCount: number;
   pendingFlushShardCount: number;
   idbAvailable: boolean;
   idbShardCount: number;
@@ -47,15 +49,24 @@ export interface CacheDriftAuditReport {
 export async function auditLocalCacheHealth(): Promise<CacheDriftAuditReport> {
   const checkedAtMs = Date.now();
   const entityState = useEntityCacheStore.getState();
+  const outboxState = useOfflineOutboxStore.getState();
   const idbDiag = getIdbDiagnosticsSnapshot();
   const uid = getActivePersistenceUid();
   const isMutating = queryClient.isMutating() > 0;
+  const pendingOfflineOutboxCount = outboxState.pendingCount;
 
   const optimisticEntityKeys = new Set<string>();
   for (const stateEntry of Object.values(entityState.readingStatesByBookKey)) {
     if (stateEntry?.isOptimistic) {
       optimisticEntityKeys.add(
         makeEntityBookKey(stateEntry.libraryId, stateEntry.bookId),
+      );
+    }
+  }
+  for (const entry of outboxState.entries) {
+    if (entry.status !== 'failed') {
+      optimisticEntityKeys.add(
+        makeEntityBookKey(entry.intent.libraryId, entry.intent.bookId),
       );
     }
   }
@@ -172,6 +183,7 @@ export async function auditLocalCacheHealth(): Promise<CacheDriftAuditReport> {
     issues.length > 0
       ? 'drifted'
       : activeOptimisticCount > 0 ||
+          pendingOfflineOutboxCount > 0 ||
           isMutating ||
           idbDiag.pendingFlushShardCount > 0 ||
           transientSyncPending
@@ -186,6 +198,7 @@ export async function auditLocalCacheHealth(): Promise<CacheDriftAuditReport> {
     entityReadingStateCount: Object.keys(entityState.readingStatesByBookKey)
       .length,
     activeOptimisticCount,
+    pendingOfflineOutboxCount,
     pendingFlushShardCount: idbDiag.pendingFlushShardCount,
     idbAvailable: persisted.available,
     idbShardCount: persisted.available

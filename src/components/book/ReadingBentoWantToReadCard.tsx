@@ -268,15 +268,13 @@ export function ReadingBentoWantToReadCard({
                 <button
                   type="button"
                   data-testid="want-to-read-start-btn"
-                  disabled={!isOnline}
                   aria-label={`Start reading ${item.title}`}
                   title={
-                    !isOnline ? 'Unavailable while offline' : 'Start Reading'
+                    !isOnline
+                      ? 'Start Reading (saves locally and syncs when online)'
+                      : 'Start Reading'
                   }
                   onClick={() => {
-                    if (!isOnline) {
-                      return;
-                    }
                     void onStatusChange(item.libraryId, item.id, 'reading');
                   }}
                   className="inline-flex items-center gap-1 px-2.5 min-h-[28px] rounded-md bg-surface-container-low hover:bg-primary hover:text-on-primary text-on-surface-variant border border-outline-variant/55 hover:border-primary font-sans text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"

@@ -69,7 +69,7 @@ export function ReadingOnboardingStudio({
     book: UnreadLibraryBookItem,
     nextStatus: 'reading' | 'finished',
   ) => {
-    if (!onStatusChange || !isOnline || updatingBookState) {
+    if (!onStatusChange || updatingBookState) {
       return;
     }
     setUpdatingBookState(nextStatus);
@@ -254,9 +254,11 @@ export function ReadingOnboardingStudio({
                       <div className="mt-1.5 flex items-center gap-1.5">
                         <button
                           type="button"
-                          disabled={!isOnline || Boolean(updatingBookState)}
+                          disabled={Boolean(updatingBookState)}
                           title={
-                            !isOnline ? 'Unavailable while offline' : undefined
+                            !isOnline
+                              ? 'Saves locally and syncs when online'
+                              : undefined
                           }
                           onClick={() =>
                             void handleQuickShelfStatus(
@@ -275,9 +277,11 @@ export function ReadingOnboardingStudio({
                         </button>
                         <button
                           type="button"
-                          disabled={!isOnline || Boolean(updatingBookState)}
+                          disabled={Boolean(updatingBookState)}
                           title={
-                            !isOnline ? 'Unavailable while offline' : undefined
+                            !isOnline
+                              ? 'Saves locally and syncs when online'
+                              : undefined
                           }
                           onClick={() =>
                             void handleQuickShelfStatus(

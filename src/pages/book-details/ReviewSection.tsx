@@ -72,7 +72,7 @@ export function ReviewSection({
   const [isSavingReview, setIsSavingReview] = useState(false);
 
   const openComposer = () => {
-    if (!isOnline || !user) {
+    if (!user) {
       return;
     }
     const seedRating =
@@ -99,7 +99,7 @@ export function ReviewSection({
       return;
     }
     sectionRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
-    if (isOnline && user) {
+    if (user) {
       const seedRating =
         ownReview?.rating ??
         (typeof book.userRating === 'number' && book.userRating > 0
@@ -112,10 +112,10 @@ export function ReviewSection({
         textareaRef.current?.focus();
       }, 160);
     }
-  }, [composerTriggerCount, book.userRating, isOnline, ownReview, user]);
+  }, [composerTriggerCount, book.userRating, ownReview, user]);
 
   const handleSaveReview = async () => {
-    if (!book || !libraryId || !user || !isOnline) {
+    if (!book || !libraryId || !user) {
       return;
     }
     const trimmed = reviewText.trim();
@@ -132,7 +132,15 @@ export function ReviewSection({
 
     try {
       await addReview(effectiveRating, trimmed);
-      toast.success(wasEditingExisting ? 'Note updated' : 'Review added');
+      toast.success(
+        !isOnline
+          ? wasEditingExisting
+            ? 'Note saved offline · will sync online'
+            : 'Review saved offline · will sync online'
+          : wasEditingExisting
+            ? 'Note updated'
+            : 'Review added',
+      );
     } catch {
       setIsReviewing(true);
       setReviewRating(reviewRating);
@@ -169,8 +177,9 @@ export function ReviewSection({
             variant="outline"
             data-no-swipe="true"
             data-testid={ownReview ? 'edit-own-review-btn' : 'write-review-btn'}
-            disabled={!isOnline}
-            title={!isOnline ? 'Unavailable while offline' : undefined}
+            title={
+              !isOnline ? 'Saves locally and syncs when online' : undefined
+            }
             onClick={openComposer}
             className="min-h-[36px] px-3.5 text-xs font-sans font-semibold rounded-xl gap-1.5 bg-surface"
           >
@@ -223,8 +232,10 @@ export function ReviewSection({
               size="sm"
               data-no-swipe="true"
               onClick={() => void handleSaveReview()}
-              disabled={!isOnline || isSavingReview}
-              title={!isOnline ? 'Unavailable while offline' : undefined}
+              disabled={isSavingReview}
+              title={
+                !isOnline ? 'Saves locally and syncs when online' : undefined
+              }
             >
               {isSavingReview
                 ? 'Saving...'

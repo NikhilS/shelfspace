@@ -1,11 +1,11 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useLibraryData} from '../../hooks/useLibraryData';
 import {useOnlineStatus} from '../../hooks/useOnlineStatus';
+import {applyOptimisticReadingStatusPatch} from '../../lib/reading-status-cache';
 import {
-  applyOptimisticReadingStatusPatch,
-  buildBookSnapshotHint,
-  commitReadingStatusDelta,
-} from '../../lib/reading-status-cache';
+  mutateReadingProgressOfflineAware,
+  offlineOutboxCoordinator,
+} from '../../lib/offline-outbox';
 import {trpc, trpcVanilla} from '../../lib/trpc';
 import {useAuth} from '../../stores/authStore';
 import {useEntityCacheStore} from '../../stores/entityCacheStore';
@@ -327,69 +327,50 @@ export function useReadSwipeSession(
         return;
       }
       const existingBook = booksById.get(bookId);
-      const snapshotHint = buildBookSnapshotHint(existingBook, {
-        libraryId,
-        bookId,
-        libraryName: library?.name,
-      });
-      const executeStatusUpdate = () =>
-        trpcVanilla.readingStates.upsert.mutate({
-          libraryId,
-          bookId,
-          status: statusToSave,
-          ...(options?.readMarker ? {readMarker: options.readMarker} : {}),
-          ...(reviewedAtOverride !== undefined
-            ? {swipeReviewedAt: reviewedAtOverride}
-            : {recordSwipeReview: true}),
-          ...(snapshotHint ? {bookSnapshot: snapshotHint} : {}),
-        });
+      const effectiveReviewedAt =
+        reviewedAtOverride !== undefined
+          ? reviewedAtOverride
+          : new Date().toISOString();
 
       try {
         setMutationError(null);
-        let response:
-          | Awaited<ReturnType<typeof trpcVanilla.readingStates.upsert.mutate>>
-          | undefined;
-        try {
-          response = await executeStatusUpdate();
-        } catch (firstErr) {
-          const msg =
-            firstErr instanceof Error ? firstErr.message : String(firstErr);
-          if (
-            msg.includes('warming up') ||
-            msg.includes('SERVICE_UNAVAILABLE')
-          ) {
-            await new Promise<void>(resolve => {
-              setTimeout(resolve, 2500);
-            });
-            response = await executeStatusUpdate();
-          } else {
-            throw firstErr;
-          }
-        }
-        commitReadingStatusDelta(utils, {
-          libraryId,
-          bookId,
-          status: response?.status ?? statusToSave,
-          reviewedAt: response?.reviewedAt ?? reviewedAtOverride,
-          rating: response?.rating,
-          startedAt: response?.startedAt,
-          finishedAt:
-            response?.finishedAt !== undefined
-              ? response.finishedAt
-              : options?.readMarker === 'bulk'
-                ? null
-                : undefined,
-          readMarker:
-            response?.readMarker !== undefined
-              ? response.readMarker
-              : statusToSave === 'finished'
-                ? (options?.readMarker ?? 'bulk')
-                : null,
-          bookSnapshot: response?.bookSnapshot,
-          bookHint: existingBook
-            ? {...existingBook, libraryName: library?.name}
-            : undefined,
-        });
+        await mutateReadingProgressOfflineAware(
+          {
+            libraryId,
+            bookId,
+            status: statusToSave,
+            isSwipeDecision: true,
+            reviewedAt: effectiveReviewedAt,
+            ...(options?.readMarker ? {readMarker: options.readMarker} : {}),
+            ...(options?.readMarker === 'bulk' ? {finishedAt: null} : {}),
+            bookTitle: existingBook?.title,
+            bookAuthor: existingBook?.author,
+            ...(existingBook?.title
+              ? {
+                  bookHint: {
+                    title: existingBook.title,
+                    author: existingBook.author || 'Unknown Author',
+                    libraryName: library?.name,
+                    coverUrl: existingBook.coverUrl,
+                    coverUrlRaw: existingBook.coverUrlRaw,
+                    isbn: existingBook.isbn,
+                    publishedDate: existingBook.publishedDate,
+                    primaryGenre: existingBook.primaryGenre,
+                    subgenres: existingBook.subgenres,
+                    series: existingBook.series,
+                    synopsis: existingBook.synopsis,
+                    format: existingBook.format,
+                    ownershipStatus: existingBook.ownershipStatus,
+                  },
+                }
+              : {}),
+          },
+          {
+            uid: user?.uid,
+            utils,
+            skipLocalOverlay: true,
+          },
+        );
       } catch (err) {
         console.warn('Failed to update reading status during swipe:', err);
         applyOptimisticBookPatch(bookId, {
@@ -403,7 +384,14 @@ export function useReadSwipeSession(
         );
       }
     },
-    [applyOptimisticBookPatch, booksById, library?.name, libraryId, utils],
+    [
+      applyOptimisticBookPatch,
+      booksById,
+      library?.name,
+      libraryId,
+      user?.uid,
+      utils,
+    ],
   );
 
   const persistReadSwipeSkip = useCallback(
@@ -412,47 +400,51 @@ export function useReadSwipeSession(
       fallbackReviewedAt: string | null,
       reviewedAtOverride?: string | null,
     ) => {
-      if (
-        !libraryId ||
-        !isOnline ||
-        !trpcVanilla.readingStates?.upsert?.mutate
-      ) {
+      if (!libraryId) {
         return;
       }
       const existingBook = booksById.get(bookId);
-      const snapshotHint = buildBookSnapshotHint(existingBook, {
-        libraryId,
-        bookId,
-        libraryName: library?.name,
-      });
-      const executeSkipReview = () =>
-        trpcVanilla.readingStates.upsert.mutate({
-          libraryId,
-          bookId,
-          ...(reviewedAtOverride !== undefined
-            ? {swipeReviewedAt: reviewedAtOverride}
-            : {}),
-          ...(snapshotHint ? {bookSnapshot: snapshotHint} : {}),
-        });
+      const effectiveReviewedAt =
+        reviewedAtOverride !== undefined
+          ? reviewedAtOverride
+          : new Date().toISOString();
 
       try {
-        try {
-          await executeSkipReview();
-        } catch (firstErr) {
-          const msg =
-            firstErr instanceof Error ? firstErr.message : String(firstErr);
-          if (
-            msg.includes('warming up') ||
-            msg.includes('SERVICE_UNAVAILABLE')
-          ) {
-            await new Promise<void>(resolve => {
-              setTimeout(resolve, 2500);
-            });
-            await executeSkipReview();
-          } else {
-            throw firstErr;
-          }
-        }
+        await mutateReadingProgressOfflineAware(
+          {
+            libraryId,
+            bookId,
+            swipeSkipOnly: true,
+            isSwipeDecision: true,
+            reviewedAt: effectiveReviewedAt,
+            bookTitle: existingBook?.title,
+            bookAuthor: existingBook?.author,
+            ...(existingBook?.title
+              ? {
+                  bookHint: {
+                    title: existingBook.title,
+                    author: existingBook.author || 'Unknown Author',
+                    libraryName: library?.name,
+                    coverUrl: existingBook.coverUrl,
+                    coverUrlRaw: existingBook.coverUrlRaw,
+                    isbn: existingBook.isbn,
+                    publishedDate: existingBook.publishedDate,
+                    primaryGenre: existingBook.primaryGenre,
+                    subgenres: existingBook.subgenres,
+                    series: existingBook.series,
+                    synopsis: existingBook.synopsis,
+                    format: existingBook.format,
+                    ownershipStatus: existingBook.ownershipStatus,
+                  },
+                }
+              : {}),
+          },
+          {
+            uid: user?.uid,
+            utils,
+            skipLocalOverlay: true,
+          },
+        );
       } catch (err) {
         console.warn('Failed to record swipe review timestamp:', err);
         applyOptimisticBookPatch(bookId, {
@@ -460,7 +452,14 @@ export function useReadSwipeSession(
         });
       }
     },
-    [applyOptimisticBookPatch, booksById, isOnline, library?.name, libraryId],
+    [
+      applyOptimisticBookPatch,
+      booksById,
+      library?.name,
+      libraryId,
+      user?.uid,
+      utils,
+    ],
   );
 
   const scheduleUndoBanner = useCallback((record: LastSwipeRecord) => {
@@ -478,9 +477,6 @@ export function useReadSwipeSession(
   const handleSwipeDecision = useCallback(
     (action: 'read' | 'want_to_read' | 'skip') => {
       if (!currentBook) {
-        return;
-      }
-      if ((action === 'read' || action === 'want_to_read') && !isOnline) {
         return;
       }
 
@@ -597,35 +593,60 @@ export function useReadSwipeSession(
         readMarker: previousReadMarker,
         finishedAt: previousFinishedAt,
       });
-      void persistBookStatus(
-        bookId,
-        restoredStatus,
-        action === 'read' ? 'finished' : 'want_to_read',
-        new Date().toISOString(),
-        previousReviewedAt,
-        {
-          ...(restoredStatus === 'finished' && previousReadMarker
-            ? {readMarker: previousReadMarker}
-            : {}),
-          fallbackReadMarker: action === 'read' ? 'bulk' : null,
-          fallbackFinishedAt: null,
-        },
-      );
+      if (
+        !isOnline &&
+        user?.uid &&
+        libraryId &&
+        restoredStatus === 'unset' &&
+        previousReviewedAt === null
+      ) {
+        void offlineOutboxCoordinator.cancelPendingReadingIntent(
+          user.uid,
+          libraryId,
+          bookId,
+        );
+      } else {
+        void persistBookStatus(
+          bookId,
+          restoredStatus,
+          action === 'read' ? 'finished' : 'want_to_read',
+          new Date().toISOString(),
+          previousReviewedAt,
+          {
+            ...(restoredStatus === 'finished' && previousReadMarker
+              ? {readMarker: previousReadMarker}
+              : {}),
+            fallbackReadMarker: action === 'read' ? 'bulk' : null,
+            fallbackFinishedAt: null,
+          },
+        );
+      }
     } else {
       applyOptimisticBookPatch(bookId, {
         reviewedAtIso: previousReviewedAt,
       });
-      void persistReadSwipeSkip(
-        bookId,
-        new Date().toISOString(),
-        previousReviewedAt,
-      );
+      if (!isOnline && user?.uid && libraryId && previousReviewedAt === null) {
+        void offlineOutboxCoordinator.cancelPendingReadingIntent(
+          user.uid,
+          libraryId,
+          bookId,
+        );
+      } else {
+        void persistReadSwipeSkip(
+          bookId,
+          new Date().toISOString(),
+          previousReviewedAt,
+        );
+      }
     }
   }, [
     applyOptimisticBookPatch,
+    isOnline,
     lastSwipe,
+    libraryId,
     persistBookStatus,
     persistReadSwipeSkip,
+    user?.uid,
   ]);
 
   const handleBrowseRecentlyCheckedAgain = useCallback(() => {

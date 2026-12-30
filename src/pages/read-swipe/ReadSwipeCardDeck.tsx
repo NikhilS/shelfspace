@@ -148,7 +148,6 @@ interface DraggableSwipeCardProps {
 export function DraggableSwipeCard({
   book,
   synopsisText,
-  isOnline,
   onSwipeDecision,
 }: DraggableSwipeCardProps) {
   const reducedMotion = prefersReducedMotion();
@@ -181,11 +180,7 @@ export function DraggableSwipeCard({
           offsetX > SWIPE_THRESHOLD_PX ||
           velocityX > SWIPE_VELOCITY_THRESHOLD
         ) {
-          if (isOnline) {
-            onSwipeDecision('read');
-          } else {
-            dragX.set(0);
-          }
+          onSwipeDecision('read');
         } else if (
           offsetX < -SWIPE_THRESHOLD_PX ||
           velocityX < -SWIPE_VELOCITY_THRESHOLD
@@ -411,8 +406,8 @@ export function ReadSwipeStatusBanner({
             exit={{opacity: 0}}
           >
             <InlineNoticeBanner variant="offline" compact>
-              You&apos;re offline — connect to the internet to mark books as
-              read.
+              Offline — swipes save locally and sync automatically when
+              you&apos;re back online.
             </InlineNoticeBanner>
           </m.div>
         ) : null}

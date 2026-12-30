@@ -160,6 +160,8 @@ export const storedUserReadingStateDocSchema = z
     readMarker: readMarkerEnum.nullable().optional(),
     readStatusReviewedAt: z.string().max(100).nullable().optional(),
     bookSnapshot: minimalBookStubSchema.optional(),
+    lastClientMutationId: safeIdSchema.optional(),
+    lastClientUpdatedAt: z.string().max(100).optional(),
     updatedAt: z.string().max(100).optional(),
   })
   .strict();
@@ -234,6 +236,10 @@ export const upsertReadingStateInputSchema = z
     readMarker: readMarkerEnum.optional(),
     recordSwipeReview: z.boolean().optional(),
     swipeReviewedAt: z.string().max(100).nullable().optional(),
+    startedAt: z.string().max(100).nullable().optional(),
+    finishedAt: z.string().max(100).nullable().optional(),
+    clientMutationId: safeIdSchema.optional(),
+    clientUpdatedAt: z.string().max(100).optional(),
     bookSnapshot: minimalBookStubSchema.optional(),
   })
   .strict()

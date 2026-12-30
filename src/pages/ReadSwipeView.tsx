@@ -206,10 +206,9 @@ export function ReadSwipeView() {
                   type="button"
                   variant="outline"
                   data-testid="swipe-action-want-to-read"
-                  disabled={!isOnline}
                   title={
                     !isOnline
-                      ? 'Unavailable while offline'
+                      ? 'Add to Want to Read (W · saves offline)'
                       : 'Add to Want to Read (W)'
                   }
                   onClick={() => triggerInkPressDecision('want_to_read')}
@@ -225,9 +224,10 @@ export function ReadSwipeView() {
                 <Button
                   type="button"
                   data-testid="swipe-action-read"
-                  disabled={!isOnline}
                   title={
-                    !isOnline ? 'Unavailable while offline' : 'Mark as Read (→)'
+                    !isOnline
+                      ? 'Mark as Read (→ · saves offline)'
+                      : 'Mark as Read (→)'
                   }
                   onClick={() => triggerInkPressDecision('read')}
                   className={cn(

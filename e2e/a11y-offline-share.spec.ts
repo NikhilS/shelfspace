@@ -524,4 +524,152 @@ test.describe('WCAG Accessibility (Light & Dark) & Offline SW / Share Target', (
       await context.setOffline(false);
     }
   });
+
+  test('queues offline personal reading status and review across offline reload and auto-replays on reconnect', async ({
+    page,
+    context,
+  }) => {
+    await seedEmulatorUser({
+      uid: 'offline-reader-1',
+      email: 'offline@bookish.test',
+      password: 'Password123!',
+      displayName: 'Clara Offline',
+      role: 'user',
+      hasAiPlan: false,
+    });
+    await seedLibrary({
+      libraryId: 'lib-offline',
+      name: 'Travel Reading Shelf',
+      ownerId: 'offline-reader-1',
+      ownerName: 'Clara Offline',
+      ownerEmail: 'offline@bookish.test',
+      bookCount: 1,
+    });
+    await seedBook({
+      libraryId: 'lib-offline',
+      bookId: 'book-offline-1',
+      title: 'Piranesi',
+      author: 'Susanna Clarke',
+      addedBy: 'offline-reader-1',
+      primaryGenre: 'Fantasy',
+      publishedDate: '2020',
+      synopsis: 'A quiet architectural labyrinth filled with tides.',
+    });
+
+    await signInViaEmulator(page, 'offline@bookish.test', 'Password123!');
+
+    // Wait for SW + visit Book Details online to warm IDB shards & static bundles
+    await page.goto('/library/lib-offline/book/book-offline-1', {
+      waitUntil: 'networkidle',
+    });
+    await expect(
+      page.getByRole('heading', {level: 1, name: /Piranesi/i}),
+    ).toBeVisible();
+    await page.evaluate(async () => {
+      if ('serviceWorker' in navigator) {
+        await navigator.serviceWorker.ready;
+      }
+    });
+    await page.reload({waitUntil: 'networkidle'});
+    await expect(
+      page.getByRole('heading', {level: 1, name: /Piranesi/i}),
+    ).toBeVisible();
+    // Ensure SW has warmed core offline chunks (including OfflineSyncDialog) & 250ms IDB shard flush settled
+    const warmedOfflineSync = await page.evaluate(async () => {
+      navigator.serviceWorker?.controller?.postMessage({
+        type: 'WARM_OFFLINE_CHUNKS',
+      });
+      for (let i = 0; i < 40; i++) {
+        const keys = await caches.keys();
+        const staticName = keys.find(k => k.startsWith('bookish-static-'));
+        if (staticName) {
+          const cache = await caches.open(staticName);
+          const entries = await cache.keys();
+          if (entries.some(req => req.url.includes('OfflineSyncDialog'))) {
+            return true;
+          }
+        }
+        await new Promise<void>(resolve => {
+          setTimeout(resolve, 150);
+        });
+      }
+      return false;
+    });
+    expect(warmedOfflineSync).toBe(true);
+    await page.waitForTimeout(400);
+
+    // Go offline, toggle reading status -> Reading, and write a review
+    await context.setOffline(true);
+    try {
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event('offline'));
+      });
+      await expect(page.getByTestId('connectivity-banner')).toContainText(
+        /Offline/i,
+      );
+
+      // Personal status pill is unlocked offline; shared catalog edits stay disabled
+      const readingPill = page.getByTestId('reading-status-pill-reading');
+      await expect(readingPill).toBeEnabled();
+      await readingPill.click();
+      await expect(readingPill).toHaveAttribute('aria-pressed', 'true');
+
+      // Write and save a personal review while offline
+      const writeReviewBtn = page.getByTestId('write-review-btn');
+      await expect(writeReviewBtn).toBeEnabled();
+      await writeReviewBtn.click();
+      await page
+        .getByPlaceholder(/Capture a favorite passage/i)
+        .fill('Read on the flight offline — unforgettable.');
+      await page.getByRole('button', {name: /Save Review/i}).click();
+      await expect(
+        page.getByText('Read on the flight offline — unforgettable.'),
+      ).toBeVisible();
+
+      // Header indicator reflects queued offline changes and opens accessible dialog
+      const banner = page.getByTestId('connectivity-banner');
+      await expect(banner).toContainText(/2 queued/i);
+      await banner.click();
+      await expect(page.getByTestId('offline-sync-dialog')).toBeVisible();
+      await assertZeroAxeViolations(page, 'OfflineSyncDialog', 'light');
+      await assertZeroAxeViolations(page, 'OfflineSyncDialog', 'dark');
+      await page.keyboard.press('Escape');
+
+      // Reload completely while STILL offline — outbox overlay must preserve both edits
+      await page.reload({waitUntil: 'domcontentloaded'});
+      await expect(
+        page.getByRole('heading', {level: 1, name: /Piranesi/i}),
+      ).toBeVisible();
+      await expect(
+        page.getByTestId('reading-status-pill-reading'),
+      ).toHaveAttribute('aria-pressed', 'true');
+      await expect(
+        page.getByText('Read on the flight offline — unforgettable.'),
+      ).toBeVisible();
+      await expect(page.getByTestId('connectivity-banner')).toContainText(
+        /2 queued/i,
+      );
+    } finally {
+      await context.setOffline(false);
+    }
+
+    // Reconnect: browser `online` event triggers automatic FIFO replay
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+
+    // Wait for outbox queue to drain completely (banner disappears once synced)
+    await expect(page.getByTestId('connectivity-banner')).toHaveCount(0, {
+      timeout: 15_000,
+    });
+
+    // Fresh online reload proves both changes persisted authoritatively in Firestore
+    await page.reload({waitUntil: 'networkidle'});
+    await expect(
+      page.getByTestId('reading-status-pill-reading'),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      page.getByText('Read on the flight offline — unforgettable.'),
+    ).toBeVisible();
+  });
 });

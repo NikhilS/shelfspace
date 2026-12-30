@@ -36,12 +36,14 @@ const CORE_OFFLINE_MODULE_PATTERNS: readonly RegExp[] = [
   /\/src\/pages\/ReadSwipeView\.tsx$/,
   /\/src\/components\/account\/UserProfileDialog\.tsx$/,
   /\/src\/components\/layout\/CommandPaletteDialog\.tsx$/,
+  /\/src\/components\/layout\/OfflineSyncDialog\.tsx$/,
   /\/src\/components\/book\/ExportBooksDialog\.tsx$/,
   /\/src\/components\/book\/LibraryHeroArtStage\.tsx$/,
   /\/src\/components\/ui\/lazy-markdown\.tsx$/,
   /\/src\/components\/ui\/empty-state-illustrations\.tsx$/,
   /\/src\/components\/ui\/workbench-spot-illustrations\.tsx$/,
   /\/src\/lib\/motionFeatures\.ts$/,
+  /\/src\/lib\/offline-outbox\/index\.ts$/,
 ];
 
 const EXCLUDED_OFFLINE_CHUNK_PATTERNS: readonly RegExp[] = [

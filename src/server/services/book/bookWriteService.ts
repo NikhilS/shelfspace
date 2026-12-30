@@ -49,11 +49,13 @@ import {
 } from './bookWriteIds';
 import {
   buildReadingStateUpsertPayload,
+  clampClientMutationTimestamp,
   computeReadingStateKey,
   getReadingStatesCollection,
   normalizeReadingStateDoc,
   parseBookOrStateIdentifier,
 } from './readingStateLedger';
+import {normalizeFirestoreTimestamp} from './bookPartitioner';
 import {serverLogger} from '../../logging/logger';
 
 export {HEAVY_FIELDS, batchUpsert, fetchExistingBookDataForSnapshot};
@@ -516,9 +518,25 @@ export async function updateBook(
   return {success: true, id: bookId, updatedAt: new Date().toISOString()};
 }
 
+function parseOptionalTimestampMs(value: unknown): number | null {
+  const normalized = normalizeFirestoreTimestamp(value);
+  if (!normalized) {
+    return null;
+  }
+  const parsed = Date.parse(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 /**
  * Updates only the caller's personal reading status in `/users/{userId}/readingStates/{stateKey}`
  * (accessible to any library viewer without mutating the shared catalog book document).
+ *
+ * When causal offline metadata (`clientMutationId` or `clientUpdatedAt`) is provided,
+ * executes inside a Firestore transaction enforcing:
+ * - Target library book existence (`NOT_FOUND` if deleted while offline)
+ * - Idempotent retry deduplication by `lastClientMutationId`
+ * - Conservative server-wins LWW (`lastClientUpdatedAt`) while keeping server `updatedAt`
+ *   monotonic so `books.sync` deltas on other devices never miss late-arriving syncs.
  */
 export async function updateBookStatus(
   userId: string,
@@ -531,6 +549,10 @@ export async function updateBookStatus(
     readMarker?: ReadMarker;
     recordReadStatusReview?: boolean;
     reviewedAtOverride?: string | null;
+    startedAt?: string | null;
+    finishedAt?: string | null;
+    clientMutationId?: string;
+    clientUpdatedAt?: string;
     bookSnapshot?: UserReadingStateBookSnapshot;
   },
 ): Promise<{
@@ -544,12 +566,24 @@ export async function updateBookStatus(
   finishedAt?: string | null;
   readMarker?: ReadMarker | null;
   bookSnapshot?: UserReadingStateBookSnapshot;
+  applied?: boolean;
+  deduplicated?: boolean;
+  conflictOutcome?: 'superseded';
 }> {
   const libraryId = assertSafeDocId(libraryIdRaw, 'libraryId');
   const bookIdParam = assertSafeBookOrStateId(bookIdRaw, 'bookId');
   const {cleanBookId, isbnFromId} = parseBookOrStateIdentifier(bookIdParam);
 
   const db = getAdminDb();
+  const serverNowMs = Date.now();
+  const effectiveClientIso = clampClientMutationTimestamp(
+    options?.clientUpdatedAt,
+    serverNowMs,
+  );
+  const effectiveClientMs = Date.parse(effectiveClientIso);
+  const hasCausalGuard = Boolean(
+    options?.clientMutationId || options?.clientUpdatedAt,
+  );
   const hasSnapshotHint =
     Boolean(options?.bookSnapshot) &&
     typeof options?.bookSnapshot?.title === 'string' &&
@@ -562,23 +596,286 @@ export async function updateBookStatus(
           ? {id: options.bookSnapshot.bookId}
           : {}),
       }
-    : await fetchExistingBookDataForSnapshot(
-        db,
-        libraryId,
-        bookIdParam,
-        userId,
-      );
+    : hasCausalGuard
+      ? undefined
+      : await fetchExistingBookDataForSnapshot(
+          db,
+          libraryId,
+          bookIdParam,
+          userId,
+        );
   const resolvedBookId =
     typeof bookData?.id === 'string' &&
     safeIdSchema.safeParse(bookData.id).success
       ? bookData.id
       : cleanBookId;
 
-  const reviewedAtIso = new Date().toISOString();
   const hasExplicitOverride = options?.reviewedAtOverride !== undefined;
   const shouldRecordReview =
     !hasExplicitOverride &&
     (Boolean(options?.recordReadStatusReview) || status === 'finished');
+
+  const readingStatesCol = getReadingStatesCollection(db, userId);
+  if (!readingStatesCol) {
+    throw new TRPCError({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Could not resolve user readingStates collection',
+    });
+  }
+
+  const isRealLibraryBook =
+    !libraryId.startsWith('virtual_') &&
+    !bookIdParam.startsWith('ext:') &&
+    safeIdSchema.safeParse(resolvedBookId).success;
+
+  if (hasCausalGuard && typeof db.runTransaction === 'function') {
+    const preStateKey = computeReadingStateKey({
+      libraryId,
+      cleanIsbn:
+        typeof bookData?.cleanIsbn === 'string'
+          ? bookData.cleanIsbn
+          : isbnFromId || undefined,
+      bookId: resolvedBookId,
+    });
+    const stateRef = readingStatesCol.doc(preStateKey);
+    const bookRef = isRealLibraryBook
+      ? db
+          .collection('libraries')
+          .doc(libraryId)
+          .collection('books')
+          .doc(resolvedBookId)
+      : undefined;
+    const reviewRef =
+      typeof options?.rating === 'number' && isRealLibraryBook
+        ? db
+            .collection('libraries')
+            .doc(libraryId)
+            .collection('books')
+            .doc(resolvedBookId)
+            .collection('reviews')
+            .doc(userId)
+        : undefined;
+
+    try {
+      return await db.runTransaction(async tx => {
+        const [bookSnap, stateSnap, reviewSnap] = await Promise.all([
+          bookRef ? tx.get(bookRef) : Promise.resolve(undefined),
+          tx.get(stateRef),
+          reviewRef ? tx.get(reviewRef) : Promise.resolve(undefined),
+        ]);
+
+        if (isRealLibraryBook && !bookSnap?.exists) {
+          throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: 'This book was removed from the library.',
+          });
+        }
+
+        const existingState = stateSnap?.exists
+          ? normalizeReadingStateDoc(
+              stateSnap.id || preStateKey,
+              stateSnap.data() || {},
+              userId,
+            )
+          : undefined;
+
+        const buildAuthoritativeResponse = (extra: {
+          applied: boolean;
+          deduplicated?: boolean;
+          conflictOutcome?: 'superseded';
+        }) => ({
+          success: true as const,
+          id: resolvedBookId,
+          status: existingState?.status ?? status,
+          stateKey: preStateKey,
+          ...(existingState?.readStatusReviewedAt !== undefined
+            ? {reviewedAt: existingState.readStatusReviewedAt}
+            : {}),
+          ...(typeof existingState?.rating === 'number'
+            ? {rating: existingState.rating}
+            : {}),
+          ...(existingState?.startedAt !== undefined
+            ? {startedAt: existingState.startedAt}
+            : {}),
+          ...(existingState?.finishedAt !== undefined
+            ? {finishedAt: existingState.finishedAt}
+            : {}),
+          ...(existingState?.readMarker !== undefined
+            ? {readMarker: existingState.readMarker}
+            : {readMarker: null}),
+          ...(existingState?.bookSnapshot
+            ? {bookSnapshot: existingState.bookSnapshot}
+            : {}),
+          ...extra,
+        });
+
+        if (
+          existingState &&
+          options?.clientMutationId &&
+          existingState.lastClientMutationId === options.clientMutationId
+        ) {
+          return buildAuthoritativeResponse({
+            applied: true,
+            deduplicated: true,
+          });
+        }
+
+        const existingMs = existingState
+          ? (parseOptionalTimestampMs(existingState.lastClientUpdatedAt) ??
+            parseOptionalTimestampMs(existingState.updatedAt))
+          : null;
+
+        if (
+          existingState &&
+          existingMs !== null &&
+          effectiveClientMs < existingMs
+        ) {
+          return buildAuthoritativeResponse({
+            applied: false,
+            conflictOutcome: 'superseded',
+          });
+        }
+
+        const mergedBookData: Record<string, unknown> | undefined =
+          bookSnap?.exists
+            ? {
+                ...(bookData || {}),
+                ...(bookSnap.data() || {}),
+                id: bookSnap.id,
+              }
+            : bookData;
+
+        const effectiveStartedAt =
+          options?.startedAt !== undefined
+            ? options.startedAt
+            : status === 'reading'
+              ? (existingState?.startedAt ?? effectiveClientIso)
+              : undefined;
+        const effectiveReadMarker: ReadMarker | undefined =
+          status === 'finished' ? (options?.readMarker ?? 'manual') : undefined;
+        const effectiveFinishedAt =
+          options?.finishedAt !== undefined
+            ? options.finishedAt
+            : status === 'finished'
+              ? effectiveReadMarker === 'bulk'
+                ? null
+                : effectiveClientIso
+              : undefined;
+
+        const {stateKey, payload} = buildReadingStateUpsertPayload({
+          userId,
+          bookId: resolvedBookId,
+          libraryId,
+          isbn:
+            typeof mergedBookData?.isbn === 'string'
+              ? mergedBookData.isbn
+              : isbnFromId || undefined,
+          cleanIsbn:
+            typeof mergedBookData?.cleanIsbn === 'string'
+              ? mergedBookData.cleanIsbn
+              : isbnFromId || undefined,
+          status,
+          rating: options?.rating,
+          readMarker: options?.readMarker,
+          ...(effectiveStartedAt !== undefined
+            ? {startedAt: effectiveStartedAt}
+            : {}),
+          ...(effectiveFinishedAt !== undefined
+            ? {finishedAt: effectiveFinishedAt}
+            : {}),
+          readStatusReviewedAt:
+            hasExplicitOverride && options?.reviewedAtOverride !== null
+              ? options.reviewedAtOverride
+              : shouldRecordReview
+                ? effectiveClientIso
+                : undefined,
+          clearReadStatusReviewedAt:
+            hasExplicitOverride && options?.reviewedAtOverride === null,
+          lastClientMutationId: options?.clientMutationId,
+          lastClientUpdatedAt: effectiveClientIso,
+          bookData: mergedBookData,
+        });
+
+        const supersededExtKey =
+          stateKey.startsWith('book:') && typeof payload.cleanIsbn === 'string'
+            ? `ext:${payload.cleanIsbn}`
+            : undefined;
+        const extSnap =
+          supersededExtKey && supersededExtKey !== stateKey
+            ? await tx.get(readingStatesCol.doc(supersededExtKey))
+            : undefined;
+
+        tx.set(readingStatesCol.doc(stateKey), payload, {merge: true});
+        if (extSnap?.exists && supersededExtKey) {
+          tx.delete(readingStatesCol.doc(supersededExtKey));
+        }
+
+        if (
+          reviewRef &&
+          reviewSnap?.exists &&
+          typeof options?.rating === 'number'
+        ) {
+          const reviewRatingPatch = {
+            rating: options.rating,
+            updatedAt: FieldValue.serverTimestamp(),
+          };
+          validateFirestoreWritePayload(
+            storedReviewDocSchema.omit({id: true}).partial(),
+            reviewRatingPatch,
+            {
+              entity: 'StoredReviewDoc',
+              documentPath: `reviews/${userId}`,
+              operation: 'update',
+            },
+          );
+          tx.set(reviewRef, reviewRatingPatch, {merge: true});
+        }
+
+        return {
+          success: true as const,
+          id: resolvedBookId,
+          status,
+          stateKey,
+          ...(hasExplicitOverride
+            ? {reviewedAt: options?.reviewedAtOverride ?? null}
+            : shouldRecordReview
+              ? {reviewedAt: effectiveClientIso}
+              : {}),
+          ...(typeof options?.rating === 'number'
+            ? {rating: options.rating}
+            : {}),
+          ...(typeof payload.startedAt === 'string' ||
+          payload.startedAt === null
+            ? {startedAt: payload.startedAt}
+            : {}),
+          ...(typeof payload.finishedAt === 'string' ||
+          payload.finishedAt === null
+            ? {finishedAt: payload.finishedAt}
+            : {}),
+          ...(payload.readMarker === 'manual' || payload.readMarker === 'bulk'
+            ? {readMarker: payload.readMarker}
+            : status !== 'finished'
+              ? {readMarker: null}
+              : {}),
+          ...(payload.bookSnapshot ? {bookSnapshot: payload.bookSnapshot} : {}),
+          applied: true,
+        };
+      });
+    } catch (err: unknown) {
+      if (err instanceof TRPCError) {
+        throw err;
+      }
+      const errMsg = formatFirestoreAdminError(err);
+      serverLogger.error(
+        {err: errMsg},
+        `[BookService.updateBookStatus] Error committing transactional status for book '${resolvedBookId}':`,
+      );
+      throw new TRPCError({
+        code: 'INTERNAL_SERVER_ERROR',
+        message: `Failed to update reading status: ${errMsg}`,
+      });
+    }
+  }
 
   const {stateKey, payload} = buildReadingStateUpsertPayload({
     userId,
@@ -595,31 +892,30 @@ export async function updateBookStatus(
     status,
     rating: options?.rating,
     readMarker: options?.readMarker,
+    ...(options?.startedAt !== undefined ? {startedAt: options.startedAt} : {}),
+    ...(options?.finishedAt !== undefined
+      ? {finishedAt: options.finishedAt}
+      : {}),
     readStatusReviewedAt:
       hasExplicitOverride && options?.reviewedAtOverride !== null
         ? options.reviewedAtOverride
         : shouldRecordReview
-          ? reviewedAtIso
+          ? effectiveClientIso
           : undefined,
     clearReadStatusReviewedAt:
       hasExplicitOverride && options?.reviewedAtOverride === null,
+    lastClientMutationId: options?.clientMutationId,
+    lastClientUpdatedAt: effectiveClientIso,
     bookData,
   });
 
   try {
-    const readingStatesCol = getReadingStatesCollection(db, userId);
-    if (!readingStatesCol) {
-      throw new Error('Could not resolve user readingStates collection');
-    }
     const supersededExtKey =
       stateKey.startsWith('book:') && typeof payload.cleanIsbn === 'string'
         ? `ext:${payload.cleanIsbn}`
         : undefined;
     const canSyncCatalogReviewRating =
-      typeof options?.rating === 'number' &&
-      !libraryId.startsWith('virtual_') &&
-      !bookIdParam.startsWith('ext:') &&
-      safeIdSchema.safeParse(resolvedBookId).success;
+      typeof options?.rating === 'number' && isRealLibraryBook;
     const reviewRef = canSyncCatalogReviewRating
       ? db
           .collection('libraries')
@@ -692,7 +988,7 @@ export async function updateBookStatus(
     ...(hasExplicitOverride
       ? {reviewedAt: options?.reviewedAtOverride ?? null}
       : shouldRecordReview
-        ? {reviewedAt: reviewedAtIso}
+        ? {reviewedAt: effectiveClientIso}
         : {}),
     ...(typeof options?.rating === 'number' ? {rating: options.rating} : {}),
     ...(typeof payload.startedAt === 'string'
@@ -707,6 +1003,7 @@ export async function updateBookStatus(
         ? {readMarker: null}
         : {}),
     ...(payload.bookSnapshot ? {bookSnapshot: payload.bookSnapshot} : {}),
+    applied: true,
   };
 }
 
@@ -719,18 +1016,34 @@ export async function recordReadSwipeReview(
   libraryIdRaw: string,
   bookIdRaw: string,
   reviewedAtOverride?: string | null,
-  options?: {bookSnapshot?: UserReadingStateBookSnapshot},
+  options?: {
+    bookSnapshot?: UserReadingStateBookSnapshot;
+    clientMutationId?: string;
+    clientUpdatedAt?: string;
+  },
 ): Promise<{
   success: true;
   id: string;
   stateKey: string;
   reviewedAt: string | null;
+  applied?: boolean;
+  deduplicated?: boolean;
+  conflictOutcome?: 'superseded';
 }> {
   const libraryId = assertSafeDocId(libraryIdRaw, 'libraryId');
   const bookIdParam = assertSafeBookOrStateId(bookIdRaw, 'bookId');
   const {cleanBookId, isbnFromId} = parseBookOrStateIdentifier(bookIdParam);
 
   const db = getAdminDb();
+  const serverNowMs = Date.now();
+  const effectiveClientIso = clampClientMutationTimestamp(
+    options?.clientUpdatedAt,
+    serverNowMs,
+  );
+  const effectiveClientMs = Date.parse(effectiveClientIso);
+  const hasCausalGuard = Boolean(
+    options?.clientMutationId || options?.clientUpdatedAt,
+  );
   const hasSnapshotHint =
     Boolean(options?.bookSnapshot) &&
     typeof options?.bookSnapshot?.title === 'string' &&
@@ -743,12 +1056,14 @@ export async function recordReadSwipeReview(
           ? {id: options.bookSnapshot.bookId}
           : {}),
       }
-    : await fetchExistingBookDataForSnapshot(
-        db,
-        libraryId,
-        bookIdParam,
-        userId,
-      );
+    : hasCausalGuard
+      ? undefined
+      : await fetchExistingBookDataForSnapshot(
+          db,
+          libraryId,
+          bookIdParam,
+          userId,
+        );
   const resolvedBookId =
     typeof bookData?.id === 'string' &&
     safeIdSchema.safeParse(bookData.id).success
@@ -761,7 +1076,149 @@ export async function recordReadSwipeReview(
       : typeof reviewedAtOverride === 'string' &&
           reviewedAtOverride.trim().length > 0
         ? reviewedAtOverride.trim()
-        : new Date().toISOString();
+        : effectiveClientIso;
+
+  const readingStatesCol = getReadingStatesCollection(db, userId);
+  if (!readingStatesCol) {
+    throw new TRPCError({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Could not resolve user readingStates collection',
+    });
+  }
+
+  const isRealLibraryBook =
+    !libraryId.startsWith('virtual_') &&
+    !bookIdParam.startsWith('ext:') &&
+    safeIdSchema.safeParse(resolvedBookId).success;
+
+  if (hasCausalGuard && typeof db.runTransaction === 'function') {
+    const preStateKey = computeReadingStateKey({
+      libraryId,
+      cleanIsbn:
+        typeof bookData?.cleanIsbn === 'string'
+          ? bookData.cleanIsbn
+          : isbnFromId || undefined,
+      bookId: resolvedBookId,
+    });
+    const stateRef = readingStatesCol.doc(preStateKey);
+    const bookRef = isRealLibraryBook
+      ? db
+          .collection('libraries')
+          .doc(libraryId)
+          .collection('books')
+          .doc(resolvedBookId)
+      : undefined;
+
+    try {
+      return await db.runTransaction(async tx => {
+        const [bookSnap, stateSnap] = await Promise.all([
+          bookRef ? tx.get(bookRef) : Promise.resolve(undefined),
+          tx.get(stateRef),
+        ]);
+
+        if (isRealLibraryBook && !bookSnap?.exists) {
+          throw new TRPCError({
+            code: 'NOT_FOUND',
+            message: 'This book was removed from the library.',
+          });
+        }
+
+        const existingState = stateSnap?.exists
+          ? normalizeReadingStateDoc(
+              stateSnap.id || preStateKey,
+              stateSnap.data() || {},
+              userId,
+            )
+          : undefined;
+
+        if (
+          existingState &&
+          options?.clientMutationId &&
+          existingState.lastClientMutationId === options.clientMutationId
+        ) {
+          return {
+            success: true as const,
+            id: resolvedBookId,
+            stateKey: preStateKey,
+            reviewedAt: existingState.readStatusReviewedAt ?? null,
+            applied: true,
+            deduplicated: true,
+          };
+        }
+
+        const existingMs = existingState
+          ? (parseOptionalTimestampMs(existingState.lastClientUpdatedAt) ??
+            parseOptionalTimestampMs(existingState.updatedAt))
+          : null;
+
+        if (
+          existingState &&
+          existingMs !== null &&
+          effectiveClientMs < existingMs
+        ) {
+          return {
+            success: true as const,
+            id: resolvedBookId,
+            stateKey: preStateKey,
+            reviewedAt: existingState.readStatusReviewedAt ?? null,
+            applied: false,
+            conflictOutcome: 'superseded' as const,
+          };
+        }
+
+        const mergedBookData: Record<string, unknown> | undefined =
+          bookSnap?.exists
+            ? {
+                ...(bookData || {}),
+                ...(bookSnap.data() || {}),
+                id: bookSnap.id,
+              }
+            : bookData;
+
+        const {stateKey, payload} = buildReadingStateUpsertPayload({
+          userId,
+          bookId: resolvedBookId,
+          libraryId,
+          isbn:
+            typeof mergedBookData?.isbn === 'string'
+              ? mergedBookData.isbn
+              : isbnFromId || undefined,
+          cleanIsbn:
+            typeof mergedBookData?.cleanIsbn === 'string'
+              ? mergedBookData.cleanIsbn
+              : isbnFromId || undefined,
+          readStatusReviewedAt:
+            resolvedReviewedAt !== null ? resolvedReviewedAt : undefined,
+          clearReadStatusReviewedAt: resolvedReviewedAt === null,
+          lastClientMutationId: options?.clientMutationId,
+          lastClientUpdatedAt: effectiveClientIso,
+          bookData: mergedBookData,
+        });
+
+        tx.set(readingStatesCol.doc(stateKey), payload, {merge: true});
+        return {
+          success: true as const,
+          id: resolvedBookId,
+          stateKey,
+          reviewedAt: resolvedReviewedAt,
+          applied: true,
+        };
+      });
+    } catch (err: unknown) {
+      if (err instanceof TRPCError) {
+        throw err;
+      }
+      const errMsg = formatFirestoreAdminError(err);
+      serverLogger.error(
+        {err: errMsg},
+        `[BookService.recordReadSwipeReview] Error committing transactional swipe review for book '${resolvedBookId}':`,
+      );
+      throw new TRPCError({
+        code: 'INTERNAL_SERVER_ERROR',
+        message: `Failed to record review timestamp: ${errMsg}`,
+      });
+    }
+  }
 
   const {stateKey, payload} = buildReadingStateUpsertPayload({
     userId,
@@ -778,14 +1235,12 @@ export async function recordReadSwipeReview(
     readStatusReviewedAt:
       resolvedReviewedAt !== null ? resolvedReviewedAt : undefined,
     clearReadStatusReviewedAt: resolvedReviewedAt === null,
+    lastClientMutationId: options?.clientMutationId,
+    lastClientUpdatedAt: effectiveClientIso,
     bookData,
   });
 
   try {
-    const readingStatesCol = getReadingStatesCollection(db, userId);
-    if (!readingStatesCol) {
-      throw new Error('Could not resolve user readingStates collection');
-    }
     await readingStatesCol.doc(stateKey).set(payload, {merge: true});
   } catch (err: unknown) {
     const errMsg = formatFirestoreAdminError(err);
@@ -804,6 +1259,7 @@ export async function recordReadSwipeReview(
     id: resolvedBookId,
     stateKey,
     reviewedAt: resolvedReviewedAt,
+    applied: true,
   };
 }
 

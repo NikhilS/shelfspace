@@ -377,8 +377,12 @@ export function SuggestedNextReadsCard({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={!isOnline || isSaving || isStartedReading}
-                  title={!isOnline ? 'Unavailable while offline' : undefined}
+                  disabled={isSaving || isStartedReading}
+                  title={
+                    !isOnline
+                      ? 'Saves locally and syncs when online'
+                      : undefined
+                  }
                   onClick={() => void handleStartReadingShelfBook(item)}
                   className="h-8 px-3.5 rounded-lg font-sans text-xs font-semibold gap-1.5 disabled:opacity-50"
                 >
@@ -400,8 +404,14 @@ export function SuggestedNextReadsCard({
                 type="button"
                 size="sm"
                 variant={isSavedTbr || isShelfBook ? 'outline' : 'default'}
-                disabled={!isOnline || isSaving || isSavedTbr}
-                title={!isOnline ? 'Unavailable while offline' : undefined}
+                disabled={(!isOnline && !isShelfBook) || isSaving || isSavedTbr}
+                title={
+                  !isOnline
+                    ? isShelfBook
+                      ? 'Saves locally and syncs when online'
+                      : 'Unavailable while offline'
+                    : undefined
+                }
                 onClick={() => void handleSaveWantToRead(item)}
                 className="h-8 px-3.5 rounded-lg font-sans text-xs font-semibold gap-1.5 disabled:opacity-50"
               >

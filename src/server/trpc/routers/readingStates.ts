@@ -36,6 +36,9 @@ export interface UpsertReadingStateResponse {
   isVirtual?: boolean;
   book?: Book;
   bookSnapshot?: UserReadingStateBookSnapshot;
+  applied?: boolean;
+  deduplicated?: boolean;
+  conflictOutcome?: 'superseded';
 }
 
 export const readingStatesRouter = router({
@@ -113,7 +116,15 @@ export const readingStatesRouter = router({
           input.libraryId,
           input.bookId,
           input.swipeReviewedAt,
-          input.bookSnapshot ? {bookSnapshot: input.bookSnapshot} : undefined,
+          {
+            ...(input.bookSnapshot ? {bookSnapshot: input.bookSnapshot} : {}),
+            ...(input.clientMutationId
+              ? {clientMutationId: input.clientMutationId}
+              : {}),
+            ...(input.clientUpdatedAt
+              ? {clientUpdatedAt: input.clientUpdatedAt}
+              : {}),
+          },
         );
       }
 
@@ -133,6 +144,18 @@ export const readingStatesRouter = router({
             : {}),
           ...(input.swipeReviewedAt !== undefined
             ? {reviewedAtOverride: input.swipeReviewedAt}
+            : {}),
+          ...(input.startedAt !== undefined
+            ? {startedAt: input.startedAt}
+            : {}),
+          ...(input.finishedAt !== undefined
+            ? {finishedAt: input.finishedAt}
+            : {}),
+          ...(input.clientMutationId
+            ? {clientMutationId: input.clientMutationId}
+            : {}),
+          ...(input.clientUpdatedAt
+            ? {clientUpdatedAt: input.clientUpdatedAt}
             : {}),
           ...(input.bookSnapshot ? {bookSnapshot: input.bookSnapshot} : {}),
         },

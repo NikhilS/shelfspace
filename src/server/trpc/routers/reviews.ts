@@ -30,27 +30,56 @@ export const reviewsRouter = router({
 
   upsert: libraryProcedure('viewer')
     .input(reviewUpsertSchema)
-    .mutation(async ({ctx, input}): Promise<BookReviewRecord> => {
-      const res = await addReview(
-        ctx.user.uid,
-        ctx.user.email,
-        ctx.user.displayName || ctx.user.name,
-        input.libraryId,
-        input.bookId,
-        {
-          rating: input.rating ?? 5,
-          text: input.text.trim(),
-        },
-        {skipAccessCheck: true},
-      );
-      return {
-        id: res.id,
-        userId: ctx.user.uid,
-        userName: res.userName,
-        rating: res.rating,
-        text: res.reviewText,
-        createdAt: res.reviewedAt,
-        updatedAt: res.reviewedAt,
-      };
-    }),
+    .mutation(
+      async ({
+        ctx,
+        input,
+      }): Promise<
+        BookReviewRecord & {
+          applied?: boolean;
+          deduplicated?: boolean;
+          conflictOutcome?: 'superseded_by_newer_review';
+        }
+      > => {
+        const res = await addReview(
+          ctx.user.uid,
+          ctx.user.email,
+          ctx.user.displayName || ctx.user.name,
+          input.libraryId,
+          input.bookId,
+          {
+            rating: input.rating ?? 5,
+            text: input.text.trim(),
+          },
+          {
+            skipAccessCheck: true,
+            ...(input.clientMutationId
+              ? {clientMutationId: input.clientMutationId}
+              : {}),
+            ...(input.clientUpdatedAt
+              ? {clientUpdatedAt: input.clientUpdatedAt}
+              : {}),
+            ...(input.forceOverwrite !== undefined
+              ? {forceOverwrite: input.forceOverwrite}
+              : {}),
+          },
+        );
+        return {
+          id: res.id,
+          userId: ctx.user.uid,
+          userName: res.userName,
+          rating: res.rating,
+          text: res.reviewText,
+          createdAt: res.reviewedAt,
+          updatedAt: res.reviewedAt,
+          ...(res.applied !== undefined ? {applied: res.applied} : {}),
+          ...(res.deduplicated !== undefined
+            ? {deduplicated: res.deduplicated}
+            : {}),
+          ...(res.conflictOutcome !== undefined
+            ? {conflictOutcome: res.conflictOutcome}
+            : {}),
+        };
+      },
+    ),
 });

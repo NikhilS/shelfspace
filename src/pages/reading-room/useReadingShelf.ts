@@ -9,10 +9,10 @@ import {trpc, trpcVanilla} from '../../lib/trpc';
 import {toast} from 'sonner';
 import {
   applyOptimisticReadingStatusPatch,
-  buildBookSnapshotHint,
   commitBookUpsertDelta,
   commitReadingStatusDelta,
 } from '../../lib/reading-status-cache';
+import {mutateReadingProgressOfflineAware} from '../../lib/offline-outbox';
 import type {
   Book,
   TrackedBookItem,
@@ -208,11 +208,6 @@ export function useReadingShelf(options?: {enabled?: boolean}) {
         unreadLibraryBooks.find(
           item => item.id === bookId && item.libraryId === libraryId,
         );
-      const snapshotHint = buildBookSnapshotHint(existingItem, {
-        libraryId,
-        bookId,
-        libraryName: existingItem?.libraryName,
-      });
 
       const rollback = applyOptimisticReadingStatusPatch(utils, {
         libraryId,
@@ -221,29 +216,51 @@ export function useReadingShelf(options?: {enabled?: boolean}) {
         bookHint: existingItem,
       });
       try {
-        const response = await trpcVanilla.readingStates.upsert.mutate({
-          libraryId,
-          bookId,
-          status: nextStatus,
-          ...(snapshotHint ? {bookSnapshot: snapshotHint} : {}),
-        });
-        commitReadingStatusDelta(utils, {
-          libraryId,
-          bookId,
-          status: response?.status ?? nextStatus,
-          reviewedAt: response?.reviewedAt,
-          rating: response?.rating,
-          startedAt: response?.startedAt,
-          finishedAt: response?.finishedAt,
-          readMarker: response?.readMarker,
-          bookSnapshot: response?.bookSnapshot,
-          bookHint: existingItem,
-        });
-        toast.success(
-          nextStatus === 'unset'
-            ? 'Removed from reading list'
-            : 'Reading status updated',
+        const result = await mutateReadingProgressOfflineAware(
+          {
+            libraryId,
+            bookId,
+            status: nextStatus,
+            bookTitle: existingItem?.title,
+            bookAuthor: existingItem?.author,
+            ...(existingItem?.title
+              ? {
+                  bookHint: {
+                    title: existingItem.title,
+                    author: existingItem.author || 'Unknown Author',
+                    libraryName: existingItem.libraryName,
+                    coverUrl: existingItem.coverUrl,
+                    isbn: existingItem.isbn,
+                    publishedDate: existingItem.publishedDate,
+                    primaryGenre: existingItem.primaryGenre,
+                    subgenres: existingItem.subgenres,
+                    series: existingItem.series,
+                    synopsis: existingItem.synopsis,
+                    format: existingItem.format,
+                    ownershipStatus: existingItem.ownershipStatus,
+                  },
+                }
+              : {}),
+          },
+          {
+            uid: user.uid,
+            utils,
+            skipLocalOverlay: true,
+          },
         );
+        if (result.queuedOffline) {
+          toast.success(
+            nextStatus === 'unset'
+              ? 'Removed locally · will sync online'
+              : 'Saved offline · will sync when online',
+          );
+        } else {
+          toast.success(
+            nextStatus === 'unset'
+              ? 'Removed from reading list'
+              : 'Reading status updated',
+          );
+        }
       } catch (err) {
         rollback();
         console.error('Failed to update reading status:', err);

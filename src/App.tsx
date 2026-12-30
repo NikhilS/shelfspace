@@ -47,9 +47,14 @@ import {
   requestPersistentClientStorage,
 } from './lib/pwaInstallManager';
 
-// Initialize Auth & Early PWA Install Prompt Capture
+// Initialize Auth, Early PWA Install Prompt Capture & Lazy Offline Mutation Outbox
 initAuthListener();
 initPwaInstallCapture();
+if (typeof window !== 'undefined') {
+  void import('./lib/offline-outbox')
+    .then(m => m.initOfflineOutboxLifecycle())
+    .catch(() => {});
+}
 
 function loadMotionFeatures() {
   return import('./lib/motionFeatures').then(m => m.motionFeatures);

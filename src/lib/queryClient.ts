@@ -308,6 +308,33 @@ if (typeof window !== 'undefined') {
 let queryCacheRestored =
   typeof window === 'undefined' || typeof indexedDB === 'undefined';
 const restoreListeners = new Set<() => void>();
+const postHydrationHandlers = new Set<() => void>();
+
+function notifyPostHydrationHandlers(): void {
+  for (const handler of postHydrationHandlers) {
+    try {
+      handler();
+    } catch {
+      // Ignore individual post-hydration overlay callback errors
+    }
+  }
+}
+
+export function registerPostHydrationOverlayHandler(
+  handler: () => void,
+): () => void {
+  postHydrationHandlers.add(handler);
+  if (queryCacheRestored) {
+    try {
+      handler();
+    } catch {
+      // Ignore immediate overlay callback errors
+    }
+  }
+  return () => {
+    postHydrationHandlers.delete(handler);
+  };
+}
 
 function markQueryCacheRestored(): void {
   if (queryCacheRestored) {
@@ -318,6 +345,7 @@ function markQueryCacheRestored(): void {
     listener();
   }
   restoreListeners.clear();
+  notifyPostHydrationHandlers();
 }
 
 export function isQueryCacheRestored(): boolean {
@@ -353,6 +381,9 @@ if (typeof window !== 'undefined' && typeof indexedDB !== 'undefined') {
       onInitialRestoreComplete: () => {
         clearTimeout(safetyTimer);
         markQueryCacheRestored();
+      },
+      onHydratedShardCount: () => {
+        notifyPostHydrationHandlers();
       },
       onError: err => {
         clearTimeout(safetyTimer);

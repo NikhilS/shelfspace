@@ -1016,5 +1016,151 @@ describe('BookService — FakeFirestore Integration & Canonical Ledger', () => {
       expect(manualRes.readMarker).toBe('manual');
       expect(typeof manualRes.finishedAt).toBe('string');
     });
+
+    it('enforces dual-timestamp causal LWW, idempotent clientMutationId, review-vs-status independence, and deleted-book NOT_FOUND', async () => {
+      fake.seedDoc('libraries/lib-1/books/book-lww', {
+        id: 'book-lww',
+        title: 'Piranesi',
+        author: 'Susanna Clarke',
+        addedAt: '2026-01-01T00:00:00.000Z',
+      });
+
+      const nowMs = Date.now();
+      const tNewer = new Date(nowMs - 10_000).toISOString();
+      const tOlder = new Date(nowMs - 60_000).toISOString();
+      const tReviewNewer = new Date(nowMs - 5_000).toISOString();
+
+      // 1. Newer status wins
+      const firstStatus = await updateBookStatus(
+        'user-1',
+        'lib-1',
+        'book-lww',
+        'finished',
+        {
+          clientMutationId: 'mut-newer',
+          clientUpdatedAt: tNewer,
+          rating: 5,
+        },
+      );
+      expect(firstStatus.applied).toBe(true);
+      expect(firstStatus.status).toBe('finished');
+
+      // 2. Duplicate replay with same clientMutationId is idempotent
+      const dupStatus = await updateBookStatus(
+        'user-1',
+        'lib-1',
+        'book-lww',
+        'finished',
+        {
+          clientMutationId: 'mut-newer',
+          clientUpdatedAt: tNewer,
+          rating: 5,
+        },
+      );
+      expect(dupStatus.applied).toBe(true);
+      expect(dupStatus.deduplicated).toBe(true);
+
+      // 3. Stale offline status replay is superseded (server-wins)
+      const staleStatus = await updateBookStatus(
+        'user-1',
+        'lib-1',
+        'book-lww',
+        'reading',
+        {
+          clientMutationId: 'mut-older',
+          clientUpdatedAt: tOlder,
+        },
+      );
+      expect(staleStatus.applied).toBe(false);
+      expect(staleStatus.conflictOutcome).toBe('superseded');
+      expect(staleStatus.status).toBe('finished');
+
+      // 4. Older offline review still succeeds when no review exists yet (review-scoped freshness)
+      const firstReview = await addReview(
+        'user-1',
+        'owner@example.com',
+        'Ada',
+        'lib-1',
+        'book-lww',
+        {rating: 5, text: 'Offline tablet thoughts'},
+        {
+          clientMutationId: 'rev-1',
+          clientUpdatedAt: tOlder,
+        },
+      );
+      expect(firstReview.applied).toBe(true);
+      expect(firstReview.reviewText).toBe('Offline tablet thoughts');
+
+      // 5. Newer review overwrites; then stale review returns superseded_by_newer_review unless forceOverwrite: true
+      await addReview(
+        'user-1',
+        'owner@example.com',
+        'Ada',
+        'lib-1',
+        'book-lww',
+        {rating: 4, text: 'Phone edit'},
+        {
+          clientMutationId: 'rev-2',
+          clientUpdatedAt: tReviewNewer,
+        },
+      );
+      const staleReview = await addReview(
+        'user-1',
+        'owner@example.com',
+        'Ada',
+        'lib-1',
+        'book-lww',
+        {rating: 5, text: 'Stale tablet draft'},
+        {
+          clientMutationId: 'rev-3',
+          clientUpdatedAt: tOlder,
+        },
+      );
+      expect(staleReview.applied).toBe(false);
+      expect(staleReview.conflictOutcome).toBe('superseded_by_newer_review');
+      expect(staleReview.reviewText).toBe('Phone edit');
+
+      const forcedReview = await addReview(
+        'user-1',
+        'owner@example.com',
+        'Ada',
+        'lib-1',
+        'book-lww',
+        {rating: 5, text: 'Stale tablet draft'},
+        {
+          clientMutationId: 'rev-4',
+          clientUpdatedAt: tOlder,
+          forceOverwrite: true,
+        },
+      );
+      expect(forcedReview.applied).toBe(true);
+      expect(forcedReview.reviewText).toBe('Stale tablet draft');
+
+      // 6. Deleted library book throws NOT_FOUND and creates zero orphaned review docs
+      await expect(
+        updateBookStatus('user-1', 'lib-1', 'deleted-book-id', 'finished', {
+          clientMutationId: 'mut-del-1',
+          clientUpdatedAt: tNewer,
+        }),
+      ).rejects.toMatchObject({code: 'NOT_FOUND'});
+
+      await expect(
+        addReview(
+          'user-1',
+          'owner@example.com',
+          'Ada',
+          'lib-1',
+          'deleted-book-id',
+          {rating: 5, text: 'Orphan candidate'},
+          {
+            clientMutationId: 'rev-del-1',
+            clientUpdatedAt: tNewer,
+          },
+        ),
+      ).rejects.toMatchObject({code: 'NOT_FOUND'});
+      expect(
+        fake.inspectDoc('libraries/lib-1/books/deleted-book-id/reviews/user-1'),
+      ).toBeUndefined();
+    });
   });
 });

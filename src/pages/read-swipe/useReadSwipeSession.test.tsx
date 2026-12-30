@@ -62,6 +62,8 @@ vi.mock('../../lib/trpc', () => ({
 }));
 
 import {useReadSwipeSession} from './useReadSwipeSession';
+import {offlineOutboxCoordinator} from '../../lib/offline-outbox';
+import {useOfflineOutboxStore} from '../../stores/offlineOutboxStore';
 
 function makeBook(id: string, title: string): Book {
   return {
@@ -162,31 +164,55 @@ describe('useReadSwipeSession', () => {
     });
   });
 
-  it('blocks read swipe while offline but still allows local skip progression', async () => {
+  it('queues read and skip swipes into the offline outbox without calling network when offline', async () => {
+    await offlineOutboxCoordinator.clearForUid('user-1');
+    const originalOnLine = navigator.onLine;
+    Object.defineProperty(navigator, 'onLine', {
+      value: false,
+      configurable: true,
+      writable: true,
+    });
     mockUseOnlineStatus.mockReturnValue(false);
-    const {result} = renderHook(() => useReadSwipeSession('lib-1'));
 
-    await waitFor(() => {
-      expect(result.current.currentBook).not.toBeNull();
-    });
+    try {
+      const {result} = renderHook(() => useReadSwipeSession('lib-1'));
 
-    act(() => {
-      result.current.handleSwipeDecision('read');
-    });
-    expect(result.current.reviewedCount).toBe(0);
-    expect(mockUpdateStatusMutate).not.toHaveBeenCalled();
+      await waitFor(() => {
+        expect(result.current.currentBook).not.toBeNull();
+      });
 
-    act(() => {
-      result.current.handleSwipeDecision('skip');
-    });
-    expect(result.current.reviewedCount).toBe(1);
-    expect(mockRecordReadSwipeReviewMutate).not.toHaveBeenCalled();
+      act(() => {
+        result.current.handleSwipeDecision('read');
+      });
+      expect(result.current.reviewedCount).toBe(1);
+      expect(result.current.markedReadCount).toBe(1);
+      expect(mockUpdateStatusMutate).not.toHaveBeenCalled();
+
+      act(() => {
+        result.current.handleSwipeDecision('skip');
+      });
+      expect(result.current.reviewedCount).toBe(2);
+      expect(mockRecordReadSwipeReviewMutate).not.toHaveBeenCalled();
+
+      await waitFor(() => {
+        expect(useOfflineOutboxStore.getState().pendingCount).toBe(2);
+      });
+    } finally {
+      Object.defineProperty(navigator, 'onLine', {
+        value: originalOnLine,
+        configurable: true,
+        writable: true,
+      });
+      await offlineOutboxCoordinator.clearForUid('user-1');
+    }
   });
 
   it('rolls back optimistic patch and sets mutationError when status update fails', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     mockUpdateStatusMutate.mockRejectedValueOnce(
-      new Error('Permission denied'),
+      Object.assign(new Error('Permission denied'), {
+        data: {code: 'BAD_REQUEST', httpStatus: 400},
+      }),
     );
 
     const {result} = renderHook(() => useReadSwipeSession('lib-1'));
@@ -213,13 +239,13 @@ describe('useReadSwipeSession', () => {
     );
   });
 
-  it('retries once after 2500ms backoff when updateStatus returns SERVICE_UNAVAILABLE', async () => {
-    vi.useFakeTimers({shouldAdvanceTime: true});
-    mockUpdateStatusMutate
-      .mockRejectedValueOnce(
-        new Error('SERVICE_UNAVAILABLE: backend warming up'),
-      )
-      .mockResolvedValueOnce({success: true, status: 'finished'});
+  it('falls back seamlessly into offline outbox when updateStatus returns SERVICE_UNAVAILABLE', async () => {
+    await offlineOutboxCoordinator.clearForUid('user-1');
+    mockUpdateStatusMutate.mockRejectedValueOnce(
+      Object.assign(new Error('SERVICE_UNAVAILABLE: backend warming up'), {
+        data: {code: 'SERVICE_UNAVAILABLE', httpStatus: 503},
+      }),
+    );
 
     const {result} = renderHook(() => useReadSwipeSession('lib-1'));
     await waitFor(() => {
@@ -230,14 +256,11 @@ describe('useReadSwipeSession', () => {
       result.current.handleSwipeDecision('read');
     });
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2600);
-    });
-
     await waitFor(() => {
-      expect(mockUpdateStatusMutate).toHaveBeenCalledTimes(2);
-      expect(mockCommitReadingStatusDelta).toHaveBeenCalledTimes(1);
+      expect(mockUpdateStatusMutate).toHaveBeenCalledTimes(1);
+      expect(useOfflineOutboxStore.getState().pendingCount).toBe(1);
     });
     expect(result.current.mutationError).toBeNull();
+    await offlineOutboxCoordinator.clearForUid('user-1');
   });
 });

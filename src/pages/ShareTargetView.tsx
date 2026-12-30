@@ -19,6 +19,7 @@ import {
   stageSharedPhotoForScanner,
   type StagedSharedPhoto,
 } from '../lib/shareTargetStore';
+import {offlineOutboxCoordinator} from '../lib/offline-outbox';
 
 export function ShareTargetView() {
   const navigate = useNavigate();
@@ -47,7 +48,11 @@ export function ShareTargetView() {
   }, [libraries, user?.uid, user?.email]);
 
   useEffect(() => {
-    if (!isOnline || hasConsumedRef.current) {
+    if (!isOnline) {
+      void offlineOutboxCoordinator.refreshShareTargetIndicator();
+      return;
+    }
+    if (hasConsumedRef.current) {
       return;
     }
     hasConsumedRef.current = true;
@@ -60,6 +65,7 @@ export function ShareTargetView() {
       }
 
       const idbPayload = await consumeIncomingSharePayload();
+      void offlineOutboxCoordinator.refreshShareTargetIndicator();
       const title = idbPayload?.title || searchParams.get('title') || '';
       const text = idbPayload?.text || searchParams.get('text') || '';
       const url = idbPayload?.url || searchParams.get('url') || '';

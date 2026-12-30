@@ -143,7 +143,7 @@ export function ShelfUnreadSpotlightCard({
     book: Book,
     status: 'want_to_read' | 'reading',
   ) => {
-    if (!onStatusChange || !isOnline || pendingAction) {
+    if (!onStatusChange || pendingAction) {
       return;
     }
     setPendingAction(status);
@@ -346,8 +346,12 @@ export function ShelfUnreadSpotlightCard({
                   type="button"
                   size="sm"
                   data-testid="shelf-spotlight-start-reading"
-                  disabled={!isOnline || Boolean(pendingAction)}
-                  title={!isOnline ? 'Unavailable while offline' : undefined}
+                  disabled={Boolean(pendingAction)}
+                  title={
+                    !isOnline
+                      ? 'Saves locally and syncs when online'
+                      : undefined
+                  }
                   onClick={() =>
                     void handleStatusAction(featuredBook, 'reading')
                   }
@@ -366,8 +370,12 @@ export function ShelfUnreadSpotlightCard({
                   variant="outline"
                   size="sm"
                   data-testid="shelf-spotlight-want-to-read"
-                  disabled={!isOnline || Boolean(pendingAction)}
-                  title={!isOnline ? 'Unavailable while offline' : undefined}
+                  disabled={Boolean(pendingAction)}
+                  title={
+                    !isOnline
+                      ? 'Saves locally and syncs when online'
+                      : undefined
+                  }
                   onClick={() =>
                     void handleStatusAction(featuredBook, 'want_to_read')
                   }

@@ -238,7 +238,33 @@ export interface BuildReadingStateMutationOptions {
   clearReadMarker?: boolean;
   readStatusReviewedAt?: string | null;
   clearReadStatusReviewedAt?: boolean;
+  lastClientMutationId?: string;
+  lastClientUpdatedAt?: string;
   bookData?: Record<string, unknown>;
+}
+
+const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
+const MAX_PAST_OFFLINE_AGE_MS = 1000 * 60 * 60 * 24 * 30;
+
+/**
+ * Clamps a client-supplied ISO timestamp into `[serverNow - 30d, serverNow + 60s]`
+ * so skewed client clocks cannot poison causal LWW conflict resolution into the future.
+ */
+export function clampClientMutationTimestamp(
+  clientIso: string | undefined,
+  serverNowMs = Date.now(),
+): string {
+  if (!clientIso || typeof clientIso !== 'string') {
+    return new Date(serverNowMs).toISOString();
+  }
+  const parsedMs = Date.parse(clientIso);
+  if (!Number.isFinite(parsedMs)) {
+    return new Date(serverNowMs).toISOString();
+  }
+  const upperBound = serverNowMs + MAX_FUTURE_CLOCK_SKEW_MS;
+  const lowerBound = serverNowMs - MAX_PAST_OFFLINE_AGE_MS;
+  const clampedMs = Math.min(upperBound, Math.max(lowerBound, parsedMs));
+  return new Date(clampedMs).toISOString();
 }
 
 /**
@@ -329,6 +355,19 @@ export const readingStateConverter = {
       payload.readStatusReviewedAt = FieldValue.delete();
     } else if (options.readStatusReviewedAt !== undefined) {
       payload.readStatusReviewedAt = options.readStatusReviewedAt;
+    }
+
+    if (
+      typeof options.lastClientMutationId === 'string' &&
+      options.lastClientMutationId.trim().length > 0
+    ) {
+      payload.lastClientMutationId = options.lastClientMutationId.trim();
+    }
+    if (
+      typeof options.lastClientUpdatedAt === 'string' &&
+      options.lastClientUpdatedAt.trim().length > 0
+    ) {
+      payload.lastClientUpdatedAt = options.lastClientUpdatedAt.trim();
     }
 
     if (options.bookData && Object.keys(options.bookData).length > 0) {
@@ -473,6 +512,22 @@ export const readingStateConverter = {
       candidate.updatedAt = updatedAt;
     } else {
       delete candidate.updatedAt;
+    }
+    if (
+      typeof raw.lastClientMutationId === 'string' &&
+      raw.lastClientMutationId.trim().length > 0
+    ) {
+      candidate.lastClientMutationId = raw.lastClientMutationId.trim();
+    } else {
+      delete candidate.lastClientMutationId;
+    }
+    const normalizedLastClientUpdatedAt = normalizeFirestoreTimestamp(
+      raw.lastClientUpdatedAt,
+    );
+    if (normalizedLastClientUpdatedAt !== undefined) {
+      candidate.lastClientUpdatedAt = normalizedLastClientUpdatedAt;
+    } else {
+      delete candidate.lastClientUpdatedAt;
     }
     if (normalizedSnapshot !== undefined) {
       candidate.bookSnapshot = normalizedSnapshot;

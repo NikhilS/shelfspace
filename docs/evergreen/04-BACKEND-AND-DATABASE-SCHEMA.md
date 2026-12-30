@@ -32,8 +32,10 @@ The database follows a hierarchical subcollection structure designed to guarante
         ├── finishedAt?: string | null (ISO-8601 timestamp for manual reads; `null` for bulk-marked backlog reads)
         ├── readMarker?: "manual" | "bulk" | null (Provenance of `finished` status; `"bulk"` reads are excluded from 90-day recency momentum, "Finished <date>" badges, and future recaps)
         ├── readStatusReviewedAt?: string (ISO-8601 timestamp when last triaged in Have You Read It)
+        ├── lastClientMutationId?: string (Idempotency token for offline outbox replay deduplication)
+        ├── lastClientUpdatedAt?: string (Clamped causal client ISO-8601 timestamp for conservative LWW conflict resolution)
         ├── bookSnapshot?: MinimalBookStub (< 2KB fallback stub: title, author, isbn?, cleanIsbn?, coverUrl?, publishedDate?, primaryGenre?, series?, format?, libraryId?, libraryName?, bookId?, ownershipStatus?)
-        └── updatedAt: string (ISO-8601 timestamp)
+        └── updatedAt: string (Monotonic server Timestamp so incremental `books.sync` deltas never miss late-arriving offline replays)
   └── /computed/{docId} (Subcollection - User-scoped derived caches: `readingConstellation`, `recommendations`)
 
 /libraries/{libraryId}  (Standard collections or deterministic virtual_{userId} personal reading shelf)
@@ -71,7 +73,7 @@ The database follows a hierarchical subcollection structure designed to guarante
   │     ├── geoMetadata: { isNonEarth, lastSyncedAt, locations: [{ name, adminLevel, rationale, coordinates }] }
   │     ├── addedAt: Timestamp / ISO date string
   │     ├── addedBy: string (UID)
-  │     └── /reviews/{userId} (Subcollection: deterministic 1-review-per-user social reviews)
+  │     └── /reviews/{userId} (Subcollection: deterministic 1-review-per-user social reviews with optional `lastClientMutationId` & `lastClientUpdatedAt` causal LWW metadata)
   │
   ├── /bookDetails/{bookId} (Subcollection - Heavy semantic data split 1-to-1 with Book)
   │     ├── synopsis: string (Full descriptive text, up to 32KB)
