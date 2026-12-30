@@ -24,7 +24,7 @@
 | **Multi-Modal Book Capture** | Gemini Vision bookshelf photo scanning with automatic spine detection, cropping & Cloud Storage offloading, live ISBN barcode scanning, manual search, lossless JSON/CSV import & export, and Android PWA Web Share Target ingestion (`POST /share-target`) with offline preservation & reconnect auto-resume. |
 | **Interactive Perspectives & AI** | Unified `<VisualizerWorkspaceLayout>` housing the **Archival Vector Atlas** (pan/zoom vector world map + non-Earth archive, zero client Maps SDK), **Historical River Timeline** (D3 + Canvas century scrubber with Era/Pub toggle), **Semantic Constellations** (precomputed topology + Web Worker UMAP/K-Means++ + 60fps pan/zoom camera), **3-Pillar Suggested Next Reads**, and streaming **AI Book Insights** (`POST /api/internal/books:streamInsights`). |
 | **Shelf Care & Declarative Enrichment DAG** | Banner-first, explicit user-triggered metadata backfill across 8 canonical dimensions (`synopsis`, `coverImage`, `authorBio`, `series`, `genre`, `temporal`, `geo`, `embedding`) orchestrated via a 3-stage declarative DAG with lease-bounded per-book locks, centralized upstream throttlers, and live SSE progress (`GET /api/internal/libraries/:libraryId/enrichmentJobs:stream`), plus server-side author & book deduplication (`GET /api/internal/libraries/:libraryId/duplicateClusters:stream`). |
-| **Staging Queue & Public REST API** | Review incoming recommendations or automated book-receipt imports before adding them to a shelf. Powered by Google AIP v2.0 REST (`/api/v1/libraries`, `/api/v1/libraries/:libraryId/stagedBooks`, `:batchCreate`, AIP-193 structured errors), standards-compliant **OAuth 2.0** (`S256` PKCE & Client Credentials with `staging:read` / `staging:write` scopes), `/api/v1/openapi.json`, `/llms.txt`, and an interactive `/developers` portal. |
+| **Personal Knowledge Base, Remote MCP & Staging API** | Connect AI agents (Claude, Cursor, Antigravity) to your owned books, reading history, ratings, personal reviews, taste profile, and thematic clusters via a stateless Streamable HTTP **Remote MCP Server** (`POST /mcp`, 7 read-only tools + 3 `bookish://me/*` resources) or **Google AIP v2.0 REST** (`/api/v1/users/me/*`, `/api/v1/libraries/:id/books*`, `/api/v1/libraries`, `/stagedBooks`, `:batchCreate`). Protected by **OAuth 2.1** (`S256` PKCE, RFC 7591 public Dynamic Client Registration at `POST /api/oauth/register`, RFC 9728 protected-resource metadata, `libraries:read` / `reading:read` / `staging:read` / `staging:write` scopes, and Profile → Connected Apps revocation), with live `/api/v1/openapi.json`, `/llms.txt`, and `/developers`. |
 | **Local-First PWA & Diagnostics** | Lean `< 8 KB` HTML shell + strict per-request nonce CSP, unified progressive skeletons (`SuspenseFallbackRouter`, `LibrarySkeletons`, `BookDetailsInlineSkeletons`), build-time `.br`/`.gz` pre-compressed assets, responsive WebP cover proxy (`/api/media/cover`), UID-indexed sharded IndexedDB (`bookish-cache-v3` with `QUERY_CACHE_BUSTER = 'v4.0.0'`), passive `QueryCache`-subscribed `useEntityCacheStore` read index, opaque-token incremental delta sync (`books.sync`), idle SW `WARM_OFFLINE_CHUNKS` with pinned cover/font caches, and a `0 KB`-default lazy admin Diagnostics Pill (`Ctrl/Cmd + Shift + D`) showing W3C `Server-Timing` headers plus build commit SHA & last-change timestamp. |
 
 ---
@@ -43,9 +43,9 @@ flowchart TB
   end
 
   subgraph Server["Node.js 24 Server (Express 5 · build/server.cjs)"]
-    Gateway["Security & Auth Gateway · Nonce CSP · Pre-Compressed Static (.br/.gz)<br/>Firebase ID Token · OAuth 2.0 Bearer · Post-Auth Per-UID Rate Limiter"]
-    Routers["16 Plural Resource tRPC Routers (63 Procs) + AIP v2.0 REST (/api/v1/*)<br/>OpenAPI 3.1 · /llms.txt · internalStreamRouter (/api/internal/*)"]
-    Services["Domain Services & Plugin Registries<br/>MetadataRegistry · CatalogOrchestrator · GlobalProviderGovernor"]
+    Gateway["Security & Auth Gateway · Nonce CSP · Pre-Compressed Static (.br/.gz)<br/>Firebase ID Token · OAuth 2.1 Bearer (PKCE / DCR) · Per-UID & Per-Client Rate Limiter"]
+    Routers["16 Plural Resource tRPC Routers (67 Procs) + AIP v2.0 REST (/api/v1/*) + Remote MCP (/mcp)<br/>OpenAPI 3.1 · /llms.txt · RFC 9728 · internalStreamRouter (/api/internal/*)"]
+    Services["Domain Services & Plugin Registries<br/>AgentKnowledgeService · MetadataRegistry · CatalogOrchestrator · GlobalProviderGovernor"]
     Workers["EnrichmentJobCoordinator<br/>Cloud Tasks OIDC Worker (Cloud Run) / In-Process (Local)"]
     Gateway --> Routers --> Services --> Workers
   end
@@ -81,7 +81,7 @@ flowchart TB
 | :--- | :--- |
 | **Frontend** | React 19, TypeScript 5.9, Vite 8 (Rolldown), Tailwind CSS v4, Radix UI, Motion (`<LazyMotion strict>` + View Transitions), Lucide Icons, React Router 7, React Virtuoso, Archival Vector Atlas |
 | **State & Offline** | TanStack Query v5, Zustand v5 (normalized entity store), sharded IndexedDB, Web Workers (UMAP), progressive SSE streams, Service Worker PWA (`WARM_OFFLINE_CHUNKS` + pinned caches) |
-| **Backend & API** | Node.js 24, Express 5, tRPC v11, Zod v4, Pino structured logging, Sharp WebP cover proxy, `.br`/`.gz` pre-compression, nonce CSP, esbuild (`build/server.cjs` isolated from static `dist/`) |
+| **Backend & API** | Node.js 24, Express 5, tRPC v11, `@modelcontextprotocol/sdk` (stateless Streamable HTTP `/mcp`), Zod v4, Pino structured logging, Sharp WebP cover proxy, `.br`/`.gz` pre-compression, nonce CSP, esbuild (`build/server.cjs` isolated from static `dist/`) |
 | **Data & AI** | Firebase Auth, `firebase-admin` v14 (Cloud Firestore Enterprise + Storage), Google Gemini (`@google/genai`), Google Cloud Tasks, Google Maps Geocoding API (server-only) |
 | **Testing & CI** | Vitest 5 (isolated `node` & `browser` projects), Firebase Auth & Firestore Emulators, Playwright (Chromium + WebKit), `@axe-core/playwright` (WCAG 2.1 AA), Docker smoke tests |
 
@@ -176,4 +176,4 @@ All checks run automatically across 5 CI jobs across [`.github/workflows/ci.yml`
   4. [Backend & Database Schema](./docs/evergreen/04-BACKEND-AND-DATABASE-SCHEMA.md)
   5. [Cross-Cutting Concerns (Auth, Diagnostics, PWA)](./docs/evergreen/05-CROSS-CUTTING-CONCERNS.md)
   6. [Codebase Structure, Style Guide & Testing](./docs/evergreen/06-CODEBASE-STRUCTURE-AND-CONVENTIONS.md)
-- **Live Developer Docs (when running):** `/developers`, `/api/v1/openapi.json`, and `/llms.txt`.
+- **Live Developer Docs & Agent Endpoints (when running):** `/developers`, `/api/v1/openapi.json`, `/llms.txt`, `/.well-known/oauth-protected-resource`, and `POST /mcp`.

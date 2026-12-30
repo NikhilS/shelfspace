@@ -72,6 +72,7 @@ export function PublicApiQuickstartCard() {
 
   const openApiUrl = `${origin}/api/v1/openapi.json`;
   const discoveryUrl = `${origin}/.well-known/oauth-authorization-server`;
+  const protectedResourceUrl = `${origin}/.well-known/oauth-protected-resource`;
 
   const clientCredentialsTokenCurl = `curl -X POST "${origin}/api/oauth/token" \\
   -u "${clientIdPlaceholder}:<YOUR_CLIENT_SECRET>" \\
@@ -458,6 +459,23 @@ export function PublicApiQuickstartCard() {
           <div className="divide-y divide-outline-variant/30 text-xs">
             <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
               <span className="font-semibold text-on-surface">
+                Remote MCP Server (Read-Only Streamable HTTP)
+              </span>
+              <code className="font-mono text-on-surface-variant">
+                POST {origin}/mcp
+              </code>
+            </div>
+            <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <span className="font-semibold text-on-surface">
+                Personal Knowledge Base (Profile · History · Search · Books)
+              </span>
+              <code className="font-mono text-on-surface-variant">
+                GET {origin}/api/v1/users/me/readingProfile · GET {origin}
+                /api/v1/libraries/-/books:search
+              </code>
+            </div>
+            <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <span className="font-semibold text-on-surface">
                 List Editable Libraries
               </span>
               <code className="font-mono text-on-surface-variant">
@@ -475,18 +493,19 @@ export function PublicApiQuickstartCard() {
             </div>
             <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
               <span className="font-semibold text-on-surface">
-                OAuth 2.0 Token &amp; Revocation
+                OAuth 2.1 DCR, Token &amp; Revocation
               </span>
               <code className="font-mono text-on-surface-variant">
-                POST {origin}/api/oauth/token · POST {origin}/api/oauth/revoke
+                POST {origin}/api/oauth/register · /api/oauth/token ·
+                /api/oauth/revoke
               </code>
             </div>
             <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
               <span className="font-semibold text-on-surface">
-                RFC 8414 Discovery Metadata
+                RFC 8414 &amp; RFC 9728 Discovery Metadata
               </span>
               <code className="font-mono text-on-surface-variant">
-                GET {discoveryUrl}
+                GET {discoveryUrl} · GET {protectedResourceUrl}
               </code>
             </div>
             <div className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
@@ -494,8 +513,8 @@ export function PublicApiQuickstartCard() {
                 Operational Limits
               </span>
               <span className="font-mono tabular-nums text-on-surface-variant">
-                60 requests/min per client · 50 books/request · 1h access TTL ·
-                90d rotating refresh TTL
+                60 req/min per client (/api/v1/* &amp; /mcp) · 15 req/min IP
+                (/register) · 50 books/batch · 1h access · 90d refresh
               </span>
             </div>
           </div>

@@ -48,8 +48,18 @@ describe('ApiGettingStartedView (/developers)', () => {
 
     expect(
       screen.getByRole('heading', {
-        name: /Getting started with the book\(ish\) Staging API/i,
+        name: /Getting started with the book\(ish\) API & Remote MCP/i,
       }),
+    ).toBeInTheDocument();
+
+    expect(
+      screen.getByRole('heading', {
+        name: /Connect AI assistants directly over Streamable HTTP MCP/i,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('get_reader_profile')).toBeInTheDocument();
+    expect(
+      screen.getByText('bookish://me/reading-profile'),
     ).toBeInTheDocument();
 
     expect(screen.getByTestId('agent-handoff-card')).toBeInTheDocument();
@@ -76,8 +86,9 @@ describe('ApiGettingStartedView (/developers)', () => {
       expect(writeTextMock).toHaveBeenCalledTimes(2);
     });
     expect(writeTextMock.mock.calls[1]?.[0]).toContain(
-      '# book(ish) Public Staging API',
+      '# book(ish) Public API & Remote MCP',
     );
+    expect(writeTextMock.mock.calls[1]?.[0]).toContain('/mcp');
     expect(writeTextMock.mock.calls[1]?.[0]).toContain('/api/v1/libraries');
 
     // Switch OAuth flow tab in Step 02 to Auth Code + PKCE

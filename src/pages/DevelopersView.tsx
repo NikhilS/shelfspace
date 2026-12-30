@@ -15,6 +15,7 @@ import {
   normalizeGuideBaseUrl,
 } from '../lib/publicApiGuide';
 import {ApiSchemaAndExamplesSection} from './developers/ApiSchemaAndExamplesSection';
+import {McpKnowledgeSection} from './developers/McpKnowledgeSection';
 import {getTabPanelAriaProps} from '../lib/tablistA11y';
 
 type OauthFlowTab = 'client_credentials' | 'authorization_code';
@@ -64,30 +65,37 @@ export function DevelopersView() {
 
   const machineEndpoints = [
     {
+      key: 'mcp-endpoint',
+      label: 'Stateless Remote MCP Server',
+      note: 'Streamable HTTP POST endpoint (7 read-only tools + 3 resources)',
+      href: '/.well-known/oauth-protected-resource',
+      fullUrl: `${origin}/mcp`,
+    },
+    {
+      key: 'oauth-prm',
+      label: 'RFC 9728 Protected Resource Metadata',
+      note: 'MCP OAuth 2.1 resource & read-only scope discovery',
+      href: '/.well-known/oauth-protected-resource',
+      fullUrl: `${origin}/.well-known/oauth-protected-resource`,
+    },
+    {
       key: 'guide-md',
-      label: 'Plain-Markdown API Guide',
-      note: 'Zero-JS Markdown for Claude Code, Cursor, Codex & WebFetch',
+      label: 'Plain-Markdown API & MCP Guide',
+      note: 'Zero-JS Markdown (/api/v1/guide.md & /llms.txt) for coding agents',
       href: '/api/v1/guide.md',
       fullUrl: `${origin}/api/v1/guide.md`,
     },
     {
-      key: 'llms-txt',
-      label: 'Standard /llms.txt Index',
-      note: 'Identical self-contained Markdown walkthrough & examples',
-      href: '/llms.txt',
-      fullUrl: `${origin}/llms.txt`,
-    },
-    {
       key: 'openapi-json',
       label: 'OpenAPI 3.1.0 Contract',
-      note: 'Generated directly from shared server Zod v4 schemas',
+      note: 'All Knowledge Base & Staging REST endpoints from Zod v4 schemas',
       href: '/api/v1/openapi.json',
       fullUrl: `${origin}/api/v1/openapi.json`,
     },
     {
       key: 'oauth-discovery',
-      label: 'RFC 8414 OAuth Discovery',
-      note: 'Issuer, token, revocation, PKCE S256 & staging:write metadata',
+      label: 'RFC 8414 OAuth Server Discovery',
+      note: 'Authorization, token, revocation & RFC 7591 public PKCE DCR',
       href: '/.well-known/oauth-authorization-server',
       fullUrl: `${origin}/.well-known/oauth-authorization-server`,
     },
@@ -117,16 +125,22 @@ export function DevelopersView() {
               For Agents
             </a>
             <a
+              href="#mcp"
+              className="hover:text-on-surface hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Remote MCP
+            </a>
+            <a
               href="#walkthrough"
               className="hover:text-on-surface hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
-              Walkthrough
+              Staging Walkthrough
             </a>
             <a
               href="#schema"
               className="hover:text-on-surface hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
-              Request Schema
+              API Contract
             </a>
             <a
               href="#examples"
@@ -187,27 +201,30 @@ export function DevelopersView() {
           <div className="max-w-3xl">
             <div className="flex flex-wrap items-center gap-2 text-xs font-sans font-medium text-on-surface-variant">
               <span className="text-tertiary font-semibold">
-                Public Staging API
+                Public API &amp; Remote MCP
               </span>
               <span aria-hidden="true">·</span>
-              <span>OAuth 2.0</span>
+              <span>OAuth 2.1 + PKCE</span>
               <span aria-hidden="true">·</span>
               <span>OpenAPI 3.1.0</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono">staging:write</span>
+              <span className="font-mono">POST /mcp</span>
             </div>
 
             <h1 className="font-display text-3xl sm:text-5xl lg:text-[50px] font-bold text-on-surface leading-[1.1] tracking-tight mt-3 [text-wrap:balance]">
               Getting started with the{' '}
-              <span className="text-tertiary">book(ish) Staging API.</span>
+              <span className="text-tertiary">
+                book(ish) API &amp; Remote MCP.
+              </span>
             </h1>
 
             <p className="font-sans text-base sm:text-lg text-on-surface-variant leading-relaxed mt-4 max-w-2xl">
-              Connect an email receipt scanner, script, or automation workflow
-              to discover your editable libraries and stage newly purchased
-              books for review. External OAuth tokens are strictly scoped to
-              listing destination library names and staging draft books—so
-              automated scripts never touch your live shelves directly.
+              Connect AI assistants (Claude, Cursor, Antigravity) to your
+              read-only personal book knowledge base over Streamable HTTP MCP (
+              <code className="font-mono text-sm text-on-surface">/mcp</code>)
+              or Google AIP REST, or wire automated purchase-receipt scanners
+              into your Staging Queue—without ever granting direct write access
+              to live shelves.
             </p>
           </div>
 
@@ -344,6 +361,13 @@ export function DevelopersView() {
             </div>
           </div>
         </section>
+
+        {/* SECTION 1.5: PERSONAL KNOWLEDGE BASE & REMOTE MCP */}
+        <McpKnowledgeSection
+          origin={origin}
+          copiedKey={copiedKey}
+          onCopy={copyText}
+        />
 
         {/* SECTION 2: 4-STEP WALKTHROUGH */}
         <section
@@ -706,6 +730,13 @@ export BOOKISH_LIBRARY_NAME="Home Library"`}</code>
               className="hover:text-on-surface underline-offset-4 hover:underline transition-colors"
             >
               OAuth Discovery
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="/.well-known/oauth-protected-resource"
+              className="hover:text-on-surface underline-offset-4 hover:underline transition-colors"
+            >
+              MCP Protected Resource
             </a>
           </div>
           <span className="font-mono tabular-nums">

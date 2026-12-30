@@ -108,43 +108,48 @@ const STATUS_ROWS = [
     code: '200',
     meaning: 'OK',
     detail:
-      'GET /api/v1/libraries returns { libraries: [{ name, id, displayName, role, pendingStagedCount }] } for libraries where you are Owner or Editor.',
+      'Knowledge base reads, MCP JSON-RPC responses, and GET /api/v1/libraries ({ libraries: [{ name, id, displayName, role, bookCount, pendingStagedCount }] }).',
   },
   {
     code: '201',
     meaning: 'Created',
     detail:
-      'POST .../stagedBooks:batchCreate returns { stagedBooks, deduplicatedCount, pendingStagedCount }. Idempotent hits still return 201 with deduplicatedCount incremented.',
+      'POST .../stagedBooks:batchCreate ({ stagedBooks, deduplicatedCount, pendingStagedCount }) or RFC 7591 POST /api/oauth/register.',
   },
   {
     code: '400',
     meaning: 'Bad Request',
     detail:
-      'Missing both isbn and title, unrecognized JSON property, empty books array, or virtual library target.',
+      'Invalid query parameter, unrecognized JSON property, malformed PKCE verifier, or invalid DCR metadata.',
   },
   {
     code: '401',
     meaning: 'Unauthorized',
     detail:
-      'Missing, expired (1h TTL), or revoked bk_at_... OAuth Bearer token. Includes WWW-Authenticate header.',
+      'Missing, expired (1h TTL), or revoked bk_at_... OAuth Bearer token. Includes WWW-Authenticate (with resource_metadata on /mcp).',
   },
   {
     code: '403',
     meaning: 'Forbidden',
     detail:
-      'Token lacks staging:write scope or token owner is not an Owner or Editor of {libraryId}.',
+      'Missing required OAuth scope (libraries:read, reading:read, staging:read, or staging:write), viewer-only shelf, or virtual_* target.',
   },
   {
     code: '404',
     meaning: 'Not Found',
     detail:
-      'Target library does not exist, or caller invoked a non-staging /api/v1/* path.',
+      'Target library, book, reading state, or unknown /api/v1/* route does not exist.',
+  },
+  {
+    code: '405',
+    meaning: 'Method Not Allowed',
+    detail: 'Non-POST request to stateless Streamable HTTP endpoint /mcp.',
   },
   {
     code: '429',
     meaning: 'Too Many Requests',
     detail:
-      'Exceeded 60 requests/min per OAuth client (or 30/min on /api/oauth/token). Honor Retry-After seconds.',
+      'Exceeded 60 req/min per client (/api/v1/* or /mcp), 30/min on /api/oauth/token, or 15/min on /api/oauth/register. Honor Retry-After.',
   },
 ];
 
@@ -235,7 +240,7 @@ export function ApiSchemaAndExamplesSection({
               <span aria-hidden="true">·</span>
               <span>Authorization: Bearer bk_at_…</span>
               <span aria-hidden="true">·</span>
-              <span>Scope: staging:write</span>
+              <span>Scope: libraries:read | staging:read</span>
             </div>
             <span className="font-mono tabular-nums text-xs text-on-surface-variant">
               200 OK · Owner &amp; Editor libraries only
@@ -251,7 +256,7 @@ export function ApiSchemaAndExamplesSection({
               exposed.
             </p>
             <code className="font-mono tabular-nums text-xs text-on-surface whitespace-nowrap">
-              &#123; libraries: [&#123; name, id, displayName, role,
+              &#123; libraries: [&#123; name, id, displayName, role, bookCount,
               pendingStagedCount &#125;] &#125;
             </code>
           </div>

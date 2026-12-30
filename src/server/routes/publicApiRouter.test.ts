@@ -219,9 +219,10 @@ describe('Public OAuth 2.0 & Staging REST v1 API', () => {
     expect(llmsRes.headers.get('content-type')).toContain('text/markdown');
     expect(llmsRes.headers.get('link')).toContain('/api/v1/openapi.json');
     const llmsMarkdown = await llmsRes.text();
-    expect(llmsMarkdown).toContain('# book(ish) Public Staging API');
+    expect(llmsMarkdown).toContain('# book(ish) Public API & Remote MCP');
+    expect(llmsMarkdown).toContain(`POST ${running.baseUrl}/mcp`);
     expect(llmsMarkdown).toContain(
-      `${running.baseUrl}/api/v1/libraries/{libraryId}/stagedBooks:batchCreate`,
+      'POST /api/v1/libraries/{libraryId}/stagedBooks:batchCreate',
     );
 
     const guideMdRes = await fetch(`${running.baseUrl}/api/v1/guide.md`);

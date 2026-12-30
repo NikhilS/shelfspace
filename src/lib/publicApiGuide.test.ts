@@ -15,20 +15,30 @@ describe('publicApiGuide', () => {
     const prompt = buildAgentHandoffPrompt(base);
     expect(prompt).toContain('https://books.example.org/api/v1/guide.md');
     expect(prompt).toContain('https://books.example.org/api/v1/openapi.json');
+    expect(prompt).toContain('POST https://books.example.org/mcp');
+    expect(prompt).toContain(
+      'https://books.example.org/.well-known/oauth-protected-resource',
+    );
     expect(prompt).toContain('GET https://books.example.org/api/v1/libraries');
     expect(prompt).toContain('sourceExternalId');
     expect(prompt).toContain('staging:write');
 
     const markdown = buildPublicApiMarkdownGuide(base);
-    expect(markdown).toContain('# book(ish) Public Staging API');
+    expect(markdown).toContain('# book(ish) Public API & Remote MCP');
+    expect(markdown).toContain('POST https://books.example.org/mcp');
+    expect(markdown).toContain('get_reader_profile');
+    expect(markdown).toContain('bookish://me/reading-profile');
     expect(markdown).toContain(
       'GET https://books.example.org/api/v1/libraries',
     );
     expect(markdown).toContain(
-      'POST https://books.example.org/api/v1/libraries/{libraryId}/stagedBooks:batchCreate',
+      'POST /api/v1/libraries/{libraryId}/stagedBooks:batchCreate',
     );
     expect(markdown).toContain(
       'https://books.example.org/.well-known/oauth-authorization-server',
+    );
+    expect(markdown).toContain(
+      'https://books.example.org/.well-known/oauth-protected-resource',
     );
     expect(markdown).toContain('additionalProperties: false');
 

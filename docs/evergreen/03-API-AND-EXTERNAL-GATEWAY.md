@@ -7,7 +7,7 @@
 
 ## 1. The Unified Google AIP tRPC & REST Gateway Architecture
 
-To eliminate split-brain security rules and ad-hoc RPC sprawl, **book(ish)** models both its internal tRPC v11 surface (`16` plural resource routers, `63` procedures) and its external OAuth 2.0 + Public Staging REST API (`/api/v1/*`, OpenAPI 3.1.0 `v2.0.0`) after **Google's API Improvement Proposals (`google.aip.dev`)**, complemented by a unified internal SSE/worker router (`src/server/routes/internalStreamRouter.ts`).
+To eliminate split-brain security rules and ad-hoc RPC sprawl, **book(ish)** models both its internal tRPC v11 surface (`16` plural resource routers, `67` procedures) and its external OAuth 2.1 + Public REST API (`/api/v1/*`, OpenAPI 3.1.0 `v2.0.0`) & stateless Remote MCP Server (`POST /mcp`) after **Google's API Improvement Proposals (`google.aip.dev`)**, complemented by a unified internal SSE/worker router (`src/server/routes/internalStreamRouter.ts`).
 
 ```
 +------------------------------------------------------------------------------------+
@@ -27,20 +27,21 @@ To eliminate split-brain security rules and ad-hoc RPC sprawl, **book(ish)** mod
                         |                                   |
                         v                                   v
 +------------------------------------------------+  +--------------------------------+
-|     16 Plural Resource tRPC Routers (63 Procs) |  | internalStreamRouter & Public  |
-| - users (2)       - allowlist (3) - waitlist(4)|  | - GET /api/internal/libraries/ |
-| - oauthClients(7) - diagnostics(1)             |  |   :id/enrichmentJobs:stream    |
-| - libraries (8)   - collaborators (4)          |  | - GET /api/internal/libraries/ |
-| - books (7)       - reviews (2)                |  |   :id/duplicateClusters:stream |
-| - stagedBooks (5) - duplicateClusters (4)      |  | - POST .../duplicateClusters:  |
-| - enrichmentJobs (4) - constellations (3)      |  |        batchResolveStream      |
-| - readingStates (3)  - recommendations (2)     |  | - POST /api/internal/books:    |
-| - catalog (4)                                  |  |        streamInsights          |
+|     16 Plural Resource tRPC Routers (67 Procs) |  | internalStreamRouter, Public   |
+| - users (4)       - allowlist (3) - waitlist(4)|  | & Remote MCP (/mcp)            |
+| - oauthClients(9) - diagnostics(1)             |  | - GET /api/internal/libraries/ |
+| - libraries (8)   - collaborators (4)          |  |   :id/enrichmentJobs:stream    |
+| - books (7)       - reviews (2)                |  | - GET /api/internal/libraries/ |
+| - stagedBooks (5) - duplicateClusters (4)      |  |   :id/duplicateClusters:stream |
+| - enrichmentJobs (4) - constellations (3)      |  | - POST .../duplicateClusters:  |
+| - readingStates (3)  - recommendations (2)     |  |        batchResolveStream      |
+| - catalog (4)                                  |  | - POST /api/internal/books:    |
+|                                                |  |        streamInsights          |
 |                                                |  | - POST /api/internal/          |
 |                                                |  |        enrichmentJobs:runWorker|
 |                                                |  | - POST /api/internal/clientLogs|
 |                                                |  | - GET /api/media/cover (WebP)  |
-|                                                |  | - /api/oauth/* & /api/v1/*     |
+|                                                |  | - /api/oauth/*, /api/v1/*, /mcp|
 +-----------------------+------------------------+  +---------------+----------------+
                         |                                           |
                         +---------------------+---------------------+

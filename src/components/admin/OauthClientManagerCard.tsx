@@ -274,11 +274,14 @@ export function OauthClientManagerCard() {
           <div>
             <h2 className="section-heading">OAuth 2.0 Applications</h2>
             <p className="text-xs text-on-surface-variant mt-1 max-w-xl leading-relaxed">
-              Register credentials for external automations—such as an email
-              purchase scanner—to stage draft books for review. External tokens
-              are strictly scoped to{' '}
-              <code className="font-mono">staging:write</code> and cannot alter
-              live shelves.
+              Register confidential OAuth 2.1 credentials for external
+              automations or AI agents. Choose read-only Personal Knowledge Base
+              scopes (<code className="font-mono">libraries:read</code>,{' '}
+              <code className="font-mono">reading:read</code>) or draft-only
+              Staging Queue scopes (
+              <code className="font-mono">staging:read</code>,{' '}
+              <code className="font-mono">staging:write</code>)—external tokens
+              can never alter live shelves directly.
             </p>
           </div>
           <Button

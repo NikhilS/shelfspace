@@ -395,10 +395,10 @@ export function buildPublicStagingOpenApiSpec(
   return {
     openapi: '3.1.0',
     info: {
-      title: 'book(ish) Public Staging API (Google AIP v2.0)',
+      title: 'book(ish) Public API & Agent Knowledge Base (Google AIP v2.0)',
       version: '2.0.0',
       description:
-        'Google AIP–compliant OAuth 2.0 REST API for discovering editable destination libraries (`GET /api/v1/libraries`, `GET /api/v1/libraries/{libraryId}`), inspecting staged drafts (`GET /api/v1/libraries/{libraryId}/stagedBooks`), and staging draft books for human review (`POST /api/v1/libraries/{libraryId}/stagedBooks` and `POST /api/v1/libraries/{libraryId}/stagedBooks:batchCreate`).',
+        'Google AIP–compliant OAuth 2.1 REST API exposing both (1) read-only Personal Knowledge Base endpoints (`libraries:read`, `reading:read`) for owned books, reading history, personal reviews, taste profiles, and thematic clusters (also exposed via the companion Stateless Remote MCP Server at `POST /mcp` with RFC 9728 discovery and RFC 7591 public PKCE registration at `POST /api/oauth/register`), and (2) Admin-scoped Staging Queue endpoints (`staging:read`, `staging:write`) for discovering editable libraries and submitting draft books for human review.',
     },
     externalDocs: {
       description:
